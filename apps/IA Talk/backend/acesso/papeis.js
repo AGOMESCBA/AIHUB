@@ -25,8 +25,9 @@ const PAPEIS = Object.freeze([
     rotinas: [R.painel, R.atendimento, R.setores, R.canais, R.mensagens, R.eventos, R.aplicacoes, R.usuarios, R.configuracoes, R.auditoria] },
   { codigo: 'supervisor', nome: 'Supervisor', descricao: 'Acompanha canais, mensagens e eventos. Vê todas as conversas e gerencia setores e filas.',
     rotinas: [R.painel, R.atendimento, R.setores, R.canais, R.mensagens, R.eventos] },
-  { codigo: 'atendente', nome: 'Atendente', descricao: 'Atende as conversas dos setores em que está.',
-    rotinas: [R.painel, R.atendimento] },
+  // P3: o atendente usa só o portal (/app/ia-talk/<apelido>/atendimento), não a administração.
+  { codigo: 'atendente', nome: 'Atendente', descricao: 'Atende as conversas dos setores em que está, pelo portal do atendente.',
+    rotinas: [R.atendimento] },
   { codigo: 'auditor', nome: 'Auditor', descricao: 'Somente leitura de histórico e auditoria.',
     rotinas: [R.painel, R.mensagens, R.eventos, R.auditoria] },
 ].map(p => Object.freeze({ ...p, rotinas: Object.freeze([...p.rotinas]) })));
@@ -50,4 +51,7 @@ function rotinasDaSessao(s) {
   return rotinasDe({ papel: s.papel, plataforma });
 }
 
-module.exports = { ROTINAS, PAPEIS, rotinasDe, rotinasDaSessao };
+// Só o atendimento (papel Atendente): o lugar dessa pessoa é o portal, nunca a administração.
+const soAtendimento = (rotinas) => Array.isArray(rotinas) && rotinas.length > 0 && rotinas.every(r => r === ROTINAS.atendimento);
+
+module.exports = { ROTINAS, PAPEIS, rotinasDe, rotinasDaSessao, soAtendimento };

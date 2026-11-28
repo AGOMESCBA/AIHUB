@@ -162,7 +162,22 @@
   .ptl-body .atd-topo-dir { display: block; }
   .ptl-body #btn-atualizar,
   .ptl-body .atd-topo-toggle-txt { display: none; }
-  .ptl-body #btn-toggle-resumo { width: 30px; height: 30px; padding: 0; }
+  .ptl-body #btn-toggle-resumo {
+    position: fixed;
+    z-index: 50;
+    top: 50%;
+    left: 176px;
+    width: 28px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
+    box-shadow: 0 8px 22px rgb(0 0 0 / 18%);
+    transform: translateY(-50%);
+    transition: left .2s ease, background .15s ease;
+  }
+  .ptl-body #btn-toggle-resumo:hover { background: var(--bg-hover); }
   .ptl-body .atd-topo-corpo { display: flex !important; flex-direction: column; align-items: stretch; gap: 20px; width: 100%; height: auto; padding: 14px 0; overflow: visible; }
   .ptl-body .atd-cards-grupo { width: 100%; flex-direction: column; align-items: stretch; gap: 0; }
   .ptl-body .atd-nav-grupo-tit { display: block; margin: 0 8px 7px; color: var(--text-lo); font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
@@ -173,15 +188,19 @@
   .ptl-body #lista-setores .atd-nav-btn { width: 100%; min-height: 38px; padding: 7px 9px; border: 0; border-radius: 8px; justify-content: space-between; gap: 7px; background: transparent; color: var(--text-md); font-size: 12px; white-space: normal; text-align: left; }
   .ptl-body .atd-cards-lista .atd-nav-btn:hover { background: var(--bg-hover); }
   .ptl-body .atd-cards-lista .atd-nav-btn.ativo { color: var(--accent); background: var(--accent-glow); box-shadow: inset 3px 0 0 var(--accent); }
+  .ptl-body .atd-cards-lista .atd-nav-nome { text-transform: none; letter-spacing: 0; }
   .ptl-body .atd-kpi-valor,
   .ptl-body #lista-setores .atd-contador { flex: none; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--bg-hover); font-size: 10px; }
-  .ptl-body .ptl-visao-abertas { display: none; }
+  .ptl-body .ptl-visao-abertas { display: block; }
   .ptl-body .atd-cards-grupo--setores,
   .ptl-body .atd-cards-grupo--setores[hidden] { display: block; overflow: visible; }
   .ptl-body #lista-setores { overflow: visible; padding: 0; }
+  .ptl-body .ptl-setor-icone { width: 20px; flex: none; display: inline-grid; place-items: center; font-size: 14px; line-height: 1; }
+  .ptl-body #lista-setores .atd-nav-nome { display: flex; min-width: 0; align-items: center; gap: 7px; }
   .ptl-body .atd-topo.recolhido { width: 44px; padding-inline: 6px; }
   .ptl-body .atd-topo.recolhido .atd-topo-esq { display: none; }
   .ptl-body .atd-topo.recolhido .atd-topo-barra { justify-content: center; border: 0; }
+  .ptl-body .atd-topo.recolhido #btn-toggle-resumo { left: 30px; }
 
   .ptl-body .atd-workspace,
   .ptl-body .atd-workspace.lateral-recolhida { display: grid; grid-template-columns: 190px 330px minmax(0, 1fr); height: 100dvh; padding-top: 68px; transition: grid-template-columns .2s ease; }

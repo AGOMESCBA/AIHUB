@@ -270,3 +270,25 @@ nssm start iahub
 | WhatsApp desconecta sempre | Chrome não encontrado — verificar CHROME_PATH no .env |
 | Erro 502 no Nginx | Serviço iahub não está rodando — ver logs |
 | npm install falhou | Node.js não instalado — rodar script 1 novamente |
+
+## IA Talk (serviço próprio, atrás do IIS)
+
+O IA Talk roda no serviço **IAHub-Talk** (127.0.0.1:3050). O proxy padrão dos servidores IAHub é o **IIS** (decisão de 28/11/2026).
+
+**Servidor novo (uma vez, como Administrador):**
+1. `.\7-instalar-servico-talk.ps1`: instala o serviço. Se ele já existir, não mexe; para refazer, use `-Reinstalar`.
+2. `.\8-configurar-iis.ps1 -SoConferir`: mostra o que falta, sem mudar nada.
+3. `.\8-configurar-iis.ps1`: instala o recurso WebSocket, liga o proxy do ARR e cria a regra "Proxy IA Talk" antes da regra geral. Faz cópia do `web.config` antes. URL Rewrite e ARR são downloads da Microsoft: se faltarem, o script para e diz o que instalar.
+4. Confira `https://<endereço>/app/ia-talk/api/saude`: `banco` e `proxy` devem vir `ok`.
+
+**Atualização (`3-atualizar.ps1`), que agora cuida do IA Talk:**
+1. faz backup do IA Talk **antes** (banco pela cópia online + chave mestra) em `C:\Web\backups\ia-talk-AAAAMMDD_HHMMSS\`, mantendo os 10 últimos. Se o backup falhar, para sem mexer em nada;
+2. para e sobe o IAHub-Talk junto com os demais serviços;
+3. no fim, confere se a versão no ar é a do pacote. Se não for, avisa para rodar `Restart-Service IAHub-Talk`.
+
+**Backup completo (banco, chave, mídias e sessões do WhatsApp):**
+`node "C:\Web\iahub\apps\IA Talk\backend\cli\backup.js" --destino C:\Web\backups --completo`
+
+**Restaurar:** pare o IAHub-Talk e copie o conteúdo da pasta do backup para `C:\Web\iahub\apps\IA Talk\data\`. A `.chave-mestra` é obrigatória: sem ela, mídias e segredos não abrem. Guarde os backups como se fossem senhas.
+
+**Alertas:** um canal fora do ar há mais de 5 min gera um alerta para a empresa, pela reserva dela (e-mail ou Telegram em IA Gestão › Parâmetros › Alertas). A volta do canal também é avisada.

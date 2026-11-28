@@ -90,8 +90,8 @@
 
             <div class="tlk-campo">
               <label for="c-telefone">Celular (WhatsApp)</label>
-              <input class="form-control" id="c-telefone" name="telefone" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="5565999990000">
-              <span class="form-hint" id="dica-telefone">Somente dígitos com DDI e DDD (ex.: 5565999990000). Recebe o código de login.</span>
+              <input class="form-control" id="c-telefone" name="telefone" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="(65) 99999-0000">
+              <span class="form-hint" id="dica-telefone">DDD + número, como no WhatsApp (ex.: (65) 99999-0000). O 55 do Brasil é opcional. Recebe o código de login.</span>
             </div>
 
             <div class="tlk-campo">
@@ -337,13 +337,15 @@
       form.nome.value = usuario.nome || '';
       form.telefone.value = '';
       form.telefone.placeholder = 'Deixe vazio para manter o número atual';
-      $('dica-telefone').textContent = `Número atual: ${usuario.telefone_mascarado}. Preencha só se quiser trocar o celular.`;
+      $('dica-telefone').textContent = /sem celular/i.test(usuario.telefone_mascarado || '')
+        ? 'Ainda sem celular: preencha para poder entrar pelo celular (DDD + número, ex.: (65) 99999-0000).'
+        : `Número atual: ${usuario.telefone_mascarado}. Preencha só se quiser trocar o celular.`;
       form.email.value = usuario.email || '';
       form.papel.value = usuario.papel || (papeis[0]?.codigo || '');
       form.situacao.value = usuario.situacao || 'ativo';
     } else {
-      form.telefone.placeholder = '5565999990000';
-      $('dica-telefone').textContent = 'Somente dígitos com DDI e DDD (ex.: 5565999990000). Recebe o código de login.';
+      form.telefone.placeholder = '(65) 99999-0000';
+      $('dica-telefone').textContent = 'DDD + número, como no WhatsApp (ex.: (65) 99999-0000). O 55 do Brasil é opcional. Recebe o código de login.';
       form.papel.value = papeis[0]?.codigo || '';
       form.situacao.value = 'ativo';
     }
@@ -407,6 +409,7 @@
     try { abrirDetalhe(await TalkApi.get(`/usuarios/${encodeURIComponent(id)}`)); } catch (err) { TalkUI.toast(err.message, 'erro'); }
   });
 })();
+  TalkUI.mascaraCelular(document.getElementById('c-telefone')); // máscara do celular (talk-ui.js)
 </script>
 </body>
 </html>

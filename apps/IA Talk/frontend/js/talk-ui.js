@@ -145,5 +145,30 @@
     if (botoes.length) ativar(botoes.find(b => b.getAttribute('aria-selected') === 'true') || botoes[0]);
   }
 
-  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas };
+  // ── Celular: máscara enquanto digita (mesma regra da tela de entrada) ──────
+  // "(65) 99999-0000" só com DDD; "+55 (65) 99999-0000" com o DDI. O servidor recebe só dígitos.
+  const digitosDe = (v) => String(v || '').replace(/\D/g, '');
+  function formatarCelular(v) {
+    const d = digitosDe(v).slice(0, 13);
+    if (d.length === 13 && d.startsWith('55')) return `+55 (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`;
+    if (d.length === 12 && d.startsWith('55')) return `+55 (${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`;
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return d ? (d.startsWith('55') && d.length > 11 ? `+${d}` : d) : '';
+  }
+  function mascaraCelular(input) {
+    if (!input) return;
+    input.addEventListener('input', () => {
+      const antes = digitosDe(input.value.slice(0, input.selectionStart || 0)).length;
+      input.value = formatarCelular(input.value);
+      let pos = input.value.length;
+      for (let i = 0, vistos = 0; i < input.value.length; i++) {
+        if (/\d/.test(input.value[i]) && ++vistos >= antes) { pos = i + 1; break; }
+      }
+      if (antes === 0) pos = 0;
+      try { input.setSelectionRange(pos, pos); } catch (_) { /* campo sem seleção */ }
+    });
+  }
+
+  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular };
 })();

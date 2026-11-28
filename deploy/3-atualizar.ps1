@@ -17,6 +17,9 @@ $PROJECT_PATH = "C:\Web\iahub"
 $SERVICE_NAME = "iahub"
 # Servico de jobs (6-instalar-servico-jobs.ps1): para e sobe junto, se instalado.
 $JOBS_SERVICE_NAME = "IAHub-Jobs"
+# IA Talk (servico proprio, porta 3050): backup antes, para e sobe junto, confere a versao no fim.
+$TALK_SERVICE_NAME = "IAHub-Talk"
+$TALK_SAUDE_URL    = "http://127.0.0.1:3050/app/ia-talk/api/saude"
 $PARENT_PATH  = "C:\Web"
 $BACKUP_ROOT  = "C:\Web\backups"
 $STOPPED_SERVICES = @()
@@ -205,6 +208,7 @@ function Stop-IaHubServices {
     $services = @(Get-Service -ErrorAction SilentlyContinue | Where-Object {
         $_.Name -eq $SERVICE_NAME -or
         $_.Name -eq $JOBS_SERVICE_NAME -or
+        $_.Name -eq $TALK_SERVICE_NAME -or
         $_.Name -like "IACommand-*" -or
         $_.Name -like "IACommand_*" -or
         $_.Name -like "IAHub-IACommand-*" -or
@@ -283,6 +287,55 @@ function Start-IaHubServices {
     }
 }
 
+# Backup do IA Talk (banco pela copia online do SQLite + chave mestra), com o servico ainda no ar.
+# Falhou = a atualizacao para ANTES de parar qualquer servico.
+function Backup-IaTalk {
+    $cli   = Join-Path $PROJECT_PATH "apps\IA Talk\backend\cli\backup.js"
+    $banco = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
+    if (!(Test-Path -LiteralPath $banco)) {
+        Write-Host "[0/5] IA Talk sem banco neste servidor; backup ignorado." -ForegroundColor Gray
+        return
+    }
+    if (!(Test-Path -LiteralPath $cli)) {
+        Write-Host "[0/5] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco e a chave." -ForegroundColor Yellow
+        $destino = Join-Path $BACKUP_ROOT ("ia-talk-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+        New-Item -ItemType Directory -Force -Path $destino | Out-Null
+        Copy-Item -LiteralPath $banco -Destination $destino -Force
+        foreach ($extra in @("ia-talk.db-wal", "ia-talk.db-shm", ".chave-mestra")) {
+            $arq = Join-Path $PROJECT_PATH "apps\IA Talk\data\$extra"
+            if (Test-Path -LiteralPath $arq) { Copy-Item -LiteralPath $arq -Destination $destino -Force }
+        }
+        Write-Host "      Backup do IA Talk: $destino" -ForegroundColor Green
+        return
+    }
+    Write-Host "[0/5] Backup do IA Talk (banco + chave mestra)..." -ForegroundColor Yellow
+    New-Item -ItemType Directory -Force -Path $BACKUP_ROOT | Out-Null
+    & node $cli --destino $BACKUP_ROOT --manter 10
+    if ($LASTEXITCODE -ne 0) {
+        throw "Backup do IA Talk falhou. Atualizacao interrompida antes de parar os servicos (nada foi alterado)."
+    }
+}
+
+# Depois de subir: o IA Talk precisa responder com a versao do pacote (evita rodar codigo antigo).
+function Confirm-IaTalkVersao {
+    $svc = Get-Service -Name $TALK_SERVICE_NAME -ErrorAction SilentlyContinue
+    $arquivoVersao = Join-Path $PROJECT_PATH "apps\IA Talk\package-versao.json"
+    if (!$svc -or !(Test-Path -LiteralPath $arquivoVersao)) { return }
+    $esperada = (Get-Content -LiteralPath $arquivoVersao -Raw | ConvertFrom-Json).versao
+    for ($i = 0; $i -lt 15; $i++) {
+        try {
+            $saude = Invoke-RestMethod -Uri $TALK_SAUDE_URL -TimeoutSec 5 -ErrorAction Stop
+            if ($saude.versao -eq $esperada -and $saude.banco -eq "ok") {
+                Write-Host "      IA Talk no ar: versao $($saude.versao), banco ok." -ForegroundColor Green
+                return
+            }
+        } catch {}
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "      AVISO: o IA Talk nao respondeu com a versao $esperada. Rode: Restart-Service $TALK_SERVICE_NAME" -ForegroundColor Yellow
+    Write-Host "             e confira $TALK_SAUDE_URL" -ForegroundColor Yellow
+}
+
 function Ensure-MasterCryptoFirewallRule {
     Write-Host "[6/7] Garantindo Firewall do Master Crypto (porta 8000)..." -ForegroundColor Yellow
 
@@ -324,6 +377,8 @@ $envPath = Join-Path $PROJECT_PATH ".env"
 $dbPath  = Join-Path $PROJECT_PATH "apps\IA Command\data\ia-command.db"
 $hadEnv  = Test-Path -LiteralPath $envPath
 $hadDb   = Test-Path -LiteralPath $dbPath
+$talkDbPath = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
+$hadTalkDb  = Test-Path -LiteralPath $talkDbPath
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Cyan
@@ -334,6 +389,9 @@ Write-Host "ZIP:     $Zip"
 Write-Host "Destino: $PROJECT_PATH"
 Write-Host "Seguro:  nao sobrescreve .env, banco, uploads ou sessoes"
 Write-Host ""
+
+# ── 0. Backup do IA Talk (servico ainda no ar) ────────────────
+Backup-IaTalk
 
 # ── 1. Parar o servico ────────────────────────────────────────
 Stop-IaHubServices
@@ -396,6 +454,9 @@ if ($hadEnv -and !(Test-Path -LiteralPath $envPath)) {
 
 if ($hadDb -and !(Test-Path -LiteralPath $dbPath)) {
     throw "ERRO CRITICO: banco SQLite existia antes da atualizacao e nao foi encontrado depois. Verifique o backup antes de iniciar."
+}
+if ($hadTalkDb -and !(Test-Path -LiteralPath $talkDbPath)) {
+    throw "ERRO CRITICO: banco do IA Talk existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-talk-* antes de iniciar."
 }
 
 # Contrato de escrita no SoftExpert (Jaade no Primeiro Atendimento).
@@ -468,6 +529,7 @@ Ensure-MasterCryptoFirewallRule
 
 Write-Host "[7/7] Reiniciando servicos IAHub..." -ForegroundColor Yellow
 Start-IaHubServices
+Confirm-IaTalkVersao
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Green

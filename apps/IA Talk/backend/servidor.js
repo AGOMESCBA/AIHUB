@@ -18,9 +18,9 @@ const rateLimit = require('express-rate-limit');
 const config = require('./config');
 const { erro, middlewareErros } = require('./erros');
 const { carregarSessao, ipDe } = require('./acesso/middleware');
-const { criarTransporteIaCommand, criarTransporteEmail } = require('./acesso/envio-codigo');
+const { criarTransporteIaCommand, criarTransporteEmail, criarTransporteCanalTalk, emSequencia } = require('./acesso/envio-codigo');
 const { criarRotasPublicas, paginaDeErro } = require('./rotas/publico');
-const { ROTINAS } = require('./acesso/papeis');
+const { ROTINAS, soAtendimento } = require('./acesso/papeis');
 const { criarRotasAdmin } = require('./rotas/admin');
 const { criarRotasCanais } = require('./rotas/canais');
 const { SupervisorCanais } = require('./canais/supervisor');
@@ -96,6 +96,20 @@ function frameAncestorsPorEmpresa(db) {
   };
 }
 
+// P3: quem só tem o atendimento (papel Atendente) usa o portal. Telas da administração (e a raiz)
+// levam ao portal da empresa da sessão; a API já recusa o resto pelas rotinas.
+const PAGINAS_DO_ATENDENTE = new Set(['portal.html', 'entrar.html', 'guia.html']);
+function soPortalParaAtendente(db) {
+  const pagina = new RegExp(`^${config.BASE_PATH}/(?:([a-z0-9-]+\\.html))?$`);
+  return (req, res, next) => {
+    const m = req.method === 'GET' && req.path.match(pagina);
+    if (!m || !req.sessao || req.contexto?.plataforma || !soAtendimento(req.rotinas) || PAGINAS_DO_ATENDENTE.has(m[1])) return next();
+    const empresa = db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(req.sessao.empresa_id);
+    if (!empresa) return next();
+    res.redirect(`${config.BASE_PATH}/${empresa.apelido}/atendimento`);
+  };
+}
+
 function montarPaginaEntrada(app, db) {
   // /app/ia-talk/<apelido> → frontend/entrar.html (G1). A tela lê o apelido do endereço.
   app.get(`${config.BASE_PATH}/:apelido([a-z0-9-]{3,40})`, (req, res) => {
@@ -136,9 +150,14 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
   if (db) {
     app.use(carregarSessao(db));
     app.use(frameAncestorsPorEmpresa(db));
-    const trans = transportes || { whatsapp: criarTransporteIaCommand(), email: criarTransporteEmail({ db }) };
-    app.use(config.API_PUBLICA, criarRotasPublicas({ db, transportes: trans, log, ...(chavePublicaHub ? { chavePublicaHub } : {}) }));
+    app.use(soPortalParaAtendente(db));
     const sup = supervisor || new SupervisorCanais({ db, log });
+    // Código de login (P3): WhatsApp do próprio Talk; reserva no IA Command; depois o e-mail.
+    const trans = transportes || {
+      whatsapp: emSequencia(criarTransporteCanalTalk({ db, supervisor: sup }), criarTransporteIaCommand()),
+      email: criarTransporteEmail({ db }),
+    };
+    app.use(config.API_PUBLICA, criarRotasPublicas({ db, transportes: trans, log, ...(chavePublicaHub ? { chavePublicaHub } : {}) }));
     // Sem despachante (testes de rotas): a fila só grava; ninguém envia.
     const atd = atendimento || new Atendimento({ db, despachante, log });
     app.use(config.API_V1, criarRotasV1({ db, despachante, atendimento: atd, log }));
@@ -200,6 +219,17 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     supervisor.iniciarTodos(); // religa os canais que estavam conectados
     despachante.iniciar();
     atendimento.iniciarBatimentos(); // número compartilhado: "estou vivo" para o IA Command
+    // Mídia (§10.1): apaga os arquivos que passaram do prazo de guarda (a descrição fica na conversa).
+    const limparMidias = () => {
+      try {
+        const n = require('./midias/armazem').apagarVencidas(db);
+        if (n) console.log(`[IA Talk] ${n} arquivo(s) de mídia vencido(s) apagado(s).`);
+      } catch (err) { console.error(`[IA Talk] Limpeza de mídias: ${err.message}`); }
+    };
+    setTimeout(limparMidias, 60_000).unref();
+    setInterval(limparMidias, 6 * 60 * 60 * 1000).unref();
+    // Canal fora do ar há mais de 5 min → alerta pela reserva da empresa (e-mail/Telegram dos Parâmetros).
+    require('./canais/vigia').criarVigiaCanais({ db }).iniciar();
   });
   let saindo = false;
   const sair = async (sinal) => {

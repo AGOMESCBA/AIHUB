@@ -14,6 +14,7 @@ const auditoria = require('../repositorios/auditoria');
 const { Contexto } = require('../repositorios/base');
 const telefone = require('../seguranca/telefone');
 const { ipDe } = require('../acesso/middleware');
+const { rotinasDe, soAtendimento } = require('../acesso/papeis');
 
 function iniciarSessao(db, req, res, { usuarioId, empresaId, origem, rotinasHub = null, empresasCanaisHub = null }) {
   const token = sessoes.criar(db, { usuarioId, empresaId, origem, ip: ipDe(req), rotinasHub, empresasCanaisHub });
@@ -125,7 +126,11 @@ function criarRotasPublicas({ db, transportes = {}, chavePublicaHub = () => tick
 
   r.post('/login/codigo', async (req, res, next) => {
     try {
-      res.json(await desafios.pedirCodigo(db, { apelido: req.body?.apelido, telefone: req.body?.telefone, ip: ipDe(req), transportes }));
+      // Número não cadastrado: a resposta é igual (não revela quem é usuário), mas a administração da
+      // empresa vê na Auditoria — é o primeiro lugar a olhar quando "o código não chegou".
+      const aoNumeroDesconhecido = (empresa, tel) => auditoria.registrar(db, new Contexto({ empresaId: empresa.id }), {
+        acao: 'login.numero_nao_cadastrado', alvoTipo: 'sessao', resumo: `Código pedido para número não cadastrado (${telefone.mascarar(tel)})`, ip: ipDe(req) });
+      res.json(await desafios.pedirCodigo(db, { apelido: req.body?.apelido, telefone: req.body?.telefone, ip: ipDe(req), transportes, aoNumeroDesconhecido }));
     } catch (err) {
       if (err.codigo === 'indisponivel') log.error?.(`[IA Talk] Código de login não enviado: ${(err.detalhe?.motivos || []).join(', ')}`);
       if (err.detalhe?.motivos) delete err.detalhe; // motivos técnicos só no log
@@ -136,8 +141,12 @@ function criarRotasPublicas({ db, transportes = {}, chavePublicaHub = () => tick
   r.post('/login/confirmar', (req, res) => {
     const { usuario_id, empresa_id } = desafios.confirmarCodigo(db, { desafioId: req.body?.desafio_id, codigo: req.body?.codigo });
     iniciarSessao(db, req, res, { usuarioId: usuario_id, empresaId: empresa_id, origem: 'telefone' });
-    // Portal do atendente (§9.1): só o valor 'atendimento' e com o apelido da empresa do login (nunca um endereço vindo do pedido).
-    const apelido = req.body?.destino === 'atendimento' ? db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(empresa_id)?.apelido : null;
+    // Portal do atendente (§9.1): destino 'atendimento' (único valor aceito) ou quem só tem o atendimento
+    // (papel Atendente, P3). O apelido é sempre o da empresa do login, nunca um endereço vindo do pedido.
+    const quem = db.prepare(`SELECT u.administrador_plataforma, m.papel FROM usuarios u
+        LEFT JOIN membros m ON m.usuario_id = u.id AND m.empresa_id = ? WHERE u.id = ?`).get(empresa_id, usuario_id);
+    const soAtende = !!quem && !quem.administrador_plataforma && soAtendimento(rotinasDe({ papel: quem.papel }));
+    const apelido = req.body?.destino === 'atendimento' || soAtende ? db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(empresa_id)?.apelido : null;
     res.json({ ok: true, redirecionar: apelido ? `${config.BASE_PATH}/${apelido}/atendimento` : `${config.BASE_PATH}/shell.html` });
   });
 

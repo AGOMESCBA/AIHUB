@@ -40,4 +40,11 @@ function mascararEmail(valor) {
   return `${nome.slice(0, 1)}••@${dominio}`;
 }
 
-module.exports = { normalizar, valido, variantesBrasil, mesmoNumero, mascarar, mascararEmail };
+// Celular digitado só com DDD + número (10 ou 11 dígitos) é do Brasil: ganha o 55. Usado no cadastro de
+// usuários e no login (a API v1 continua exigindo o DDI, como no contrato).
+function comDdiBrasil(valor) {
+  const d = normalizar(valor);
+  return d.length === 10 || d.length === 11 ? `55${d}` : d;
+}
+
+module.exports = { normalizar, valido, variantesBrasil, mesmoNumero, mascarar, mascararEmail, comDdiBrasil };

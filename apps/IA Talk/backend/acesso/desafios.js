@@ -51,13 +51,15 @@ function conferirLimites(db, { telHash, ip, agoraMs }) {
   }
 }
 
-async function pedirCodigo(db, { apelido, telefone: tel, ip = null, transportes = {}, agoraMs = Date.now() }) {
+async function pedirCodigo(db, { apelido, telefone: telInformado, ip = null, transportes = {}, agoraMs = Date.now(), aoNumeroDesconhecido = null }) {
+  const tel = telefone.comDdiBrasil(telInformado); // só DDD + número também vale
   if (!telefone.valido(tel)) throw erro('requisicao_invalida', 'Informe o celular com DDD.', { campos: { telefone: 'Informe o celular com DDI e DDD (ex.: 65 99999-0000).' } });
   const empresa = empresaPorApelido(db, apelido);
   const telHash = hashTelefone(tel);
   conferirLimites(db, { telHash, ip, agoraMs });
 
   const usuario = usuarioDoTelefone(db, empresa.id, tel);
+  if (!usuario) { try { aoNumeroDesconhecido?.(empresa, tel); } catch (_) { /* registro auxiliar: nunca muda a resposta */ } }
   const id = novoId('desafio');
   const criado = new Date(agoraMs).toISOString();
   const expira = new Date(agoraMs + VALIDADE_CODIGO_MS).toISOString();

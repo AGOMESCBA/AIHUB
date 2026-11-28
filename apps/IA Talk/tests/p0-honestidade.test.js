@@ -82,3 +82,16 @@ test('ações da conversa entram na auditoria da empresa; período filtra pela �
   assert.equal(await total('&ate=2026-10-14'), 0);
   assert.equal((await api('/conversas?de=15/10/2026')).status, 400);
 });
+
+test('celular só com DDD + número vale no cadastro e no login (ganha o 55)', async () => {
+  const telefone = require('../backend/seguranca/telefone');
+  assert.equal(telefone.comDdiBrasil('(65) 99987-5116'), '5565999875116');
+  assert.equal(telefone.comDdiBrasil('65 3322-1100'), '556533221100');
+  assert.equal(telefone.comDdiBrasil('+55 65 99987-5116'), '5565999875116', 'com 55 fica como está');
+  const novo = await api('/usuarios', 'POST', { nome: 'Carla Atendente', telefone: '65 99987-5116', papel: 'atendente' });
+  assert.equal(novo.status, 201);
+  assert.equal(db.prepare("SELECT telefone FROM usuarios WHERE nome = 'Carla Atendente'").get().telefone, '5565999875116');
+  const r = await fetch(`${base}/api/publico/login/codigo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apelido: 'j2a', telefone: '65 99987-5116' }) });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare('SELECT usuario_id IS NOT NULL AS achou FROM desafios_login ORDER BY rowid DESC LIMIT 1').get().achou, 1, 'login acha a pessoa sem o 55');
+});

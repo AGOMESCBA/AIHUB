@@ -207,14 +207,16 @@
       ul.innerHTML = itensHtml.join('');
       if (ehPortal) {
         const grupoSetores = ul.closest('.atd-cards-grupo--setores');
-        if (grupoSetores) grupoSetores.hidden = porSetor.length <= 1;
-        const todas = { id: '', nome: 'Todos os meus setores', abertas: contadores.minhas ?? 0, na_fila: contadores.fila ?? 0 };
+        if (grupoSetores) grupoSetores.hidden = false;
+        const todas = { id: '', nome: 'Todos os setores', abertas: contadores.minhas ?? 0, na_fila: contadores.fila ?? 0 };
         ul.innerHTML = [todas, ...porSetor].map((s) => {
           let valor = '';
           if (visaoAtual === 'fila') valor = s.na_fila ?? 0;
           if (visaoAtual === 'minhas') valor = conversas.filter((c) => !s.id || c.setor?.id === s.id).length;
           const contador = visaoAtual === 'encerradas' ? '' : `<span class="atd-contador">${esc(valor)}</span>`;
-          return `<li><button class="atd-nav-btn ${setorAtualId === s.id ? 'ativo' : ''}" type="button" data-setor="${esc(s.id)}" aria-pressed="${setorAtualId === s.id}"><span class="atd-nav-nome">${esc(s.nome)}</span>${contador}</button></li>`;
+          const nome = String(s.nome || '').toLocaleLowerCase('pt-BR');
+          const icone = !s.id ? '📁' : nome.includes('suporte') ? '🛠' : nome.includes('financ') ? '💳' : nome.includes('comercial') || nome.includes('venda') ? '🤝' : '▣';
+          return `<li><button class="atd-nav-btn ${setorAtualId === s.id ? 'ativo' : ''}" type="button" data-setor="${esc(s.id)}" aria-pressed="${setorAtualId === s.id}"><span class="atd-nav-nome"><span class="ptl-setor-icone" aria-hidden="true">${icone}</span>${esc(s.nome)}</span>${contador}</button></li>`;
         }).join('');
       }
 
@@ -1807,8 +1809,8 @@
       resumoInline.hidden = !recolhido;
       btn.setAttribute('aria-expanded', String(!recolhido));
       const dica = recolhido
-        ? 'Expandir os cartões numéricos de visões e setores'
-        : 'Recolher os cartões de visões e setores para ampliar a conversa';
+        ? 'Expandir a barra de visões e setores'
+        : 'Recolher a barra de visões e setores';
       btn.title = dica;
       btn.setAttribute('aria-label', dica);
       if (salvar) salvarPref(KEY_RESUMO_RECOLHIDO, recolhido);

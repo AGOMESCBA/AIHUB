@@ -924,3 +924,15 @@ Erros: 413 `arquivo_grande`, 422 `tipo_nao_suportado`, 422 `url_invalida` / `des
   - mensagens enviadas pelo próprio aparelho;
   - edições e exclusões.
 - O Terminal do canal mostra quantas mensagens foram recuperadas.
+
+## 12. P3 — Identidade do atendente
+
+- **Papel Atendente** = só a rotina `talk-atendimento`. Ele usa o **portal** (`/app/ia-talk/<apelido>/atendimento`), nunca a administração.
+- **Login** (`POST /login/confirmar`): quem só tem o atendimento volta com `redirecionar` para o portal da empresa do login, mesmo sem `destino`.
+- **Telas da administração** (`/app/ia-talk/`, `*.html` exceto `portal.html`, `entrar.html` e `guia.html`) abertas por quem só tem o atendimento → 302 para o portal. A API da administração já recusa (403) pelas rotinas.
+- **Código de login**, nesta ordem:
+  1. WhatsApp do próprio IA Talk: canal conectado da empresa com envio ligado, o do atendimento dela primeiro. Sai **direto pelo canal**, sem fila e sem gravar o código. A lista de números de teste não barra, porque o destino é um usuário cadastrado;
+  2. canal do IA Command da empresa (reserva);
+  3. e-mail de envio.
+- **Celular** no cadastro e no login: só DDD + número (10 ou 11 dígitos) ganha o 55.
+- **Número não cadastrado:** a resposta da tela é igual, e a Auditoria da empresa registra `login.numero_nao_cadastrado` com o número mascarado.

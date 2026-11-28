@@ -1,15 +1,14 @@
 'use strict';
 
-// Entrega do código de login. Ordem: WhatsApp pelo canal vinculado à empresa;
-// se falhar, e-mail de envio da empresa (reserva). Decisão de 25/11/2026.
-//
-// Até a C2 (canal próprio do Talk), o WhatsApp sai pelo canal do IA Command
-// já vinculado à empresa do IAHub, pela mesma rota interna que o login do IA
-// Service usa (apps/IA Service/backend/routes/login-externo-routes.js →
-// /api/ia-command/whatsapp/enviar-servico-externo). Só chamada local, sem
-// alterar o IA Command. Na C2 este transporte é trocado pelo canal do Talk.
+// Entrega do código de login. Ordem (P3, 28/11/2026): 1) WhatsApp do próprio IA Talk (canal conectado
+// da empresa, direto ao processo do canal, sem gravar o código); 2) reserva pelo canal do IA Command já
+// vinculado à empresa do IAHub, pela mesma rota interna do login do IA Service
+// (/api/ia-command/whatsapp/enviar-servico-externo; só chamada local, sem alterar o IA Command);
+// 3) e-mail de envio da empresa.
 
+const crypto = require('crypto');
 const nodemailer = require('nodemailer');
+const telefone = require('../seguranca/telefone');
 const { decifrar } = require('../seguranca/cifra');
 
 function textoDoCodigo(codigo, empresaNome) {
@@ -34,6 +33,38 @@ function criarTransporteIaCommand({ env = process.env, fetchFn = fetch } = {}) {
     } catch (_) {
       return { ok: false, motivo: 'falha_rede' };
     }
+  };
+}
+
+// P3: código pelo WhatsApp do próprio IA Talk. Canal conectado da empresa com envio ligado (o de
+// atendimento dela primeiro, depois o padrão). Vai DIRETO ao processo do canal, sem a fila: o código
+// nunca é gravado em mensagens nem aparece no histórico. Login é de usuário cadastrado da empresa,
+// por isso não depende da lista de números de teste do canal.
+function criarTransporteCanalTalk({ db, supervisor }) {
+  return async ({ empresa, telefone: para, codigo }) => {
+    if (!supervisor) return { ok: false, motivo: 'sem_canal_talk' };
+    const canal = db.prepare(`SELECT c.id FROM canais c LEFT JOIN canal_empresas ce ON ce.canal_id = c.id AND ce.empresa_id = @e
+        WHERE (c.empresa_dona_id = @e OR ce.empresa_id IS NOT NULL) AND c.ligado = 1 AND c.estado = 'conectado' AND c.envio_modo <> 'desligado'
+        ORDER BY (c.atendimento_empresa_id = @e) DESC, ce.padrao DESC LIMIT 1`).get({ e: empresa.id });
+    if (!canal) return { ok: false, motivo: 'sem_canal_talk' };
+    const r = await supervisor.enviar(canal.id, { id: `login-${crypto.randomUUID()}`, destinatario: { tipo: 'telefone', valor: para },
+      tipo: 'texto', texto: textoDoCodigo(codigo, empresa.nome) }, { tempoMs: 30_000 });
+    if (!r.ok) return { ok: false, motivo: `canal_talk:${r.codigo || r.tipo || 'falha'}` };
+    supervisor.log?.(canal.id, 'sent', `Código de acesso enviado para ${telefone.mascarar(para)}.`);
+    return { ok: true };
+  };
+}
+
+// Tenta cada transporte de WhatsApp na ordem; o primeiro que entregar vale.
+function emSequencia(...transportes) {
+  return async (dados) => {
+    const motivos = [];
+    for (const t of transportes) {
+      const r = await t(dados);
+      if (r.ok) return r;
+      motivos.push(r.motivo);
+    }
+    return { ok: false, motivo: motivos.join('+') };
   };
 }
 
@@ -80,4 +111,4 @@ async function enviarCodigo({ whatsapp, email }, dados) {
   return { enviado_por: 'nenhum', motivos };
 }
 
-module.exports = { enviarCodigo, criarTransporteIaCommand, criarTransporteEmail, criarTransporteSmtp, textoDoCodigo };
+module.exports = { enviarCodigo, criarTransporteCanalTalk, emSequencia, criarTransporteIaCommand, criarTransporteEmail, criarTransporteSmtp, textoDoCodigo };

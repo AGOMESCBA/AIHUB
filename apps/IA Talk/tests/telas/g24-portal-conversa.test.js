@@ -46,7 +46,8 @@ test('G24: lista, abas, setores, espera, guia e tour lembrado', async () => {
     assert.ok(colunas[0].width >= 180 && colunas[0].x === 0, 'visões e setores ocupam uma coluna própria');
     assert.ok(colunas[2].x >= colunas[0].x + colunas[0].width, 'lista começa depois da navegação');
     assert.ok(colunas[1].x >= colunas[2].x + colunas[2].width, 'conversa começa depois da lista');
-    assert.deepEqual(await a.page.locator('#lista-visoes [data-visao]:visible').allTextContents().then((x) => x.map((s) => s.replace(/\d+/g, '').trim())), ['Minhas', 'Fila', 'EncerradasHistórico']);
+    assert.deepEqual(await a.page.locator('#lista-visoes [data-visao]:visible').allTextContents().then((x) => x.map((s) => s.replace(/\d+/g, '').trim())), ['Minhas conversas', 'Sem dono', 'Todas abertas', 'EncerradasHistórico']);
+    assert.ok(await a.page.locator('#lista-setores .ptl-setor-icone').count() >= 3, 'setores exibem ícones coloridos');
     await a.page.click('#lista-visoes [data-visao="fila"]');
     await a.page.waitForSelector('#lista-conversas .atd-conv-item');
     assert.ok(await a.page.locator('.atd-espera').count() > 0);
@@ -135,6 +136,13 @@ test('G24 desktop: barras laterais recolhem e expandem pelas setas', async () =>
   try {
     await a.page.goto(`${a.url}&conversa=cv_ex02`, { waitUntil: 'domcontentloaded' });
     await a.page.waitForSelector('#chat-ativo:not([hidden])');
+
+    const setaSetores = await a.page.locator('#btn-toggle-resumo').boundingBox();
+    assert.ok(setaSetores && Math.abs((setaSetores.y + setaSetores.height / 2) - 450) <= 2, 'seta dos setores fica centralizada na divisória');
+    await a.page.click('#btn-toggle-resumo');
+    assert.equal(await a.page.locator('#painel-resumo-topo').evaluate((el) => el.classList.contains('recolhido')), true);
+    await a.page.click('#btn-toggle-resumo');
+    assert.equal(await a.page.locator('#painel-resumo-topo').evaluate((el) => el.classList.contains('recolhido')), false);
 
     assert.equal(await a.page.isVisible('#btn-seta-lista'), true);
     await a.page.click('#btn-seta-lista');

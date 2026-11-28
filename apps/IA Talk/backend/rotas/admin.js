@@ -243,7 +243,11 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
     situacao: (v) => (v === undefined || ['ativo', 'inativo'].includes(v) ? null : 'Situação inválida.'),
   });
 
+  // Celular com DDD e sem o 55 também vale (telefone.comDdiBrasil).
+  const ajustarCelular = (b) => { if (b && b.telefone !== undefined && b.telefone !== null && b.telefone !== '') b.telefone = telefone.comDdiBrasil(b.telefone); };
+
   r.post('/usuarios', exigirRotina(ROTINAS.usuarios), (req, res) => {
+    ajustarCelular(req.body);
     validar(req.body, regrasUsuario(false));
     const tel = telefone.normalizar(req.body.telefone);
     const empresaId = req.contexto.exigirEmpresa();
@@ -269,6 +273,7 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
 
   r.put('/usuarios/:id', exigirRotina(ROTINAS.usuarios), (req, res) => {
     const atual = acharUsuario(req, req.params.id);
+    ajustarCelular(req.body);
     validar(req.body, regrasUsuario(true));
     const proprio = atual.id === req.contexto.usuarioId;
     const papel = req.body.papel ?? atual.papel;
