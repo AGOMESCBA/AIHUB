@@ -49,6 +49,7 @@ async function captura(browser, base, nome, tema, viewport, preparar) {
         await p.fill('#campo-msg', 'Contexto interno para a equipe — o cliente não verá esta nota.');
       });
       await captura(browser, base, 'guia', tema, desktop, async (p) => { await p.click('#btn-menu-portal'); await p.click('#btn-guia-portal'); });
+      await captura(browser, base, 'tour', tema, desktop, async (p) => { await p.click('#btn-menu-portal'); await p.click('#btn-rever-tour'); });
       await captura(browser, base, 'laterais', tema, desktop, async (p) => {
         await p.goto(`${base}/j2a/atendimento?simular=atendente&conversa=cv_ex02`, { waitUntil: 'domcontentloaded' });
         await p.waitForSelector('#chat-ativo:not([hidden])');

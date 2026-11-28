@@ -40,6 +40,12 @@ test('G24: lista, abas, setores, espera, guia e tour lembrado', async () => {
     });
     await a.page.goto(a.url, { waitUntil: 'domcontentloaded' });
     await a.page.waitForSelector('#lista-conversas .atd-conv-item');
+    const colunas = await a.page.evaluate(() => ['painel-resumo-topo', 'secao-chat-ativa'].map((id) => {
+      const r = document.getElementById(id).getBoundingClientRect(); return { x: r.x, width: r.width };
+    }).concat([(() => { const r = document.querySelector('.atd-col--lista').getBoundingClientRect(); return { x: r.x, width: r.width }; })()]));
+    assert.ok(colunas[0].width >= 180 && colunas[0].x === 0, 'visões e setores ocupam uma coluna própria');
+    assert.ok(colunas[2].x >= colunas[0].x + colunas[0].width, 'lista começa depois da navegação');
+    assert.ok(colunas[1].x >= colunas[2].x + colunas[2].width, 'conversa começa depois da lista');
     assert.deepEqual(await a.page.locator('#lista-visoes [data-visao]:visible').allTextContents().then((x) => x.map((s) => s.replace(/\d+/g, '').trim())), ['Minhas', 'Fila', 'EncerradasHistórico']);
     await a.page.click('#lista-visoes [data-visao="fila"]');
     await a.page.waitForSelector('#lista-conversas .atd-conv-item');
@@ -60,6 +66,8 @@ test('G24: lista, abas, setores, espera, guia e tour lembrado', async () => {
     await a.page.evaluate(() => { localStorage.removeItem('talk_portal_g24_tour_visto'); sessionStorage.setItem('g24_test_tour', 'show'); });
     await a.page.reload({ waitUntil: 'domcontentloaded' });
     await a.page.waitForSelector('#ptl-tour:not([hidden])');
+    const tour = await a.page.locator('.ptl-tour-card').boundingBox();
+    assert.ok(tour && tour.width >= 540 && tour.height >= 330, 'apresentação inicial deve ter dimensão de tela informativa');
     await a.page.click('#btn-pular-tour');
     await a.page.evaluate(() => sessionStorage.removeItem('g24_test_tour'));
     await a.page.reload({ waitUntil: 'domcontentloaded' });
