@@ -145,6 +145,9 @@
         </span>
         <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar" title="Voltar à lista: encerra o monitoramento deste canal e volta à lista" aria-label="Voltar à lista: encerra o monitoramento deste canal e volta à lista"><span data-ico="voltar"></span> Voltar à lista</button>
         <span class="editor-acoes-sep" id="sep-acoes-canal" aria-hidden="true" hidden></span>
+        <div class="editor-acoes-grupo" id="acoes-aba-conexao" hidden>
+          <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-regras" id="btn-salvar-regras" title="Salvar regras: grava envio, recebimento, uso do número, setor padrão e lista de teste (fica na auditoria)" aria-label="Salvar regras: grava envio, recebimento, uso do número, setor padrão e lista de teste (fica na auditoria)"><span data-ico="salvar"></span> Salvar regras</button>
+        </div>
         <div class="editor-acoes-grupo" id="acoes-aba-empresas" hidden>
           <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-empresas" id="btn-salvar-empresas" title="Salvar nome e vínculos: grava o nome do canal e as empresas vinculadas" aria-label="Salvar nome e vínculos: grava o nome do canal e as empresas vinculadas"><span data-ico="salvar"></span> Salvar nome e vínculos</button>
         </div>
@@ -346,9 +349,6 @@
                 </div>
               </div>
 
-              <div class="tlk-acoes-form">
-                <button class="btn btn-primary" type="submit" id="btn-salvar-regras" title="Salvar regras: grava envio, recebimento, uso do número, setor padrão e lista de teste (fica na auditoria)" aria-label="Salvar regras: grava envio, recebimento, uso do número, setor padrão e lista de teste (fica na auditoria)"><span data-ico="salvar"></span> Salvar regras</button>
-              </div>
             </fieldset>
           </form>
         </section>
@@ -1277,6 +1277,7 @@
         <button class="btn btn-ghost btn-sm" type="button" data-r-tirar-novo="${i}" title="Tirar: não inclui este número" aria-label="Não incluir ${esc(mascararDigitado(n))}">${TalkIcones.svg('cancelar')}</button></li>`);
     $('r-lista').innerHTML = existentes.concat(novos).join('') || '<li class="tlk-regras-vazio">Nenhum número de teste.</li>';
     $('fieldset-regras').disabled = !ehPlataforma;
+    $('btn-salvar-regras').disabled = !ehPlataforma;
     $('regras-somente-leitura').hidden = ehPlataforma;
     const rotulo = { desligado: ['neutro', 'Envio desligado'], teste: ['aviso', 'Envio só para teste'], qualquer: ['ok', 'Envio liberado'] }[c.envio_modo] || ['neutro', '—'];
     $('regras-badge').innerHTML = `<span class="tlk-pill tlk-pill--${rotulo[0]}">${rotulo[1]}</span>`;
@@ -2180,9 +2181,11 @@
 
   // ── Inicialização ───────────────────────────────────────────────────
   function sincronizarAcoesCabecalhoCanal() {
+    const abaConexao = $('aba-conexao').getAttribute('aria-selected') === 'true';
     const abaEmp = $('aba-empresas').getAttribute('aria-selected') === 'true';
+    $('acoes-aba-conexao').hidden = !abaConexao;
     $('acoes-aba-empresas').hidden = !abaEmp;
-    $('sep-acoes-canal').hidden = !abaEmp;
+    $('sep-acoes-canal').hidden = !abaConexao && !abaEmp;
   }
 
   TalkUI.abas(document.querySelector('.tlk-abas'));

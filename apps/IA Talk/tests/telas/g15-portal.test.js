@@ -65,6 +65,7 @@ test('G15 + G22 portal (padrão recursos false): exibe selos Ainda não ativo, d
     assert.match(await page.textContent('#ptl-empresa-nome'), /J2A Consultoria/);
     assert.equal(await page.isVisible('#link-admin'), false, 'Atendente não deve ver "Abrir a administração"');
     assert.equal(await page.title(), 'Atendimento · J2A Consultoria');
+    await page.click('#btn-menu-portal');
 
     // G22: selos "Ainda não ativo" visíveis, dica correta e controles desabilitados em 1440 px
     for (const chave of ['status_atendente', 'alertas_tela', 'alertas_whatsapp']) {
@@ -78,7 +79,7 @@ test('G15 + G22 portal (padrão recursos false): exibe selos Ainda não ativo, d
     assert.equal(await page.isDisabled('#chk-alertas-whatsapp'), true);
 
     // Mesmo clicando em Atualizar, não chama /atendentes/eu nem /alertas e não mostra erro
-    await page.click('#btn-atualizar');
+    await page.evaluate(() => document.getElementById('btn-atualizar').click());
     await page.waitForTimeout(200);
     assert.equal(chamadasAtendenteEu, 0, 'não pode chamar /atendentes/eu quando status_atendente=false');
     assert.equal(chamadasAlertas, 0, 'não pode chamar /alertas quando alertas_tela=false');
@@ -90,7 +91,7 @@ test('G15 + G22 portal (padrão recursos false): exibe selos Ainda não ativo, d
       const med = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
       assert.ok(med.sw <= med.iw + 1, `rolagem horizontal no portal em ${w}px: ${med.sw} > ${med.iw}`);
     }
-    await page.click('#btn-menu-portal');
+    if (!await page.isVisible('#ptl-extras')) await page.click('#btn-menu-portal');
     assert.equal(await page.isVisible('#ptl-extras'), true);
     assert.equal(await page.locator('[data-selo-recurso="alertas_whatsapp"]').isVisible(), true);
     const medMenu = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
@@ -100,6 +101,7 @@ test('G15 + G22 portal (padrão recursos false): exibe selos Ainda não ativo, d
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${baseUrl}/j2a/atendimento`, { waitUntil: 'networkidle' });
     await page.waitForSelector('#lista-conversas .atd-conv-item');
+    await page.click('#btn-menu-portal');
     assert.match(await page.textContent('#ptl-usuario-nome'), /Ana Ribeiro/);
     assert.equal(await page.isVisible('#link-admin'), true, 'Administrador deve ver "Abrir a administração"');
     assert.equal(await page.getAttribute('#link-admin', 'href'), '/app/ia-talk/shell.html');
@@ -153,6 +155,7 @@ test('G15 + G22 portal (recursos ativos via page.route): troca de status chama P
     assert.equal(await page.isDisabled('#ptl-status-select'), false);
     assert.equal(await page.isDisabled('#btn-sino'), false);
     assert.equal(await page.isDisabled('#chk-alertas-whatsapp'), false);
+    await page.click('#btn-menu-portal');
 
     // Status inicial da Ana é 'disponivel' -> troca para 'ausente'
     assert.equal(await page.inputValue('#ptl-status-select'), 'disponivel');

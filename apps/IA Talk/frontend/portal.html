@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g15.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g22.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g23.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/g24.css">
 </head>
 <body class="atd-body ptl-body">
 <div class="atd-app" id="atd-app" data-passo="lista">
@@ -94,6 +95,9 @@
           <span data-ico="tema"></span>
         </button>
 
+        <button class="btn btn-ghost btn-sm" type="button" id="btn-guia-portal" title="Abrir o Guia rápido" aria-label="Abrir o Guia rápido"><span aria-hidden="true">?</span> Ajuda</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="btn-rever-tour">Rever o tour</button>
+
         <a class="btn btn-ghost btn-sm" id="link-admin" href="/app/ia-talk/shell.html" hidden title="Abrir o painel completo de administração do IA Talk" aria-label="Abrir o painel completo de administração do IA Talk">
           <span data-ico="externo"></span> Abrir a administração
         </a>
@@ -131,7 +135,7 @@
         <ul class="atd-nav-lista atd-cards-lista" id="lista-visoes">
           <li><button class="atd-nav-btn atd-kpi-card" type="button" data-visao="minhas" title="Minhas: conversas abertas atribuídas a você" aria-label="Minhas: conversas abertas atribuídas a você"><span class="atd-nav-nome atd-kpi-rotulo">Minhas</span><span class="atd-contador atd-kpi-valor" id="cnt-minhas">0</span></button></li>
           <li><button class="atd-nav-btn atd-kpi-card atd-kpi-card--fila" type="button" data-visao="fila" title="Fila: conversas abertas aguardando alguém assumir" aria-label="Fila: conversas abertas aguardando alguém assumir"><span class="atd-nav-nome atd-kpi-rotulo">Fila</span><span class="atd-contador atd-kpi-valor" id="cnt-fila">0</span></button></li>
-          <li><button class="atd-nav-btn atd-kpi-card ativo" type="button" data-visao="abertas" title="Abertas: todas as conversas em andamento que você pode ver" aria-label="Abertas: todas as conversas em andamento que você pode ver"><span class="atd-nav-nome atd-kpi-rotulo">Abertas</span><span class="atd-contador atd-kpi-valor" id="cnt-abertas">0</span></button></li>
+          <li class="ptl-visao-abertas"><button class="atd-nav-btn atd-kpi-card" type="button" data-visao="abertas" title="Abertas: todas as conversas em andamento que você pode ver" aria-label="Abertas: todas as conversas em andamento que você pode ver"><span class="atd-nav-nome atd-kpi-rotulo">Abertas</span><span class="atd-contador atd-kpi-valor" id="cnt-abertas">0</span></button></li>
           <li><button class="atd-nav-btn atd-kpi-card atd-kpi-card--enc" type="button" data-visao="encerradas" title="Encerradas: histórico de conversas finalizadas" aria-label="Encerradas: histórico de conversas finalizadas"><span class="atd-nav-nome atd-kpi-rotulo">Encerradas</span><span class="atd-kpi-sub">Histórico</span></button></li>
         </ul>
       </div>
@@ -145,7 +149,7 @@
     </aside>
   </header>
 
-  <main class="atd-workspace" id="workspace" data-passo="lista">
+  <main class="atd-workspace lateral-recolhida" id="workspace" data-passo="lista">
     <!-- 1. Lista de conversas -->
     <section class="atd-col atd-col--lista" aria-label="Lista de conversas">
       <div class="atd-lista-topo">
@@ -156,7 +160,7 @@
         </div>
         <div class="atd-lista-busca-wrap">
           <label class="sr-only" for="campo-busca">Buscar conversa</label>
-          <input class="form-control" id="campo-busca" type="search" placeholder="Nome, protocolo ou final do telefone…" autocomplete="off">
+          <input class="form-control" id="campo-busca" type="search" placeholder="Buscar por nome, protocolo ou final do telefone" autocomplete="off">
         </div>
       </div>
       <div class="atd-conversas-scroll">
@@ -192,7 +196,9 @@
           </div>
 
           <div class="atd-chat-acoes">
-            <button class="btn btn-primary btn-sm" type="button" id="btn-assumir" hidden title="Assumir: atribui esta conversa da fila para você" aria-label="Assumir: atribui esta conversa da fila para você"><span data-ico="salvar"></span> Assumir</button>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-assumir" hidden title="Atender: atribui esta conversa da fila para você" aria-label="Atender esta conversa"><span data-ico="confirmar"></span> Atender esta conversa</button>
+            <button class="btn btn-ghost btn-sm ptl-btn-acoes" type="button" id="btn-acoes-conversa" aria-expanded="false" aria-controls="ptl-menu-acoes" title="Mais ações" aria-label="Mais ações da conversa">⋮</button>
+            <div class="ptl-menu-acoes" id="ptl-menu-acoes" role="menu" hidden></div>
             <button class="btn btn-ghost btn-sm" type="button" id="btn-devolver" hidden title="Devolver: devolve esta conversa para a fila do setor" aria-label="Devolver: devolve esta conversa para a fila do setor"><span data-ico="restaurar"></span> Devolver</button>
             <button class="btn btn-ghost btn-sm" type="button" id="btn-transferir" hidden aria-expanded="false" aria-controls="popover-transferir" title="Transferir: move a conversa para outro setor ou atendente" aria-label="Transferir: move a conversa para outro setor ou atendente"><span data-ico="avancar"></span> Transferir</button>
             <button class="btn btn-primary btn-sm" type="button" id="btn-encerrar" hidden aria-expanded="false" aria-controls="popover-encerrar" title="Encerrar: finaliza esta conversa com motivo opcional" aria-label="Encerrar: finaliza esta conversa com motivo opcional"><span data-ico="cancelar"></span> Encerrar</button>
@@ -328,7 +334,7 @@
     <aside class="atd-col atd-col--lateral" id="painel-lateral" aria-label="Contato, etiquetas e histórico">
       <div class="atd-lateral-head">
         <strong>Contato e detalhes</strong>
-        <button class="btn btn-ghost btn-sm" type="button" id="btn-fechar-lateral" title="Recolher painel do contato e detalhes" aria-label="Recolher painel do contato e detalhes"><span data-ico="cancelar"></span></button>
+        <button class="btn btn-ghost btn-sm ptl-seta-fechar" type="button" id="btn-fechar-lateral" title="Recolher painel do contato e detalhes" aria-label="Recolher painel do contato e detalhes"><span data-ico="chevron_dir"></span></button>
       </div>
       <div class="atd-lateral-corpo" id="painel-contato"></div>
     </aside>
@@ -346,6 +352,24 @@
     <img class="atd-lightbox-img" id="modal-midia-img" alt="">
   </div>
 
+  <div class="ptl-gaveta-fundo" id="ptl-gaveta-fundo" hidden></div>
+  <aside class="ptl-guia" id="ptl-guia" aria-labelledby="ptl-guia-titulo" hidden>
+    <header><div><span class="ptl-eyebrow">IA Talk</span><h2 id="ptl-guia-titulo">Guia rápido</h2></div><button class="btn btn-ghost ptl-seta-fechar" type="button" id="btn-fechar-guia" aria-label="Recolher Guia rápido"><span data-ico="chevron_dir"></span></button></header>
+    <div class="ptl-guia-corpo">
+      <section><h3>Fila e Minhas</h3><p><strong>Fila</strong> reúne quem aguarda atendimento. Ao atender, a conversa passa para <strong>Minhas</strong>.</p></section>
+      <section><h3>Como atender</h3><p>Abra uma conversa da Fila e escolha <strong>Atender esta conversa</strong>.</p></section>
+      <section><h3>Mensagem e nota interna</h3><p>Mensagem vai para o cliente. Nota interna fica amarela e só a equipe vê.</p></section>
+      <section><h3>Respostas rápidas</h3><p>Digite <kbd>/</kbd> no campo para buscar textos prontos.</p></section>
+      <section><h3>Anexos</h3><p>Use o clipe ou cole uma imagem diretamente no campo.</p></section>
+      <section><h3>Transferir e encerrar</h3><p>Abra o menu <strong>⋮</strong> da conversa para encontrar essas ações.</p></section>
+      <section><h3>Atalhos</h3><p><kbd>Enter</kbd> envia e <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha.</p></section>
+    </div>
+  </aside>
+
+  <div class="ptl-tour" id="ptl-tour" role="dialog" aria-modal="true" aria-labelledby="ptl-tour-titulo" hidden>
+    <div class="ptl-tour-card"><span class="ptl-tour-passo" id="ptl-tour-passo">1 de 4</span><h2 id="ptl-tour-titulo">Suas conversas</h2><p id="ptl-tour-texto"></p><div><button class="btn btn-ghost" type="button" id="btn-pular-tour">Pular</button><button class="btn btn-primary" type="button" id="btn-avancar-tour">Próximo</button></div></div>
+  </div>
+
 </div>
 
 <script src="/app/ia-talk/socket.io/socket.io.js"></script>
@@ -354,6 +378,7 @@
 <script src="/app/ia-talk/js/telas/recursos-atendimento.js"></script>
 <script src="/app/ia-talk/js/telas/midia-ui.js"></script>
 <script src="/app/ia-talk/js/central-atendimento.js"></script>
+<script src="/app/ia-talk/js/portal/g24.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);

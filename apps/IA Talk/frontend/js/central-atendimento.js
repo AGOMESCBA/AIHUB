@@ -12,6 +12,8 @@
     const KEY_RESUMO_RECOLHIDO = 'talk_atd_resumo_recolhido';
     const KEY_LATERAL_RECOLHIDA = 'talk_atd_lateral_recolhida';
     const KEY_LISTA_COMPACTA = 'talk_atd_lista_compacta';
+    const ehPortal = document.body.classList.contains('ptl-body');
+    const KEY_SETOR_PORTAL = 'talk_portal_setor';
     const mqDesktopGrande = window.matchMedia('(min-width: 1280px)');
 
     const qs = new URLSearchParams(location.search);
@@ -50,8 +52,11 @@
     let setoresAtivos = [];
     let contadores = { minhas: 0, fila: 0, abertas: 0, por_setor: [] };
 
-    let visaoAtual = 'abertas';
+    let visaoAtual = ehPortal ? 'minhas' : 'abertas';
     let setorAtualId = '';
+    if (ehPortal) {
+      try { setorAtualId = localStorage.getItem(KEY_SETOR_PORTAL) || ''; } catch (_) { /* navegador sem armazenamento */ }
+    }
     let buscaAtual = '';
     let conversas = [];
     let proximoCursorConversas = null;
@@ -173,6 +178,10 @@
 
       const ul = $('lista-setores');
       const porSetor = Array.isArray(contadores.por_setor) ? contadores.por_setor : [];
+      if (ehPortal && setorAtualId && !porSetor.some((s) => s.id === setorAtualId)) {
+        setorAtualId = '';
+        try { localStorage.removeItem(KEY_SETOR_PORTAL); } catch (_) { /* navegador sem armazenamento */ }
+      }
       const totalTodos = visaoAtual === 'fila' ? (contadores.fila ?? 0) : (contadores.abertas ?? 0);
 
       const itensHtml = [
@@ -196,6 +205,18 @@
         }),
       ];
       ul.innerHTML = itensHtml.join('');
+      if (ehPortal) {
+        const grupoSetores = ul.closest('.atd-cards-grupo--setores');
+        if (grupoSetores) grupoSetores.hidden = porSetor.length <= 1;
+        const todas = { id: '', nome: 'Todos os meus setores', abertas: contadores.minhas ?? 0, na_fila: contadores.fila ?? 0 };
+        ul.innerHTML = [todas, ...porSetor].map((s) => {
+          let valor = '';
+          if (visaoAtual === 'fila') valor = s.na_fila ?? 0;
+          if (visaoAtual === 'minhas') valor = conversas.filter((c) => !s.id || c.setor?.id === s.id).length;
+          const contador = visaoAtual === 'encerradas' ? '' : `<span class="atd-contador">${esc(valor)}</span>`;
+          return `<li><button class="atd-nav-btn ${setorAtualId === s.id ? 'ativo' : ''}" type="button" data-setor="${esc(s.id)}" aria-pressed="${setorAtualId === s.id}"><span class="atd-nav-nome">${esc(s.nome)}</span>${contador}</button></li>`;
+        }).join('');
+      }
 
       const setorObj = porSetor.find((s) => s.id === setorAtualId);
       const rotuloVisao = ROTULO_VISAO[visaoAtual] || 'Conversas';
@@ -273,7 +294,9 @@
         const ativa = conversaAtual?.id === c.id;
         const previa = c.ultima_mensagem?.previa || 'Sem mensagens registradas';
         const hora = c.atualizada_em ? relativo(c.atualizada_em) : '';
-        const espera = visaoAtual === 'fila' && c.aguardando_desde ? `Esperando ${relativo(c.aguardando_desde)}` : '';
+        const esperaMs = c.aguardando_desde ? Math.max(0, Date.now() - new Date(c.aguardando_desde).getTime()) : 0;
+        const espera = c.aguardando_desde ? `Esperando ${relativo(c.aguardando_desde)}` : '';
+        const esperaClasse = esperaMs > 15 * 60000 ? 'atd-espera--alta' : esperaMs > 5 * 60000 ? 'atd-espera--media' : 'atd-espera--baixa';
         const dono = c.responsavel ? c.responsavel.nome : 'Na fila';
         const etiquetas = (c.etiquetas || []).slice(0, 2).map((e) => `<span class="atd-tag-mini">${esc(e)}</span>`).join('');
         const temOferta = c.situacao === 'aberta' && !c.responsavel && !!c.oferta;
@@ -300,7 +323,7 @@
                 <span class="atd-tag-mini ${c.na_fila ? 'atd-tag-mini--fila' : ''}">${esc(dono)}</span>
                 ${ofertaTag}
                 ${c.prioridade === 'alta' ? '<span class="atd-tag-mini atd-tag-mini--alta">Alta</span>' : ''}
-                ${espera ? `<span class="atd-tag-mini">${esc(espera)}</span>` : ''}
+                ${espera ? `<span class="atd-tag-mini atd-espera ${esperaClasse}">${esc(espera)}</span>` : ''}
                 ${etiquetas}
               </div>
               ${c.nao_lidas > 0 ? `<span class="atd-nao-lidas" aria-label="${esc(c.nao_lidas)} não lida(s)">${esc(c.nao_lidas)}</span>` : ''}
@@ -332,6 +355,7 @@
         proximoCursorConversas = pag?.proximo_cursor || null;
         conversas = continuar ? [...conversas, ...itens] : itens;
         renderizarListaConversas();
+        if (ehPortal) renderizarContadores();
       } catch (err) {
         if (seqLista !== listaSeq || silencioso) return;
         if (err?.status === 401) return;
@@ -1724,6 +1748,9 @@
       const btn = e.target.closest('[data-setor]');
       if (!btn) return;
       setorAtualId = btn.dataset.setor;
+      if (ehPortal) {
+        try { localStorage.setItem(KEY_SETOR_PORTAL, setorAtualId); } catch (_) { /* navegador sem armazenamento */ }
+      }
       renderizarContadores();
       carregarConversas();
       definirPassoMobile('lista');
