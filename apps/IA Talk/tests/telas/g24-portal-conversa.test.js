@@ -46,7 +46,7 @@ test('G24: lista, abas, setores, espera, guia e tour lembrado', async () => {
     assert.ok(colunas[0].width >= 180 && colunas[0].x === 0, 'visões e setores ocupam uma coluna própria');
     assert.ok(colunas[2].x >= colunas[0].x + colunas[0].width, 'lista começa depois da navegação');
     assert.ok(colunas[1].x >= colunas[2].x + colunas[2].width, 'conversa começa depois da lista');
-    assert.deepEqual(await a.page.locator('#lista-visoes [data-visao]:visible').allTextContents().then((x) => x.map((s) => s.replace(/\d+/g, '').trim())), ['Minhas conversas', 'Sem dono', 'Todas abertas', 'EncerradasHistórico']);
+    assert.deepEqual(await a.page.locator('#lista-visoes [data-visao]:visible').allTextContents().then((x) => x.map((s) => s.replace(/\d+/g, '').trim())), ['Minhas conversas', 'Sem dono', 'Todas abertas', 'Encerradas']);
     assert.ok(await a.page.locator('#lista-setores .ptl-setor-icone').count() >= 3, 'setores exibem ícones coloridos');
     await a.page.click('#lista-visoes [data-visao="fila"]');
     await a.page.waitForSelector('#lista-conversas .atd-conv-item');
@@ -141,6 +141,9 @@ test('G24 desktop: barras laterais recolhem e expandem pelas setas', async () =>
     assert.ok(setaSetores && Math.abs((setaSetores.y + setaSetores.height / 2) - 450) <= 2, 'seta dos setores fica centralizada na divisória');
     await a.page.click('#btn-toggle-resumo');
     assert.equal(await a.page.locator('#painel-resumo-topo').evaluate((el) => el.classList.contains('recolhido')), true);
+    await a.page.waitForFunction(() => document.getElementById('painel-resumo-topo')?.getBoundingClientRect().width <= 1);
+    assert.ok((await a.page.locator('#painel-resumo-topo').boundingBox())?.width <= 1, 'barra de setores fecha completamente');
+    assert.equal(await a.page.isHidden('#atd-cards-corpo'), true);
     await a.page.click('#btn-toggle-resumo');
     assert.equal(await a.page.locator('#painel-resumo-topo').evaluate((el) => el.classList.contains('recolhido')), false);
 
