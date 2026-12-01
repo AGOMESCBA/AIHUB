@@ -54,6 +54,7 @@
 <div class="guia">
   <nav class="guia-indice" aria-label="Índice do guia">
     <b>Neste guia</b>
+    <a href="#primeiros-passos">Instalação e primeiros testes</a>
     <a href="#o-que-e">O que é o IA Talk</a>
     <a href="#entrar">Como entrar</a>
     <a href="#inicio">Início e menu</a>
@@ -78,10 +79,36 @@
       <div><h1>Guia de uso do IA Talk</h1><p class="sub">Conectando empresas e clientes em um só lugar</p></div>
     </div>
 
+    <section id="primeiros-passos">
+      <h2>Instalação e primeiros testes</h2>
+      <p>Este roteiro ajuda o administrador a colocar o IA Talk em funcionamento e preparar um teste com números autorizados. As etapas no servidor exigem acesso de administrador ao Windows. Se o serviço ainda não estiver no ar, consulte também o arquivo <code>deploy\ia-talk\LEIA-ME-PRIMEIRA.md</code> no pacote ou no servidor.</p>
+
+      <h3>1. Preparar o servidor</h3>
+      <p>O IAHub deve estar instalado em <code>C:\Web\iahub</code>, com suas dependências, Node.js, NSSM e IIS. Após atualizar os arquivos do IAHub, confira os componentes do IIS e instale o serviço do IA Talk no PowerShell como administrador:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">PowerShell no servidor</span></div><pre><code>C:\Web\iahub\deploy\8-configurar-iis.ps1 -SoConferir
+C:\Web\iahub\deploy\7-instalar-servico-talk.ps1</code></pre></div>
+      <p>Se a conferência apontar pendências, resolva-as antes de prosseguir. Se necessário, configure o proxy seguindo o guia de instalação. Confirme que <code>/app/ia-talk/api/saude</code> responde e informa banco <code>ok</code>.</p>
+      <div class="aviso">Se o serviço já existir, o instalador informa sua situação. Não reinstale ou apague dados e sessões para fazer um teste.</div>
+
+      <h3>2. Criar o primeiro acesso</h3>
+      <p>No servidor, substitua os exemplos pelo nome, telefone com DDI e DDD, empresa e endereço HTTPS do IAHub:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">PowerShell no servidor</span></div><pre><code>node "C:\Web\iahub\apps\IA Talk\backend\cli\primeiro-acesso.js" --nome "NOME" --telefone DDI_DDD_NUMERO --empresa "EMPRESA" --url https://ENDERECO</code></pre></div>
+      <p>Abra o link gerado no navegador. Ele é pessoal, de uso único e válido por 15 minutos. O comando cria ou atualiza um administrador da plataforma; execute-o somente para a pessoa autorizada e não compartilhe o link publicamente.</p>
+
+      <h3>3. Conectar e testar</h3>
+      <ol>
+        <li>Entre no IA Talk, abra <strong>Canais</strong> e cadastre o número que será usado no teste. Vincule a empresa e conecte o aparelho pelo QR Code, conforme a seção <a href="#canais">Canais de WhatsApp</a>.</li>
+        <li>Na aba <strong>Conexão</strong>, cadastre os números autorizados para teste e ajuste as regras de envio e recebimento para teste. Confira os detalhes em <a href="#teste">Regras do canal</a>.</li>
+        <li>Teste envio e recebimento entre os aparelhos autorizados, as permissões de cada usuário e a reconexão do canal.</li>
+        <li>Se usar grupos corporativos, teste os vínculos e permissões, dois números no mesmo grupo e a recuperação após mais de 50 mensagens e após mais de 24 horas. Mensagens indisponíveis no WhatsApp não podem ser recuperadas pelo IA Talk.</li>
+      </ol>
+      <div class="dica">Depois dos testes, revise as regras do canal antes de ampliar o envio ou o recebimento.</div>
+    </section>
+
     <section id="o-que-e">
       <h2>O que é o IA Talk</h2>
       <p>O IA Talk conecta os números de WhatsApp da empresa aos sistemas que enviam e recebem mensagens (IA Command, IA Service, alertas e sistemas de clientes). Cada empresa vê só os próprios canais, usuários, aplicações e registros.</p>
-      <p>Hoje o produto está na <strong>Fase 1</strong>: canais, envio e recebimento pelos sistemas, histórico e monitoramento. A central de atendimento com setores e filas é a Fase 2.</p>
+      <p>O produto reúne canais, envio e recebimento pelos sistemas, histórico, monitoramento e atendimento.</p>
     </section>
 
     <section id="entrar">
