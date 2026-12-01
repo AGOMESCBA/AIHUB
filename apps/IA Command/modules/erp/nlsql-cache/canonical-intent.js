@@ -199,18 +199,17 @@ function buscarSecurityScope({ empresaId, numeroWa }) {
   try {
     const { getDB } = require('../../database');
     const channelStore = require('../../whatsapp/channel-store');
-    const variantes = channelStore.variantesNumeroBrasil(numeroWa);
-    const lid = channelStore.extrairLid(numeroWa);
-    if (!variantes.length) return scope;
-    const placeholders = variantes.map(() => '?').join(',');
+    // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+    const identidade = channelStore.condicaoIdentidade(numeroWa);
+    if (!identidade.valida) return scope;
     const row = getDB().prepare(`
       SELECT erp_tipo, erp_id, cod_aprov_erp, cod_cliente_erp
         FROM whatsapp_allowed_numbers
        WHERE empresa_id = ?
          AND ativo = 1
-         AND (numero IN (${placeholders}) OR wa_lid = ?)
+         AND ${identidade.sql}
        LIMIT 1
-    `).get(Number(empresaId), ...variantes, lid);
+    `).get(Number(empresaId), ...identidade.params);
     if (!row) return scope;
     return {
       erp_tipo: row.erp_tipo ? String(row.erp_tipo).trim().toLowerCase() : null,

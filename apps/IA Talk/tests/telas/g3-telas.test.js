@@ -46,7 +46,8 @@ test('G3 painel.html: exibe KPIs, pendências com link, canais mascarados e temp
     await page.waitForSelector('#conteudo-painel:not([hidden])');
     await page.waitForFunction(() => document.getElementById('rt-texto')?.textContent?.includes('Tempo real ativo'));
 
-    assert.match(await page.textContent('#kpi-canais'), /1\s*\/\s*3/);
+    // 4 canais da J2A no simulado (3 institucionais + o individual Diretoria); o da Horizonte não conta.
+    assert.match(await page.textContent('#kpi-canais'), /1\s*\/\s*4/);
     assert.match(await page.textContent('#kpi-tempo'), /1,8 s/);
 
     const txtPend = await page.textContent('#lista-pendencias');

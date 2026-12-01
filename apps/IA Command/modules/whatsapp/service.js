@@ -1123,15 +1123,15 @@ class IACWhatsAppService extends EventEmitter {
 
       if (!total) return false;
 
-      const numeros = channelStore.variantesNumeroBrasil(sender);
-      const lid = channelStore.extrairLid(sender);
-      const placeholders = numeros.map(() => '?').join(',');
+      // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+      const identidade = channelStore.condicaoIdentidade(sender);
+      if (!identidade.valida) return false;
       const row = db.prepare(`
         SELECT id FROM whatsapp_allowed_numbers
         WHERE empresa_id = ? AND ativo = 1
-          AND (numero IN (${placeholders}) OR wa_lid = ?)
+          AND ${identidade.sql}
         LIMIT 1
-      `).get(this._empresaId, ...numeros, lid);
+      `).get(this._empresaId, ...identidade.params);
       return !!row;
     } catch (err) {
       this.log(`Falha ao validar numero autorizado: ${err.message}`, 'warning');
@@ -3018,18 +3018,17 @@ class IACWhatsAppService extends EventEmitter {
     if (!sender || !modulo || !NOMES_MODULOS_WHATSAPP[modulo]) return null;
     try {
       const eid = Number(empresaId);
-      const variantes = channelStore.variantesNumeroBrasil(sender);
-      const lid = channelStore.extrairLid(sender);
-      if (!eid || !variantes.length) return null;
-      const placeholders = variantes.map(() => '?').join(',');
+      // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+      const identidade = channelStore.condicaoIdentidade(sender);
+      if (!eid || !identidade.valida) return null;
       const row = getDB().prepare(`
         SELECT modulo_${modulo} AS permitido
           FROM whatsapp_allowed_numbers
          WHERE empresa_id = ?
            AND ativo = 1
-           AND (numero IN (${placeholders}) OR wa_lid = ?)
+           AND ${identidade.sql}
          LIMIT 1
-      `).get(eid, ...variantes, lid);
+      `).get(eid, ...identidade.params);
       if (row && row.permitido) return null;
       return {
         tipo: 'erro',

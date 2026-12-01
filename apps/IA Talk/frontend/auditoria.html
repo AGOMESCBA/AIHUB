@@ -9,7 +9,7 @@
        e historico-acessos.html (IA Service). Somente leitura, sem modal. -->
   <script src="/app/ia-talk/js/talk-ui.js"></script>
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
-  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator.min.css">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
   <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g3.css">
 </head>
@@ -41,6 +41,7 @@
           <option value="usuario.">Usuários (usuario.*)</option>
           <option value="aplicacao.">Aplicações e tokens (aplicacao.*)</option>
           <option value="canal.">Canais (canal.*)</option>
+          <option value="grupo.">Grupos corporativos (grupo.*)</option>
           <option value="sites_autorizados.">Sites autorizados</option>
           <option value="email_envio.">E-mail de envio</option>
           <option value="empresa.">Empresa (empresa.*)</option>
@@ -109,7 +110,7 @@
 
 </main>
 
-<script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="vendor/tabulator/tabulator.min.js"></script>
 <script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>

@@ -190,7 +190,15 @@
     .jade-modal-kicker { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); }
     .jade-modal-titulo { font-size:19px; font-weight:800; color:var(--text-hi); margin-top:2px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
     .jade-modal-topo > div:first-child { min-width:0; flex:1; }
-    .jade-modal-desc { font-size:15px; font-weight:600; color:var(--text-md); max-width:60ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .jade-modal-desc { font-size:inherit; font-weight:inherit; color:var(--text-hi); max-width:60ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .jade-modal-cliente { font-size:14px; font-weight:700; color:var(--text-md); margin-top:2px; }
+    .jade-modal-sistema { font-size:13px; font-weight:600; color:var(--text-md); margin-top:1px; }
+    .jd-chamado-sistema { font-size:12.5px; font-weight:600; color:var(--text-md); margin-top:1px; }
+    /* Cabeçalho do chamado em cada atividade: vai junto quando o texto é copiado. */
+    .jd-chamado { border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px; }
+    .jd-chamado-titulo { font-size:15px; font-weight:800; color:var(--text-hi); }
+    .jd-chamado-cliente { font-size:13px; font-weight:700; color:var(--text-md); margin-top:2px; }
+    .jd-topo { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
     .jade-modal-sub { font-size:12.5px; color:var(--text-lo); margin-top:4px; }
     .jade-modal-acoes { display:flex; gap:8px; align-items:center; }
     .jade-modal-fechar { width:34px; height:34px; border:none; background:none; color:var(--text-lo); font-size:24px; line-height:1; cursor:pointer; border-radius:6px; }
@@ -248,7 +256,11 @@
     .jd-texto { white-space:pre-wrap; font-size:13px; line-height:1.55; color:var(--text-md); background:var(--bg-card); border:1px solid var(--border); border-radius:6px; padding:10px 12px; }
     .jd-lista { margin:0; padding-left:18px; font-size:12.5px; color:var(--text-md); }
     .jd-chips { display:flex; flex-wrap:wrap; gap:6px; }
+    .jade-cliente { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .jade-cadastro { font-size:11px; color:var(--text-lo); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; }
     .jd-chip { font-size:11.5px; background:var(--bg-hover); border-radius:20px; padding:2px 10px; color:var(--text-md); }
+    .jd-chip-link { border:1px solid var(--border); font-family:inherit; cursor:pointer; color:var(--accent); text-decoration:underline; }
+    .jd-chip-link:hover { border-color:var(--accent); }
     .jd-vazio { font-size:13px; color:var(--text-lo); padding:6px 0; }
     .jd-tecnico { border:1px solid color-mix(in srgb, var(--error) 40%, var(--border)); background:color-mix(in srgb, var(--error) 6%, var(--bg-card)); border-radius:6px; padding:10px 12px; }
     .jd-pilha { margin-top:8px; font-family:ui-monospace, Consolas, monospace; font-size:11.5px; white-space:pre-wrap; word-break:break-all; color:var(--text-lo); }
@@ -386,6 +398,16 @@
               <select id="jade-devolucao" class="form-control"><option value="1">Sim, marca IA-INFORMACAO</option><option value="0">Não, não publicar pedidos de informação</option></select>
               <div class="form-hint">Quando ativado, pedidos de evidências seguem como IA-INFORMACAO. Quando desativado, esses pedidos não são publicados e ficam para a triagem.</div>
             </div>
+            <div class="form-field">
+              <label>Chamado de referência</label>
+              <select id="jade-referencia" class="form-control"><option value="1">Sim, usar o chamado informado pelo cliente</option><option value="0">Não usar</option></select>
+              <div class="form-hint">Usa o chamado do campo "Chamado de referência" ou citado no texto (só do mesmo cliente): o histórico entra na análise e o retorno diz o que já foi feito nele.</div>
+            </div>
+            <div class="form-field">
+              <label>Arquivos não lidos</label>
+              <select id="jade-aviso-arquivos" class="form-control"><option value="1">Sim, avisar o cliente no retorno</option><option value="0">Não avisar</option></select>
+              <div class="form-hint">Quando a IA não consegue ler um anexo, o retorno ganha uma seção dizendo qual arquivo, o motivo e como enviar de novo.</div>
+            </div>
           </section>
 
           <section class="jade-grupo" data-grupo="ritmo">
@@ -427,13 +449,34 @@
             <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('avisos')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Avisos por WhatsApp</span></button></h3>
             <div class="jade-grupo-resumo" id="jade-resumo-avisos"></div>
             <div class="form-field">
+              <label for="jade-canal-aviso">Enviar o aviso por</label>
+              <select id="jade-canal-aviso" class="form-control" onchange="mostrarCanalAvisoJade()">
+                <option value="iacommand">IA Command — grupos cadastrados lá</option>
+                <option value="iatalk">IA Talk — pessoas desta lista</option>
+              </select>
+              <div class="form-hint">Pelo IA Talk o aviso sai pelo número conectado no próprio IA Talk, sem passar pelo IA Command, e a auditoria mostra quem recebeu. Token em IA Gestão › Parâmetros por Empresa › Envio pelo IA Talk.</div>
+            </div>
+            <div id="jade-aviso-iatalk" hidden>
+              <div class="form-field">
+                <label for="jade-dest-falha">Sem PA — quem recebe</label>
+                <textarea id="jade-dest-falha" class="form-control" rows="3" placeholder="Ana Souza; 65 99999-0000"></textarea>
+              </div>
+              <div class="form-field">
+                <label for="jade-dest-sucesso">Com PA — quem recebe</label>
+                <textarea id="jade-dest-sucesso" class="form-control" rows="3" placeholder="Bruno Lima; 65 98888-0000"></textarea>
+                <div class="form-hint">Uma pessoa por linha: nome; telefone com DDD (até 20). <b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
+              </div>
+              <div><button type="button" class="btn btn-ghost" onclick="conferirIaTalkJade()">Conferir IA Talk</button></div>
+              <div id="jade-iatalk-canais" class="form-hint"></div>
+            </div>
+            <div class="form-field" id="jade-aviso-iacommand">
               <div class="jade-aviso-lista">
                 <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span></div>
                 <div id="jade-grupos-aviso"></div>
               </div>
               <div class="form-hint"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
+              <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()">Atualizar grupos</button></div>
             </div>
-            <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()">Atualizar grupos</button></div>
           </section>
         </div>
 
@@ -454,7 +497,8 @@
             <table class="grid-table">
               <thead>
                 <tr>
-                  <th style="width:90px">Chamado</th>
+                  <th style="width:150px">Chamado</th>
+                  <th style="width:260px">Cliente</th>
                   <th style="width:150px">Detectado em</th>
                   <th style="width:140px">Estado atual</th>
                   <th style="width:150px">Decisão</th>
@@ -462,7 +506,7 @@
                   <th style="width:110px"></th>
                 </tr>
               </thead>
-              <tbody id="jade-tbody"><tr><td colspan="6"><div class="empty-state">Selecione a fonte.</div></td></tr></tbody>
+              <tbody id="jade-tbody"><tr><td colspan="7"><div class="empty-state">Selecione a fonte.</div></td></tr></tbody>
             </table>
           </div>
         </div>
@@ -499,6 +543,8 @@
               <div>
                 <div class="jade-modal-kicker">Auditoria da Jaade · Primeiro Atendimento</div>
                 <div class="jade-modal-titulo" id="jade-modal-titulo">Chamado</div>
+                <div class="jade-modal-cliente" id="jade-modal-cliente" hidden></div>
+                <div class="jade-modal-sistema" id="jade-modal-sistema" hidden></div>
                 <div class="jade-modal-sub" id="jade-modal-sub"></div>
               </div>
               <div class="jade-modal-acoes">
@@ -927,6 +973,8 @@
   function _preencherFormularioJade(config) {
     document.getElementById('jade-modo').value = config.modo;
     document.getElementById('jade-devolucao').value = config.devolucaoAtiva ? '1' : '0';
+    document.getElementById('jade-referencia').value = config.referenciaAtiva ? '1' : '0';
+    document.getElementById('jade-aviso-arquivos').value = config.avisoArquivosAtivo ? '1' : '0';
     document.getElementById('jade-intervalo').value = config.intervaloMinutos;
     document.getElementById('jade-limite').value = config.limiteDiario;
     document.getElementById('jade-paralelo').value = config.processamentosSimultaneos;
@@ -934,7 +982,46 @@
     document.getElementById('jade-somente').value = (config.somenteChamados || []).join(', ');
     jadeAvisoSel.falha = new Set((config.gruposAvisoFalha || []).map(String));
     jadeAvisoSel.sucesso = new Set((config.gruposAvisoSucesso || []).map(String));
+    document.getElementById('jade-canal-aviso').value = config.canalAviso === 'iatalk' ? 'iatalk' : 'iacommand';
+    document.getElementById('jade-dest-falha').value = _textoDestinatariosJade(config.destinatariosAvisoFalha);
+    document.getElementById('jade-dest-sucesso').value = _textoDestinatariosJade(config.destinatariosAvisoSucesso);
+    document.getElementById('jade-iatalk-canais').innerHTML = '';
+    mostrarCanalAvisoJade();
     _desenharGruposAvisoJade();
+  }
+
+  // Pessoas do aviso pelo IA Talk: "nome; telefone", uma por linha (o servidor valida e põe o 55).
+  function _textoDestinatariosJade(lista) {
+    return (lista || []).map(d => `${d.nome}; ${d.telefone}`).join('\n');
+  }
+  function _lerDestinatariosJade(id) {
+    return document.getElementById(id).value.split('\n').map(l => l.trim()).filter(Boolean).map((l) => {
+      const m = l.match(/^(.*?)[\s;,:-]+(\+?\d[\d\s().-]{7,})$/);
+      return m ? { nome: m[1].replace(/[;,:-]+$/, '').trim(), telefone: m[2] } : { nome: l, telefone: '' };
+    });
+  }
+
+  function mostrarCanalAvisoJade() {
+    const talk = document.getElementById('jade-canal-aviso').value === 'iatalk';
+    document.getElementById('jade-aviso-iatalk').hidden = !talk;
+    document.getElementById('jade-aviso-iacommand').hidden = talk;
+    resumirGruposJade();
+  }
+
+  // Lista os canais da aplicação do IA Talk: confirma o token e mostra o identificador de cada canal.
+  async function conferirIaTalkJade() {
+    const fonteId = document.getElementById('jade-fonte').value;
+    const el = document.getElementById('jade-iatalk-canais');
+    if (!fonteId) return;
+    el.textContent = 'Conferindo o IA Talk…';
+    try {
+      const { canais } = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-canais?empresa_id=${empresaIdAtual()}`);
+      el.innerHTML = canais.length
+        ? `Aplicação respondendo. ${canais.length > 1 ? 'Mais de um canal: informe o identificador do que envia em Parâmetros por Empresa.' : 'Canal usado:'}<ul class="jd-lista">${canais.map(c => `<li>${escapeHtml(c.nome)} · ${escapeHtml(c.numero_mascarado || 'sem número')} · ${escapeHtml(c.estado)} · envio ${c.envio_habilitado ? escapeHtml(c.envio_modo === 'teste' ? 'só para a lista de teste' : 'ligado') : 'desligado'} · <code>${escapeHtml(c.id)}</code></li>`).join('')}</ul>`
+        : 'A aplicação não tem canal institucional autorizado no IA Talk.';
+    } catch (err) {
+      el.textContent = `Não foi possível conferir: ${err.message}`;
+    }
   }
 
   // Avisos por WhatsApp: grupos do IA Command (lidos pelo servidor) e os marcados em cada mensagem.
@@ -1055,7 +1142,7 @@
   async function carregarJadePa({ manterFormulario = false } = {}) {
     const fonteId = document.getElementById('jade-fonte').value;
     const tbody = document.getElementById('jade-tbody');
-    if (!fonteId) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">Cadastre uma fonte do SoftExpert.</div></td></tr>'; return; }
+    if (!fonteId) { tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Cadastre uma fonte do SoftExpert.</div></td></tr>'; return; }
     jadeUltimaConsulta = Date.now();
     try {
       const painel = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa?empresa_id=${empresaIdAtual()}`);
@@ -1111,7 +1198,7 @@
       marca.classList.add('flash');
       setTimeout(() => marca.classList.remove('flash'), 900);
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${escapeHtml(err.message)}</div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">${escapeHtml(err.message)}</div></td></tr>`;
     }
   }
 
@@ -1152,10 +1239,19 @@
     return { texto: a.mensagens.join(' · '), destaque: a.situacao === 'erro' || a.situacao === 'aviso' };
   }
 
+  // Produto · família · módulo · serviço do cadastro do chamado (e o cliente, no cabeçalho da auditoria).
+  function _cadastroJade(c, { cliente = false, curto = false } = {}) {
+    if (!c) return '';
+    const partes = curto ? [c.produto, c.modulo] : [c.produto, c.familia, c.modulo, c.servico, cliente ? c.cliente : null];
+    return partes.filter(Boolean).join(' · ');
+  }
+
   function _linhaChamadoJade(ex, neste) {
+    const cadastro = _cadastroJade(ex.cadastro, { curto: true });
     return `
       <tr class="jade-linha jade-filho" onclick="abrirAuditoriaJade('${escapeHtml(ex.id)}')" title="Abrir a auditoria do chamado">
-        <td><strong>${escapeHtml(ex.numeroChamado)}</strong></td>
+        <td><strong>${escapeHtml(ex.numeroChamado)}</strong>${cadastro ? `<div class="jade-cadastro" title="${escapeHtml(_cadastroJade(ex.cadastro))}">${escapeHtml(cadastro)}</div>` : ''}</td>
+        <td class="jade-cliente" title="${escapeHtml(ex.cadastro?.cliente || '')}">${escapeHtml(ex.cadastro?.cliente || '—')}</td>
         <td>${escapeHtml(formatarDataHora(ex.detectadoEm))}</td>
         <td><span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>${ex.alerta ? ' <span class="warn" title="Precisa da triagem">⚠</span>' : ''}</td>
         <td>${ex.decisao === 'devolver' ? 'Devolver ao cliente' : ex.decisao === 'responder' ? 'Responder' : '—'}</td>
@@ -1193,13 +1289,13 @@
       ].filter(Boolean);
       const av = _avisosWhatsJade(r);
       html += `<tr class="jade-lote" onclick="alternarLoteJade('${chave}')">
-        <td colspan="6"><button type="button" class="jade-toggle" aria-expanded="${aberto}">${aberto ? '−' : '+'}</button>Lote #${lote.id} · ${escapeHtml(formatarDataHora(lote.inicio))}
+        <td colspan="7"><button type="button" class="jade-toggle" aria-expanded="${aberto}">${aberto ? '−' : '+'}</button>Lote #${lote.id} · ${escapeHtml(formatarDataHora(lote.inicio))}
           <span class="group-resumo">${escapeHtml(partes.join(' · '))}</span>${alertas.length ? ` <span class="group-resumo warn">· ${escapeHtml(alertas.join(' · '))}</span>` : ''}
           ${av ? `<div class="group-resumo jade-lote-whats ${av.destaque ? 'warn' : ''}">${escapeHtml(av.texto)}</div>` : (lote.fim ? '' : '<div class="group-resumo jade-lote-whats">WhatsApp: aguardando o fim da leitura.</div>')}</td></tr>`;
       if (aberto) {
         html += lote.chamados.length
           ? lote.chamados.map(c => _linhaChamadoJade(c.execucao, { situacao: c.situacao, texto: c.ultimoRegistro })).join('')
-          : `<tr class="jade-filho"><td colspan="6"><div class="empty-state">${r.elegiveis
+          : `<tr class="jade-filho"><td colspan="7"><div class="empty-state">${r.elegiveis
             ? 'A leitura encontrou chamados elegíveis, mas todos já tinham sido tratados pela Jaade (ela age uma única vez por chamado).'
             : 'A leitura não encontrou chamados em "Aguardar Retorno JAADE" sem triagem.'}</div></td></tr>`;
       }
@@ -1207,11 +1303,11 @@
     if (semLote.length) {
       const aberto = jadeLotesAbertos.has('sem-lote');
       html += `<tr class="jade-lote" onclick="alternarLoteJade('sem-lote')">
-        <td colspan="6"><button type="button" class="jade-toggle" aria-expanded="${aberto}">${aberto ? '−' : '+'}</button>Antes do agrupamento por lote
+        <td colspan="7"><button type="button" class="jade-toggle" aria-expanded="${aberto}">${aberto ? '−' : '+'}</button>Antes do agrupamento por lote
           <span class="group-resumo">${semLote.length} chamado(s)</span></td></tr>`;
       if (aberto) html += semLote.map(ex => _linhaChamadoJade(ex, { situacao: ex.ultimoErro ? 'erro' : 'info', texto: ex.ultimoErro || ex.motivo })).join('');
     }
-    tbody.innerHTML = html || '<tr><td colspan="6"><div class="empty-state">Nenhum chamado tratado pela Jaade ainda.</div></td></tr>';
+    tbody.innerHTML = html || '<tr><td colspan="7"><div class="empty-state">Nenhum chamado tratado pela Jaade ainda.</div></td></tr>';
   }
 
   function _nomesGruposAvisoJade(tipo) {
@@ -1226,10 +1322,13 @@
     const limite = Number(val('jade-limite').value);
     const somente = val('jade-somente').value.trim();
     const resumos = {
-      funcionamento: [texto('jade-modo'), val('jade-devolucao').value === '1' ? 'Marca IA-INFORMACAO se faltar informação' : 'Não publica pedidos de informação'],
+      funcionamento: [texto('jade-modo'), val('jade-devolucao').value === '1' ? 'Marca IA-INFORMACAO se faltar informação' : 'Não publica pedidos de informação',
+        val('jade-referencia').value === '1' ? 'Usa chamado de referência' : '', val('jade-aviso-arquivos').value === '1' ? 'Avisa arquivos não lidos' : ''],
       ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
       integracao: [texto('jade-fonte'), `CDUSER ${val('jade-usuario').value || '—'}`, somente ? `Só: ${somente}` : 'Todos os chamados'],
-      avisos: [`Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`],
+      avisos: val('jade-canal-aviso').value === 'iatalk'
+        ? ['Pelo IA Talk', `Sem PA: ${_lerDestinatariosJade('jade-dest-falha').length || 'ninguém'}`, `Com PA: ${_lerDestinatariosJade('jade-dest-sucesso').length || 'ninguém'}`]
+        : [`Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`],
     };
     for (const [id, partes] of Object.entries(resumos)) document.getElementById(`jade-resumo-${id}`).textContent = partes.filter(Boolean).join(' · ');
   }
@@ -1267,6 +1366,7 @@
     { id: 'deteccao', rotulo: 'Detecção no SoftExpert', desc: 'A Jaade encontra o chamado em "Aguardar Retorno JAADE" sem responsável e sem posicionamento, e confere de novo antes de cada tentativa.' },
     { id: 'importacao', rotulo: 'Importação do chamado', desc: 'Dados do chamado trazidos do SoftExpert para a base do IA Service.' },
     { id: 'anexos', rotulo: 'Anexos', desc: 'Arquivos do chamado copiados e entregues à IA.' },
+    { id: 'referencia', rotulo: 'Chamado de referência', desc: 'Chamado informado pelo cliente (campo "Chamado de referência" ou citado no texto), atualizado no SoftExpert. Só entra se for do mesmo cliente; o histórico vai para a análise e o retorno diz o que já foi feito nele.' },
     { id: 'analise', rotulo: 'Análise técnica', desc: 'Pesquisa da IA para o ANALISTA, gravada no chat da J2iA do chamado. Este texto NÃO vai ao cliente; é a base do retorno ao cliente.' },
     { id: 'retorno', rotulo: 'Retorno ao cliente', desc: 'Texto que vai ao CLIENTE (gravado na grade do SoftExpert no modo Publicar), a decisão (responder ou devolver) e as versões recusadas pela verificação.' },
     { id: 'envio', rotulo: 'Gravação no SoftExpert', desc: 'Posicionamento gravado na grade do chamado: campos enviados e resposta do SoftExpert.' },
@@ -1284,8 +1384,28 @@
     horafimconv: 'Hora fim (decimal)', horaintconv: 'Intervalo (decimal)', horatotalnum: 'Total de horas', cduserana: 'Analista (CDUSER)',
     analistaj2a: 'Analista (nome)', texto4: 'Marca de origem', chamado: 'Chamado',
   };
+  // Situação de cada mensagem no IA Talk ("aceita" ainda não é entrega).
+  const JADE_ENTREGA = {
+    aceita: 'aceita pelo IA Talk', aguardando: 'aguardando o canal', encaminhada: 'saindo', enviada: 'enviada', entregue: 'entregue',
+    lida: 'lida', falhou: 'falhou', desconhecida: 'situação desconhecida', recusada: 'recusada pelo IA Talk', indisponivel: 'não consultada',
+  };
+  let jadeEntrega = null;
+
+  async function conferirEntregaJade() {
+    const fonteId = document.getElementById('jade-fonte').value;
+    const execucaoId = jadeAuditoria?.execucaoId;
+    if (!fonteId || !execucaoId) return;
+    try {
+      const { situacoes } = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/execucoes/${encodeURIComponent(execucaoId)}/entrega?empresa_id=${empresaIdAtual()}`);
+      jadeEntrega = { execucaoId, situacoes };
+    } catch (err) {
+      jadeEntrega = { execucaoId, situacoes: {}, erro: `Não foi possível conferir: ${err.message}` };
+    }
+    desenharAuditoriaJade();
+  }
+
   const JADE_ROTULOS = {
-    titulo: 'Título', assunto: 'Assunto', modulo: 'Módulo', tipo: 'Tipo', decisao: 'Decisão', motivo: 'Motivo', modelo: 'Modelo de IA',
+    titulo: 'Título', assunto: 'Assunto', produto: 'Produto', familia: 'Família', modulo: 'Módulo', servico: 'Serviço', tipo: 'Tipo', decisao: 'Decisão', motivo: 'Motivo', modelo: 'Modelo de IA',
     usuario: 'Usuário no SoftExpert', atividade: 'Atividade', acao: 'Ação', destino: 'Destino',
     atividadeAtual: 'Atividade atual', atividadeEsperada: 'Atividade esperada', posicionamentoJade: 'Posicionamento da Jaade', responsavel: 'Responsável',
     mensagem: 'Mensagem', tipo: 'Tipo', etapa: 'Etapa', operacao: 'Operação', code: 'Código', status: 'Status',
@@ -1376,6 +1496,15 @@
       ${descricao ? `<span class="jade-modal-desc" title="${escapeHtml(descricao)}">— ${escapeHtml(descricao)}</span>` : ''}
       <span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>
       ${ex.alerta ? '<span class="warn" title="Precisa da triagem">⚠ precisa da triagem</span>' : ''}`;
+    const cliente = jadeAuditoria.cadastro?.cliente;
+    const elCliente = document.getElementById('jade-modal-cliente');
+    elCliente.textContent = cliente || '';
+    elCliente.hidden = !cliente;
+    // Sistema e módulo na linha de baixo do cliente.
+    const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
+    const elSistema = document.getElementById('jade-modal-sistema');
+    elSistema.textContent = sistema;
+    elSistema.hidden = !sistema;
     document.getElementById('jade-modal-sub').textContent = [
       `Detectado em ${formatarDataHora(ex.detectadoEm)}`,
       ex.decisao ? `Decisão: ${ex.decisao === 'devolver' ? 'pedir informação (IA-INFORMACAO)' : 'responder (IA-RESPONDIDO)'}` : null,
@@ -1384,7 +1513,7 @@
 
     const porEtapa = Object.fromEntries(JADE_ETAPAS.map(et => [et.id, eventos.filter(e => e.etapa === et.id)]));
     // Etapas antigas (e-mail pela ação 6, devolução pela ação 1) só aparecem em execuções que as registraram.
-    const etapas = JADE_ETAPAS.filter(et => !['notificacao', 'devolucao'].includes(et.id) || porEtapa[et.id].length);
+    const etapas = JADE_ETAPAS.filter(et => !['notificacao', 'devolucao', 'referencia'].includes(et.id) || porEtapa[et.id].length);
     if (!jadeEtapaSel || !etapas.some(et => et.id === jadeEtapaSel)) {
       const comErro = [...etapas].reverse().find(et => _situacaoEtapa(porEtapa[et.id]) === 'erro');
       const ultima = [...etapas].reverse().find(et => porEtapa[et.id].length);
@@ -1413,6 +1542,31 @@
     desenharDetalheJade(etapas, porEtapa);
   }
 
+  // PDF e imagem abrem numa aba (aberta antes da espera para não ser bloqueada); o resto baixa.
+  async function abrirAnexoJade(anexoId) {
+    const anexo = (jadeAuditoria?.anexos || []).find(a => a.id === anexoId);
+    const ver = /^(application\/pdf|image\/)/.test(anexo?.mimeType || '');
+    const aba = ver ? window.open('', '_blank') : null;
+    try {
+      const r = await fetch(`/api/ia-service/anexos/${encodeURIComponent(anexoId)}/download?empresa_id=${empresaIdAtual()}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Erro ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      if (aba) aba.location = url;
+      else {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = anexo?.nome || 'anexo';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      aba?.close();
+      alert('Não foi possível abrir o anexo: ' + err.message);
+    }
+  }
+
   function selecionarEtapaJade(id) {
     jadeEtapaSel = id;
     desenharAuditoriaJade();
@@ -1433,7 +1587,7 @@
     const usados = new Set();
     const pegar = (k) => { usados.add(k); return d[k]; };
     let html = '';
-    html += _kv(['titulo', 'assunto', 'modulo', 'tipo', 'decisao', 'motivo', 'modelo', 'usuario', 'atividade', 'acao', 'destino',
+    html += _kv(['titulo', 'assunto', 'produto', 'familia', 'modulo', 'servico', 'tipo', 'decisao', 'motivo', 'modelo', 'usuario', 'atividade', 'acao', 'destino',
       'atividadeAtual', 'atividadeEsperada', 'posicionamentoJade', 'responsavel'].map(k => [JADE_ROTULOS[k], pegar(k)]));
     if (pegar('erroTecnico')) {
       const { pilha, ...resto } = d.erroTecnico;
@@ -1441,7 +1595,23 @@
         ${pilha ? `<div class="jd-pilha">${escapeHtml(pilha)}</div>` : ''}</div>`);
     }
     if (pegar('recusas')) html += _bloco('Versões recusadas pela verificação', `<ul class="jd-lista">${d.recusas.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`);
-    if (pegar('arquivos')) html += _bloco('Arquivos', `<div class="jd-chips">${d.arquivos.map(a => `<span class="jd-chip">${escapeHtml(a)}</span>`).join('')}</div>`);
+    if (pegar('arquivos')) {
+      // Nome → anexo guardado no atendimento (cada um usado uma vez: nomes podem repetir).
+      const livres = [...(jadeAuditoria?.anexos || [])];
+      html += _bloco('Arquivos', `<div class="jd-chips">${d.arquivos.map(a => {
+        const i = livres.findIndex(x => x.nome === a);
+        const anexo = i >= 0 ? livres.splice(i, 1)[0] : null;
+        return anexo
+          ? `<button type="button" class="jd-chip jd-chip-link" onclick="abrirAnexoJade('${escapeHtml(anexo.id)}')" title="Abrir o arquivo">${escapeHtml(a)}</button>`
+          : `<span class="jd-chip" title="Arquivo não está mais guardado">${escapeHtml(a)}</span>`;
+      }).join('')}</div>`);
+    }
+    const lista = (k, titulo) => { if (pegar(k)) html += _bloco(titulo, `<ul class="jd-lista">${d[k].map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>`); };
+    lista('referenciasIncluidas', 'Chamados incluídos na análise');
+    lista('referenciasIgnoradas', 'Chamados informados e não usados');
+    lista('arquivosNaoLidos', 'Arquivos não lidos — aviso incluído no texto ao cliente');
+    if (pegar('referenciasCliente')) html += _kv([['Chamado citado no retorno', d.referenciasCliente.join(', ')]]);
+    if (pegar('falhaAtualizacao')) html += _kv([['Atualização no SoftExpert', d.falhaAtualizacao]]);
     if (pegar('descricao')) html += _bloco('Descrição do cliente', `<div class="jd-texto">${escapeHtml(d.descricao)}</div>`);
     if (pegar('texto')) html += _bloco('Texto ao cliente (vai para a grade do SoftExpert)', `<div class="jd-texto">${escapeHtml(d.texto)}</div>`);
     if (pegar('analise')) html += _bloco('Análise técnica interna — para o analista, não vai ao cliente', `<div class="jd-texto">${escapeHtml(d.analise)}</div>`);
@@ -1451,6 +1621,22 @@
       html += _bloco('Campos gravados na grade do chamado', _kv(campos.filter(([k]) => k.toLowerCase() !== 'descricao')
         .map(([k, v]) => [JADE_CAMPOS[k.toLowerCase()] || k.toUpperCase(), v])));
       if (texto) html += _bloco(JADE_CAMPOS.descricao, `<div class="jd-texto">${escapeHtml(texto[1])}</div>`);
+    }
+    if (pegar('canalAviso')) html += _kv([['Enviado por', d.canalAviso]]);
+    // IA Command: nome do grupo pela lista que a tela já carrega (os números ficam lá).
+    if (pegar('gruposIds')) {
+      const nomeGrupo = (id) => (jadeGruposAviso || []).find(g => String(g.id) === String(id))?.nome || `Grupo ${id} (nome indisponível)`;
+      html += _bloco('Grupos que receberam', `<ul class="jd-lista">${d.gruposIds.map(id => `<li>${escapeHtml(nomeGrupo(id))}</li>`).join('')}</ul>`);
+    }
+    // IA Talk: cada pessoa, telefone mascarado e a situação (a do envio ou a conferida agora).
+    if (pegar('destinatarios') && Array.isArray(d.destinatarios)) {
+      const atual = jadeEntrega?.execucaoId === jadeAuditoria?.execucaoId ? jadeEntrega.situacoes : {};
+      html += _bloco('Quem recebeu (IA Talk)', `<ul class="jd-lista">${d.destinatarios.map((p) => {
+        const s = (p.mensagemId && atual[p.mensagemId]) || { estado: p.estado, erro: p.erro };
+        return `<li>${escapeHtml(p.nome)} · ${escapeHtml(p.telefone)} · <b>${escapeHtml(JADE_ENTREGA[s.estado] || s.estado || '—')}</b>${s.erro ? ` — ${escapeHtml(s.erro)}` : ''}</li>`;
+      }).join('')}</ul>
+        <button type="button" class="btn btn-ghost" onclick="conferirEntregaJade()">Conferir entrega no IA Talk</button>
+        ${jadeEntrega?.erro && jadeEntrega.execucaoId === jadeAuditoria?.execucaoId ? `<div class="form-hint">${escapeHtml(jadeEntrega.erro)}</div>` : ''}`);
     }
     if (pegar('resposta')) html += _bloco('Resposta do SoftExpert', _kv(Object.entries(d.resposta).map(([k, v]) => [JADE_ROTULOS[k] || k, v])) || '<div class="jd-vazio">Sem resposta.</div>');
     const resto = Object.entries(d).filter(([k]) => !usados.has(k));
@@ -1462,7 +1648,19 @@
     const { execucao: ex, eventos } = jadeAuditoria;
     const et = etapas.find(x => x.id === jadeEtapaSel);
     const evs = porEtapa[et.id];
-    let html = `<div class="jd-titulo">${escapeHtml(et.rotulo)} · ${escapeHtml(JADE_SITUACAO[_situacaoEtapa(evs)])}</div>
+    const descricao = jadeAuditoria.descricaoChamado;
+    const cliente = jadeAuditoria.cadastro?.cliente;
+    const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
+    // Chamado e cliente no próprio painel: quem copia a atividade leva os dois junto.
+    let html = `<div class="jd-chamado">
+        <div class="jd-chamado-titulo">Chamado ${escapeHtml(ex.numeroChamado)}${descricao ? ` — ${escapeHtml(descricao)}` : ''}</div>
+        ${cliente ? `<div class="jd-chamado-cliente">${escapeHtml(cliente)}</div>` : ''}
+        ${sistema ? `<div class="jd-chamado-sistema">${escapeHtml(sistema)}</div>` : ''}
+      </div>
+      <div class="jd-topo">
+        <div class="jd-titulo">${escapeHtml(et.rotulo)} · ${escapeHtml(JADE_SITUACAO[_situacaoEtapa(evs)])}</div>
+        <button type="button" class="btn btn-ghost" id="btn-jade-copiar" onclick="copiarAtividadeJade()" title="Copiar todo o conteúdo desta atividade">Copiar</button>
+      </div>
       <div class="jd-desc">${escapeHtml(et.desc)}</div>`;
     if (!eventos.length) {
       // Chamados tratados antes da auditoria existir: só o estado final.
@@ -1481,6 +1679,46 @@
         </div>`).join('');
     }
     document.getElementById('jade-detalhe').innerHTML = html;
+  }
+
+  // Copia o painel da atividade como texto (chamado, cliente, situação e tudo o que foi gravado).
+  // Numa cópia fora da tela: sem os botões e com "Rótulo: valor" numa linha só.
+  async function copiarAtividadeJade() {
+    const painel = document.getElementById('jade-detalhe');
+    const copia = painel.cloneNode(true);
+    copia.querySelectorAll('button').forEach(b => b.remove());
+    copia.querySelectorAll('.jd-kv').forEach((dl) => {
+      const linhas = document.createElement('div');
+      for (const dt of dl.querySelectorAll('dt')) {
+        const linha = document.createElement('div');
+        linha.textContent = `${dt.textContent.trim()}: ${dt.nextElementSibling?.textContent.trim() || ''}`;
+        linhas.appendChild(linha);
+      }
+      dl.replaceWith(linhas);
+    });
+    Object.assign(copia.style, { position: 'fixed', left: '-10000px', top: '0', width: `${painel.clientWidth}px`, height: 'auto', overflow: 'visible' });
+    document.body.appendChild(copia);
+    const texto = copia.innerText.replace(/\n{3,}/g, '\n\n').trim();
+    copia.remove();
+    let copiado = false;
+    try {
+      await navigator.clipboard.writeText(texto);
+      copiado = true;
+    } catch (_) {
+      // Sem a API (página fora de HTTPS): cópia pela seleção de um campo temporário.
+      const area = document.createElement('textarea');
+      area.value = texto;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try { copiado = document.execCommand('copy'); } catch (__) { copiado = false; }
+      area.remove();
+    }
+    const btn = document.getElementById('btn-jade-copiar');
+    if (!btn) return;
+    btn.textContent = copiado ? 'Copiado' : 'Não foi possível copiar';
+    setTimeout(() => { if (btn.isConnected) btn.textContent = 'Copiar'; }, 2000);
   }
 
   // ── Limpar logs (lotes e auditoria; o SoftExpert não é tocado) ──────────
@@ -1557,11 +1795,18 @@
         body: JSON.stringify({
           modo: document.getElementById('jade-modo').value,
           devolucaoAtiva: document.getElementById('jade-devolucao').value === '1',
+          referenciaAtiva: document.getElementById('jade-referencia').value === '1',
+          avisoArquivosAtivo: document.getElementById('jade-aviso-arquivos').value === '1',
           intervaloMinutos: Number(document.getElementById('jade-intervalo').value),
           limiteDiario: Number(document.getElementById('jade-limite').value),
           processamentosSimultaneos: Number(document.getElementById('jade-paralelo').value),
           usuarioSoftexpert: document.getElementById('jade-usuario').value.trim(),
           somenteChamados: document.getElementById('jade-somente').value,
+          canalAviso: document.getElementById('jade-canal-aviso').value,
+          // Listas só com o IA Talk escolhido: a área escondida nunca impede salvar.
+          ...(document.getElementById('jade-canal-aviso').value === 'iatalk'
+            ? { destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'), destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso') }
+            : {}),
           // Sem a lista de grupos (IA Command fora), mantém os grupos já gravados.
           ...(jadeGruposAviso && !jadeGruposAvisoErro
             ? { gruposAvisoFalha: [...jadeAvisoSel.falha], gruposAvisoSucesso: [...jadeAvisoSel.sucesso] }

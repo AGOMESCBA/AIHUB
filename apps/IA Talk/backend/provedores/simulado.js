@@ -29,7 +29,15 @@ class ProvedorSimulado extends ProvedorBase {
     this.atrasoMs = opcoes.atrasoMs ?? 0;
     this.falhar = null;
     this.enviados = [];
+    this.observarGrupos = opcoes.observarGrupos === true;
   }
+
+  // Testes (prova de grupos da Fase 1): mesma forma do 'observacao_grupo' do wweb; só com a opção ligada.
+  simularObservacaoGrupo(dados) {
+    if (this.observarGrupos) this.emit('observacao_grupo', dados);
+  }
+
+  async listarGrupos() { return []; }
 
   get codigo() { return 'simulado'; }
 

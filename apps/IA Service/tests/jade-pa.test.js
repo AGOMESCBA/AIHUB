@@ -71,7 +71,13 @@ stub('../backend/services/import/historical-import-service', {
 stub('../backend/services/radar-service', {
   iniciarAnalise(_e, chamadoId) { return { atendimento: { id: `at-${chamadoId}` } }; },
 });
-stub('../backend/services/anexos-softexpert-service', { async sincronizarAnexosParaAtendimento() { return []; } });
+// Parâmetros por Empresa do IAHub (token do IA Talk): nunca o iahub-platform.db real.
+const parametrosTeste = { 'iatalk.envio.token': 'tk_live_tokenDeTesteDaJaade0000', 'iatalk.envio.canal': '' };
+stub('../../IAHUB/backend/parametros/store', { valores: () => ({ ...parametrosTeste }) });
+
+// Anexos da origem que não chegaram ao atendimento (aviso de arquivos não lidos).
+let anexosNaoCopiadosTeste = [];
+stub('../backend/services/anexos-softexpert-service', { async sincronizarAnexosParaAtendimento() { return []; }, async anexosNaoCopiados() { return anexosNaoCopiadosTeste; } });
 const turnos = [];
 const simultaneos = { agora: 0, maximo: 0 };
 stub('../backend/services/investigacao-service', {
@@ -164,8 +170,24 @@ process.env.IA_COMMAND_INTERNAL_URL = 'http://iacommand.teste';
 const whats = [];
 let falharWhats = null;
 const monitor = [];
+// IA Talk simulado (API v1): canais da aplicação, envio e situação de cada mensagem.
+const talk = { envios: [], canais: [{ id: 'cn_jaade', nome: 'Avisos', numero_mascarado: '+55 65 9••••-1752', estado: 'conectado', envio_habilitado: true, envio_modo: 'qualquer' }], recusar: new Set(), fora: false };
 global.fetch = async (url, opts = {}) => {
   const corpo = opts.body ? JSON.parse(opts.body) : null;
+  if (url.includes('/app/ia-talk/api/v1/')) {
+    if (talk.fora) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    const resposta = (status, json) => ({ ok: status < 300, status, json: async () => json });
+    if (opts.headers?.Authorization !== `Bearer ${parametrosTeste['iatalk.envio.token']}`) return resposta(401, { erro: { codigo: 'nao_autenticado', mensagem: 'Token inválido.' } });
+    if (url.endsWith('/canais')) return resposta(200, { itens: talk.canais });
+    if (url.endsWith('/mensagens') && opts.method === 'POST') {
+      if (talk.recusar.has(corpo.para)) return resposta(403, { erro: { codigo: 'sem_permissao', mensagem: 'Este canal envia só para os números de teste da lista.' } });
+      const repetido = talk.envios.find(e => e.chave === opts.headers['Idempotency-Key']);
+      if (!repetido) talk.envios.push({ chave: opts.headers['Idempotency-Key'], ...corpo, id: `msg_${talk.envios.length + 1}` });
+      return resposta(202, { id: (repetido || talk.envios.at(-1)).id, estado: 'aceita' });
+    }
+    const id = decodeURIComponent(url.split('/mensagens/')[1] || '');
+    return resposta(200, { id, estado: 'entregue', atualizada_em: '2026-11-30T15:00:00.000Z' });
+  }
   // Registro no monitor do canal (passos que não enviam): fica separado dos envios.
   if (url.endsWith('/registrar-servico-externo')) {
     monitor.push(corpo);
@@ -211,6 +233,10 @@ beforeEach(() => {
   whats.length = 0;
   monitor.length = 0;
   falharWhats = null;
+  talk.envios.length = 0;
+  talk.recusar.clear();
+  talk.fora = false;
+  parametrosTeste['iatalk.envio.canal'] = '';
 });
 
 // Inicia o job e deixa a contagem vencida, para a próxima leitura do teste rodar já.
@@ -587,7 +613,12 @@ test('orientação e pedido de evidências preservam a decisão da IA e o contex
   const pedido = await jade.gerarTextoCliente(EMPRESA, { chamado: { numero: '037501', descricao: 'Falha na aprovação' }, anexos: [], analise: { conteudo: 'Mensagem de erro ausente.' } });
   assert.equal(orientacao.decisao, 'responder');
   assert.equal(pedido.decisao, 'devolver');
-  assert.ok(orientacao.texto.startsWith(abertura) && pedido.texto.startsWith(abertura));
+  // Cada decisão com a sua abertura e o seu fecho (o pedido volta ao cliente: não promete atendente agora).
+  assert.ok(orientacao.texto.startsWith(jade.ABERTURA.responder));
+  assert.ok(pedido.texto.startsWith(jade.ABERTURA.devolver) && !pedido.texto.includes(abertura));
+  assert.ok(orientacao.texto.endsWith(`${jade.FECHO.responder}\nJaade, atendente de IA`));
+  assert.ok(pedido.texto.endsWith(`${jade.FECHO.devolver}\nJaade, atendente de IA`));
+  assert.match(pedido.texto, /Informe a mensagem exibida na aprovação/);
   assert.match(chamadasIA[0][2], /ORIENTAÇÃO PRELIMINAR/);
   assert.match(chamadasIA[1][2], /PEDIDO DE EVIDÊNCIAS/);
   assert.match(chamadasIA[0][3], /MV_TESTE/);
@@ -687,7 +718,9 @@ test('simulação fictícia recusa referência disfarçada e registra retorno se
   await jade.executarCiclo(EMPRESA, fonte.id);
   const exec = execs()[0];
   assert.equal(exec.estado, 'simulado');
-  assert.equal(exec.textoCliente, textoSeguro);
+  // A versão segura é a gravada, com a abertura e o fecho da orientação garantidos pelo servidor.
+  assert.equal(exec.textoCliente, jade.padronizarAberturaEFecho(textoSeguro, 'responder'));
+  assert.ok(exec.textoCliente.includes('Verifique a configuração do parâmetro MV_XYZ'));
   assert.equal(envios.length, 0);
   const evento = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'retorno');
   assert.equal(evento.situacao, 'aviso');
@@ -1603,4 +1636,207 @@ test('serviço de jobs: agendador do site fica em espera com o serviço no coman
   await Promise.all(disparados);
   assert.ok(execs().some(e => e.numeroChamado === '037301'));
   _limparJobs();
+});
+
+// ── Chamado de referência e arquivos não lidos (2026-11-30, #037190) ──
+// Chamado que cita outro no texto; o "outro" volta do mesmo cliente (ou não) pelo escopo cliente_pa.
+function comReferencia(numero, { mesmoCliente = true } = {}) {
+  const original = chamadoRepo.getChamadoPorNumero;
+  const originalCandidatos = chamadoRepo.obterCandidatosPorIds;
+  chamadoRepo.getChamadoPorNumero = (empresa, n, ...resto) => (n === numero
+    ? { ...original(empresa, n, ...resto), descricao: 'Este chamado se refere ao 036000: a devolução não leva as despesas.' }
+    : original(empresa, n, ...resto));
+  const pedidos = [];
+  chamadoRepo.obterCandidatosPorIds = (_e, chamadoId, ids, opts) => {
+    pedidos.push({ chamadoId, ids, opts });
+    return mesmoCliente ? [{ chamado: { id: ids[0], numero: '036000', titulo: 'Devolução de compras', descricao: 'Diferença de R$ 8,00 em outras despesas.', statusEncerramento: 'Pendente', solucaoAplicada: 'Não' },
+      posicionamentos: [{ dataPosicionamento: '2026-11-11T18:26:00Z', tecnicoNomeOrigem: 'Lucas', situacao: 'Em atendimento', descricao: 'Ticket aberto na TOTVS para verificação.' }] }] : [];
+  };
+  return { pedidos, restaurar() { chamadoRepo.getChamadoPorNumero = original; chamadoRepo.obterCandidatosPorIds = originalCandidatos; } };
+}
+
+test('referência: números do campo e do texto, sem o próprio, sem repetir, no máximo 3', () => {
+  assert.deepEqual(jade.numerosDeReferencia({ numero: '037190', chamadoReferencia: '33275', descricao: 'ver 036947, 037190 e 036947; NF 0123456; ped 035001 e 035002' }),
+    [{ numero: '033275', origem: 'campo' }, { numero: '036947', origem: 'texto' }, { numero: '035001', origem: 'texto' }]);
+  assert.deepEqual(jade.numerosDeReferencia({ numero: '037190', descricao: 'sem número' }), []);
+});
+
+test('seções do código entram antes do fecho da Jaade', () => {
+  const texto = 'Olá!\n\nVerifique o TES.\n\nFicamos no aguardo do seu retorno.\nJaade, atendente de IA';
+  assert.equal(jade._test.inserirAntesDaAssinatura(texto, ['SEÇÃO']), 'Olá!\n\nVerifique o TES.\n\nSEÇÃO\n\nFicamos no aguardo do seu retorno.\nJaade, atendente de IA');
+  assert.equal(jade._test.inserirAntesDaAssinatura('Só texto.', ['SEÇÃO']), 'Só texto.\n\nSEÇÃO');
+  const secao = jade.secaoArquivosNaoLidos([{ nome: 'notas.rar', extensao: 'rar', motivo: 'formato' }, { nome: 'nf.pdf', motivo: 'paginas', paginasLidas: 3, paginasTotal: 8 }]);
+  assert.match(secao, /^Sobre os arquivos enviados:\n- notas\.rar: arquivo compactado/);
+  assert.match(secao, /- nf\.pdf: analisamos as páginas 1 a 3 de 8/);
+});
+
+test('referência desligada (padrão): a análise não recebe histórico e não há atividade de referência', async () => {
+  const ref = comReferencia('037801');
+  try {
+    await ligar();
+    chamadoNaOrigem('037801');
+    respostasIA = [RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.equal(jade.getConfig(EMPRESA, fonte.id).referenciaAtiva, false);
+    assert.equal(ref.pedidos.length, 0);
+    assert.ok(!turnos[0].opts.texto.includes('036000'));
+    assert.ok(!jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.some(e => e.etapa === 'referencia'));
+  } finally { ref.restaurar(); }
+});
+
+test('referência ligada: histórico do mesmo cliente vai à análise; o número entra só pelo servidor e é gravado no SoftExpert', async () => {
+  const ref = comReferencia('037802');
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', referenciaAtiva: true });
+    chamadoNaOrigem('037802');
+    respostasIA = [{ ...RESPOSTA_OK, texto: 'Olá!\n\nAbra a nota complementar de despesas.\n\nJaade, atendente de IA', historicoReferencia: 'Lá foi aberto um chamado na TOTVS para verificar o erro.' }];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.equal(ref.pedidos[0].opts.escopo, 'cliente_pa');
+    assert.match(turnos[0].opts.texto, /Chamado 036000, informado pelo cliente \(citado no texto do chamado\)/);
+    assert.match(turnos[0].opts.texto, /Ticket aberto na TOTVS/);
+    const exec = execs()[0];
+    assert.equal(exec.estado, 'devolvido');
+    assert.match(exec.textoCliente, /Abra a nota complementar de despesas\.\n\nSobre o chamado 036000 que você informou:\nLá foi aberto um chamado na TOTVS para verificar o erro\.\n\nUm consultor dará continuidade ao atendimento\.\nJaade, atendente de IA$/);
+    assert.ok(envios[0].xml.includes('Sobre o chamado 036000 que você informou'));
+    const evento = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'referencia');
+    assert.equal(evento.situacao, 'ok');
+  } finally { ref.restaurar(); }
+});
+
+test('referência de outro cliente: ignorada, fora da análise e do texto', async () => {
+  const ref = comReferencia('037803', { mesmoCliente: false });
+  try {
+    await ligar({ referenciaAtiva: true });
+    chamadoNaOrigem('037803');
+    respostasIA = [{ ...RESPOSTA_OK, historicoReferencia: 'Resumo que não deve entrar.' }];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.ok(!turnos[0].opts.texto.includes('Ticket aberto'));
+    const exec = execs()[0];
+    assert.ok(!exec.textoCliente.includes('036000') && !exec.textoCliente.includes('Resumo que não deve entrar'));
+    const evento = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'referencia');
+    assert.equal(evento.situacao, 'aviso');
+    assert.match(evento.detalhes.referenciasIgnoradas[0], /036000: não é do mesmo cliente/);
+  } finally { ref.restaurar(); }
+});
+
+test('arquivos não lidos: aviso fixo antes do fecho, fora da conferência de status; desligado não avisa', async () => {
+  anexosNaoCopiadosTeste = [{ nome: 'notas.rar', extensao: 'rar', motivo: 'formato' }];
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+    chamadoNaOrigem('037804');
+    respostasIA = [RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.ok(!execs()[0].textoCliente.includes('Sobre os arquivos'));
+
+    await jade.salvarConfig(EMPRESA, fonte.id, { avisoArquivosAtivo: true });
+    chamadoNaOrigem('037805');
+    respostasIA = [{ ...RESPOSTA_OK, texto: 'Olá!\n\nVerifique o parâmetro.\n\nJaade, atendente de IA' }];
+    conferencias.length = 0;
+    await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+    const exec = execs().find(e => e.numeroChamado === '037805');
+    assert.equal(exec.estado, 'devolvido');
+    assert.match(exec.textoCliente, /Verifique o parâmetro\.\n\nSobre os arquivos enviados:\n- notas\.rar: arquivo compactado não é lido pela análise\.[^\n]*\n\nUm consultor dará continuidade ao atendimento\.\nJaade, atendente de IA$/);
+    assert.ok(conferencias.length && conferencias.every(c => !String(c).includes('Sobre os arquivos')), 'a conferência de status lê só o texto da IA');
+    assert.match(chamadasIA.at(-1)[3], /Arquivos que a análise NÃO conseguiu ler[^\n]*\n- notas\.rar/);
+  } finally { anexosNaoCopiadosTeste = []; }
+});
+
+// ── Abertura e fecho por decisão (2026-12-01, #037197) ──
+test('abertura e fecho seguem a decisão: troca a do outro tipo, acrescenta se faltar, não duplica o fecho', () => {
+  const { ABERTURA: A, FECHO: F } = jade;
+  const pedidoComAberturaErrada = `${A.responder}\n\nNos envie o print da tela, para ver a mensagem.\n\nFicamos no aguardo do seu retorno.\nJaade, atendente de IA`;
+  assert.equal(jade.padronizarAberturaEFecho(pedidoComAberturaErrada, 'devolver'),
+    `${A.devolver}\n\nNos envie o print da tela, para ver a mensagem.\n\n${F.devolver}\nJaade, atendente de IA`);
+  assert.equal(jade.padronizarAberturaEFecho('Confira o parâmetro MV_X.', 'responder'),
+    `${A.responder}\n\nConfira o parâmetro MV_X.\n\n${F.responder}\nJaade, atendente de IA`);
+  const certo = `${A.devolver}\n\nNos envie o log.\n\n${F.devolver}\nJaade, atendente de IA`;
+  assert.equal(jade.padronizarAberturaEFecho(certo, 'devolver'), certo, 'texto já correto não muda');
+  assert.ok(!A.devolver.includes('atendente.') && !A.devolver.includes('análise preliminar'), 'pedido não promete atendente agora');
+});
+
+// ── Cadastro do chamado na análise e no retorno (2026-11-30, #037194) ──
+test('produto, módulo e serviço do cadastro chegam à análise técnica e ao texto ao cliente', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), produto: 'SoftExpert', familia: null, modulo: 'Documento', servico: 'Acessos' });
+  try {
+    await ligar();
+    chamadoNaOrigem('037194');
+    respostasIA = [RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.match(turnos[0].opts.texto, /Cadastro do chamado, escolhido pelo cliente na abertura \(dado confirmado\): Produto: SoftExpert · Módulo: Documento · Serviço: Acessos\./);
+    assert.match(chamadasIA.at(-1)[3], /Cadastro do chamado, escolhido pelo cliente na abertura: Produto: SoftExpert · Módulo: Documento · Serviço: Acessos\. Não peça ao cliente para confirmar o que o cadastro já informa\./);    const imp = jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.find(e => e.etapa === 'importacao');
+    assert.deepEqual([imp.detalhes.produto, imp.detalhes.modulo, imp.detalhes.servico], ['SoftExpert', 'Documento', 'Acessos']);
+  } finally { chamadoRepo.getChamadoPorNumero = original; }
+  // Sem cadastro, o texto da análise continua exatamente o de antes.
+  assert.equal(jade._test.textoAnalise({ numero: '1' }, []), jade._test.textoAnalise({}, []));
+  assert.ok(!jade._test.textoAnalise({}, []).includes('Cadastro do chamado'));
+  assert.equal(jade.linhaCadastro({ produto: 'Protheus', familia: 'Materiais', modulo: 'Faturamento', servico: ' ' }), 'Produto: Protheus · Família: Materiais · Módulo: Faturamento');
+});
+
+// ── Aviso pelo IA Talk (2026-11-30): sem passar pelo IA Command ──
+test('aviso: padrão continua IA Command; pessoas do IA Talk validadas (55, telefone, repetidos, até 20)', async () => {
+  const cfg = jade.getConfig(EMPRESA, fonte.id);
+  assert.equal(cfg.canalAviso, 'iacommand');
+  assert.deepEqual(cfg.destinatariosAvisoSucesso, []);
+  const salvo = await jade.salvarConfig(EMPRESA, fonte.id, { destinatariosAvisoSucesso: [{ nome: 'Ana', telefone: '(65) 99999-0001' }, { nome: 'Ana de novo', telefone: '5565999990001' }] });
+  assert.deepEqual(salvo.destinatariosAvisoSucesso, [{ nome: 'Ana', telefone: '5565999990001' }]);
+  await assert.rejects(jade.salvarConfig(EMPRESA, fonte.id, { destinatariosAvisoFalha: [{ nome: 'Bia', telefone: '123' }] }), { status: 400 });
+  await assert.rejects(jade.salvarConfig(EMPRESA, fonte.id, { destinatariosAvisoFalha: [{ nome: '', telefone: '65999990002' }] }), { status: 400 });
+  await assert.rejects(jade.salvarConfig(EMPRESA, fonte.id, { destinatariosAvisoFalha: Array.from({ length: 21 }, (_, i) => ({ nome: `P${i}`, telefone: `659999900${String(i).padStart(2, '0')}` })) }), { status: 400 });
+  await assert.rejects(jade.salvarConfig(EMPRESA, fonte.id, { canalAviso: 'outro' }), { status: 400 });
+  // Trocar para o IA Talk só com a aplicação respondendo.
+  talk.fora = true;
+  await assert.rejects(jade.salvarConfig(EMPRESA, fonte.id, { canalAviso: 'iatalk' }), /Não é possível avisar pelo IA Talk: IA Talk fora do ar/);
+  talk.fora = false;
+  assert.equal((await jade.salvarConfig(EMPRESA, fonte.id, { canalAviso: 'iatalk' })).canalAviso, 'iatalk');
+  assert.deepEqual((await jade.conferirIaTalk(EMPRESA, fonte.id)).canais.map(c => c.id), ['cn_jaade']);
+});
+
+test('aviso pelo IA Talk: uma mensagem por pessoa, nada no IA Command, auditoria com quem recebeu e entrega conferida', async () => {
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995', gruposAvisoSucesso: ['g-coord'], canalAviso: 'iatalk',
+    destinatariosAvisoSucesso: [{ nome: 'Ana', telefone: '65999990001' }, { nome: 'Bruno', telefone: '65999990002' }] });
+  chamadoNaOrigem('037901');
+  respostasIA = [RESPOSTA_OK];
+  const resumo = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.equal(execs()[0].estado, 'devolvido');
+  assert.equal(whats.length, 0, 'nada pelo IA Command');
+  assert.equal(monitor.length, 0, 'nem o registro no monitor do IA Command');
+  assert.deepEqual(talk.envios.map(e => [e.canal, e.para, e.tipo]), [['cn_jaade', '+5565999990001', 'texto'], ['cn_jaade', '+5565999990002', 'texto']]);
+  assert.match(talk.envios[0].texto, /PA Respondido\n• #037901/);
+  assert.ok(talk.envios.every(e => /^[A-Za-z0-9_-]{8,128}$/.test(e.chave)), 'Idempotency-Key no formato do IA Talk');
+  assert.deepEqual(resumo.avisos.mensagens, ['WhatsApp (PA respondido): 1 chamado(s) avisado(s), entregue a 2 de 2 número(s).']);
+  const ev = jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.find(e => e.etapa === 'aviso');
+  assert.equal(ev.situacao, 'ok');
+  assert.equal(ev.resumo, 'Aviso por WhatsApp (PA respondido) enviado pelo IA Talk a 2 de 2 pessoa(s).');
+  assert.equal(ev.detalhes.canalAviso, 'IA Talk');
+  assert.deepEqual(ev.detalhes.destinatarios.map(d => [d.nome, d.telefone, d.estado]), [['Ana', '+55 65 9••••-0001', 'aceita'], ['Bruno', '+55 65 9••••-0002', 'aceita']]);
+  assert.ok(!JSON.stringify(ev.detalhes).includes('5565999990001'), 'telefone completo não fica na auditoria');
+  const entrega = await jade.entregaDoAviso(EMPRESA, fonte.id, execs()[0].id);
+  assert.deepEqual(Object.values(entrega.situacoes).map(s => s.estado), ['entregue', 'entregue']);
+});
+
+test('aviso pelo IA Talk: uma pessoa recusada não impede as outras; IA Talk fora = ninguém recebeu e tenta de novo', async () => {
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995', canalAviso: 'iatalk',
+    destinatariosAvisoSucesso: [{ nome: 'Ana', telefone: '65999990001' }, { nome: 'Bruno', telefone: '65999990002' }] });
+  talk.recusar.add('+5565999990002');
+  chamadoNaOrigem('037902');
+  respostasIA = [RESPOSTA_OK];
+  await jade.executarCiclo(EMPRESA, fonte.id);
+  const ev = jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.find(e => e.etapa === 'aviso');
+  assert.equal(ev.situacao, 'aviso');
+  assert.match(ev.detalhes.falhas, /Bruno: Este canal envia só para os números de teste da lista\./);
+  assert.equal(ev.detalhes.destinatarios[1].estado, 'recusada');
+
+  talk.fora = true;
+  chamadoNaOrigem('037903');
+  respostasIA = [RESPOSTA_OK];
+  await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  const exec = execs().find(e => e.numeroChamado === '037903');
+  const erro = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'aviso');
+  assert.equal(erro.situacao, 'erro');
+  assert.match(erro.resumo, /não enviado: IA Talk fora do ar/);
+  talk.fora = false;
+  await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.ok(talk.envios.some(e => e.texto.includes('#037903')), 'na leitura seguinte o aviso sai');
+  assert.equal(whats.length, 0);
 });

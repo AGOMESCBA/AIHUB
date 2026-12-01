@@ -1,0 +1,37 @@
+/* IA Talk — aba "Grupos corporativos" do detalhe do canal (§15).
+   Só variáveis do iahub.css; mesmo desenho das seções da aba Conexão (.tlk-envio-teste). */
+.tlk-grupos { display: flex; flex-direction: column; gap: 14px; }
+.tlk-grupos[hidden], .tlk-grupos [hidden] { display: none !important; }
+.tlk-grupos-cab h2 { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--text-hi); }
+.tlk-grupos-cab p { margin: 3px 0 0; font-size: 12.5px; color: var(--text-md); max-width: 760px; }
+.tlk-grupos-filtros { display: flex; flex-wrap: wrap; gap: 6px; }
+.tlk-grupos-filtros .tlk-chip[aria-pressed="true"] { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
+.tlk-grupos-lista { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tlk-grupo-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card);
+}
+.tlk-grupo-item--ambiguo { border-style: dashed; }
+.tlk-grupo-nome { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; color: var(--text-hi); min-width: 0; }
+.tlk-grupo-nome span:first-child { overflow-wrap: anywhere; }
+.tlk-grupo-meta { font-size: 12px; color: var(--text-lo); margin-top: 3px; }
+.tlk-grupo-motivo { font-size: 12px; color: var(--text-md); margin-top: 4px; }
+.tlk-grupo-acoes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.tlk-grupo-painel { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-base); }
+.tlk-grupo-painel h3 { margin: 0 0 4px; font-size: 14px; font-weight: 800; color: var(--text-hi); }
+.tlk-grupo-painel h4 { margin: 14px 0 6px; font-size: 12.5px; font-weight: 800; color: var(--text-md); text-transform: uppercase; letter-spacing: .02em; }
+.tlk-grupo-form { display: flex; flex-direction: column; gap: 12px; }
+.tlk-grupo-opcoes { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.tlk-grupo-opcoes label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-hi); }
+.tlk-grupo-pessoas { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tlk-grupo-pessoa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); font-size: 13px; }
+.tlk-grupo-nova-pessoa { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.tlk-grupo-nova-pessoa .tlk-campo { min-width: 200px; flex: 1 1 200px; }
+.tlk-grupo-rodape { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.tlk-grupo-rodape > div { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) {
+  .tlk-grupo-item { grid-template-columns: minmax(0, 1fr); }
+  .tlk-grupo-acoes { justify-content: flex-start; }
+  .tlk-grupo-acoes .btn, .tlk-grupo-rodape .btn { flex: 1 1 auto; }
+}

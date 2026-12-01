@@ -14,7 +14,11 @@
 //
 // Envio pelo IA Command (mesma rota server-to-server do login externo): o
 // cadastro de grupos, os números autorizados e o canal da empresa ficam lá.
+// Ou, escolhido na tela (2026-11-30), pelo IA Talk: a cada pessoa das listas
+// da própria Jaade, sem passar pelo IA Command; a auditoria guarda quem
+// recebeu (telefone mascarado) e o id da mensagem para conferir a entrega.
 const repo = require('../repositories/jade-pa-repository');
+const iatalk = require('./iatalk-envio-service');
 const chamadoRepo = require('../repositories/chamado-repository');
 const clienteRepo = require('../repositories/cliente-repository');
 
@@ -179,13 +183,18 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
     anotar('erro', `WhatsApp: falha ao preparar o aviso (${err.message}).`);
     return resultado;
   }
+  const viaTalk = cfg.canalAviso === 'iatalk';
+  // Para quem vai cada seção: grupos do IA Command ou pessoas da lista da Jaade (IA Talk).
+  const destinos = (tipo) => (viaTalk
+    ? (tipo === 'falha' ? cfg.destinatariosAvisoFalha : tipo === 'sucesso' ? cfg.destinatariosAvisoSucesso : [])
+    : (tipo === 'falha' ? cfg.gruposAvisoFalha : tipo === 'sucesso' ? cfg.gruposAvisoSucesso : []));
   const porTipo = { falha: [], sucesso: [] };
   const semGrupo = { falha: 0, sucesso: 0 };
   const semAviso = [];
   for (const exec of pendentes) {
     const tipo = classificar(exec);
     if (tipo === null) continue;
-    const grupos = tipo === 'falha' ? cfg.gruposAvisoFalha : tipo === 'sucesso' ? cfg.gruposAvisoSucesso : [];
+    const grupos = destinos(tipo);
     // Sem aviso (ou sem grupo escolhido): marca, para não sair depois quando alguém ligar o aviso.
     if (tipo === 'nenhum' || !grupos.length) {
       semAviso.push(exec.id);
@@ -200,8 +209,9 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
   for (const tipo of ['falha', 'sucesso']) {
     if (semGrupo[tipo]) {
       const nomeTipo = tipo === 'falha' ? 'PA não respondido' : 'PA respondido';
-      anotar('aviso', `WhatsApp (${nomeTipo}): ${semGrupo[tipo]} chamado(s) sem aviso, nenhum grupo escolhido.`);
-      await _registrarNoMonitor(empresaId, 'warning', `⚠️ Jaade IA${ref}: ${semGrupo[tipo]} chamado(s) com ${nomeTipo} sem aviso; nenhum grupo escolhido na tela da Jaade.`);
+      anotar('aviso', `WhatsApp (${nomeTipo}): ${semGrupo[tipo]} chamado(s) sem aviso, ${viaTalk ? 'nenhuma pessoa cadastrada' : 'nenhum grupo escolhido'}.`);
+      // Pelo IA Talk nada passa pelo IA Command, nem o registro no monitor dele.
+      if (!viaTalk) await _registrarNoMonitor(empresaId, 'warning', `⚠️ Jaade IA${ref}: ${semGrupo[tipo]} chamado(s) com ${nomeTipo} sem aviso; nenhum grupo escolhido na tela da Jaade.`);
     }
   }
   if (!porTipo.falha.length && !porTipo.sucesso.length && !semGrupo.falha && !semGrupo.sucesso) {
@@ -213,12 +223,16 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
     const reservados = new Set(repo.reservarAviso(porTipo[tipo].map(e => e.id)));
     const execs = porTipo[tipo].filter(e => reservados.has(e.id));
     if (!execs.length) continue;
-    const grupos = tipo === 'falha' ? cfg.gruposAvisoFalha : cfg.gruposAvisoSucesso;
+    const grupos = destinos(tipo);
     const nome = `${tipo === 'falha' ? 'PA não respondido' : 'PA respondido'}${simulacao ? ', simulação' : ''}`;
     let envio = null;
     let erro = null;
     try {
-      envio = await _enviarParaGrupos(empresaId, grupos, montarMensagem(empresaId, tipo, execs, { simulacao }), tipo, loteId, simulacao);
+      const texto = montarMensagem(empresaId, tipo, execs, { simulacao });
+      envio = viaTalk
+        // Chave por lote, seção e número: a mesma leitura repetida não duplica no IA Talk.
+        ? await iatalk.enviarParaPessoas(empresaId, grupos, texto, { chaveBase: `jaadepa-${empresaId}-${loteId || Date.now()}-${tipo}` })
+        : await _enviarParaGrupos(empresaId, grupos, texto, tipo, loteId, simulacao);
     } catch (err) {
       erro = err.message;
     }
@@ -231,7 +245,7 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
       // Registra só na primeira tentativa, para a auditoria não repetir a cada leitura.
       for (const exec of execs) {
         if (!repo.listarEventos(empresaId, exec.id).some(e => e.etapa === 'aviso')) {
-          _registrar(exec, loteId, 'erro', `Aviso por WhatsApp (${nome}) não enviado: ${motivo}. Nova tentativa a cada leitura.`, { tipo: nome });
+          _registrar(exec, loteId, 'erro', `Aviso por WhatsApp (${nome}) não enviado: ${motivo}. Nova tentativa a cada leitura.`, { tipo: nome, canalAviso: viaTalk ? 'IA Talk' : 'IA Command' });
         }
       }
       continue;
@@ -240,8 +254,15 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
     const situacao = envio.total === 0 || envio.falhas?.length ? 'aviso' : 'ok';
     const resumo = envio.total === 0
       ? `Aviso por WhatsApp (${nome}) não enviado: os grupos escolhidos não têm números com acesso à empresa.`
-      : `Aviso por WhatsApp (${nome}) enviado a ${envio.enviados} de ${envio.total} número(s).`;
-    const detalhes = { tipo: nome, enviados: envio.enviados, total: envio.total, ...(envio.falhas?.length ? { falhas: envio.falhas.map(f => `${f.nome || 'sem nome'}: ${f.erro}`).join('; ') } : {}) };
+      : `Aviso por WhatsApp (${nome}) enviado${viaTalk ? ' pelo IA Talk' : ''} a ${envio.enviados} de ${envio.total} ${viaTalk ? 'pessoa(s)' : 'número(s)'}.`;
+    const detalhes = { tipo: nome, canalAviso: viaTalk ? 'IA Talk' : 'IA Command', enviados: envio.enviados, total: envio.total, ...(envio.falhas?.length ? { falhas: envio.falhas.map(f => `${f.nome || 'sem nome'}: ${f.erro}`).join('; ') } : {}) };
+    // Quem recebeu: pelo IA Talk, cada pessoa (telefone mascarado) e o id para conferir a entrega;
+    // pelo IA Command, os ids dos grupos (a tela mostra o nome; os números ficam lá).
+    if (viaTalk) {
+      detalhes.destinatarios = envio.destinatarios.map(d => ({ nome: d.nome, telefone: iatalk.mascarar(d.telefone), mensagemId: d.mensagemId, estado: d.estado, ...(d.erro ? { erro: d.erro } : {}) }));
+    } else {
+      detalhes.gruposIds = grupos.map(String);
+    }
     for (const exec of execs) _registrar(exec, loteId, situacao, resumo, detalhes);
     anotar(situacao, envio.total === 0
       ? `WhatsApp (${nome}): não enviado, os grupos não têm números com acesso à empresa.`

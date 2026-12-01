@@ -169,6 +169,9 @@ test('API v1: token, idempotência, aceite sem prometer entrega', async () => {
   assert.equal((await v1('/canais/cn_suporte/estado')).status, 401);
   const auth = { Authorization: 'Bearer tk_teste_abc' };
   forma('v1EstadoCanal', (await json(await v1('/canais/cn_suporte/estado', { headers: auth }))).corpo);
+  // Lista dos canais da aplicação: institucionais da J2A, sem o individual nem o de outra empresa.
+  const canaisApp = (await json(await v1('/canais', { headers: auth }))).corpo.itens.map(x => x.id);
+  assert.ok(canaisApp.includes('cn_suporte') && !canaisApp.includes('cn_diretoria') && !canaisApp.includes('cn_horizonte'));
   const corpo = { canal: 'cn_suporte', para: '+5565999990000', tipo: 'texto', texto: '*Olá*' };
   assert.equal((await v1('/mensagens', { metodo: 'POST', headers: auth, corpo })).status, 400, 'sem Idempotency-Key');
   const h = { ...auth, 'Idempotency-Key': 'teste-1', 'X-Correlation-Id': 'chamado-1' };

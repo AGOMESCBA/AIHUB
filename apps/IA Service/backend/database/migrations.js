@@ -1613,6 +1613,23 @@ const MIGRATIONS = [
       ALTER TABLE jade_pa_lotes ADD COLUMN ciclo_dono TEXT DEFAULT NULL;
     `,
   },
+  {
+    version: 71,
+    descricao: 'Jaade no PA (pedido do usuário, 2026-11-30, caso #037190): chamado de referência informado pelo cliente (NCHAMADOREF ou número citado no texto, só do mesmo cliente) entra na análise e no retorno; e seção fixa no retorno sobre arquivos que a IA não conseguiu ler. Ambos desligados por padrão.',
+    sql: `
+      ALTER TABLE jade_pa_config ADD COLUMN referencia_ativa INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE jade_pa_config ADD COLUMN aviso_arquivos_ativo INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    version: 72,
+    descricao: 'Jaade no PA: aviso por WhatsApp também pelo IA Talk (pedido do usuário, 2026-11-30), desacoplado do IA Command. canal_aviso escolhe por onde sai (padrão iacommand = como hoje, grupos do IA Command); com iatalk, a Jaade manda a cada pessoa das listas abaixo (nome e telefone, JSON) pela API v1 do IA Talk e a auditoria mostra quem recebeu.',
+    sql: `
+      ALTER TABLE jade_pa_config ADD COLUMN canal_aviso TEXT NOT NULL DEFAULT 'iacommand' CHECK (canal_aviso IN ('iacommand', 'iatalk'));
+      ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_falha TEXT DEFAULT NULL;
+      ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_sucesso TEXT DEFAULT NULL;
+    `,
+  },
 ];
 
 module.exports = MIGRATIONS;

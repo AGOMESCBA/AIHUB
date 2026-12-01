@@ -25,6 +25,7 @@ const { criarRotasAdmin } = require('./rotas/admin');
 const { criarRotasCanais } = require('./rotas/canais');
 const { SupervisorCanais } = require('./canais/supervisor');
 const { Despachante } = require('./mensagens/despachante');
+const { RegistroGrupos } = require('./grupos/registro-grupo');
 const { criarRotasMensagens } = require('./rotas/mensagens');
 const { criarRotasV1 } = require('./rotas/v1');
 const { criarRotasAtendimento } = require('./rotas/atendimento');
@@ -53,8 +54,8 @@ function aplicarSegurancaHttp(app) {
       useDefaults: false,
       directives: {
         'default-src': ["'self'"],
-        'script-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-        'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+        'script-src': ["'self'", "'unsafe-inline'"],
+        'style-src': ["'self'", "'unsafe-inline'"],
         'img-src': ["'self'", 'data:', 'blob:'],
         'font-src': ["'self'", 'data:'],
         'connect-src': ["'self'"],
@@ -151,7 +152,7 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     app.use(carregarSessao(db));
     app.use(frameAncestorsPorEmpresa(db));
     app.use(soPortalParaAtendente(db));
-    const sup = supervisor || new SupervisorCanais({ db, log });
+    const sup = supervisor || new SupervisorCanais({ db, log, grupos: new RegistroGrupos({ db }) });
     // Código de login (P3): WhatsApp do próprio Talk; reserva no IA Command; depois o e-mail.
     const trans = transportes || {
       whatsapp: emSequencia(criarTransporteCanalTalk({ db, supervisor: sup }), criarTransporteIaCommand()),
@@ -197,9 +198,10 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
   const db = abrirBanco();
   // Canais: o supervisor avisa as telas pelo Socket.IO (criado logo abaixo).
   let emitir = () => {};
-  const supervisor = new SupervisorCanais({ db, emitir: (...a) => emitir(...a) });
+  const grupos = new RegistroGrupos({ db });
+  const supervisor = new SupervisorCanais({ db, emitir: (...a) => emitir(...a), grupos });
   // C3: fila de saída. Só envia o que foi pedido (API ou teste na tela); nunca responde sozinho.
-  const despachante = new Despachante({ db, supervisor, emitir: (...a) => emitir(...a) });
+  const despachante = new Despachante({ db, supervisor, emitir: (...a) => emitir(...a), grupos });
   // C9: atendimento (conversas). Avisos pelo Socket.IO, só para quem pode ver cada conversa.
   let avisosAtd = null;
   const atendimento = new Atendimento({ db, despachante, iaCommand: require('./atendimento/ia-command').criarClienteIaCommand(),
@@ -240,8 +242,9 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     despachante.parar();
     atendimento.pararBatimentos();
     await supervisor.pararTodos().catch(() => {});
-    io.close();
-    servidor.close(() => { try { db.close(); } catch (_) { /* já fechado */ } process.exit(0); });
+    await io.close(); // Socket.IO também encerra o servidor HTTP.
+    try { db.close(); } catch (_) { /* já fechado */ }
+    process.exitCode = 0; // Permite que os recursos pendentes terminem de fechar.
   };
   for (const sinal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sinal, () => sair(sinal));
   return { servidor, db };

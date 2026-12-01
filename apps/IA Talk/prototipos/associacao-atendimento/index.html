@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Associação de mensagens · IA TALK</title>
+  <style>
+    :root { color-scheme:light; --bg:#f8fafc; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --accent:#2563eb; --selected:#eff6ff; --warn-bg:#fef3c7; --warn:#92400e; }
+    [data-tema="escuro"] { color-scheme:dark; --bg:#0f172a; --card:#1e293b; --text:#f1f5f9; --muted:#cbd5e1; --border:#475569; --accent:#93c5fd; --selected:#1e3a5f; --warn-bg:#493717; --warn:#fde68a; }
+    * { box-sizing:border-box } body { margin:0; background:var(--bg); color:var(--text); font:14px/1.6 'Segoe UI',system-ui,sans-serif }
+    main { max-width:1040px; margin:auto; padding:32px 24px 64px } header,.row { display:flex; justify-content:space-between; align-items:center; gap:16px }
+    h1 { margin:2px 0; font-size:26px; line-height:1.25 } h2 { font-size:17px; margin:0 0 8px } p { margin:6px 0 } .muted { color:var(--muted) }
+    .kicker { font-size:11px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:.08em }
+    .notice,.card { border:1px solid var(--border); border-radius:10px; background:var(--card); padding:20px; margin-top:18px }
+    .notice { padding:12px 16px } .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px } .card { min-width:0 }
+    .message { border-left:3px solid var(--accent); padding:10px 14px; background:var(--bg); border-radius:4px; margin:14px 0 }
+    .pill { display:inline-block; border:1px solid var(--border); border-radius:999px; padding:2px 10px; font-size:12px; font-weight:600 }
+    label.choice { display:block; border:1px solid var(--border); border-radius:8px; padding:12px; margin:10px 0; cursor:pointer }
+    label.choice:has(input:checked) { background:var(--selected); border-color:var(--accent) } input[type=radio] { margin-right:9px; accent-color:var(--accent) }
+    .warning { background:var(--warn-bg); color:var(--warn); padding:12px; border-radius:7px; margin:14px 0 }
+    button,select { font:inherit; border-radius:7px; padding:8px 12px; border:1px solid var(--border); color:var(--text); background:var(--card) }
+    button { cursor:pointer } button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+    button.primary { background:#2563eb; color:white; border-color:#2563eb; font-weight:600 } button:disabled { opacity:.5; cursor:not-allowed }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px } .result { margin-top:12px; font-weight:600; color:var(--accent) }
+    @media(max-width:700px) { main { padding:20px 16px 40px } header { align-items:flex-start; flex-direction:column } .grid { grid-template-columns:1fr; gap:0 } h1 { font-size:22px } .row { align-items:flex-start; flex-direction:column } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="kicker">IA TALK · Central de atendimento</div><h1>Associar mensagem a atendimento</h1><p class="muted">Conversa de grupo · Projeto Aurora</p></div><button id="tema" type="button">Tema escuro</button></header>
+  <div class="notice" role="note"><strong>Protótipo com dados fictícios.</strong> As escolhas são apenas uma simulação e não são gravadas nem enviadas ao SoftExpert.</div>
+  <div class="card"><label for="cenario"><strong>Exemplo para visualizar</strong></label><br><select id="cenario"><option value="pendente">Mensagem sem atendimento</option><option value="corrigir">Corrigir associação</option><option value="externo">Já registrada no SoftExpert</option><option value="vazio">Sem atendimentos disponíveis</option><option value="negado">Sem permissão</option></select></div>
+  <div class="grid">
+    <section class="card" aria-labelledby="mensagem-titulo"><div class="row"><h2 id="mensagem-titulo">Mensagem recebida</h2><span class="pill" id="situacao">Sem atendimento</span></div><p class="muted">Marina Oliveira · hoje, 10:32</p><div class="message">Precisamos verificar a divergência no fechamento do mês. Conseguem ajudar?</div><p class="muted">Selecione o atendimento relacionado a esta mensagem.</p><p id="atual"></p></section>
+    <section class="card" aria-labelledby="escolha-titulo"><h2 id="escolha-titulo">Atendimento relacionado</h2><p class="muted" id="instrucao">Escolha um atendimento desta conversa.</p><div id="aviso" class="warning" role="note" hidden>Esta interação já foi registrada no SoftExpert. Alterar a associação aqui não remove nem altera o registro existente. Será necessário tratar a divergência manualmente.</div><fieldset id="opcoes" style="border:0;padding:0;margin:0"><legend class="muted">Atendimentos disponíveis</legend><label class="choice"><input type="radio" name="atendimento" value="financeiro"><strong>#1042 · Divergência no fechamento</strong><br><span class="muted">Financeiro · Em andamento</span></label><label class="choice"><input type="radio" name="atendimento" value="estoque"><strong>#1048 · Ajuste de estoque</strong><br><span class="muted">Suporte · Em andamento</span></label></fieldset><p id="vazio" class="muted" hidden>Não há atendimentos disponíveis nesta conversa.</p><p id="negado" class="muted" hidden>Você não tem permissão para alterar esta associação.</p><div class="actions"><button class="primary" id="confirmar" type="button" disabled>Simular associação</button><button id="limpar" type="button">Limpar escolha</button></div><p id="resultado" class="result" role="status" aria-live="polite"></p></section>
+  </div>
+</main>
+<script>
+  // Protótipo local: troca cenários fictícios sem persistência ou chamadas de rede.
+  (() => {
+    const cenario = document.getElementById('cenario');
+    const opcoes = document.getElementById('opcoes');
+    const botoes = [...document.querySelectorAll('input[name="atendimento"]')];
+    const confirmar = document.getElementById('confirmar');
+    const resultado = document.getElementById('resultado');
+    const obter = id => document.getElementById(id);
+    // Atualiza os estados visuais conforme o cenário selecionado.
+    function exibir() {
+      const valor = cenario.value;
+      const bloqueado = valor === 'vazio' || valor === 'negado';
+      botoes.forEach(botao => { botao.checked = false; });
+      confirmar.disabled = true;
+      obter('limpar').disabled = bloqueado;
+      opcoes.hidden = bloqueado;
+      obter('vazio').hidden = valor !== 'vazio';
+      obter('negado').hidden = valor !== 'negado';
+      obter('aviso').hidden = valor !== 'externo';
+      obter('instrucao').hidden = bloqueado;
+      obter('situacao').textContent = valor === 'corrigir' || valor === 'externo' ? 'Associada' : 'Sem atendimento';
+      obter('atual').textContent = valor === 'corrigir' || valor === 'externo' ? 'Associação atual: #1042 · Divergência no fechamento' : '';
+      resultado.textContent = '';
+    }
+    cenario.addEventListener('change', exibir);
+    botoes.forEach(botao => botao.addEventListener('change', () => { confirmar.disabled = false; resultado.textContent = ''; }));
+    confirmar.addEventListener('click', () => { const escolhido = botoes.find(botao => botao.checked); if (escolhido) resultado.textContent = `Simulação: mensagem associada a ${escolhido.value === 'financeiro' ? '#1042' : '#1048'}. Nada foi gravado.`; });
+    obter('limpar').addEventListener('click', exibir);
+    obter('tema').addEventListener('click', () => { const escuro = document.documentElement.dataset.tema !== 'escuro'; document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro'; obter('tema').textContent = escuro ? 'Tema claro' : 'Tema escuro'; });
+    exibir();
+  })();
+</script>
+</body>
+</html>

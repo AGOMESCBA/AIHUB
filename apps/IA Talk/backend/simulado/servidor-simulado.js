@@ -26,6 +26,7 @@ const { EVENTOS_SOCKET, ESTADOS_COM_ACAO_MANUAL } = require('../contratos');
 const regras = require('../canais/regras');
 const { aplicarSegurancaHttp, montarEstaticos } = require('../servidor');
 const { criarDados, mascararTelefone, BASE_SIMULADA } = require('./dados');
+const { criarGruposSimulado } = require('./grupos');
 const { criarAtendimentoSimulado } = require('./atendimento');
 
 const CENARIOS_ERRO = {
@@ -121,7 +122,8 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   const canalPublico = (c) => {
     const { numero, numeros_teste, ...resto } = c;
     return { ...resto, numero_mascarado: mascararTelefone(numero), numeros_teste_mascarados: (numeros_teste || []).map(mascararTelefone),
-      envio_habilitado: c.envio_modo !== 'desligado', modo_teste: c.recebimento_modo === 'teste' || c.envio_modo === 'teste' };
+      envio_habilitado: c.envio_modo !== 'desligado', modo_teste: c.recebimento_modo === 'teste' || c.envio_modo === 'teste',
+      tipo_numero: c.tipo_numero || 'institucional' };
   };
   const auditar = (acao, resumo) => dados.auditoria.unshift({
     id: novo('aud'), em: agora(), usuario: { id: 'usr_ana', nome: 'Ana Ribeiro' }, aplicacao: null,
@@ -130,6 +132,14 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
 
   // C8 — Atendimento (setores, conversas, contatos, respostas rápidas): backend/simulado/atendimento.js.
   const atendimento = criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar, exigirCampos, emitir, intervaloConversaMs });
+  // Como no real (§14), o número individual fica em atendimento na empresa dona.
+  for (const c of dados.canais.filter(x => x.tipo_numero === 'individual')) {
+    c.uso = 'atendimento';
+    c.atendimento = { empresa: c.empresa_dona, setor_padrao: { id: 'set_suporte', nome: 'Suporte' }, menu: null };
+  }
+  const gruposSimulados = criarGruposSimulado({ dados, sessao, novo, agora, ajudas: atendimento.ajudas });
+  // Mesmo recorte do SQL_VISIVEIS real: canal da empresa dona ou vinculado à empresa da sessão.
+  const canalVisivel = (c) => c.empresa_dona?.id === sessao.empresaId || (c.empresas_vinculadas || []).some(v => v.id === sessao.empresaId);
 
   const app = express();
   aplicarSegurancaHttp(app);
@@ -138,6 +148,8 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   // ── API administrativa (sessão) ─────────────────────────────────────────────
   const admin = express.Router();
   admin.use(middlewareCenarios);
+  // §15: ?simular=grupos acrescenta os atendimentos do grupo "Obra Centro" à Central.
+  admin.use((req, _res, next) => { gruposSimulados.aoCenario(req); next(); });
 
   admin.get('/sessao', (req, res) => {
     // ?simular=atendente: sessão da atendente Carla (papel atendente, sem a administração), como na Central.
@@ -275,13 +287,19 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     busca: [i => i.nome, i => i.descricao], filtros: { situacao: (i, v) => i.situacao === v }, ordenarPadrao: 'nome',
   })));
   admin.get('/aplicacoes/:id', (req, res) => res.json(acharOu404(dados.aplicacoes, req.params.id, 'Aplicação')));
-  const validarAplicacao = (corpo) => exigirCampos(corpo, {
-    nome: obrigatorio('o nome'),
-    escopos: (v) => (Array.isArray(v) && v.length ? null : 'Escolha pelo menos um escopo.'),
-    canais_autorizados: (v) => (v === undefined || (Array.isArray(v) && v.every(id => dados.canais.some(c => c.id === id))) ? null : 'Canal inválido.'),
-  });
+  // Canais só são conferidos quando vêm no corpo (o PUT real não mexe nos vínculos sem eles).
+  const validarAplicacao = (corpo, canais) => {
+    exigirCampos({ ...corpo, canais_autorizados: canais }, {
+      nome: obrigatorio('o nome'),
+      escopos: (v) => (Array.isArray(v) && v.length ? null : 'Escolha pelo menos um escopo.'),
+      canais_autorizados: (v) => (v === undefined || (Array.isArray(v) && v.every(id => dados.canais.some(c => c.id === id && canalVisivel(c)))) ? null : 'Canal inválido.'),
+    });
+    if ((canais || []).some(id => dados.canais.find(c => c.id === id)?.tipo_numero === 'individual')) {
+      throw erro('requisicao_invalida', 'Aplicações integradas só podem usar números institucionais.', { campos: { canais_autorizados: 'Remova os números individuais.' } });
+    }
+  };
   admin.post('/aplicacoes', (req, res) => {
-    validarAplicacao(req.body);
+    validarAplicacao(req.body, req.body.canais_autorizados);
     const a = { id: novo('app'), nome: req.body.nome.trim(), descricao: req.body.descricao || null, situacao: 'ativa', escopos: req.body.escopos,
       canais_autorizados: req.body.canais_autorizados || [], webhook: { url: req.body.webhook?.url || null, ativo: !!req.body.webhook?.ativo, segredo_configurado: false },
       tokens: [], criado_em: agora() };
@@ -291,12 +309,13 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   });
   admin.put('/aplicacoes/:id', (req, res) => {
     const a = acharOu404(dados.aplicacoes, req.params.id, 'Aplicação');
-    validarAplicacao({ ...a, ...req.body });
+    validarAplicacao({ ...a, ...req.body }, req.body.canais_autorizados);
     Object.assign(a, {
       nome: req.body.nome ?? a.nome, descricao: req.body.descricao ?? a.descricao, situacao: req.body.situacao ?? a.situacao,
       escopos: req.body.escopos ?? a.escopos, canais_autorizados: req.body.canais_autorizados ?? a.canais_autorizados,
       webhook: req.body.webhook ? { ...a.webhook, url: req.body.webhook.url ?? a.webhook.url, ativo: req.body.webhook.ativo ?? a.webhook.ativo } : a.webhook,
     });
+    auditar('aplicacao.alterada', `Alterou a aplicação ${a.nome}`);
     res.json(a);
   });
   admin.post('/aplicacoes/:id/tokens', (req, res) => {
@@ -323,7 +342,7 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   });
 
   // Canais
-  admin.get('/canais', (req, res) => res.json(listar(req, dados.canais, {
+  admin.get('/canais', (req, res) => res.json(listar(req, dados.canais.filter(canalVisivel), {
     busca: [i => i.nome, i => i.numero], filtros: { estado: (i, v) => i.estado === v, provedor: (i, v) => i.provedor === v },
     ordenarPadrao: 'nome', mapa: canalPublico,
   })));
@@ -343,7 +362,58 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     itens: [...dados.empresas.filter(e => e.situacao === 'ativa').map(e => ({ id: e.id, nome: e.nome })), { id: 'hub:9001', nome: 'Empresa do IAHub (simulada)' }],
   }));
 
-  admin.get('/canais/:id', (req, res) => res.json(canalPublico(acharOu404(dados.canais, req.params.id, 'Canal'))));
+  // Atuação híbrida da tela de Canais. Estado apenas em memória, com os mesmos corpos das rotas
+  // reais; serve para validar a interface sem migration, banco ou sessão de WhatsApp.
+  const atuacoes = new Map();
+  const opcoesAtuacao = {
+    setores: [{ id: 'set_suporte', nome: 'Suporte' }, { id: 'set_financeiro', nome: 'Financeiro' }, { id: 'set_comercial', nome: 'Comercial' }],
+    usuarios: dados.usuarios.filter(u => u.situacao === 'ativo').map(u => ({ id: u.id, nome: u.nome })),
+  };
+  const atuacaoDoCanal = (id) => {
+    const c = acharOu404(dados.canais, id, 'Canal');
+    if (!atuacoes.has(id)) {
+      // Número individual dos dados simulados: titular Ana (ver + enviar), como o real grava.
+      const titular = c.tipo_numero === 'individual' ? opcoesAtuacao.usuarios.find(u => u.id === 'usr_ana') : null;
+      atuacoes.set(id, { id, nome: c.nome, numero_mascarado: mascararTelefone(c.numero), uso: c.uso,
+        tipo: titular ? 'individual' : 'institucional', titular, setores: titular ? [] : 'todos',
+        autorizados: titular ? [{ ...titular, pode_ver: true, pode_enviar: true, origem: 'titular' }] : [] });
+    }
+    return atuacoes.get(id);
+  };
+  admin.get('/canais/:id/atuacao', (req, res) => res.json({ canal: atuacaoDoCanal(req.params.id), ...opcoesAtuacao }));
+  admin.put('/canais/:id/atuacao', (req, res) => {
+    const atual = atuacaoDoCanal(req.params.id);
+    if (!['institucional', 'individual'].includes(req.body?.tipo)) throw erro('requisicao_invalida', 'Escolha institucional ou individual.');
+    if (req.body.tipo === 'individual') {
+      const titular = opcoesAtuacao.usuarios.find(u => u.id === req.body.titular_id);
+      if (!titular) throw erro('requisicao_invalida', 'Escolha um usuário ativo desta empresa.', { campos: { titular_id: 'Escolha o titular.' } });
+      Object.assign(atual, { tipo: 'individual', titular, setores: [], autorizados: [{ ...titular, pode_ver: true, pode_enviar: true, origem: 'titular' }] });
+      acharOu404(dados.canais, req.params.id, 'Canal').tipo_numero = 'individual';
+    } else {
+      const ids = Array.isArray(req.body.setor_ids) ? req.body.setor_ids : [];
+      const setores = ids.map(id => opcoesAtuacao.setores.find(s => s.id === id)).filter(Boolean);
+      if (setores.length !== ids.length) throw erro('requisicao_invalida', 'Há setor inválido nesta empresa.', { campos: { setor_ids: 'Escolha setores válidos.' } });
+      Object.assign(atual, { tipo: 'institucional', titular: null, setores: setores.length ? setores : 'todos', autorizados: [] });
+      acharOu404(dados.canais, req.params.id, 'Canal').tipo_numero = 'institucional';
+    }
+    res.json(atual);
+  });
+  admin.put('/canais/:id/atuacao/autorizacoes/:usuarioId', (req, res) => {
+    const atual = atuacaoDoCanal(req.params.id);
+    const pessoa = opcoesAtuacao.usuarios.find(u => u.id === req.params.usuarioId);
+    if (!pessoa || atual.tipo !== 'individual' || pessoa.id === atual.titular?.id) throw erro('conflito', 'Esta autorização não pode ser alterada.');
+    const item = { ...pessoa, pode_ver: !!req.body?.pode_ver, pode_enviar: !!req.body?.pode_ver && !!req.body?.pode_enviar, origem: 'concedida' };
+    atual.autorizados = [...atual.autorizados.filter(a => a.id !== pessoa.id), item];
+    res.json(atual);
+  });
+  admin.delete('/canais/:id/atuacao/autorizacoes/:usuarioId', (req, res) => {
+    const atual = atuacaoDoCanal(req.params.id);
+    if (req.params.usuarioId === atual.titular?.id) throw erro('conflito', 'A autorização do titular não pode ser revogada.');
+    atual.autorizados = atual.autorizados.filter(a => a.id !== req.params.usuarioId);
+    res.json(atual);
+  });
+
+  admin.get('/canais/:id', (req, res) => res.json(canalPublico(acharOu404(dados.canais.filter(canalVisivel), req.params.id, 'Canal'))));
   admin.post('/canais', (req, res) => {
     exigirCampos(req.body, {
       nome: obrigatorio('o nome'),
@@ -541,6 +611,8 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   })));
 
   atendimento.rotas(admin);
+  // §15: grupos corporativos (cadastro em Canais e apoio da Central).
+  gruposSimulados.rotas(admin);
 
   admin.use((req, _res, next) => next(erro('nao_encontrado', `Rota não encontrada: ${req.method} ${req.path}`)));
   admin.use(middlewareErros(log));
@@ -629,6 +701,11 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     res.json({ id: m.id, estado: m.estado, canal: m.canal.id, para_mascarado: m.contato_mascarado, tipo: m.tipo, correlacao_id: m.correlacao_id,
       criada_em: m.criada_em, atualizada_em: m.atualizada_em, historico_estados: m.historico_estados });
   });
+  // Simulado: a aplicação de exemplo enxerga os canais institucionais da J2A.
+  v1.get('/canais', (_req, res) => {
+    res.json({ itens: dados.canais.filter(c => c.empresa_dona?.id === 'emp_j2a' && c.tipo_numero !== 'individual').map(c => ({
+      id: c.id, nome: c.nome, numero_mascarado: mascararTelefone(c.numero), estado: c.estado, envio_habilitado: c.envio_modo !== 'desligado', envio_modo: c.envio_modo })) });
+  });
   v1.get('/canais/:id/estado', (req, res) => {
     const c = acharOu404(dados.canais, req.params.id, 'Canal');
     res.json({ id: c.id, estado: c.estado, estado_desde: c.estado_desde, capacidades: c.capacidades });
@@ -696,8 +773,9 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     const hoje = new Date(BASE_SIMULADA).toISOString().slice(0, 10);
     const doDia = dados.mensagens.filter(m => m.criada_em.startsWith(hoje));
     return {
-      canais: { total: dados.canais.length, conectados: dados.canais.filter(c => c.estado === 'conectado').length,
-        com_problema: dados.canais.filter(c => !['conectado', 'parado'].includes(c.estado)).length },
+      // Como no real (rotas/mensagens.js), só os canais da empresa da sessão.
+      canais: { total: dados.canais.filter(canalVisivel).length, conectados: dados.canais.filter(c => canalVisivel(c) && c.estado === 'conectado').length,
+        com_problema: dados.canais.filter(c => canalVisivel(c) && !['conectado', 'parado'].includes(c.estado)).length },
       mensagens_hoje: { enviadas: doDia.filter(m => m.direcao === 'saida').length, recebidas: doDia.filter(m => m.direcao === 'entrada').length,
         falhas: doDia.filter(m => m.estado === 'falhou').length },
       fila: { aguardando: dados.mensagens.filter(m => m.estado === 'aguardando').length, desconhecidas: dados.mensagens.filter(m => m.estado === 'desconhecida').length },

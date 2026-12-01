@@ -138,6 +138,16 @@ test('C3: envio pela API v1 e pela tela até "lida", idempotência, falhas e aç
   forma('v1EstadoCanal', estadoCanal);
   assert.equal(estadoCanal.capacidades.imagem, true, 'P1: imagem, documento e áudio');
   assert.equal(estadoCanal.capacidades.video, false, 'vídeo fica para depois');
+  // Lista dos canais da aplicação: só os autorizados, com o número mascarado.
+  const listaCanais = (await api('/canais')).corpo.itens;
+  assert.deepEqual(listaCanais.map(x => [x.id, x.numero_mascarado, x.envio_habilitado]), [[c.id, '+55 65 9••••-0000', true]]);
+  assert.equal((await v1(null)('/canais')).status, 401);
+  db.prepare("UPDATE canais SET tipo_numero = 'individual' WHERE id = ?").run(c.id);
+  assert.deepEqual((await api('/canais')).corpo.itens, [], 'individual fora da lista');
+  const bloqueadoIndividual = await api(`/canais/${c.id}/estado`);
+  assert.equal(bloqueadoIndividual.status, 403, 'defesa final: dado antigo ou manual não libera individual para aplicação');
+  assert.equal(bloqueadoIndividual.corpo.erro.codigo, 'canal_nao_autorizado');
+  db.prepare("UPDATE canais SET tipo_numero = 'institucional' WHERE id = ?").run(c.id);
 
   // Tela: envio de teste pela posição na lista; o estado vai ao painel da empresa pelo socket.
   assert.equal((await nav.ir(`/api/admin/canais/${c.id}/enviar-teste`, { metodo: 'POST', corpo: { para_indice: 3, texto: 'x' } })).status, 403);

@@ -1,6 +1,9 @@
 ## Idioma
 Sempre responda em **português do Brasil (pt-BR)**. Toda UI e mensagens de usuário também devem estar em pt-BR.
 
+## Proteção do IA COMMAND em produção
+O IA COMMAND está em produção e é usado por três empresas. Qualquer alteração nele ou em suas integrações exige avaliação prévia do impacto nas três empresas e nos fluxos existentes, revisão de segurança e isolamento, testes de regressão em ambiente isolado e plano de implantação e retorno. Preserve o funcionamento em produção; não publique, execute migrações ou altere dados de produção sem autorização explícita. Funcionalidades novas devem permanecer desligadas por padrão quando aplicável.
+
 ---
 
 # Projeto: Instruções de Contexto e Escopo
@@ -286,4 +289,4 @@ Quando a IA gerar SQL errado, verificar nesta ordem:
 1. O `query_plan` classificou a operação corretamente? (ex: `fluxo_caixa` vs `saldo_bancario`)
 2. Alguma palavra da pergunta disparou classificação errada no código?
 3. O spec tem exemplo ou regra que contamina o raciocínio da IA?
-4. Só após confirmar os três acima → considerar mudança no spec
+4. Só após confirmar os três acima → considerar mudança no spec

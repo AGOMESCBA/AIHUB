@@ -769,13 +769,32 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.put('/api/ia-service/base-historica/fontes/:id/jade-pa', async (req, res) => {
     try {
       const {
-        ativo, modo, devolucaoAtiva, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
-        gruposAvisoFalha, gruposAvisoSucesso,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
+        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       } = req.body || {};
       res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
-        ativo, modo, devolucaoAtiva, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
-        gruposAvisoFalha, gruposAvisoSucesso,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
+        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       }));
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  // Aviso pelo IA Talk: canais da aplicação (confere o token) e entrega das mensagens de um chamado.
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-canais', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(await jadePaService.conferirIaTalk(req.svcEmpresaId, req.params.id));
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/execucoes/:execucaoId/entrega', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(await jadePaService.entregaDoAviso(req.svcEmpresaId, req.params.id, req.params.execucaoId));
     } catch (err) {
       _handleErro(res, err);
     }

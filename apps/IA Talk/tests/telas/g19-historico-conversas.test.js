@@ -162,7 +162,7 @@ test('G22 Histórico de mensagens: período enviado ao servidor encontra convers
   const { ctx, page, erros } = await novaPagina({ width: 1440, height: 900 });
 
   try {
-    // Semeia 102 conversas novas (atualizada_em = hoje, 2026-11-28), empurrando as da semente
+    // Semeia 102 conversas novas (atualizada_em = hoje), empurrando as da semente
     // (ex.: cv_ex08 em 2026-11-20 e cv_ex09 em 2026-11-15) para além das 100 primeiras posições.
     await Promise.all(Array.from({ length: 102 }, (_, i) => {
       const n = String(i + 1).padStart(4, '0');
@@ -219,9 +219,10 @@ test('G22 Histórico de mensagens: período enviado ao servidor encontra convers
     assert.match(txtFiltrado, /2026-000108/);
     assert.match(txtFiltrado, /2026-000109/);
 
-    // Com período amplo (2026-11-20 a 2026-11-28 -> 110 conversas), total e paginação vêm do servidor
+    // Com período amplo (2026-11-20 até hoje -> 110 conversas), total e paginação vêm do servidor.
+    const hoje = new Date().toISOString().slice(0, 10);
     await page.fill('#fc-de', '2026-11-20');
-    await page.fill('#fc-ate', '2026-11-28');
+    await page.fill('#fc-ate', hoje);
     await page.waitForFunction(() => document.getElementById('qtd-aba-conversas')?.textContent?.trim() === '110');
     assert.equal(await page.isVisible('#mais-conv'), true, 'com 110 no período, paginação do servidor habilita Carregar mais');
 

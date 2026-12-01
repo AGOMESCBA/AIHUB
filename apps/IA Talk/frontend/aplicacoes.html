@@ -9,7 +9,7 @@
        Tela modelo: apps/IA Talk/frontend/empresas.html. Contrato: docs/contratos.md §3.3. -->
   <script src="/app/ia-talk/js/talk-ui.js"></script>
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
-  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator.min.css">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
   <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g1.css">
 </head>
@@ -202,7 +202,7 @@
 
 </main>
 
-<script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="vendor/tabulator/tabulator.min.js"></script>
 <script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
@@ -226,6 +226,9 @@
   let total = 0;
   let atual = null;
   let canaisDisponiveis = [];
+  let canaisCarregados = false;
+  // Vínculos com canais que a sessão não enxerga: a tela não os conhece, então devolve como estão.
+  let canaisPreservados = [];
 
   async function copiarTexto(texto, rotulo) {
     try {
@@ -248,10 +251,15 @@
     try {
       const res = await TalkApi.get('/canais', { limite: 200 });
       canaisDisponiveis = Array.isArray(res?.itens) ? res.itens : [];
+      canaisCarregados = true;
     } catch (_) {
       canaisDisponiveis = [];
+      canaisCarregados = false;
     }
   }
+
+  // Só número institucional pode ser usado por aplicação integrada (contratos.md §3 e §14).
+  const institucional = (c) => c.tipo_numero === 'institucional';
 
   function renderizarCheckboxesEscopos(selecionados = []) {
     const sel = new Set(selecionados);
@@ -267,15 +275,30 @@
 
   function renderizarCheckboxesCanais(selecionados = []) {
     const sel = new Set(selecionados);
-    if (!canaisDisponiveis.length) {
-      $('lista-canais').innerHTML = '<div class="tlk-alerta tlk-alerta--info" style="grid-column:1/-1;margin:0">Nenhum canal disponível para vincular agora. Você poderá autorizar canais depois.</div>';
-      return;
+    const conhecidos = new Map(canaisDisponiveis.map((c) => [c.id, c]));
+    const opcoes = canaisDisponiveis.filter(institucional);
+    const incompativeis = selecionados.map((id) => conhecidos.get(id)).filter((c) => c && !institucional(c));
+    canaisPreservados = canaisCarregados ? selecionados.filter((id) => !conhecidos.has(id)) : [];
+    const avisos = [];
+    if (!canaisCarregados) {
+      avisos.push('<div class="tlk-alerta tlk-alerta--erro" role="alert" style="grid-column:1/-1;margin:0">Não foi possível carregar os canais. Os canais autorizados desta aplicação continuam como estão ao salvar.</div>');
     }
-    $('lista-canais').innerHTML = canaisDisponiveis.map((c) => `
+    if (incompativeis.length) {
+      const nomes = incompativeis.map((c) => `<strong>${esc(c.nome)}</strong> (${esc(c.numero_mascarado || 'sem número')})`).join(', ');
+      avisos.push(`<div class="tlk-alerta tlk-alerta--aviso" role="alert" id="aviso-canais-incompativeis" style="grid-column:1/-1;margin:0">
+        Configuração incompatível: ${nomes} ${incompativeis.length > 1 ? 'são números individuais' : 'é número individual'} e não pode ser usado por aplicações integradas. A API já recusa esse envio. Ao salvar, o vínculo é removido desta aplicação; o canal não muda.</div>`);
+    }
+    if (canaisPreservados.length) {
+      avisos.push(`<div class="tlk-alerta tlk-alerta--info" style="grid-column:1/-1;margin:0">${canaisPreservados.length} canal(is) autorizado(s) não aparece(m) nesta empresa e continua(m) como está(ão) ao salvar.</div>`);
+    }
+    if (canaisCarregados && !opcoes.length) {
+      avisos.push('<div class="tlk-alerta tlk-alerta--info" style="grid-column:1/-1;margin:0">Nenhum número institucional disponível para vincular agora. Você poderá autorizar canais depois.</div>');
+    }
+    $('lista-canais').innerHTML = avisos.join('') + opcoes.map((c) => `
       <label class="tlk-check-card">
         <input type="checkbox" data-canal="${esc(c.id)}" ${sel.has(c.id) ? 'checked' : ''}>
         <div>
-          <strong>${esc(c.nome)} ${pill(c.estado)}</strong>
+          <strong>${esc(c.nome)} <span class="tlk-pill tlk-pill--info">Institucional</span> ${pill(c.estado)}</strong>
           <span>${esc(c.numero_mascarado || 'Sem número')} · ${esc(c.provedor === 'meta' ? 'Meta Cloud API' : 'WhatsApp Web')}</span>
         </div>
       </label>`).join('');
@@ -511,13 +534,15 @@
     $('alerta-form').hidden = true;
 
     const escopos = [...form.querySelectorAll('input[data-escopo]:checked')].map((i) => i.dataset.escopo);
-    const canais = [...form.querySelectorAll('input[data-canal]:checked')].map((i) => i.dataset.canal);
+    // Marcados (só institucionais) + vínculos que a tela não enxerga; o individual incompatível fica de fora.
+    const canais = [...form.querySelectorAll('input[data-canal]:checked')].map((i) => i.dataset.canal).concat(canaisPreservados);
     const corpo = {
       nome: form.nome.value.trim(),
       descricao: form.descricao.value.trim() || null,
       escopos,
-      canais_autorizados: canais,
     };
+    // Sem a lista de canais, a edição não mexe nos vínculos (o PUT sem o campo os mantém).
+    if (canaisCarregados || !atual) corpo.canais_autorizados = canais;
     if (atual) corpo.situacao = form.situacao.value;
 
     const botao = $('btn-salvar');
@@ -536,6 +561,7 @@
       } else {
         atual = salva;
         $('titulo-detalhe').textContent = salva.nome;
+        renderizarCheckboxesCanais(salva.canais_autorizados || []);
       }
     } catch (err) {
       if (!TalkUI.errosNoFormulario(form, err)) {

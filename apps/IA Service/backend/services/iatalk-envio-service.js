@@ -1,0 +1,107 @@
+// Envio de WhatsApp pelo IA Talk (API oficial v1), desacoplado do IA Command
+// (pedido do usuário, 2026-11-30): o número fica conectado no próprio IA Talk.
+// Token e canal vêm dos Parâmetros por Empresa do IAHub (grupo "Envio pelo IA
+// Talk"); nunca do .env. O endereço do IA Talk é do processo (mesmo servidor).
+// "aceita" não é entrega: a situação real vem de GET /mensagens/:id.
+const parametros = require('../../../IAHUB/backend/parametros/store');
+
+const TIMEOUT_MS = 20 * 1000;
+
+function _base() {
+  const raiz = process.env.IA_TALK_INTERNAL_URL || `http://127.0.0.1:${process.env.IA_TALK_PORT || 3050}`;
+  return `${raiz.replace(/\/+$/, '')}/app/ia-talk/api/v1`;
+}
+
+function _erro(mensagem, extra = {}) {
+  return Object.assign(new Error(mensagem), extra);
+}
+
+function _credencial(empresaId) {
+  const v = parametros.valores(empresaId);
+  const token = String(v['iatalk.envio.token'] || '').trim();
+  if (!token) throw _erro('IA Talk sem token: cadastre em IA Gestão › Parâmetros por Empresa › Envio pelo IA Talk.', { configuracao: true });
+  return { token, canal: String(v['iatalk.envio.canal'] || '').trim() };
+}
+
+async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null } = {}) {
+  let r;
+  try {
+    r = await fetch(`${_base()}${caminho}`, {
+      method: metodo,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(chave ? { 'Idempotency-Key': chave } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw _erro(`IA Talk fora do ar ou inacessível (${err.cause?.code || err.name || err.message}).`, { indisponivel: true });
+  }
+  const json = await r.json().catch(() => ({}));
+  if (!r.ok) throw _erro(json?.erro?.mensagem || `IA Talk respondeu HTTP ${r.status}.`, { status: r.status, codigo: json?.erro?.codigo || null });
+  return json;
+}
+
+/** Canais que a aplicação do token pode usar (tela: "Conferir IA Talk"). */
+async function listarCanais(empresaId) {
+  const { token } = _credencial(empresaId);
+  return (await _chamar(token, '/canais')).itens || [];
+}
+
+/** Canal do parâmetro; em branco, o único canal da aplicação. */
+async function _resolverCanal(empresaId, cred) {
+  if (cred.canal) return cred.canal;
+  const itens = (await _chamar(cred.token, '/canais')).itens || [];
+  if (itens.length === 1) return itens[0].id;
+  throw _erro(itens.length
+    ? `A aplicação do IA Talk tem ${itens.length} canais: informe qual envia em Parâmetros por Empresa › Envio pelo IA Talk › Canal.`
+    : 'A aplicação do IA Talk não tem canal institucional autorizado.', { configuracao: true });
+}
+
+/**
+ * Mesmo texto para cada pessoa, uma mensagem por número. Falha de um não
+ * impede os outros. `chaveBase` torna a repetição idempotente no IA Talk
+ * (mesma leitura reenviada não duplica). Devolve o mesmo resumo do envio a
+ * grupos do IA Command ({ total, enviados, falhas }) e o detalhe por pessoa.
+ */
+async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase } = {}) {
+  const cred = _credencial(empresaId);
+  const canal = await _resolverCanal(empresaId, cred);
+  const destinatarios = [];
+  for (const p of pessoas) {
+    const chave = `${chaveBase}-${p.telefone}`.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 128);
+    try {
+      const r = await _chamar(cred.token, '/mensagens', { metodo: 'POST', chave, corpo: { canal, para: `+${p.telefone}`, tipo: 'texto', texto, metadados: { origem: 'iaservice-jaade-pa' } } });
+      destinatarios.push({ nome: p.nome, telefone: p.telefone, mensagemId: r.id, estado: r.estado });
+    } catch (err) {
+      // Configuração ou IA Talk fora: ninguém vai receber; não insiste nos outros.
+      if (err.configuracao || err.indisponivel || err.status === 401) throw err;
+      destinatarios.push({ nome: p.nome, telefone: p.telefone, mensagemId: null, estado: 'recusada', erro: err.message });
+    }
+  }
+  const falhas = destinatarios.filter(d => !d.mensagemId).map(d => ({ nome: d.nome, erro: d.erro }));
+  return { canal, total: destinatarios.length, enviados: destinatarios.length - falhas.length, falhas, destinatarios };
+}
+
+/** Situação atual de mensagens já aceitas (auditoria: quem recebeu). */
+async function situacaoDasMensagens(empresaId, ids) {
+  const { token } = _credencial(empresaId);
+  const saida = {};
+  for (const id of [...new Set(ids)].slice(0, 60)) {
+    try {
+      const m = await _chamar(token, `/mensagens/${encodeURIComponent(id)}`);
+      saida[id] = { estado: m.estado, atualizadaEm: m.atualizada_em || null };
+    } catch (err) {
+      if (err.indisponivel || err.status === 401) throw err;
+      saida[id] = { estado: 'indisponivel', erro: err.message };
+    }
+  }
+  return saida;
+}
+
+/** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */
+function mascarar(telefone) {
+  const d = String(telefone || '').replace(/\D/g, '');
+  if (d.length < 12) return '••••';
+  return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
+}
+
+module.exports = { listarCanais, enviarParaPessoas, situacaoDasMensagens, mascarar };

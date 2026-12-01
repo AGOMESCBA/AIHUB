@@ -16,8 +16,11 @@ const { ROTINAS } = require('../acesso/papeis');
 const { aceitarEnvio, TEXTO_MAXIMO, LEGENDA_MAXIMA } = require('../mensagens/servico');
 const armazem = require('../midias/armazem');
 const repo = require('./repositorio');
+const lote = require('./transferencia-lote');
+const atuacao = require('../atuacao');
 const horario = require('../lib/horario');
 const menuSetores = require('../lib/menu-setores');
+const gruposCorporativos = require('../grupos-corporativos');
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
 const LIMITE_NOTA = 2000;
@@ -29,6 +32,7 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SISTEMA = Object.freeze({ tipo: 'sistema', id: null, nome: 'IA Talk' });
 
 const invalido = (campos) => erro('requisicao_invalida', 'Confira os campos destacados.', { campos });
+const SEM_ACESSO_PROPRIO = () => erro('sem_permissao', 'Seu acesso a esta empresa foi encerrado. Fale com o administrador.');
 const codigoDoNome = (nome) => String(nome).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
 const textoEntre = (rotulo, max) => (v) => {
@@ -80,13 +84,21 @@ class Atendimento {
   // acesso = { empresaId, usuarioId, veTudo } (montado da sessão ou do socket).
   static acessoDe(contexto, rotinas = []) {
     return {
-      empresaId: contexto.empresaId, usuarioId: contexto.usuarioId,
+      empresaId: contexto.empresaId, usuarioId: contexto.usuarioId, rotinas: [...rotinas],
       veTudo: !!contexto.plataforma || ['admin_empresa', 'supervisor'].includes(contexto.papel) || rotinas.includes(ROTINAS.setores),
     };
   }
 
+  // Número individual (modelo híbrido, atuacao/index.js; só existe com o esquema da prova): vale
+  // apenas a autorização de ver nesta empresa — titular incluído, papel não conta (D11 pendente).
   podeVer(acesso, cv) {
     if (!cv || cv.empresa_id !== acesso.empresaId) return false;
+    if (cv.conversa_whatsapp_id && !gruposCorporativos.permissoes(this.db, {
+      empresaId: cv.empresa_id, usuarioId: acesso.usuarioId, conversaId: cv.conversa_whatsapp_id,
+    }).ver) return false;
+    if (atuacao.tipoDoCanal(this.db, cv.canal_id) === 'individual') {
+      return atuacao.autorizacao(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, usuarioId: acesso.usuarioId }).ver;
+    }
     if (acesso.veTudo) return true;
     if (cv.triagem_desde && cv.situacao === 'aberta') return false; // no menu de setores: só a supervisão vê
     if (cv.responsavel_id === acesso.usuarioId) return true;
@@ -99,13 +111,42 @@ class Atendimento {
     return cv;
   }
 
-  // Trecho SQL de visibilidade (lista e contadores).
+  // Trecho SQL de visibilidade (lista e contadores). Mesma regra do podeVer, número individual incluído.
   filtroVisivel(acesso, p) {
     p.empresa = acesso.empresaId;
-    if (acesso.veTudo) return 'cv.empresa_id = @empresa';
-    p.usuario = acesso.usuarioId;
-    return `(cv.empresa_id = @empresa AND NOT (cv.situacao = 'aberta' AND cv.triagem_desde IS NOT NULL)
+    if (atuacao.ativo(this.db)) p.usuario = acesso.usuarioId;
+    const base = acesso.veTudo ? 'cv.empresa_id = @empresa' : `(cv.empresa_id = @empresa AND NOT (cv.situacao = 'aberta' AND cv.triagem_desde IS NOT NULL)
       AND (cv.responsavel_id = @usuario OR cv.setor_id IN (SELECT setor_id FROM setor_membros WHERE usuario_id = @usuario)))`;
+    if (!acesso.veTudo) p.usuario = acesso.usuarioId;
+    const visivel = atuacao.filtroVisivel(this.db, base);
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('conversas') WHERE name = 'conversa_whatsapp_id'").get()) return visivel;
+    p.usuario = acesso.usuarioId;
+    return `(${visivel} AND (cv.conversa_whatsapp_id IS NULL OR EXISTS (
+      SELECT 1 FROM grupo_autorizacoes ga JOIN conversas_whatsapp cw ON cw.id = ga.conversa_whatsapp_id AND cw.empresa_id = ga.empresa_id
+      JOIN empresas e ON e.id = ga.empresa_id AND e.situacao = 'ativa'
+      JOIN membros mb ON mb.empresa_id = ga.empresa_id AND mb.usuario_id = ga.usuario_id AND mb.situacao = 'ativo'
+      JOIN usuarios u ON u.id = ga.usuario_id AND u.situacao = 'ativo'
+      WHERE ga.conversa_whatsapp_id = cv.conversa_whatsapp_id AND ga.empresa_id = cv.empresa_id
+      AND ga.usuario_id = @usuario AND ga.revogada_em IS NULL AND ga.pode_ver = 1
+      AND cw.tipo = 'grupo' AND cw.importacao = 'corporativa'))) `;
+  }
+
+  // Número individual: só envia (e assume) quem tem autorização de enviar nele, nesta empresa.
+  // Devolve o motivo, ou null (institucional e sem o modelo híbrido: nada muda).
+  _bloqueioDoNumero(acesso, cv) {
+    if (atuacao.tipoDoCanal(this.db, cv.canal_id) !== 'individual') return null;
+    return atuacao.autorizacao(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, usuarioId: acesso.usuarioId }).enviar
+      ? null : 'Você não tem autorização para responder por este número individual.';
+  }
+
+  _bloqueioDoGrupo(acesso, cv) {
+    if (!cv.conversa_whatsapp_id) return null;
+    const permissao = gruposCorporativos.permissoes(this.db, { empresaId: cv.empresa_id,
+      usuarioId: acesso.usuarioId, conversaId: cv.conversa_whatsapp_id });
+    if (!permissao.enviar) return 'Você não tem autorização para responder neste grupo.';
+    return gruposCorporativos.canaisDeEnvio(this.db, { empresaId: cv.empresa_id,
+      usuarioId: acesso.usuarioId, conversaId: cv.conversa_whatsapp_id }).some(c => c.id === cv.canal_id)
+      ? null : 'O número deste atendimento não está disponível para enviar neste grupo.';
   }
 
   contadores(acesso) {
@@ -134,14 +175,14 @@ class Atendimento {
     const canal = this.db.prepare('SELECT envio_modo, ligado, numeros_teste FROM canais WHERE id = ?').get(cv.canal_id);
     if (!canal || canal.envio_modo === 'desligado') return { codigo: 'envio_desligado', motivo: 'O envio está desligado neste canal.' };
     if (!canal.ligado) return { codigo: 'canal_desconectado', motivo: 'O canal está parado. A resposta sai quando ele for conectado.' };
-    if (!regras.podeEnviarPara(canal, cv.contato_telefone)) return { codigo: 'sem_permissao', motivo: 'Este canal ainda envia só para os números de teste.' };
+    if (!cv.conversa_whatsapp_id && !regras.podeEnviarPara(canal, cv.contato_telefone)) return { codigo: 'sem_permissao', motivo: 'Este canal ainda envia só para os números de teste.' };
     return null;
   }
 
   envio(acesso, cv) {
     const motivo = cv.situacao === 'encerrada' ? 'Conversa encerrada. Reabra para responder.'
       : cv.responsavel_id && cv.responsavel_id !== acesso.usuarioId ? `Esta conversa está com ${cv.responsavel_nome}. Peça a transferência para responder.`
-        : this.bloqueioDoCanal(cv)?.motivo || null;
+        : this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv) || this.bloqueioDoCanal(cv)?.motivo || null;
     return { pode_responder: !motivo, motivo, limite_caracteres: TEXTO_MAXIMO };
   }
 
@@ -336,13 +377,15 @@ class Atendimento {
   }
 
   // ── Menu de setores (§9.3; leitura da resposta pela biblioteca X1) ─────────
-  // Configuração do menu no canal + opções (setores ativos da empresa com "aparece no menu").
-  // Devolve null com o menu desligado.
+  // Configuração do menu no canal + opções (setores ativos da empresa com "aparece no menu" e, no
+  // número institucional com lista de setores — modelo híbrido, atuacao/index.js —, só os da lista).
+  // Recalculado a cada resposta: mudar a lista vale na próxima. Devolve null com o menu desligado.
   _menuDoCanal(canalId, empresaId) {
     const c = this.db.prepare('SELECT menu FROM canais WHERE id = ?').get(canalId);
     const cfg = { ...configDoMenuDoCanal({}), ...repo.json(c?.menu, {}) };
     if (!cfg.ligado) return null;
     const setores = this.db.prepare("SELECT * FROM setores WHERE empresa_id = ? AND situacao = 'ativo'").all(empresaId)
+      .filter(s => atuacao.setorNoCanal(this.db, { empresaId, canalId, setorId: s.id }))
       .map(s => ({ s, menu: repo.onda1DoSetor(s).menu })).filter(x => x.menu.aparece)
       .map(({ s, menu }) => ({ id: s.id, nome: s.nome, opcao_texto: menu.texto || undefined, ordem: menu.ordem }));
     return { cfg, ...menuSetores.montarMenu({ saudacao: cfg.saudacao, setores }) };
@@ -371,7 +414,8 @@ class Atendimento {
     const menu = this._menuDoCanal(canal.id, cv.empresa_id);
     if (!menu || !menu.opcoes.length) return { itens: [this._triagemParaPadrao(cv, canal.id, 'Menu indisponível')], saiu: true, enviou: false };
     const r = menuSetores.interpretarResposta(String(texto || ''), menu.opcoes);
-    const escolhido = r.setor_id && this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND empresa_id = ? AND situacao = 'ativo'").get(r.setor_id, cv.empresa_id);
+    const escolhido = r.setor_id && atuacao.setorNoCanal(this.db, { empresaId: cv.empresa_id, canalId: canal.id, setorId: r.setor_id })
+      && this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND empresa_id = ? AND situacao = 'ativo'").get(r.setor_id, cv.empresa_id);
     if (escolhido) {
       repo.atualizarConversa(this.db, cv.id, { setor_id: escolhido.id, triagem_desde: null, triagem_tentativas: 0 });
       return { itens: [repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA, texto: `Escolheu o setor ${escolhido.nome}.` })], saiu: true, enviou: false };
@@ -441,6 +485,18 @@ class Atendimento {
 
   // ── Ações ─────────────────────────────────────────────────────────────────
   _exigirAberta(cv) { if (cv.situacao !== 'aberta') throw erro('conflito', 'Conversa encerrada. Reabra para continuar.'); }
+  // Atribuição de responsável: a pessoa precisa estar ativa e com vínculo ativo na empresa (a
+  // administração da plataforma entra sem vínculo, como na sessão, mas não se foi inativada aqui).
+  // Chamar DENTRO da transação que grava o responsável: se a inativação vencer a corrida, a gravação
+  // é desfeita (a inativação, por sua vez, recusa quem ainda tem atendimento — rotas/admin.js).
+  _exigirQuePossaReceber(usuarioId, empresaId, falha) {
+    const ok = this.db.prepare(`SELECT 1 FROM usuarios u
+        LEFT JOIN membros mb ON mb.usuario_id = u.id AND mb.empresa_id = ?
+       WHERE u.id = ? AND u.situacao = 'ativo'
+         AND (mb.situacao = 'ativo' OR (mb.id IS NULL AND u.administrador_plataforma = 1))`).get(empresaId, usuarioId);
+    if (!ok) throw falha();
+  }
+
   _exigirDonoOuSupervisao(acesso, cv) {
     if (cv.responsavel_id && cv.responsavel_id !== acesso.usuarioId && !acesso.veTudo) {
       throw erro('sem_permissao', `Esta conversa está com ${cv.responsavel_nome}. Só quem está com ela ou a supervisão pode fazer isso.`);
@@ -452,15 +508,19 @@ class Atendimento {
     this._exigirAberta(cv);
     if (cv.triagem_desde) throw erro('conflito', 'Esta conversa ainda está no menu de setores. Transfira para um setor para atender.');
     if (cv.responsavel_id === acesso.usuarioId) return cv; // repetir não muda nada
+    const semNumero = this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv); // número individual ou grupo: só assume quem pode responder
+    if (semNumero) throw erro('sem_permissao', semNumero);
     const quem = this._quem(acesso);
-    // Disputa: só um UPDATE vence (responsavel_id ainda nulo).
+    // Disputa: só um UPDATE vence (responsavel_id ainda nulo). Quem assume é conferido na mesma
+    // transação: inativado depois da validação da sessão (ex.: enquanto o anexo subia) não recebe.
     const ok = this.db.transaction(() => {
+      this._exigirQuePossaReceber(quem.id, cv.empresa_id, SEM_ACESSO_PROPRIO);
       const r = this.db.prepare(`UPDATE conversas SET responsavel_id = ?, atualizada_em = ? WHERE id = ? AND situacao = 'aberta' AND responsavel_id IS NULL`)
         .run(quem.id, agora(), cv.id);
       if (!r.changes) return false;
       repo.registrarRetornos(this.db, cv, 'conversa.assumida', { responsavel: quem });
       return true;
-    })();
+    }).immediate();
     if (!ok) {
       const atual = this._recarregar(cv);
       throw erro('conflito', atual.responsavel_id ? `${atual.responsavel_nome} já assumiu esta conversa.` : 'A conversa mudou. Recarregue e tente de novo.');
@@ -494,26 +554,56 @@ class Atendimento {
     const destino = b.setor_id ? repo.buscarSetor(this.db, acesso.empresaId, b.setor_id) : repo.buscarSetor(this.db, acesso.empresaId, cv.setor_id);
     if (!destino) throw erro('nao_encontrado', 'Setor não encontrado.');
     if (destino.situacao !== 'ativo') throw invalido({ setor_id: 'Este setor está inativo.' });
-    let pessoa = null;
-    if (b.responsavel_id) {
-      pessoa = this.db.prepare(`SELECT u.id, u.nome FROM setor_membros sm JOIN usuarios u ON u.id = sm.usuario_id
-          JOIN membros mb ON mb.usuario_id = u.id AND mb.empresa_id = ? AND mb.situacao = 'ativo'
-          WHERE sm.setor_id = ? AND u.id = ? AND u.situacao = 'ativo'`).get(acesso.empresaId, destino.id, String(b.responsavel_id));
-      if (!pessoa) throw invalido({ responsavel_id: `Escolha alguém do setor ${destino.nome} ou troque o setor.` });
+    // Número institucional com lista de setores (modelo híbrido): o setor de destino precisa atender por ele.
+    if (!atuacao.setorNoCanal(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, setorId: destino.id })) {
+      throw invalido({ setor_id: `O setor ${destino.nome} não atende por este número.` });
     }
+    // Pessoa de destino: ativa, com vínculo ativo e no setor (ativo). Conferida aqui (erro rápido no
+    // formulário) e de novo na transação que grava: a inativação pode vencer a corrida entre as duas.
+    const acharPessoa = () => this.db.prepare(`SELECT u.id, u.nome FROM setor_membros sm JOIN usuarios u ON u.id = sm.usuario_id
+          JOIN membros mb ON mb.usuario_id = u.id AND mb.empresa_id = ? AND mb.situacao = 'ativo'
+          JOIN setores s ON s.id = sm.setor_id AND s.situacao = 'ativo'
+          WHERE sm.setor_id = ? AND u.id = ? AND u.situacao = 'ativo'`).get(acesso.empresaId, destino.id, String(b.responsavel_id)) || null;
+    const foraDoSetor = () => invalido({ responsavel_id: `Escolha alguém do setor ${destino.nome} ou troque o setor.` });
+    // Número individual: a pessoa precisa JÁ ter autorização de ver e enviar nele (transferir não concede).
+    const semNumero = () => invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este número individual.' });
+    const conferirPessoa = () => {
+      const p = acharPessoa();
+      if (!p) throw foraDoSetor();
+      if (!atuacao.podeContinuar(this.db, { ...cv, setor_id: destino.id }, p.id).ok) throw semNumero();
+      if (cv.conversa_whatsapp_id) {
+        const pode = gruposCorporativos.permissoes(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
+          conversaId: cv.conversa_whatsapp_id }).enviar
+          && gruposCorporativos.canaisDeEnvio(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
+            conversaId: cv.conversa_whatsapp_id }).some(c => c.id === cv.canal_id);
+        if (!pode) throw invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este grupo e número.' });
+      }
+      return p;
+    };
+    let pessoa = null;
+    if (b.responsavel_id) pessoa = conferirPessoa();
     if (b.nota !== undefined) exigirCampos(b, { nota: textoEntre('a nota', LIMITE_NOTA) });
     const quem = this._quem(acesso);
     this.db.transaction(() => {
+      if (pessoa) conferirPessoa();
+      if (this.db.prepare('SELECT situacao FROM conversas WHERE id = ?').get(cv.id)?.situacao !== 'aberta') {
+        throw erro('conflito', 'Conversa encerrada. Reabra para continuar.');
+      }
       // Transferir tira do menu de setores (só a supervisão vê conversas em triagem).
       repo.atualizarConversa(this.db, cv.id, { setor_id: destino.id, responsavel_id: pessoa?.id || null, triagem_desde: null, triagem_tentativas: 0 });
       repo.registrarRetornos(this.db, cv, 'conversa.transferida', { setor: { codigo: destino.codigo, nome: destino.nome }, responsavel: pessoa });
-    })();
+    }).immediate();
     this._evento(cv, pessoa ? `${quem.nome} transferiu para ${pessoa.nome} (${destino.nome}).` : `${quem.nome} transferiu para o setor ${destino.nome}.`);
     if (b.nota) this._item(cv, { categoria: 'nota', autor: { tipo: 'atendente', ...quem }, texto: String(b.nota).trim() });
     const nova = this._recarregar(cv);
     this._avisar(nova, cv);
     return nova;
   }
+
+  // Transferência em lote antes da inativação (atendimento/transferencia-lote.js): tudo ou nada,
+  // conferido no servidor; avisos do tempo real só depois do commit.
+  atendimentosEmAndamento(acesso, usuarioId) { return lote.listar(this, acesso, usuarioId); }
+  transferirLote(acesso, usuarioId, corpo, opcoes) { return lote.transferir(this, acesso, usuarioId, corpo, opcoes); }
 
   encerrar(acesso, id, { motivo } = {}) {
     const cv = this.conversa(acesso, id);
@@ -524,6 +614,7 @@ class Atendimento {
     const quem = this._quem(acesso);
     const t = agora();
     this.db.transaction(() => {
+      this.db.prepare("UPDATE conversa_itens SET grupo_nao_lida = 0 WHERE conversa_id = ? AND conversa_mensagem_id IS NOT NULL AND categoria = 'mensagem'").run(cv.id);
       repo.atualizarConversa(this.db, cv.id, { situacao: 'encerrada', responsavel_id: cv.responsavel_id || quem.id, motivo_encerramento: m || null,
         nao_lidas: 0, encerrada_em: t, atualizada_em: t });
       repo.registrarRetornos(this.db, { ...cv, situacao: 'encerrada' }, 'conversa.encerrada', {
@@ -545,10 +636,12 @@ class Atendimento {
       throw erro('conflito', `Já existe uma conversa aberta com este contato (protocolo ${p.protocolo}).`, { detalhe: { conversa_id: outra.id } });
     }
     const quem = this._quem(acesso);
+    // Reabrir põe a conversa com quem reabriu: conferido na mesma transação (inativação vence = nada muda).
     this.db.transaction(() => {
+      this._exigirQuePossaReceber(quem.id, cv.empresa_id, SEM_ACESSO_PROPRIO);
       repo.atualizarConversa(this.db, cv.id, { situacao: 'aberta', responsavel_id: quem.id, encerrada_em: null, motivo_encerramento: null });
       repo.registrarRetornos(this.db, { ...cv, situacao: 'aberta' }, 'conversa.reaberta', { responsavel: quem });
-    })();
+    }).immediate();
     this._evento(cv, `${quem.nome} reabriu a conversa.`);
     const nova = this._recarregar(cv);
     this._avisar(nova);
@@ -557,7 +650,10 @@ class Atendimento {
 
   marcarLida(acesso, id) {
     const cv = this.conversa(acesso, id);
-    repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: cv.atualizada_em });
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE conversa_itens SET grupo_nao_lida = 0 WHERE conversa_id = ? AND conversa_mensagem_id IS NOT NULL AND categoria = 'mensagem'").run(cv.id);
+      repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: cv.atualizada_em });
+    })();
     const nova = this._recarregar(cv);
     this._avisar(nova);
     return nova;
@@ -583,8 +679,11 @@ class Atendimento {
 
   // Envio para o contato pela fila da C3 (mesmos estados, ritmo e regras do canal).
   _enviar(cv, texto, { autor, origem, usuarioId = null, aplicacaoId = null, marcar = true, tipo = 'texto', midiaId = null }) {
-    const m = aceitarEnvio(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, para: cv.contato_telefone, texto, origem,
-      usuarioId, aplicacaoId, correlacaoId: cv.protocolo, metadados: { conversa_id: cv.id }, tipo, midiaId });
+    const grupo = cv.conversa_whatsapp_id ? this.db.prepare("SELECT grupo_ref FROM conversas_whatsapp WHERE id = ? AND tipo = 'grupo'").get(cv.conversa_whatsapp_id) : null;
+    const para = grupo?.grupo_ref || cv.contato_telefone;
+    const m = aceitarEnvio(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, para, texto, origem,
+      usuarioId, aplicacaoId, correlacaoId: cv.protocolo, metadados: { conversa_id: cv.id }, tipo, midiaId,
+      ...(grupo ? { grupoRef: grupo.grupo_ref } : {}) });
     const it = this._item(cv, { categoria: 'mensagem', direcao: 'saida', autor, tipo, texto: m.conteudo, mensagemId: m.id, midiaId });
     if (marcar) this.sincronizacao = this._marcarNoIaCommand(cv);
     this.despachante?.acordar();
@@ -595,6 +694,7 @@ class Atendimento {
   // Pessoa AUTORIZADA no IA Command que o Talk está atendendo: o IA Command precisa saber,
   // senão o assistente responderia a resposta dela. Quem não é autorizado já é do Talk.
   _compartilhado(cv) {
+    if (cv.conversa_whatsapp_id) return null;
     const c = this.db.prepare('SELECT uso, numero FROM canais WHERE id = ?').get(cv.canal_id);
     return c?.uso === 'compartilhado' && c.numero && this.iaCommand ? c.numero : null;
   }
@@ -719,12 +819,17 @@ class Atendimento {
     const cv = this.conversa(acesso, id);
     exigirCampos({ texto }, { texto: textoEntre('a resposta', TEXTO_MAXIMO) });
     if (cv.situacao === 'encerrada' || (cv.responsavel_id && cv.responsavel_id !== acesso.usuarioId)) throw erro('conflito', this.envio(acesso, cv).motivo);
+    const semNumero = this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv);
+    if (semNumero) throw erro('sem_permissao', semNumero);
     const bloqueio = this.bloqueioDoCanal(cv);
     if (bloqueio) throw erro(bloqueio.codigo, bloqueio.motivo);
     const quem = this._quem(acesso);
     if (!cv.responsavel_id) this.assumir(acesso, id); // responder da fila já assume (ou 409 se alguém levou antes)
     const it = this._enviar(cv, String(texto).trim(), { autor: { tipo: 'atendente', ...quem }, origem: 'atendimento', usuarioId: quem.id });
-    repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE conversa_itens SET grupo_nao_lida = 0 WHERE conversa_id = ? AND conversa_mensagem_id IS NOT NULL AND categoria = 'mensagem'").run(cv.id);
+      repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
+    })();
     this._avisar(this._recarregar(cv));
     return repo.paraItem(it);
   }
@@ -736,6 +841,8 @@ class Atendimento {
     const texto = legenda === null || legenda === undefined ? '' : String(legenda).trim();
     if (texto.length > LEGENDA_MAXIMA) throw invalido({ legenda: `Use no máximo ${LEGENDA_MAXIMA} caracteres.` });
     if (cv.situacao === 'encerrada' || (cv.responsavel_id && cv.responsavel_id !== acesso.usuarioId)) throw erro('conflito', this.envio(acesso, cv).motivo);
+    const semNumero = this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv);
+    if (semNumero) throw erro('sem_permissao', semNumero);
     const bloqueio = this.bloqueioDoCanal(cv);
     if (bloqueio) throw erro(bloqueio.codigo, bloqueio.motivo);
     const { tipo } = armazem.conferirArquivo(dados);
@@ -743,7 +850,10 @@ class Atendimento {
     if (!cv.responsavel_id) this.assumir(acesso, id);
     const md = armazem.guardar(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, conversaId: cv.id, direcao: 'saida', nome, dados });
     const it = this._enviar(cv, texto || null, { autor: { tipo: 'atendente', ...quem }, origem: 'atendimento', usuarioId: quem.id, tipo, midiaId: md.id });
-    repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE conversa_itens SET grupo_nao_lida = 0 WHERE conversa_id = ? AND conversa_mensagem_id IS NOT NULL AND categoria = 'mensagem'").run(cv.id);
+      repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
+    })();
     this._avisar(this._recarregar(cv));
     return repo.paraItem(it);
   }

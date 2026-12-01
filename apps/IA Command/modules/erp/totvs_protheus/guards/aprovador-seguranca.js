@@ -15,16 +15,15 @@ function resolverAprovadorFixoPorEmpresa(remetente, empresaId) {
     const channelStore = require('../../../whatsapp/channel-store');
     const db = getDB();
 
-    const variantes = channelStore.variantesNumeroBrasil(remetente);
-    const lid = channelStore.extrairLid(remetente);
-    const placeholders = variantes.map(() => '?').join(',');
+    // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+    const identidade = channelStore.condicaoIdentidade(remetente);
 
     const row = db.prepare(
       `SELECT nome, cod_aprov_erp FROM whatsapp_allowed_numbers
         WHERE empresa_id = ? AND ativo = 1
-          AND (numero IN (${placeholders}) OR wa_lid = ?)
+          AND ${identidade.sql}
         LIMIT 1`
-    ).get(empresaId, ...variantes, lid);
+    ).get(empresaId, ...identidade.params);
 
     if (!row) return { estado: 'nao_cadastrado' };
     const codigo = String(row.cod_aprov_erp || '').trim().toUpperCase();

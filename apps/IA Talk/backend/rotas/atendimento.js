@@ -15,6 +15,7 @@ const { Atendimento } = require('../atendimento/servico');
 const repo = require('../atendimento/repositorio');
 const { RECURSOS_ATENDIMENTO } = require('../atendimento/recursos');
 const armazem = require('../midias/armazem');
+const grupos = require('../grupos-corporativos');
 
 const ABRE_NO_NAVEGADOR = /^(image\/|audio\/|application\/pdf$)/;
 
@@ -176,6 +177,14 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
     auditar(req, 'conversa.transferida', 'conversa', cv.id, `Transferiu a conversa ${cv.protocolo} para ${cv.responsavel_nome || `o setor ${cv.setor_nome}`}`);
     res.json(detalhe(req, cv));
   });
+  // Transferência em lote antes da inativação: quem cadastra usuários e supervisiona (o serviço
+  // confere a supervisão). Uma auditoria por atendimento, gravada na mesma transação.
+  const usuarios = exigirAlguma(ROTINAS.usuarios);
+  r.get('/usuarios/:id/atendimentos-em-andamento', usuarios, (req, res) => res.json(atendimento.atendimentosEmAndamento(req.acesso, req.params.id)));
+  r.post('/usuarios/:id/transferir-atendimentos', usuarios, (req, res) => {
+    res.json(atendimento.transferirLote(req.acesso, req.params.id, req.body || {}, {
+      auditar: (cv, resumo) => auditar(req, 'conversa.transferida', 'conversa', cv.id, resumo) }));
+  });
   r.post('/conversas/:id/encerrar', central, acao('conversa.encerrada', (req) => atendimento.encerrar(req.acesso, req.params.id, req.body || {}),
     (cv) => `Encerrou a conversa ${cv.protocolo}`));
   r.post('/conversas/:id/reabrir', central, acao('conversa.reaberta', (req) => atendimento.reabrir(req.acesso, req.params.id),
@@ -195,7 +204,16 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
   r.get('/midias/:id', exigirAlguma(ROTINAS.atendimento, ROTINAS.mensagens), (req, res) => {
     const md = armazem.buscar(db, req.acesso.empresaId, req.params.id);
     let pode = !!md && req.rotinas.includes(ROTINAS.mensagens);
-    if (md && !pode && md.conversa_id) pode = atendimento.podeVer(req.acesso, repo.buscarConversa(db, req.acesso.empresaId, md.conversa_id));
+    const gruposDaMidia = md && grupos.ativo(db) ? db.prepare(`SELECT DISTINCT cw.id FROM conversa_mensagens cm
+      JOIN conversas_whatsapp cw ON cw.id = cm.conversa_whatsapp_id
+      WHERE cm.midia_id = ? AND cw.empresa_id = ?`).all(md.id, req.acesso.empresaId) : [];
+    if (gruposDaMidia.length) {
+      pode = gruposDaMidia.every(g => grupos.permissoes(db, { empresaId: req.acesso.empresaId, usuarioId: req.acesso.usuarioId, conversaId: g.id }).ver);
+      if (!pode) throw erro('nao_encontrado', 'Arquivo não encontrado.');
+    }
+    const cvMidia = md?.conversa_id && repo.buscarConversa(db, req.acesso.empresaId, md.conversa_id);
+    if (cvMidia?.conversa_whatsapp_id) pode = atendimento.podeVer(req.acesso, cvMidia);
+    if (md && !pode && md.conversa_id && !gruposDaMidia.length) pode = atendimento.podeVer(req.acesso, repo.buscarConversa(db, req.acesso.empresaId, md.conversa_id));
     if (!pode) throw erro('nao_encontrado', 'Arquivo não encontrado.');
     const dados = armazem.ler(md);
     if (!dados) throw erro('midia_expirada', md.motivo ? 'Este arquivo não foi guardado.' : 'Este arquivo passou do prazo de guarda e foi apagado.', { status: 410 });

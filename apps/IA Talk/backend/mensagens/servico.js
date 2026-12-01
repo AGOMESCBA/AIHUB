@@ -17,7 +17,7 @@ const METADADOS_MAXIMO_BYTES = 4096;
 // Mídia (§10): tipo imagem/documento/audio com midiaId de um arquivo já guardado (midias/armazem.js);
 // o texto, quando vem, é a legenda.
 function aceitarEnvio(db, { empresaId, canalId, para, tipo = 'texto', texto, origem, aplicacaoId = null, usuarioId = null,
-  correlacaoId = null, metadados = {}, exigirConectado = false, midiaId = null }) {
+  correlacaoId = null, metadados = {}, exigirConectado = false, midiaId = null, grupoRef = null }) {
   const canal = db.prepare('SELECT * FROM canais WHERE id = ?').get(String(canalId || ''));
   if (!canal) throw erro('nao_encontrado', 'Canal não encontrado.');
   const usaCanal = canal.empresa_dona_id === empresaId
@@ -31,7 +31,15 @@ function aceitarEnvio(db, { empresaId, canalId, para, tipo = 'texto', texto, ori
   if (tipo === 'texto' && !corpo) campos.texto = 'Escreva a mensagem.';
   else if (tipo === 'texto' && corpo.length > TEXTO_MAXIMO) campos.texto = `Use no máximo ${TEXTO_MAXIMO} caracteres.`;
   else if (tipo !== 'texto' && corpo.length > LEGENDA_MAXIMA) campos.legenda = `Use no máximo ${LEGENDA_MAXIMA} caracteres.`;
-  if (!telefone.valido(para)) campos.para = 'Informe o número com DDI e DDD (ex.: +5565999990000).';
+  const destinoGrupo = grupoRef !== null;
+  if (destinoGrupo) {
+    if (!/^\d+(?:-\d+)?@g\.us$/.test(String(grupoRef || '')) || String(para) !== String(grupoRef)) campos.para = 'Informe um grupo corporativo válido.';
+    else if (!db.prepare(`SELECT 1 FROM conversas_whatsapp cw JOIN conversa_canais cc ON cc.conversa_whatsapp_id = cw.id
+      WHERE cw.empresa_id = ? AND cw.grupo_ref = ? AND cw.tipo = 'grupo' AND cw.importacao = 'corporativa'
+        AND cw.situacao = 'ativa' AND cc.canal_id = ? AND cc.participa = 1 AND cc.observa = 1`).get(empresaId, grupoRef, canal.id)) {
+      campos.para = 'O grupo não está ativo neste número.';
+    }
+  } else if (!telefone.valido(para)) campos.para = 'Informe o número com DDI e DDD (ex.: +5565999990000).';
   if (correlacaoId !== null && String(correlacaoId).length > CORRELACAO_MAXIMA) campos.correlacao_id = `Use no máximo ${CORRELACAO_MAXIMA} caracteres.`;
   if (metadados !== null && (typeof metadados !== 'object' || Array.isArray(metadados))) campos.metadados = 'Use um objeto JSON.';
   else if (Buffer.byteLength(JSON.stringify(metadados || {})) > METADADOS_MAXIMO_BYTES) campos.metadados = 'Metadados acima de 4 KB.';
@@ -41,8 +49,8 @@ function aceitarEnvio(db, { empresaId, canalId, para, tipo = 'texto', texto, ori
   if (!canal.ligado) throw erro('canal_desconectado', 'O canal está parado. Conecte-o antes de enviar.');
   if (exigirConectado && canal.estado !== 'conectado') throw erro('canal_desconectado', 'Conecte o canal antes de enviar.');
 
-  const destino = telefone.normalizar(para);
-  if (!regras.podeEnviarPara(canal, destino)) {
+  const destino = destinoGrupo ? String(grupoRef) : telefone.normalizar(para);
+  if (!destinoGrupo && !regras.podeEnviarPara(canal, destino)) {
     throw erro('sem_permissao', 'Este canal envia só para os números de teste da lista.', { campos: { para: 'Fora da lista de teste.' } });
   }
 

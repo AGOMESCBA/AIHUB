@@ -578,4 +578,276 @@ module.exports = [
     descricao: 'Recebimento: até quando o canal já recebeu (recuperar o que chegou com o canal fora)',
     sql: 'ALTER TABLE canais ADD COLUMN recebido_ate TEXT;',
   },
+  {
+    // Modelo híbrido: a classificação nasce institucional para preservar integralmente os canais
+    // existentes. Sem linhas em canal_setores, o número institucional atende todos os setores.
+    versao: 16,
+    descricao: 'Atuação híbrida: números institucionais por setor e números individuais por usuário',
+    sql: `ALTER TABLE canais ADD COLUMN tipo_numero TEXT NOT NULL DEFAULT 'institucional'
+      CHECK (tipo_numero IN ('institucional', 'individual'));
+    ALTER TABLE canais ADD COLUMN titular_usuario_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL;
+
+    CREATE TABLE canal_setores (
+      canal_id    TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      empresa_id  TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+      setor_id    TEXT NOT NULL REFERENCES setores(id) ON DELETE CASCADE,
+      PRIMARY KEY (canal_id, setor_id)
+    );
+    CREATE INDEX idx_canal_setores_empresa ON canal_setores (empresa_id, canal_id);
+
+    CREATE TABLE canal_autorizacoes (
+      empresa_id    TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+      canal_id      TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      usuario_id    TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+      pode_ver      INTEGER NOT NULL DEFAULT 0 CHECK (pode_ver IN (0, 1)),
+      pode_enviar   INTEGER NOT NULL DEFAULT 0 CHECK (pode_enviar IN (0, 1)),
+      origem        TEXT NOT NULL DEFAULT 'concedida' CHECK (origem IN ('titular', 'concedida')),
+      concedida_por TEXT,
+      concedida_em  TEXT NOT NULL,
+      revogada_em   TEXT,
+      revogada_por  TEXT,
+      PRIMARY KEY (empresa_id, canal_id, usuario_id)
+    );
+    CREATE INDEX idx_canal_autorizacoes_usuario ON canal_autorizacoes (usuario_id, empresa_id);`,
+  },
+  {
+    // Grupos corporativos (§15). Oficializa o esquema da prova (backend/grupos/registro-grupo.js:
+    // mesmos nomes e colunas) e acrescenta cadastro, situação, setores, autorizações por grupo,
+    // participantes, ponto de recuperação e associação com o atendimento. Só cria: nenhum grupo,
+    // autorização ou participante nasce aqui. As garantias entre empresas ficam no próprio banco
+    // (chaves compostas e gatilhos), além das rotas.
+    versao: 17,
+    descricao: 'Grupos corporativos: cadastro, sessões que observam, permissões, mensagens e associação com o atendimento',
+    sql: `
+    -- Chaves compostas: setor e conversa só se ligam a registros da MESMA empresa.
+    CREATE UNIQUE INDEX idx_setores_id_empresa ON setores (id, empresa_id);
+
+    -- Conversa do WhatsApp (individual ou grupo). Grupo: importacao 'corporativa' = cadastrado;
+    -- 'ignorada' = classificação removida (histórico fica). situacao 'inativa' = não grava nada novo.
+    CREATE TABLE conversas_whatsapp (
+      id                TEXT PRIMARY KEY,
+      empresa_id        TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+      tipo              TEXT NOT NULL CHECK (tipo IN ('individual', 'grupo')),
+      canal_id          TEXT REFERENCES canais(id) ON DELETE CASCADE,
+      contato_id        TEXT REFERENCES contatos(id) ON DELETE CASCADE,
+      grupo_ref         TEXT,
+      nome              TEXT,
+      importacao        TEXT NOT NULL CHECK (importacao IN ('corporativa', 'pendente', 'ignorada')),
+      situacao          TEXT NOT NULL DEFAULT 'ativa' CHECK (situacao IN ('ativa', 'inativa')),
+      situacao_desde    TEXT,
+      classificada_por  TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      classificada_em   TEXT,
+      atualizada_por    TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      criada_em         TEXT NOT NULL,
+      atualizada_em     TEXT NOT NULL,
+      CHECK ((tipo = 'grupo' AND grupo_ref IS NOT NULL AND canal_id IS NULL AND contato_id IS NULL)
+          OR (tipo = 'individual' AND grupo_ref IS NULL AND canal_id IS NOT NULL AND contato_id IS NOT NULL)),
+      -- "<dígitos>[-<dígitos>]@g.us", como o provedor entrega.
+      CHECK (grupo_ref IS NULL OR (grupo_ref GLOB '[0-9]*@g.us' AND substr(grupo_ref, 1, length(grupo_ref) - 5) NOT GLOB '*[^0-9-]*')),
+      -- Grupo sem classificação corporativa nunca fica ativo.
+      CHECK (tipo <> 'grupo' OR importacao = 'corporativa' OR situacao = 'inativa')
+    );
+    CREATE UNIQUE INDEX idx_cw_id_empresa ON conversas_whatsapp (id, empresa_id);
+    CREATE UNIQUE INDEX idx_cw_grupo ON conversas_whatsapp (empresa_id, grupo_ref) WHERE tipo = 'grupo';
+    CREATE UNIQUE INDEX idx_cw_individual ON conversas_whatsapp (canal_id, contato_id) WHERE tipo = 'individual';
+    -- Um grupo ativo pertence a uma única empresa (sem ambiguidade entre empresas).
+    CREATE UNIQUE INDEX idx_cw_grupo_ativo ON conversas_whatsapp (grupo_ref)
+      WHERE tipo = 'grupo' AND importacao = 'corporativa' AND situacao = 'ativa';
+
+    -- Sessões (canais) que observam a conversa. participa: o número está hoje no grupo (provedor);
+    -- observa: o administrador habilitou este número para o grupo. recebido_ate: ponto de recuperação.
+    CREATE TABLE conversa_canais (
+      conversa_whatsapp_id  TEXT NOT NULL REFERENCES conversas_whatsapp(id) ON DELETE CASCADE,
+      canal_id              TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      participa             INTEGER NOT NULL DEFAULT 1 CHECK (participa IN (0, 1)),
+      observa               INTEGER NOT NULL DEFAULT 1 CHECK (observa IN (0, 1)),
+      primeira_vez_em       TEXT NOT NULL,
+      ultima_vez_em         TEXT NOT NULL,
+      saiu_em               TEXT,
+      recebido_ate          TEXT,
+      recebido_ate_id       TEXT,
+      PRIMARY KEY (conversa_whatsapp_id, canal_id)
+    );
+    CREATE INDEX idx_conversa_canais_canal ON conversa_canais (canal_id);
+    CREATE TRIGGER trg_conversa_canais_empresa_ins BEFORE INSERT ON conversa_canais
+      WHEN NOT EXISTS (SELECT 1 FROM conversas_whatsapp cw JOIN canais c ON c.id = NEW.canal_id
+        WHERE cw.id = NEW.conversa_whatsapp_id
+          AND (c.empresa_dona_id = cw.empresa_id
+               OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = cw.empresa_id)))
+      BEGIN SELECT RAISE(ABORT, 'canal_fora_da_empresa'); END;
+    CREATE TRIGGER trg_conversa_canais_empresa_upd BEFORE UPDATE OF canal_id, conversa_whatsapp_id ON conversa_canais
+      WHEN NOT EXISTS (SELECT 1 FROM conversas_whatsapp cw JOIN canais c ON c.id = NEW.canal_id
+        WHERE cw.id = NEW.conversa_whatsapp_id
+          AND (c.empresa_dona_id = cw.empresa_id
+               OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = cw.empresa_id)))
+      BEGIN SELECT RAISE(ABORT, 'canal_fora_da_empresa'); END;
+
+    -- Grupos que a sessão encontrou no WhatsApp: só metadados (nome e quantidade), nunca conteúdo
+    -- nem a lista de participantes de um grupo não corporativo.
+    CREATE TABLE grupos_detectados (
+      canal_id       TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      grupo_ref      TEXT NOT NULL CHECK (grupo_ref GLOB '[0-9]*@g.us' AND substr(grupo_ref, 1, length(grupo_ref) - 5) NOT GLOB '*[^0-9-]*'),
+      nome           TEXT,
+      participantes  INTEGER CHECK (participantes IS NULL OR participantes >= 0),
+      participa      INTEGER NOT NULL DEFAULT 1 CHECK (participa IN (0, 1)),
+      detectado_em   TEXT NOT NULL,
+      visto_em       TEXT NOT NULL,
+      saiu_em        TEXT,
+      PRIMARY KEY (canal_id, grupo_ref)
+    );
+    CREATE INDEX idx_grupos_detectados_grupo ON grupos_detectados (grupo_ref);
+
+    -- Setores autorizados a atender o grupo (todos da empresa do grupo).
+    CREATE TABLE grupo_setores (
+      conversa_whatsapp_id  TEXT NOT NULL,
+      empresa_id            TEXT NOT NULL,
+      setor_id              TEXT NOT NULL,
+      incluido_por          TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      incluido_em           TEXT NOT NULL,
+      PRIMARY KEY (conversa_whatsapp_id, setor_id),
+      FOREIGN KEY (conversa_whatsapp_id, empresa_id) REFERENCES conversas_whatsapp (id, empresa_id) ON DELETE CASCADE,
+      FOREIGN KEY (setor_id, empresa_id) REFERENCES setores (id, empresa_id) ON DELETE CASCADE
+    );
+
+    -- Quem vê e quem envia no grupo. Só membros da empresa do grupo; enviar exige ver; papel não concede.
+    CREATE TABLE grupo_autorizacoes (
+      conversa_whatsapp_id  TEXT NOT NULL,
+      empresa_id            TEXT NOT NULL,
+      usuario_id            TEXT NOT NULL,
+      pode_ver              INTEGER NOT NULL DEFAULT 0 CHECK (pode_ver IN (0, 1)),
+      pode_enviar           INTEGER NOT NULL DEFAULT 0 CHECK (pode_enviar IN (0, 1)),
+      concedida_por         TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      concedida_em          TEXT NOT NULL,
+      revogada_em           TEXT,
+      revogada_por          TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      PRIMARY KEY (conversa_whatsapp_id, usuario_id),
+      CHECK (pode_enviar = 0 OR pode_ver = 1),
+      FOREIGN KEY (conversa_whatsapp_id, empresa_id) REFERENCES conversas_whatsapp (id, empresa_id) ON DELETE CASCADE,
+      FOREIGN KEY (empresa_id, usuario_id) REFERENCES membros (empresa_id, usuario_id) ON DELETE CASCADE
+    );
+    CREATE INDEX idx_grupo_autorizacoes_usuario ON grupo_autorizacoes (usuario_id, empresa_id);
+
+    -- Participantes conhecidos de um grupo cadastrado: telefone (@c.us) OU código interno (@lid).
+    CREATE TABLE grupo_participantes (
+      id                    TEXT PRIMARY KEY,
+      conversa_whatsapp_id  TEXT NOT NULL REFERENCES conversas_whatsapp(id) ON DELETE CASCADE,
+      telefone              TEXT CHECK (telefone IS NULL OR (telefone <> '' AND telefone NOT GLOB '*[^0-9]*')),
+      lid                   TEXT CHECK (lid IS NULL OR (lid <> '' AND lid NOT GLOB '*[^0-9]*')),
+      nome                  TEXT,
+      administrador         INTEGER NOT NULL DEFAULT 0 CHECK (administrador IN (0, 1)),
+      primeira_vez_em       TEXT NOT NULL,
+      ultima_vez_em         TEXT NOT NULL,
+      saiu_em               TEXT,
+      CHECK ((telefone IS NULL) <> (lid IS NULL))
+    );
+    CREATE UNIQUE INDEX idx_grupo_participantes_telefone ON grupo_participantes (conversa_whatsapp_id, telefone) WHERE telefone IS NOT NULL;
+    CREATE UNIQUE INDEX idx_grupo_participantes_lid ON grupo_participantes (conversa_whatsapp_id, lid) WHERE lid IS NOT NULL;
+
+    -- Mensagem canônica da conversa e observações por sessão (esquema da prova, §1.3).
+    -- atendimento_id/associacao: a que atendimento (tabela conversas) a mensagem pertence.
+    CREATE TABLE conversa_mensagens (
+      id                    TEXT PRIMARY KEY,
+      conversa_whatsapp_id  TEXT NOT NULL REFERENCES conversas_whatsapp(id) ON DELETE CASCADE,
+      direcao               TEXT NOT NULL CHECK (direcao IN ('entrada', 'saida')),
+      origem                TEXT NOT NULL CHECK (origem IN ('recebida', 'central', 'fora_da_central', 'desconhecida')),
+      autor_tipo            TEXT NOT NULL CHECK (autor_tipo IN ('participante', 'proprio', 'desconhecido')),
+      autor_telefone        TEXT,
+      autor_lid             TEXT,
+      tipo                  TEXT NOT NULL,
+      texto                 TEXT,
+      midia_id              TEXT REFERENCES midias(id) ON DELETE SET NULL,
+      em                    TEXT NOT NULL,
+      mensagem_id           TEXT REFERENCES mensagens(id) ON DELETE SET NULL,
+      identificacao         TEXT NOT NULL DEFAULT 'completa' CHECK (identificacao IN ('completa', 'formato_desconhecido', 'sem_identificador')),
+      chave_dedup           TEXT,
+      chave_versao          INTEGER,
+      possivel_duplicata_de TEXT REFERENCES conversa_mensagens(id) ON DELETE SET NULL,
+      atendimento_id        TEXT REFERENCES conversas(id) ON DELETE SET NULL,
+      associacao            TEXT NOT NULL DEFAULT 'pendente'
+                            CHECK (associacao IN ('pendente', 'ambigua', 'automatica', 'manual', 'sem_atendimento')),
+      associada_por         TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+      associada_em          TEXT,
+      criada_em             TEXT NOT NULL,
+      CHECK (autor_telefone IS NULL OR autor_lid IS NULL)
+    );
+    CREATE INDEX idx_cm_conversa ON conversa_mensagens (conversa_whatsapp_id, em);
+    CREATE INDEX idx_cm_atendimento ON conversa_mensagens (atendimento_id) WHERE atendimento_id IS NOT NULL;
+    CREATE INDEX idx_cm_duplicata ON conversa_mensagens (possivel_duplicata_de) WHERE possivel_duplicata_de IS NOT NULL;
+    CREATE UNIQUE INDEX idx_cm_envio ON conversa_mensagens (mensagem_id) WHERE mensagem_id IS NOT NULL;
+
+    CREATE TABLE mensagem_observacoes (
+      canal_id              TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      id_provedor           TEXT NOT NULL,
+      conversa_mensagem_id  TEXT NOT NULL REFERENCES conversa_mensagens(id) ON DELETE CASCADE,
+      id_final              TEXT,
+      forma_autor           TEXT CHECK (forma_autor IN ('c.us', 'lid')),
+      via                   TEXT NOT NULL CHECK (via IN ('evento', 'recuperacao', 'criacao', 'envio')),
+      observada_em          TEXT NOT NULL,
+      PRIMARY KEY (canal_id, id_provedor)
+    );
+    CREATE INDEX idx_mo_final ON mensagem_observacoes (id_final);
+    CREATE INDEX idx_mo_mensagem ON mensagem_observacoes (conversa_mensagem_id);
+
+    CREATE TABLE observacoes_sem_identificador (
+      id                    TEXT PRIMARY KEY,
+      canal_id              TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      conversa_mensagem_id  TEXT NOT NULL REFERENCES conversa_mensagens(id) ON DELETE CASCADE,
+      via                   TEXT NOT NULL CHECK (via IN ('evento', 'recuperacao', 'criacao', 'envio')),
+      observada_em          TEXT NOT NULL
+    );
+    CREATE INDEX idx_osi_mensagem ON observacoes_sem_identificador (conversa_mensagem_id);
+
+    -- O que não foi gravado num grupo corporativo, por motivo (nunca o conteúdo).
+    CREATE TABLE grupo_sinais (
+      canal_id              TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+      conversa_whatsapp_id  TEXT NOT NULL REFERENCES conversas_whatsapp(id) ON DELETE CASCADE,
+      motivo                TEXT NOT NULL CHECK (motivo IN ('conflito_identificador', 'dados_inconsistentes',
+                              'conteudo_divergente', 'sem_identificador_na_recuperacao', 'falha_gravacao')),
+      quantidade            INTEGER NOT NULL DEFAULT 0,
+      primeiro_em           TEXT NOT NULL,
+      ultimo_em             TEXT NOT NULL,
+      PRIMARY KEY (canal_id, conversa_whatsapp_id, motivo)
+    );
+
+    -- Conteúdo de grupo só entra com o grupo cadastrado e ativo (defesa no banco, além do processamento).
+    CREATE TRIGGER trg_cm_grupo_ativo BEFORE INSERT ON conversa_mensagens
+      WHEN EXISTS (SELECT 1 FROM conversas_whatsapp cw WHERE cw.id = NEW.conversa_whatsapp_id AND cw.tipo = 'grupo'
+                   AND NOT (cw.importacao = 'corporativa' AND cw.situacao = 'ativa'))
+      BEGIN SELECT RAISE(ABORT, 'grupo_nao_corporativo'); END;
+    CREATE TRIGGER trg_gp_grupo_ativo BEFORE INSERT ON grupo_participantes
+      WHEN NOT EXISTS (SELECT 1 FROM conversas_whatsapp cw WHERE cw.id = NEW.conversa_whatsapp_id AND cw.tipo = 'grupo'
+                       AND cw.importacao = 'corporativa' AND cw.situacao = 'ativa')
+      BEGIN SELECT RAISE(ABORT, 'grupo_nao_corporativo'); END;
+
+    -- Atendimento (tabela conversas) da conversa do WhatsApp: mesma empresa sempre.
+    ALTER TABLE conversas ADD COLUMN conversa_whatsapp_id TEXT REFERENCES conversas_whatsapp(id) ON DELETE SET NULL;
+    CREATE INDEX idx_conversas_whatsapp ON conversas (conversa_whatsapp_id) WHERE conversa_whatsapp_id IS NOT NULL;
+    CREATE TRIGGER trg_conversas_cw_empresa_ins BEFORE INSERT ON conversas
+      WHEN NEW.conversa_whatsapp_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM conversas_whatsapp cw WHERE cw.id = NEW.conversa_whatsapp_id AND cw.empresa_id = NEW.empresa_id)
+      BEGIN SELECT RAISE(ABORT, 'atendimento_fora_da_empresa'); END;
+    CREATE TRIGGER trg_conversas_cw_empresa_upd BEFORE UPDATE OF conversa_whatsapp_id, empresa_id ON conversas
+      WHEN NEW.conversa_whatsapp_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM conversas_whatsapp cw WHERE cw.id = NEW.conversa_whatsapp_id AND cw.empresa_id = NEW.empresa_id)
+      BEGIN SELECT RAISE(ABORT, 'atendimento_fora_da_empresa'); END;
+
+    -- Mensagem só se associa a atendimento da mesma conversa do WhatsApp (logo, da mesma empresa).
+    CREATE TRIGGER trg_cm_atendimento_ins BEFORE INSERT ON conversa_mensagens
+      WHEN NEW.atendimento_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM conversas a WHERE a.id = NEW.atendimento_id AND a.conversa_whatsapp_id = NEW.conversa_whatsapp_id)
+      BEGIN SELECT RAISE(ABORT, 'atendimento_de_outra_conversa'); END;
+    CREATE TRIGGER trg_cm_atendimento_upd BEFORE UPDATE OF atendimento_id, conversa_whatsapp_id ON conversa_mensagens
+      WHEN NEW.atendimento_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM conversas a WHERE a.id = NEW.atendimento_id AND a.conversa_whatsapp_id = NEW.conversa_whatsapp_id)
+      BEGIN SELECT RAISE(ABORT, 'atendimento_de_outra_conversa'); END;
+
+    -- Item da linha do tempo do atendimento que espelha a mensagem canônica (§1.4).
+    ALTER TABLE conversa_itens ADD COLUMN conversa_mensagem_id TEXT REFERENCES conversa_mensagens(id) ON DELETE SET NULL;
+    CREATE INDEX idx_conversa_itens_cm ON conversa_itens (conversa_mensagem_id) WHERE conversa_mensagem_id IS NOT NULL;`,
+  },
+  {
+    versao: 18,
+    descricao: 'Estado de leitura dos itens de grupo',
+    sql: `ALTER TABLE conversa_itens ADD COLUMN grupo_nao_lida INTEGER CHECK (grupo_nao_lida IN (0, 1));`,
+  },
 ];

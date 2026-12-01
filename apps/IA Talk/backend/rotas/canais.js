@@ -22,6 +22,8 @@ const { aceitarEnvio } = require('../mensagens/servico');
 const { USOS_CANAL } = require('../contratos');
 const { configDoMenuDoCanal } = require('../atendimento/config-onda1');
 const { json } = require('../atendimento/repositorio');
+const atuacao = require('../atuacao');
+const { criarRotasGrupos } = require('./grupos');
 
 const CAMPOS_MENU = ['menu_ligado', 'menu_saudacao', 'menu_tempo_min', 'menu_tentativas'];
 const menuDoCanal = (c) => ({ ...configDoMenuDoCanal({}), ...json(c.menu, {}) });
@@ -39,6 +41,22 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
   const r = express.Router();
   const exigir = exigirRotina(ROTINAS.canais);
   const auditar = (req, acao, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo: 'canal', alvoId, resumo, ip: ipDe(req) });
+
+  /** Traduz a sessão validada para o contrato do módulo de atuação híbrida. */
+  const acessoAtuacao = (req) => ({
+    empresaId: req.contexto.exigirEmpresa(),
+    usuarioId: req.contexto.usuarioId,
+    rotinas: req.rotinas,
+  });
+
+  /** Opções ativas da empresa para configurar setores e titulares sem confiar no navegador. */
+  function opcoesAtuacao(req) {
+    const empresaId = req.contexto.exigirEmpresa();
+    const setores = db.prepare("SELECT id, nome FROM setores WHERE empresa_id = ? AND situacao = 'ativo' ORDER BY nome").all(empresaId);
+    const usuarios = db.prepare(`SELECT u.id, u.nome FROM membros mb JOIN usuarios u ON u.id = mb.usuario_id
+      WHERE mb.empresa_id = ? AND mb.situacao = 'ativo' AND u.situacao = 'ativo' ORDER BY u.nome`).all(empresaId);
+    return { setores, usuarios };
+  }
 
   // Empresas que esta sessão pode colocar num canal — regra do IA Command: entrada
   // pelo IAHub = lista assinada (IA Talk liberado + rotina de canais, ver
@@ -77,6 +95,8 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       recebidas_descartadas: c.recebidas_descartadas,
       // C9 (contratos.md §8.1): uso do número e quem atende.
       uso: c.uso, atendimento: atendimentoDoCanal(c),
+      // §14: sem a migration 16 a coluna não existe e todo número é institucional.
+      tipo_numero: c.tipo_numero || 'institucional',
     };
   }
 
@@ -160,6 +180,42 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
   });
 
   r.get('/canais/:id', exigir, (req, res) => res.json(canalPublico(acharVisivel(req, req.params.id))));
+
+  // Atuação híbrida: configuração por empresa da sessão. O módulo também confere se o canal atende
+  // esta empresa; canais de outra empresa continuam indistinguíveis de um id inexistente.
+  r.get('/canais/:id/atuacao', exigir, (req, res) => {
+    const acesso = acessoAtuacao(req);
+    const canal = atuacao.configuracaoDoCanal(db, acesso.empresaId, atuacao.canalDaEmpresa(db, acesso.empresaId, req.params.id).id);
+    res.json({ canal, ...opcoesAtuacao(req) });
+  });
+
+  // Nome para a auditoria: só de quem é membro da empresa da sessão (nunca revela gente de outra empresa).
+  const nomeNaEmpresa = (req, usuarioId) => db.prepare(`SELECT u.nome FROM membros mb JOIN usuarios u ON u.id = mb.usuario_id
+      WHERE mb.empresa_id = ? AND u.id = ?`).get(req.contexto.empresaId, String(usuarioId || ''))?.nome || 'usuário';
+  const simNao = (v) => (v ? 'sim' : 'não');
+
+  r.put('/canais/:id/atuacao', exigir, (req, res) => {
+    const salvo = atuacao.definirNumero(db, acessoAtuacao(req), req.params.id, req.body || {});
+    auditar(req, 'canal.atuacao_alterada', req.params.id, salvo.tipo === 'individual'
+      ? `Definiu o número ${salvo.nome} como individual, titular ${salvo.titular?.nome || 'titular'}`
+      : `Definiu o número ${salvo.nome} como institucional (setores: ${salvo.setores === 'todos' ? 'todos' : salvo.setores.map(s => s.nome).join(', ')})`);
+    res.json(salvo);
+  });
+
+  r.put('/canais/:id/atuacao/autorizacoes/:usuarioId', exigir, (req, res) => {
+    const salvo = atuacao.autorizar(db, acessoAtuacao(req), req.params.id, req.params.usuarioId, req.body || {});
+    const a = salvo.autorizados.find(x => x.id === req.params.usuarioId);
+    auditar(req, 'canal.autorizacao_alterada', req.params.id,
+      `Autorizou ${nomeNaEmpresa(req, req.params.usuarioId)} no número individual ${salvo.nome}: ver ${simNao(a?.pode_ver)}, enviar ${simNao(a?.pode_enviar)}`);
+    res.json(salvo);
+  });
+
+  r.delete('/canais/:id/atuacao/autorizacoes/:usuarioId', exigir, (req, res) => {
+    const salvo = atuacao.revogar(db, acessoAtuacao(req), req.params.id, req.params.usuarioId);
+    auditar(req, 'canal.autorizacao_revogada', req.params.id,
+      `Revogou a autorização de ${nomeNaEmpresa(req, req.params.usuarioId)} no número individual ${salvo.nome}`);
+    res.json(salvo);
+  });
 
   r.post('/canais', exigir, (req, res) => {
     const nome = String(req.body?.nome || '').trim();
@@ -260,6 +316,13 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       }
       if (mexeNoUso) resumoUso = aplicarUso(c, b);
       if (mexeNoMenu) resumoMenu = aplicarMenu(c.id, b);
+      // Número individual (atuacao/index.js): só em atendimento, na mesma empresa e sem outra empresa
+      // no canal — as mesmas regras da classificação, que este PUT não pode contornar depois.
+      const final = db.prepare('SELECT * FROM canais WHERE id = ?').get(c.id);
+      if (final.tipo_numero === 'individual' && (final.uso !== 'atendimento' || final.atendimento_empresa_id !== c.atendimento_empresa_id
+        || atuacao.outrasEmpresasDoCanal(db, final, final.atendimento_empresa_id).length)) {
+        throw erro('conflito', 'Este número é individual: volte-o para institucional antes de mudar o uso, a empresa que atende ou as empresas vinculadas.');
+      }
     })();
     auditar(req, 'canal.alterado', c.id, `Alterou o canal ${c.nome}`);
     if (resumoUso) auditar(req, 'canal.uso', c.id, `Uso do canal ${c.nome}: ${resumoUso}`);
@@ -358,6 +421,9 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       proximo_cursor: mais ? codificarCursor({ id: itens[itens.length - 1].id }) : null,
     });
   });
+
+  // §15: grupos corporativos (cadastro em Canais; apoio da Central com a rotina do atendimento).
+  r.use(criarRotasGrupos({ db, empresasVinculaveis, supervisor }));
 
   r.use(middlewareErros(log));
   return r;

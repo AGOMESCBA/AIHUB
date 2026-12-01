@@ -102,7 +102,7 @@ function paraContato(db, ct) {
 }
 
 // ── Conversas ───────────────────────────────────────────────────────────────
-const SELECT_CONVERSA = `SELECT cv.*, cn.nome AS canal_nome, s.nome AS setor_nome, s.codigo AS setor_codigo,
+const SELECT_CONVERSA = `SELECT cv.*, cn.nome AS canal_nome, cn.tipo_numero AS canal_tipo, s.nome AS setor_nome, s.codigo AS setor_codigo,
     u.nome AS responsavel_nome, ct.nome AS contato_nome, ct.telefone AS contato_telefone
   FROM conversas cv JOIN canais cn ON cn.id = cv.canal_id JOIN setores s ON s.id = cv.setor_id
   JOIN contatos ct ON ct.id = cv.contato_id LEFT JOIN usuarios u ON u.id = cv.responsavel_id`;
@@ -241,7 +241,7 @@ function paraConversaResumo(db, cv) {
   const ultima = db.prepare(`SELECT texto, tipo, direcao, autor_tipo, em FROM conversa_itens WHERE conversa_id = ? AND categoria = 'mensagem'
       ORDER BY em DESC, rowid DESC LIMIT 1`).get(cv.id);
   return {
-    id: cv.id, protocolo: cv.protocolo, canal: { id: cv.canal_id, nome: cv.canal_nome },
+    id: cv.id, protocolo: cv.protocolo, canal: { id: cv.canal_id, nome: cv.canal_nome, tipo: cv.canal_tipo || 'institucional' },
     contato: { id: cv.contato_id, nome: cv.contato_nome, telefone_mascarado: telefone.mascarar(cv.contato_telefone) },
     setor: { id: cv.setor_id, nome: cv.setor_nome }, responsavel: cv.responsavel_id ? { id: cv.responsavel_id, nome: cv.responsavel_nome } : null,
     situacao: cv.situacao, na_fila: naFila(cv), nao_lidas: cv.nao_lidas,

@@ -65,15 +65,14 @@ function _verificarAutorizacaoModulo(intent, empresaId, modulo) {
     if (!total) return null;
 
     // Busca o registro deste remetente
-    const variantes = channelStore.variantesNumeroBrasil(remetente);
-    const lid = channelStore.extrairLid(remetente);
-    const placeholders = variantes.map(() => '?').join(',');
+    // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+    const identidade = channelStore.condicaoIdentidade(remetente);
     const row = db.prepare(
       `SELECT ${coluna} FROM whatsapp_allowed_numbers
         WHERE empresa_id = ? AND ativo = 1
-          AND (numero IN (${placeholders}) OR wa_lid = ?)
+          AND ${identidade.sql}
         LIMIT 1`
-    ).get(eid, ...variantes, lid);
+    ).get(eid, ...identidade.params);
 
     if (!row) return null; // número não está na lista — _isSenderAuthorized já teria bloqueado antes
     if (row[coluna]) return null; // módulo habilitado — libera
@@ -102,16 +101,15 @@ function _verificarAlgumModuloAutorizado(intent, empresaId, modulos = Object.key
 
     const modulosValidos = [...new Set((modulos || []).filter(m => NOMES_MODULOS[m]))];
     if (!modulosValidos.length) return null;
-    const variantes = channelStore.variantesNumeroBrasil(remetente);
-    const lid = channelStore.extrairLid(remetente);
-    const placeholders = variantes.map(() => '?').join(',');
+    // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+    const identidade = channelStore.condicaoIdentidade(remetente);
     const colunas = modulosValidos.map(m => `modulo_${m}`).join(', ');
     const row = db.prepare(
       `SELECT ${colunas} FROM whatsapp_allowed_numbers
         WHERE empresa_id = ? AND ativo = 1
-          AND (numero IN (${placeholders}) OR wa_lid = ?)
+          AND ${identidade.sql}
         LIMIT 1`
-    ).get(eid, ...variantes, lid);
+    ).get(eid, ...identidade.params);
     if (!row) return null;
     if (modulosValidos.some(m => row[`modulo_${m}`])) return null;
     return {
@@ -140,15 +138,14 @@ function _verificarAutorizacaoModuloDinamico(intent, empresaId, erp, modulo) {
     ).get(eid)?.total || 0;
     if (!total) return null;
 
-    const variantes = channelStore.variantesNumeroBrasil(remetente);
-    const lid = channelStore.extrairLid(remetente);
-    const placeholders = variantes.map(() => '?').join(',');
+    // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+    const identidade = channelStore.condicaoIdentidade(remetente);
     const numero = db.prepare(
       `SELECT id FROM whatsapp_allowed_numbers
         WHERE empresa_id = ? AND ativo = 1
-          AND (numero IN (${placeholders}) OR wa_lid = ?)
+          AND ${identidade.sql}
         LIMIT 1`
-    ).get(eid, ...variantes, lid);
+    ).get(eid, ...identidade.params);
     if (!numero) return null; // número não está na lista — _isSenderAuthorized já teria bloqueado antes
 
     const liberado = db.prepare(

@@ -19,6 +19,8 @@ const telefone = require('../seguranca/telefone');
 const { cifrar, decifrar } = require('../seguranca/cifra');
 const { ESCOPOS_APLICACAO } = require('../contratos');
 const { gerarSegredo } = require('../lib/assinatura');
+const { contarEmAndamento } = require('../atendimento/transferencia-lote');
+const atuacao = require('../atuacao');
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const APELIDO = /^[a-z0-9-]{3,40}$/;
@@ -288,11 +290,21 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
       if (outro) throw erro('conflito', 'Este celular já pertence a outro usuário.', { campos: { telefone: 'Celular em uso.' } });
     }
     const t = agora();
+    const inativando = situacao === 'inativo' && atual.membro_situacao !== 'inativo';
+    // IMMEDIATE: trava a escrita antes de contar, então nenhuma atribuição nova entra entre a
+    // conferência e a inativação (atendimento/transferencia-lote.js).
     db.transaction(() => {
+      const emAndamento = inativando ? contarEmAndamento(db, req.contexto.empresaId, atual.id) : 0;
+      if (emAndamento) {
+        throw erro('conflito', `${atual.nome} ainda tem ${emAndamento} atendimento(s) em andamento. Transfira todos antes de inativar.`, {
+          detalhe: { motivo: 'atendimentos_em_andamento', total: emAndamento, caminho: `/usuarios/${atual.id}/atendimentos-em-andamento` } });
+      }
       db.prepare('UPDATE usuarios SET nome = ?, email = ?, telefone = ?, atualizado_em = ? WHERE id = ?')
         .run(String(req.body.nome ?? atual.nome).trim(), req.body.email === undefined ? atual.email : (req.body.email || null), tel, t, atual.id);
       db.prepare('UPDATE membros SET papel = ?, situacao = ?, atualizado_em = ? WHERE id = ?').run(papel, situacao, t, atual.membro_id);
-    })();
+      // Modelo híbrido (atuacao/index.js): a inativação revoga as autorizações por número desta empresa.
+      if (inativando) atuacao.revogarDoUsuario(db, { empresaId: req.contexto.empresaId, usuarioId: atual.id, por: req.contexto.usuarioId });
+    }).immediate();
     // Perdeu acesso ou mudou de papel: as sessões abertas nesta empresa caem na hora.
     if (papel !== atual.papel || situacao !== atual.membro_situacao) sessoes.revogarDoUsuario(db, atual.id, { empresaId: req.contexto.empresaId });
     auditar(req, 'usuario.alterado', { alvoId: atual.id, resumo: `Alterou ${String(req.body.nome ?? atual.nome).trim()}` });
@@ -386,10 +398,24 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
     situacao: (v) => (v === undefined || ['ativa', 'inativa'].includes(v) ? null : 'Situação inválida.'),
     webhook: (v) => (v === undefined || urlWebhookValida(v?.url) ? null : 'Use https (ou http só para 127.0.0.1).'),
   });
-  const gravarCanais = (aplicacaoId, canais) => {
+  const gravarCanais = (aplicacaoId, empresaId, canais) => {
+    const unicos = [...new Set(canais)];
+    if (unicos.length) {
+      const visiveis = db.prepare(`SELECT c.id, c.tipo_numero FROM canais c
+        WHERE c.id IN (${unicos.map(() => '?').join(',')})
+          AND (c.empresa_dona_id = ? OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = ?))`)
+        .all(...unicos, empresaId, empresaId);
+      if (visiveis.length !== unicos.length) {
+        throw erro('requisicao_invalida', 'Há canal inexistente ou não autorizado para esta empresa.', { campos: { canais_autorizados: 'Escolha somente canais desta empresa.' } });
+      }
+      const individuais = visiveis.filter(c => c.tipo_numero === 'individual');
+      if (individuais.length) {
+        throw erro('requisicao_invalida', 'Aplicações integradas só podem usar números institucionais.', { campos: { canais_autorizados: 'Remova os números individuais.' } });
+      }
+    }
     db.prepare('DELETE FROM aplicacao_canais WHERE aplicacao_id = ?').run(aplicacaoId);
     const ins = db.prepare('INSERT INTO aplicacao_canais (aplicacao_id, canal_id) VALUES (?, ?)');
-    for (const c of new Set(canais)) ins.run(aplicacaoId, c);
+    for (const c of unicos) ins.run(aplicacaoId, c);
   };
 
   r.get('/aplicacoes', exigirRotina(ROTINAS.aplicacoes), (req, res) => {
@@ -412,7 +438,7 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
         VALUES (@id, @empresa_id, @nome, @descricao, 'ativa', @escopos, @url, @ativo, @t, @t)`,
       { id, nome: req.body.nome.trim(), descricao: req.body.descricao || null, escopos: JSON.stringify(req.body.escopos),
         url: req.body.webhook?.url || null, ativo: req.body.webhook?.ativo ? 1 : 0, t });
-      gravarCanais(id, req.body.canais_autorizados || []);
+      gravarCanais(id, req.contexto.exigirEmpresa(), req.body.canais_autorizados || []);
     })();
     auditar(req, 'aplicacao.criada', { alvoId: id, resumo: `Cadastrou a aplicação ${req.body.nome.trim()}` });
     res.status(201).json(aplicacaoPublica(acharAplicacao(req, id)));
@@ -429,7 +455,7 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
         situacao: b.situacao ?? a.situacao, escopos: b.escopos ? JSON.stringify(b.escopos) : a.escopos,
         url: b.webhook ? (b.webhook.url ?? a.webhook_url) : a.webhook_url, ativo: b.webhook?.ativo === undefined ? a.webhook_ativo : (b.webhook.ativo ? 1 : 0), t: agora(),
       });
-      if (b.canais_autorizados) gravarCanais(a.id, b.canais_autorizados);
+      if (b.canais_autorizados) gravarCanais(a.id, a.empresa_id, b.canais_autorizados);
     })();
     auditar(req, 'aplicacao.alterada', { alvoId: a.id, resumo: `Alterou a aplicação ${String(b.nome ?? a.nome).trim()}` });
     res.json(aplicacaoPublica(acharAplicacao(req, a.id)));

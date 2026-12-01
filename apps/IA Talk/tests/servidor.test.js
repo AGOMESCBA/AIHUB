@@ -30,7 +30,8 @@ test('servidor real: saúde, telas, componentes compartilhados e erro padrão', 
   assert.match(shell.headers.get('cache-control') || '', /no-cache/);
   const csp = shell.headers.get('content-security-policy') || '';
   assert.match(csp, /frame-ancestors 'self'/);
-  assert.match(csp, /script-src 'self' 'unsafe-inline' https:\/\/unpkg\.com/);
+  assert.match(csp, /script-src 'self' 'unsafe-inline'(;|$)/);
+  assert.doesNotMatch(csp, /unpkg/);
 
   const css = await fetch(`${url}/app/ia-talk/ui/css/iahub.css`);
   assert.equal(css.status, 200, 'packages/ui servido em /app/ia-talk/ui');

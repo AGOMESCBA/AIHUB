@@ -185,6 +185,9 @@ if ($skipped.Count -gt 0) {
     Write-Host ""
     Write-Host "Arquivos pulados ($($skipped.Count)):" -ForegroundColor Yellow
     $skipped | ForEach-Object { Write-Host "  - $_" -ForegroundColor Gray }
+    Remove-Item $OUTPUT_PATH -Force
+    Write-Host "ERRO: pacote cancelado porque nem todos os arquivos puderam ser lidos." -ForegroundColor Red
+    exit 1
 }
 
 $sizeMB = [Math]::Round((Get-Item $OUTPUT_PATH).Length / 1048576, 1)

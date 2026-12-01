@@ -6,6 +6,7 @@
 //
 // Recebe:  { cmd: 'iniciar', canal: { id, sessao_id, provedor }, dirSessoes }
 //          { cmd: 'parar' } · { cmd: 'limpar-sessao' } · { cmd: 'desvincular' } · { cmd: 'enviar', id, envelope }
+//          { cmd: 'listar-grupos', id }
 //          (testes) { cmd: 'simular-leitura', dados?: { numero } } · { cmd: 'simular-mensagem', dados }
 //                   { cmd: 'simular-falha', dados: { tipo } }  (próximo envio falha: temporario|permanente|desconhecido)
 // Envia:   { evento: 'estado'|'qr'|'identidade'|'mensagem'|'status'|'log'|'enviado'|'parado'|'erro', dados }
@@ -16,12 +17,13 @@ let provedor = null;
 const enviar = (evento, dados) => { if (process.connected) process.send({ evento, dados }); };
 const log = (tipo, mensagem) => enviar('log', { tipo, mensagem });
 
-function criarProvedor(canal, dirSessoes) {
+// observarGrupos: só quando o supervisor recebeu o registro de grupos (prova da Fase 1, desligada).
+function criarProvedor(canal, dirSessoes, observarGrupos = false) {
   // Só os testes automáticos forçam o simulado; em produção vale o provedor do canal.
-  if (process.env.IA_TALK_PROVEDOR_FORCADO === 'simulado') return new ProvedorSimulado({ canal, log });
+  if (process.env.IA_TALK_PROVEDOR_FORCADO === 'simulado') return new ProvedorSimulado({ canal, log, observarGrupos });
   if (canal.provedor === 'wweb') {
     const { ProvedorWweb } = require('../provedores/wweb');
-    return new ProvedorWweb({ canal, dirSessoes, log });
+    return new ProvedorWweb({ canal, dirSessoes, log, observarGrupos });
   }
   throw new Error(`Provedor ${canal.provedor} ainda não disponível.`);
 }
@@ -29,8 +31,10 @@ function criarProvedor(canal, dirSessoes) {
 async function tratar(m) {
   try {
     if (m.cmd === 'iniciar') {
-      provedor = criarProvedor(m.canal, m.dirSessoes);
+      const observarGrupos = m.observarGrupos === true;
+      provedor = criarProvedor(m.canal, m.dirSessoes, observarGrupos);
       for (const ev of ['estado', 'qr', 'identidade', 'mensagem', 'status']) provedor.on(ev, (dados) => enviar(ev, dados));
+      if (observarGrupos) provedor.on('observacao_grupo', (dados) => enviar('observacao_grupo', dados));
       await provedor.iniciar();
     } else if (m.cmd === 'parar') {
       if (provedor) await provedor.parar();
@@ -57,6 +61,12 @@ async function tratar(m) {
         const tipo = err.tipo || (err.codigo && err.status < 500 ? 'permanente' : 'desconhecido');
         enviar('enviado', { id: m.id, ok: false, tipo, codigo: err.codigo, mensagem: err.message });
       }
+    } else if (m.cmd === 'listar-grupos') {
+      try {
+        enviar('grupos-listados', { id: m.id, ok: true, grupos: await provedor.listarGrupos() });
+      } catch (err) {
+        enviar('grupos-listados', { id: m.id, ok: false, codigo: err.codigo || 'falha_listagem', mensagem: err.message });
+      }
     } else if (m.cmd === 'simular-falha' && provedor) {
       provedor.falhar = m.dados?.tipo || 'temporario';
     } else if (m.cmd === 'simular-leitura' && provedor?.simularLeituraQr) {
@@ -64,6 +74,8 @@ async function tratar(m) {
       enviar('identidade', { numero: m.dados?.numero || '5565900000000' });
     } else if (m.cmd === 'simular-mensagem' && provedor?.simularRecebimento) {
       provedor.simularRecebimento(m.dados);
+    } else if (m.cmd === 'simular-grupo' && provedor?.simularObservacaoGrupo) {
+      provedor.simularObservacaoGrupo(m.dados);
     }
   } catch (err) {
     enviar('erro', { mensagem: err.message });

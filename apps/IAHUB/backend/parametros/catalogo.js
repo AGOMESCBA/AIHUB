@@ -29,6 +29,15 @@ const GRUPOS = [
       { id: 'telegram', titulo: 'Telegram', descricao: 'Mensagem por um bot do Telegram. Opcional, para quem acompanha o Telegram.', teste: 'telegram' },
     ],
   },
+  {
+    id: 'iatalk',
+    titulo: 'Envio pelo IA Talk',
+    icone: '💬',
+    descricao: 'Credencial que as aplicações do IAHub usam para mandar WhatsApp pelo IA Talk (número conectado no próprio IA Talk, sem passar pelo IA Command). Hoje usado pelo aviso da Jaade no Primeiro Atendimento, quando a tela da Jaade escolhe "IA Talk".',
+    secoes: [
+      { id: 'envio', titulo: 'Aplicação no IA Talk', descricao: 'Token e canal de uma aplicação cadastrada no IA Talk desta empresa.' },
+    ],
+  },
 ];
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -148,6 +157,29 @@ const PARAMETROS = [
       'Procure "chat":{"id": ... } — esse número (com o sinal de menos, se tiver) é o chat.',
     ],
     validar: (v) => (/^-?\d{3,20}$/.test(v) ? null : 'Só números (com "-" na frente para grupos).'),
+  },
+
+  // ── IA Talk ────────────────────────────────────────────────────────────
+  {
+    chave: 'iatalk.envio.token', grupo: 'iatalk', secao: 'envio', titulo: 'Token da aplicação', tipo: 'segredo', padrao: '',
+    descricao: 'Chave da aplicação do IA Talk que envia as mensagens. Fica gravada cifrada e nunca volta para a tela; em branco mantém a atual.',
+    exemplos: ['tk_live_exemploDoTokenDaAplicacao1234567890abcdefgh'],
+    ajuda: [
+      'No IA Talk, abra Aplicações e crie uma aplicação para o IA Service (ex.: "IA Service — avisos").',
+      'Marque os escopos "mensagens:enviar", "mensagens:ler" (a auditoria confere se a mensagem foi entregue) e "canais:ler" (acha o canal sozinho).',
+      'Autorize o canal institucional que vai enviar (número individual não é aceito) e gere o token. Ele aparece uma vez só: copie e cole aqui.',
+    ],
+    validar: (v) => (/^tk_live_[A-Za-z0-9_-]{16,}$/.test(v) ? null : 'Token do IA Talk começa com "tk_live_".'),
+  },
+  {
+    chave: 'iatalk.envio.canal', grupo: 'iatalk', secao: 'envio', titulo: 'Canal que envia (opcional)', tipo: 'texto', padrao: '',
+    descricao: 'Em branco, usa o único canal autorizado na aplicação do token acima (o normal). Só preencha se a aplicação tiver mais de um canal: o identificador do que deve enviar. O canal precisa estar com o envio ligado no IA Talk.',
+    exemplos: ['cn_AbCdEf123456GhIjKl'],
+    ajuda: [
+      'Deixe em branco quando a aplicação tiver um canal só.',
+      'Com mais de um canal, a tela da Jaade mostra os canais da aplicação com o identificador de cada um.',
+    ],
+    validar: (v) => (/^cn_[A-Za-z0-9_-]{3,64}$/.test(v) ? null : 'Identificador do canal começa com "cn_".'),
   },
 ];
 

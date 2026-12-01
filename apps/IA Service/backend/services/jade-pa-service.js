@@ -29,6 +29,7 @@ const investigacaoExecucaoRepo = require('../repositories/investigacao-execucao-
 const { _trechoValido } = require('./base-conhecimento-avaliacao-service');
 const { redigirTexto } = require('./redaction-service');
 const avisoService = require('./jade-pa-aviso-service');
+const iatalkEnvio = require('./iatalk-envio-service');
 const jobsModo = require('../../../../modules/jobs/modo');
 const jobsRepo = require('../../../../modules/jobs/repositorio');
 
@@ -126,6 +127,19 @@ function tituloWorkflowJade(exec) {
 
 const TEXTO_ANALISE_PA = 'Este chamado acabou de ser aberto pelo cliente e está no Primeiro Atendimento (triagem), sem nenhum posicionamento ainda. Faça uma pré-análise inicial com base no texto do chamado e nos anexos sincronizados, quando existirem: identifique o problema relatado, hipóteses prováveis de causa, possíveis soluções que o próprio cliente consiga testar e quais informações ou evidências ainda faltam para avançar. Deixe claro no nível de confiança que esta é uma análise preliminar, sem confirmação humana.';
 
+// Abertura e fecho por decisão (2026-12-01, #037197): o pedido de informação volta
+// ao cliente, então não pode prometer "direcionado a um atendente". O prompt pede
+// estes textos e o servidor garante (padronizarAberturaEFecho).
+const ABERTURA = {
+  responder: 'Olá! Em breve seu chamado será direcionado a um atendente. Enquanto isso, segue abaixo uma análise preliminar feita pela atendente de IA Jaade.',
+  devolver: 'Olá! Sou a Jaade, atendente de IA. Analisei seu chamado e, para darmos andamento, precisamos de algumas informações complementares.',
+};
+const FECHO = {
+  responder: 'Um consultor dará continuidade ao atendimento.',
+  devolver: 'Ficamos no aguardo do seu retorno. Assim que recebermos, um atendente dará sequência ao seu chamado.',
+};
+const ASSINATURA = 'Jaade, atendente de IA';
+
 const SYSTEM_PROMPT_CLIENTE = `Você é a Jaade, atendente de IA do suporte. Você escreve o PRIMEIRO retorno ao CLIENTE que abriu o chamado, como um analista experiente orientando o cliente a RESOLVER o problema: resposta simples, com conteúdo técnico. O texto vai para o portal do cliente: fale COM ele ("você", "sua equipe", "nos envie", "verifique"), nunca SOBRE ele ("peça ao cliente", "o cliente informou", "do lado do cliente").
 
 Responda SOMENTE com um JSON válido, sem nada antes ou depois:
@@ -141,16 +155,16 @@ Regra prioritária para cadastro de usuário: quando o chamado pedir criação, 
 Escolha pela análise um dos dois tipos de conteúdo:
 - ORIENTAÇÃO PRELIMINAR: se existem evidências suficientes para orientar, apresente a possível solução ou verificação, as condições relevantes e como conferir o resultado. Se ainda houver dúvida, apresente-a como hipótese; não prometa que resolverá. Não solicite informações, evidências ou retorno, mesmo se os passos não resolverem.
 - PEDIDO DE EVIDÊNCIAS: se não há informações suficientes para indicar uma solução ou verificação concreta com segurança, não invente uma causa ou procedimento. Explique brevemente o que falta para avançar e solicite as evidências mínimas e específicas deste chamado, considerando sua descrição, rotina, erro, anexos e o que já foi informado. Explique para que cada pedido servirá. Não peça novamente informação já disponível nem use uma lista genérica igual para todos os casos.
-Escolha o conteúdo de acordo com a análise, sem confundir ausência de histórico relacionado com ausência de evidências. Em ambos os casos use a abertura e o encerramento abaixo.
+Escolha o conteúdo de acordo com a análise, sem confundir ausência de histórico relacionado com ausência de evidências. Use a abertura e o encerramento do tipo escolhido, abaixo.
 
 Como escrever — o campo do SoftExpert é TEXTO PURO: nada de markdown (#, **, crases, tabelas):
-1. Comece exatamente com: "Olá! Em breve seu chamado será direcionado a um atendente. Enquanto isso, segue abaixo uma análise preliminar feita pela atendente de IA Jaade."
+1. Comece exatamente com a abertura do tipo. Orientação: "${ABERTURA.responder}" Pedido de evidências: "${ABERTURA.devolver}"
 2. Resuma o que o relato e os anexos disponíveis indicam, citando fatos concretos sem afirmar uma causa que não esteja demonstrada.
 3. Quando houver base para orientar, priorize passos específicos para resolver ou contornar e explique como verificar o resultado. Quando não houver, priorize o pedido de evidências específico, sem instruções técnicas inventadas.
 4. Somente no pedido de evidências, peça o mínimo necessário para avançar.
-5. Ao pedir evidências, explique de forma cordial por que elas são necessárias para este caso.
+5. Ao pedir evidências, explique em cada item, numa frase, para que ele serve; não repita depois uma justificativa geral.
 6. Títulos em MAIÚSCULAS numa linha própria são opcionais: use só se ajudarem a organizar um texto mais longo.
-7. Na orientação, termine com "Um consultor dará continuidade ao atendimento." No pedido de evidências, termine com "Ficamos no aguardo do seu retorno." Em ambos, na última linha, escreva "Jaade, atendente de IA".
+7. Na orientação, termine com "${FECHO.responder}" No pedido de evidências, termine com "${FECHO.devolver}" Em ambos, na última linha, escreva "${ASSINATURA}".
 
 Regras:
 - Português do Brasil; tom de analista: cordial, seguro e direto, frases curtas, sem rodeios, sem repetir a mesma ideia e sem jargão interno do suporte.
@@ -195,13 +209,13 @@ async function _importarChamado(empresaId, fonteId, numero) {
 // chat da J2iA. Não reaproveita a que já estiver no chat: ela pode ser antiga
 // e sem pesquisa, e o retorno ao cliente sairia sem os links oficiais (caso
 // real #037059, 2026-11-20).
-async function _obterAnaliseTecnica(empresaId, atendimentoId, anexos, chamadoId) {
+async function _obterAnaliseTecnica(empresaId, atendimentoId, anexos, chamadoId, textoAnalise = TEXTO_ANALISE_PA) {
   if (!turnoLockService.tentarAdquirir(empresaId, atendimentoId)) {
     throw Object.assign(new Error('O chat deste chamado está em uso; a Jaade tenta de novo no próximo ciclo.'), { adiar: true });
   }
   try {
     const mensagem = await _investigacao().processarTurno(empresaId, atendimentoId, {
-      texto: TEXTO_ANALISE_PA, usuarioId: null, anexoIds: anexos.map(a => a.id).filter(Boolean), automatico: true, escopoPrimeiroAtendimento: true, chamadoIdPa: chamadoId,
+      texto: textoAnalise, usuarioId: null, anexoIds: anexos.map(a => a.id).filter(Boolean), automatico: true, escopoPrimeiroAtendimento: true, chamadoIdPa: chamadoId,
       // Pesquisa na documentação oficial sempre: o retorno ao cliente só cita
       // links que a pesquisa realmente leu (pedido do usuário, 2026-11-20).
       forcarPesquisa: true,
@@ -216,6 +230,157 @@ async function _obterAnaliseTecnica(empresaId, atendimentoId, anexos, chamadoId)
 function _limitar(texto, max) {
   const t = String(texto || '').trim();
   return t.length > max ? `${t.slice(0, max)}…` : t;
+}
+
+// ── Chamado de referência informado pelo cliente (pedido do usuário, 2026-11-30, #037190) ──
+// O próprio cliente aponta o chamado: campo NCHAMADOREF ou número no texto.
+// Diferente das referências por semelhança (suspensas acima): só entra chamado
+// do MESMO cliente (escopo cliente_pa) e o histórico é atualizado na origem antes.
+const MAX_REFERENCIAS_CLIENTE = 3;
+
+/** Números informados pelo cliente: campo de referência primeiro, depois os citados no texto. */
+function numerosDeReferencia(chamado) {
+  const proprio = String(chamado?.numero || '');
+  const saida = [];
+  const incluir = (numero, origem) => {
+    if (/^0\d{5}$/.test(numero) && numero !== proprio && !saida.some(x => x.numero === numero)) saida.push({ numero, origem });
+  };
+  const campo = String(chamado?.chamadoReferencia ?? '').trim();
+  if (/^\d{1,6}$/.test(campo)) incluir(campo.padStart(6, '0'), 'campo');
+  const texto = [chamado?.titulo, chamado?.assunto, chamado?.breveDescricao, chamado?.descricao, chamado?.informacoesAdicionais].filter(Boolean).join('\n');
+  for (const m of texto.matchAll(/(?<![\w\d])0\d{5}(?!\d)/g)) incluir(m[0], 'texto');
+  return saida.slice(0, MAX_REFERENCIAS_CLIENTE);
+}
+
+async function _chamadosDeReferencia(empresaId, fonteId, chamado) {
+  const pedidos = numerosDeReferencia(chamado);
+  if (!pedidos.length) return null;
+  let falhaAtualizacao = null;
+  try {
+    const saida = await historicalImportService.atualizarChamadosPorIds(empresaId, fonteId, pedidos.map(p => p.numero));
+    if (saida.erros.length) falhaAtualizacao = saida.erros[0].erro;
+  } catch (err) {
+    falhaAtualizacao = err.message;
+  }
+  const referencias = [], ignorados = [];
+  for (const p of pedidos) {
+    let ref = null;
+    try { ref = chamadoRepo.getChamadoPorNumero(empresaId, p.numero, 'softexpert', { exigirUnico: true }); } catch (_) { ref = null; }
+    if (!ref || ref.fonteId !== fonteId) { ignorados.push({ ...p, motivo: 'não encontrado no SoftExpert desta empresa' }); continue; }
+    // Mesmo cliente confirmado; volta com dados redigidos e os últimos posicionamentos.
+    const [candidato] = chamadoRepo.obterCandidatosPorIds(empresaId, chamado.id, [ref.id], { escopo: 'cliente_pa' });
+    if (!candidato) { ignorados.push({ ...p, motivo: 'não é do mesmo cliente (ou o cliente não está confirmado)' }); continue; }
+    referencias.push({ ...p, chamado: candidato.chamado, posicionamentos: candidato.posicionamentos });
+  }
+  return { referencias, ignorados, falhaAtualizacao };
+}
+
+function _blocoReferencias(referencias) {
+  return referencias.map((r) => {
+    const c = r.chamado;
+    const linhas = [
+      `Chamado ${r.numero}, informado pelo cliente (${r.origem === 'campo' ? 'campo "Chamado de referência"' : 'citado no texto do chamado'}).`,
+      `Título: ${c.titulo || c.assunto || '—'}; aberto em ${String(c.dataAbertura || '').slice(0, 10) || '—'}; situação: ${[c.statusEncerramento, c.aguardandoConsolidado].filter(Boolean).join(' / ') || '—'}; solução aplicada: ${c.solucaoAplicada || '—'}.`,
+      `Descrição: ${_limitar(c.descricao, 1500) || '—'}`,
+    ];
+    if (r.posicionamentos?.length) {
+      linhas.push(`Posicionamentos mais recentes, em ordem:\n${r.posicionamentos.map(p => `- ${String(p.dataPosicionamento || '').slice(0, 10)} ${p.tecnicoNomeOrigem || ''}${p.situacao ? ` (${p.situacao})` : ''}: ${_limitar(p.descricao || p.resultado, 700)}`).join('\n')}`);
+    }
+    return linhas.join('\n');
+  }).join('\n\n');
+}
+
+// Produto, família, módulo e serviço escolhidos pelo cliente na abertura (#037194,
+// 2026-11-30): a análise os via só no resumo da abertura e o retorno ao cliente
+// nem os recebia — pedia para "confirmar se é no SoftExpert Documento".
+function linhaCadastro(chamado) {
+  return [['Produto', chamado?.produto], ['Família', chamado?.familia], ['Módulo', chamado?.modulo], ['Serviço', chamado?.servico]]
+    .filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}: ${String(v).trim()}`).join(' · ');
+}
+
+function _textoAnalise(chamado, referencias) {
+  const cadastro = linhaCadastro(chamado);
+  let texto = cadastro ? `${TEXTO_ANALISE_PA}\n\nCadastro do chamado, escolhido pelo cliente na abertura (dado confirmado): ${cadastro}.` : TEXTO_ANALISE_PA;
+  if (referencias?.length) texto += `\n\nO cliente informou chamado(s) sobre o mesmo assunto. Use o histórico abaixo: o que já foi tentado, o que funcionou ou não e o que ficou pendente (por exemplo, chamado aberto com o fabricante). Avance a partir desse ponto e não repita pedidos já atendidos lá.\n\n${_blocoReferencias(referencias)}`;
+  return texto;
+}
+
+/** Telas: cadastro do chamado e cliente (auditoria e grade). Nunca lança. */
+function _cadastroDoChamado(empresaId, chamadoId) {
+  try {
+    const c = chamadoId ? chamadoRepo.getChamado(empresaId, chamadoId) : null;
+    if (!c) return null;
+    const cli = c.clienteId ? clienteRepo.getClientePorId(empresaId, c.clienteId) : null;
+    return { produto: c.produto || null, familia: c.familia || null, modulo: c.modulo || null, servico: c.servico || null, cliente: cli?.nomeFantasia || cli?.nome || null };
+  } catch (_) {
+    return null;
+  }
+}
+
+// ── Arquivos que a IA não conseguiu ler (pedido do usuário, 2026-11-30) ──
+// A seção ao cliente é texto fixo, escrito pelo código a partir do motivo técnico.
+const MAX_ARQUIVOS_AVISO = 5;
+const COMPACTADOS = /^(zip|rar|7z|tar|gz)$/;
+
+function _orientacaoArquivo(a) {
+  switch (a.motivo) {
+    case 'formato':
+      return COMPACTADOS.test(a.extensao || '')
+        ? 'arquivo compactado não é lido pela análise. Se o conteúdo for importante, anexe os arquivos separados, em PDF ou como imagem (print).'
+        : `o formato ${a.extensao ? `.${a.extensao}` : 'do arquivo'} não é lido pela análise. Se o conteúdo for importante, anexe-o em PDF ou como imagem (print).`;
+    case 'tamanho':
+      return 'o arquivo passa do limite de 25 MB. Se o conteúdo for importante, anexe uma versão menor ou só as páginas relevantes.';
+    case 'sem_conteudo':
+      return 'não encontramos conteúdo legível (pode estar protegido por senha, vazio ou danificado). Se o conteúdo for importante, anexe-o em PDF sem senha ou como imagem (print).';
+    case 'paginas':
+      return `analisamos as páginas 1 a ${a.paginasLidas} de ${a.paginasTotal}. Se a informação importante estiver em outra página, anexe só essa parte ou informe o número da página.`;
+    default:
+      return 'não foi possível abrir o arquivo. Se o conteúdo for importante, anexe-o novamente.';
+  }
+}
+
+function secaoArquivosNaoLidos(naoLidos) {
+  if (!naoLidos?.length) return '';
+  return `Sobre os arquivos enviados:\n${naoLidos.slice(0, MAX_ARQUIVOS_AVISO).map(a => `- ${a.nome}: ${_orientacaoArquivo(a)}`).join('\n')}`;
+}
+
+// Total de páginas de PDF sem texto (escaneado), pela linha "Paginas: N" da extração.
+function _paginasPdfSemTexto(conteudo) {
+  const texto = String(conteudo || '');
+  const util = texto.replace(/\[[^\]]+\]/g, '').replace(/^\s*(Paginas|Páginas|Pages?)\s*:.*$/gim, '').replace(/^\s*Observacao\s*:.*$/gim, '').trim();
+  if (util.length >= 120) return 0;
+  return Number((texto.match(/^\s*(?:Paginas|Páginas|Pages?)\s*:\s*(\d{1,4})\s*$/im) || [])[1]) || 0;
+}
+
+/** O que a análise não leu: anexos que não foram copiados, sem conteúdo ou PDF escaneado lido em parte. */
+async function _arquivosNaoLidos(empresaId, chamadoId, atendimentoId, anexos, mensagemAnaliseId) {
+  const naoLidos = (await anexosSoftExpertService.anexosNaoCopiados(empresaId, chamadoId, atendimentoId))
+    .map(a => ({ nome: a.nome, extensao: a.extensao, motivo: a.motivo }));
+  const execucao = investigacaoExecucaoRepo.listarPorAtendimento(empresaId, atendimentoId, { limite: 20 }).find(x => x.mensagemId === mensagemAnaliseId);
+  const manifesto = execucao?.manifesto || {};
+  const porId = new Map(anexos.map(a => [a.id, a]));
+  for (const o of manifesto.omitidos || []) {
+    if (o.status === 'NAO_SUPORTADA' && porId.has(o.id)) naoLidos.push({ nome: o.nome || porId.get(o.id).nomeOriginal, motivo: 'sem_conteudo' });
+  }
+  for (const s of manifesto.selecionados || []) {
+    const anexo = porId.get(s.id);
+    if (!anexo || !s.enviadoComoImagem || !s.pdfPaginasEnviadas?.length) continue;
+    const total = _paginasPdfSemTexto(anexo.conteudoExtraido);
+    if (total > s.pdfPaginasEnviadas.length) naoLidos.push({ nome: anexo.nomeOriginal, motivo: 'paginas', paginasLidas: s.pdfPaginasEnviadas.length, paginasTotal: total });
+  }
+  return naoLidos;
+}
+
+// Seções escritas pelo código entram antes do fecho/assinatura da Jaade.
+function _inserirAntesDaAssinatura(texto, secoes) {
+  const extras = secoes.filter(Boolean);
+  if (!extras.length) return texto;
+  const partes = String(texto).split(/\n{2,}/);
+  let corte = partes.length;
+  for (let i = partes.length - 1; i >= Math.max(1, partes.length - 2); i--) {
+    if (/jaade|atenciosamente|ficamos (no aguardo|à disposição|a disposição)|fico à disposição/i.test(partes[i])) corte = i;
+  }
+  return [...partes.slice(0, corte), ...extras, ...partes.slice(corte)].join('\n\n');
 }
 
 const MAX_FONTES = 8;
@@ -274,15 +439,22 @@ function _referenciasDaAnalise(empresaId, atendimentoId, mensagemId, chamado) {
   return referencias.slice(0, 5);
 }
 
-function _montarEntrada({ chamado, anexos, analise, fontes = [], referencias = [] }) {
+function _montarEntrada({ chamado, anexos, analise, fontes = [], referencias = [], referenciasCliente = [], arquivosNaoLidos = [] }) {
   const partes = [`Chamado nº ${chamado.numero}`];
-  for (const [rotulo, valor] of [['Título', chamado.titulo], ['Assunto', chamado.assunto], ['Breve descrição', chamado.breveDescricao],
+  const cadastro = linhaCadastro(chamado);
+  if (cadastro) partes.push(`Cadastro do chamado, escolhido pelo cliente na abertura: ${cadastro}. Não peça ao cliente para confirmar o que o cadastro já informa.`);  for (const [rotulo, valor] of [['Título', chamado.titulo], ['Assunto', chamado.assunto], ['Breve descrição', chamado.breveDescricao],
     ['Descrição do cliente', chamado.descricao], ['Informações adicionais', chamado.informacoesAdicionais]]) {
     if (valor && String(valor).trim()) partes.push(`${rotulo}: ${_limitar(valor, 4000)}`);
   }
   partes.push(anexos.length
     ? `Anexos enviados pelo cliente (${anexos.length}): ${anexos.map(a => a.nomeOriginal || a.nome || 'arquivo').join(', ')}`
     : 'Anexos enviados pelo cliente: nenhum.');
+  if (arquivosNaoLidos.length) {
+    partes.push(`Arquivos que a análise NÃO conseguiu ler (não afirme nada sobre o conteúdo deles; o sistema acrescenta um aviso ao cliente sobre eles, não repita):\n${arquivosNaoLidos.map(a => `- ${a.nome}`).join('\n')}`);
+  }
+  if (referenciasCliente.length) {
+    partes.push(`Histórico do chamado informado pelo próprio cliente sobre o mesmo assunto:\n${_blocoReferencias(referenciasCliente)}`);
+  }
   partes.push(`Análise técnica interna (NÃO copie referências, números de chamados ou nomes daqui):\n${_limitar(analise?.conteudo, 8000) || '(indisponível)'}`);
   partes.push(referencias.length ? `Referências autorizadas do próprio cliente (a semelhança é preliminar; apenas estes números podem ser citados):\n${referencias.map(r => `- Chamado ${r.numero}; trecho do problema atual: ${r.trechoAtual}; trecho do histórico: ${r.trechoCandidato}${r.diferencas ? `; possíveis diferenças: ${r.diferencas}` : ''}${r.lacunas ? `; lacunas a verificar: ${r.lacunas}` : ''}${r.trechoProcedimento ? `; possível procedimento: ${r.trechoProcedimento}` : ''}${r.trechoResultado ? `; resultado registrado: ${r.trechoResultado}` : ''}`).join('\n')}` : 'Referências autorizadas do próprio cliente: nenhuma; não cite outros chamados.');
   partes.push(fontes.length
@@ -319,6 +491,20 @@ function normalizarTextoSoftExpert(texto) {
     .replace(/[^\u0000-ÿ]/g, '')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .trim();
+}
+
+// Abertura e fecho do tipo decidido, sempre: troca a abertura conhecida do outro tipo
+// (ou acrescenta, se a IA não usou nenhuma) e refaz o fecho e a assinatura no fim.
+const _FECHOS_CONHECIDOS = /^(um consultor dar[aá] continuidade|ficamos no aguardo|assim que recebermos|jaade,? atendente de ia)/i;
+function padronizarAberturaEFecho(texto, decisao) {
+  const abertura = ABERTURA[decisao];
+  if (!abertura) return texto;
+  let corpo = String(texto || '').trim();
+  const outra = Object.values(ABERTURA).find(a => corpo.startsWith(a));
+  corpo = outra ? `${abertura}${corpo.slice(outra.length)}` : `${abertura}\n\n${corpo}`;
+  const linhas = corpo.split('\n');
+  while (linhas.length && (!linhas.at(-1).trim() || _FECHOS_CONHECIDOS.test(linhas.at(-1).trim()))) linhas.pop();
+  return `${linhas.join('\n').trimEnd()}\n\n${FECHO[decisao]}\n${ASSINATURA}`;
 }
 
 function _semAcento(texto) {
@@ -432,6 +618,10 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
     ? '\nInclua no JSON o campo indicesReferencias: lista de índices inteiros das pistas que você considerar úteis, ou [] se nenhuma ajudar. Use somente os índices fornecidos. Não escreva números de chamados no texto.' : '';
   const blocoSelecao = candidatasSimuladas.length
     ? `\n\nPistas para avaliar (relevância preliminar; selecione somente as úteis):\n${candidatasSimuladas.map((r, i) => `Índice ${i}: problema atual: ${r.trechoAtual}; histórico: ${r.trechoCandidato}${r.diferencas ? `; diferenças: ${r.diferencas}` : ''}${r.lacunas ? `; lacunas: ${r.lacunas}` : ''}${r.trechoProcedimento ? `; possível procedimento: ${r.trechoProcedimento}` : ''}${r.trechoResultado ? `; resultado registrado: ${r.trechoResultado}` : ''}`).join('\n')}` : '';
+  // Chamado informado pelo cliente: a IA resume o histórico; o número é escrito pelo servidor.
+  const refsCliente = Array.isArray(dados.referenciasCliente) ? dados.referenciasCliente : [];
+  const instrucaoReferencia = refsCliente.length
+    ? '\nO cliente informou chamado sobre o mesmo assunto (histórico na entrada). Inclua no JSON o campo "historicoReferencia": de 1 a 4 frases, falando com o cliente, sobre o que já foi feito nesse chamado e o resultado registrado, só com fatos do histórico fornecido; use "" se o histórico não ajudar. Use esse histórico também no texto principal para avançar a partir do ponto em que parou e não repetir pedidos já atendidos. Nunca escreva números de chamado, nem "chamado anterior" ou "outro chamado", no texto nem no historicoReferencia: o sistema escreve o cabeçalho com o número.' : '';
   // Versão anterior com decisão e texto divergentes (conferência de status).
   const blocoAviso = aviso ? `\n\nATENÇÃO: ${aviso}` : '';
   entrada += blocoSelecao + blocoAviso;
@@ -440,14 +630,15 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
   // Versões recusadas vão para a auditoria (motivo de cada uma).
   const recusas = [];
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
-    const resultado = await aiProviderClient.chamarIA(keys, cfg, SYSTEM_PROMPT_CLIENTE + instrucaoSelecao, entrada, [], { maxTokens: 2000, timeoutMs: 90000 });
+    const resultado = await aiProviderClient.chamarIA(keys, cfg, SYSTEM_PROMPT_CLIENTE + instrucaoSelecao + instrucaoReferencia, entrada, [], { maxTokens: 2000, timeoutMs: 90000 });
     const json = resultado.truncado ? null : _extrairJson(resultado.texto);
-    const texto = normalizarTextoSoftExpert(json?.texto);
-    if (!json || !['responder', 'devolver'].includes(json.decisao) || !texto) {
+    const textoIa = normalizarTextoSoftExpert(json?.texto);
+    if (!json || !['responder', 'devolver'].includes(json.decisao) || !textoIa) {
       ultimoProblema = resultado.truncado ? 'resposta da IA cortada' : 'resposta da IA sem o formato esperado';
       recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
       continue;
     }
+    const texto = padronizarAberturaEFecho(textoIa, json.decisao);
     if (texto.length > MAX_TEXTO_CLIENTE) {
       ultimoProblema = 'texto ao cliente longo demais';
       recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
@@ -468,7 +659,17 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
         referenciasSelecionadas = indices.map(i => candidatasSimuladas[i].numero);
       } catch (_) { ultimoProblema = 'seleção de referências inválida'; recusas.push(`Versão ${tentativa}: ${ultimoProblema}`); continue; }
     }
-    return { decisao: json.decisao, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, provider: resultado.provider, model: resultado.model, recusas };
+    // Resumo do chamado informado pelo cliente: com problema, sai só o resumo (o texto segue).
+    let referenciasCitadas = [];
+    const historico = refsCliente.length ? normalizarTextoSoftExpert(json.historicoReferencia) : '';
+    if (historico) {
+      const problemasHistorico = verificarVazamento(historico, dados.chamado.numero, outrosClientes, (dados.fontes || []).map(x => x.url));
+      const comResumo = _inserirAntesDaAssinatura(textoFinal, [`Sobre o chamado ${refsCliente.map(r => r.numero).join(', ')} que você informou:\n${historico}`]);
+      if (problemasHistorico.length) recusas.push(`Versão ${tentativa}: resumo do chamado informado descartado (${problemasHistorico.join(', ')})`);
+      else if (comResumo.length > MAX_TEXTO_CLIENTE) recusas.push(`Versão ${tentativa}: resumo do chamado informado descartado (texto longo demais)`);
+      else { textoFinal = comResumo; referenciasCitadas = refsCliente.map(r => r.numero); }
+    }
+    return { decisao: json.decisao, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, referenciasCitadas, provider: resultado.provider, model: resultado.model, recusas };
   }
   throw Object.assign(new Error(`Texto ao cliente recusado: ${ultimoProblema}.`), { recusas });
 }
@@ -562,7 +763,8 @@ async function processarExecucao(cfg, fonte, exec) {
     const { atendimento } = radarService.iniciarAnalise(empresaId, chamado.id, { preAnaliseAutomatica: false });
     repo.atualizar(exec.id, { chamadoId: chamado.id, atendimentoId: atendimento.id });
     _evento(exec, 'importacao', 'ok', `Chamado importado do SoftExpert: ${chamado.titulo || chamado.assunto || 'sem título'}`, {
-      titulo: chamado.titulo, assunto: chamado.assunto, modulo: chamado.modulo, tipo: chamado.tipoChamadoFinal || chamado.tipoChamado,
+      titulo: chamado.titulo, assunto: chamado.assunto, produto: chamado.produto, familia: chamado.familia, modulo: chamado.modulo, servico: chamado.servico,
+      tipo: chamado.tipoChamadoFinal || chamado.tipoChamado,
       descricao: _limitar(chamado.descricao, 4000),
     });
     etapa = 'anexos';
@@ -577,9 +779,27 @@ async function processarExecucao(cfg, fonte, exec) {
       falhaAnexos ? `A cópia dos anexos falhou; a análise segue com ${anexos.length} arquivo(s): ${falhaAnexos}`
         : anexos.length ? `${anexos.length} anexo(s) entregue(s) à IA` : 'O chamado não tem anexos',
       arquivos.length ? { arquivos } : null);
+    // Chamado informado pelo cliente (desligado por padrão). Falha aqui nunca
+    // impede a análise: segue sem a referência e registra o motivo.
+    let referenciasCliente = [];
+    if (cfg.referenciaAtiva) {
+      etapa = 'referencia';
+      const r = await _chamadosDeReferencia(empresaId, fonte.id, chamado).catch((err) => ({ referencias: [], ignorados: [], falhaAtualizacao: err.message }));
+      if (r) {
+        referenciasCliente = r.referencias;
+        const nums = (lista) => lista.map(x => x.numero).join(', ');
+        _evento(exec, 'referencia', r.referencias.length ? (r.ignorados.length || r.falhaAtualizacao ? 'aviso' : 'ok') : 'aviso',
+          r.referencias.length ? `Chamado de referência ${nums(r.referencias)} do mesmo cliente: histórico incluído na análise` : 'Nenhum chamado informado pôde ser usado',
+          {
+            referenciasIncluidas: r.referencias.length ? r.referencias.map(x => `${x.numero} — ${x.origem === 'campo' ? 'campo Chamado de referência' : 'citado no texto'} — ${x.chamado.titulo || x.chamado.assunto || 'sem título'} (${x.posicionamentos?.length || 0} posicionamento(s))`) : undefined,
+            referenciasIgnoradas: r.ignorados.length ? r.ignorados.map(x => `${x.numero}: ${x.motivo}`) : undefined,
+            falhaAtualizacao: r.falhaAtualizacao ? `Histórico não atualizado no SoftExpert, usada a base local: ${r.falhaAtualizacao}` : undefined,
+          });
+      }
+    }
     etapa = 'analise';
     const inicioAnalise = Date.now();
-    const analise = await _obterAnaliseTecnica(empresaId, atendimento.id, anexos, chamado.id);
+    const analise = await _obterAnaliseTecnica(empresaId, atendimento.id, anexos, chamado.id, _textoAnalise(chamado, referenciasCliente));
     const fontes = fontesDaAnalise(empresaId, atendimento.id, analise.id);
     _evento(exec, 'analise', 'ok',
       `Análise técnica com pesquisa feita em ${Math.round((Date.now() - inicioAnalise) / 1000)} s e gravada no chat da J2iA — ${fontes.length ? `${fontes.length} página(s) oficial(is) lida(s)` : 'nenhuma página oficial lida'}`,
@@ -588,6 +808,14 @@ async function processarExecucao(cfg, fonte, exec) {
     // Suspensão deliberada em todos os modos, inclusive na simulação do ciclo.
     // Ensaios da montagem usam somente dados fictícios e não passam por aqui.
     const referencias = [];
+    // Arquivos não lidos (desligado por padrão): a IA sabe quais são e o aviso é escrito pelo código.
+    let arquivosNaoLidos = [];
+    if (cfg.avisoArquivosAtivo) {
+      arquivosNaoLidos = await _arquivosNaoLidos(empresaId, chamado.id, atendimento.id, anexos, analise.id).catch((err) => {
+        console.error(`[IA Service] Jaade PA: conferência de arquivos não lidos falhou (chamado ${chamado.numero}):`, err.message);
+        return [];
+      });
+    }
     // O status (IA-RESPONDIDO/IA-INFORMACAO) decide o caminho no SoftExpert e não
     // pode sair errado: uma segunda leitura, independente, classifica só o texto
     // final. Divergiu: reescreve só o texto uma vez (a análise é mantida); divergiu
@@ -596,7 +824,7 @@ async function processarExecucao(cfg, fonte, exec) {
     let gerado, conferencia, aviso = null;
     const divergencias = [];
     for (let versao = 1; versao <= 2; versao++) {
-      gerado = await gerarTextoCliente(empresaId, { chamado, anexos, analise, fontes, referencias }, { aviso });
+      gerado = await gerarTextoCliente(empresaId, { chamado, anexos, analise, fontes, referencias, referenciasCliente, arquivosNaoLidos }, { aviso });
       conferencia = await conferirStatus(empresaId, gerado.texto);
       if (conferencia.decisao === gerado.decisao && !(gerado.decisao === 'responder' && conferencia.solicitaRetorno)) break;
       divergencias.push(`Versão ${versao}: escrita como ${nome(gerado.decisao)}, lida como ${nome(conferencia.decisao)}${conferencia.solicitaRetorno && gerado.decisao === 'responder' ? ' com pedido de retorno ao cliente' : ''} (${conferencia.motivo})`);
@@ -611,15 +839,22 @@ async function processarExecucao(cfg, fonte, exec) {
     if (gerado.decisao === 'devolver' && !cfg.devolucaoAtiva) throw new Error('Pedido de informação desativado: o retorno exige evidências e não pode ser enviado como IA-RESPONDIDO.');
     const devolver = gerado.decisao === 'devolver' && cfg.devolucaoAtiva;
     const motivo = gerado.motivo;
+    // Depois da conferência de status: o aviso de arquivos não muda a decisão.
+    const secaoArquivos = secaoArquivosNaoLidos(arquivosNaoLidos);
+    const comArquivos = secaoArquivos ? _inserirAntesDaAssinatura(gerado.texto, [secaoArquivos]) : gerado.texto;
+    const textoFinal = comArquivos.length <= MAX_TEXTO_CLIENTE ? comArquivos : gerado.texto;
+    if (textoFinal !== comArquivos) recusas.push('Aviso de arquivos não lidos descartado (texto longo demais)');
     _evento(exec, 'retorno', recusas.length ? 'aviso' : 'ok',
       `Retorno ao cliente escrito — status: ${devolver ? 'pedido de informação (IA-INFORMACAO)' : 'respondido (IA-RESPONDIDO)'}, conferido${recusas.length ? ` (${recusas.length} versão(ões) recusada(s) antes)` : ''}`,
-      { regraSemPedido: 1, decisao: devolver ? 'Pedido de informação (IA-INFORMACAO)' : 'Respondido (IA-RESPONDIDO)', motivo, conferenciaStatus: `${conferencia.tipo} — ${conferencia.motivo} (${conferencia.modelo})`, referenciasAutorizadas: referencias.map(r => r.numero), referenciasSelecionadas: gerado.referenciasSelecionadas, modelo: [gerado.provider, gerado.model].filter(Boolean).join(' · '),
-        recusas: recusas.length ? recusas : undefined, texto: gerado.texto });
+      { regraSemPedido: 1, decisao: devolver ? 'Pedido de informação (IA-INFORMACAO)' : 'Respondido (IA-RESPONDIDO)', motivo, conferenciaStatus: `${conferencia.tipo} — ${conferencia.motivo} (${conferencia.modelo})`, referenciasAutorizadas: referencias.map(r => r.numero), referenciasSelecionadas: gerado.referenciasSelecionadas,
+        referenciasCliente: gerado.referenciasCitadas?.length ? gerado.referenciasCitadas : undefined,
+        arquivosNaoLidos: arquivosNaoLidos.length ? arquivosNaoLidos.map(a => `${a.nome}: ${_orientacaoArquivo(a)}`) : undefined, modelo: [gerado.provider, gerado.model].filter(Boolean).join(' · '),
+        recusas: recusas.length ? recusas : undefined, texto: textoFinal });
     if (!(await _aindaElegivel(empresaId, fonte.id, exec.numeroChamado))) return descartar();
     if (cfg.modo !== 'publicar') _evento(exec, 'envio', 'info', 'Modo Simulação: o retorno não foi enviado ao SoftExpert.');
     return repo.atualizar(exec.id, {
       estado: cfg.modo === 'publicar' ? 'pronto' : 'simulado', decisao: devolver ? 'devolver' : 'responder', motivo,
-      textoCliente: gerado.texto, mensagemAnaliseId: analise?.id ?? null, geradoEm: new Date().toISOString(), ultimoErro: null, alerta: false,
+      textoCliente: textoFinal, mensagemAnaliseId: analise?.id ?? null, geradoEm: new Date().toISOString(), ultimoErro: null, alerta: false,
     });
   } catch (err) {
     if (err.adiar) {
@@ -765,7 +1000,10 @@ async function _publicar(cfg, fonte, exec) {
   // Retornos anteriormente enfileirados com qualquer bloco de referências
   // devem ser bloqueados também quando o número antes estava autorizado.
   if (textoCliente.includes(CABECALHO_REFERENCIAS) || /referências para consulta:/i.test(textoCliente)) return _falhaDefinitiva(exec, 'Citação automática de histórico suspensa.', 'envio');
-  const problemas = verificarVazamento(textoCliente, chamado.numero, nomesDeOutrosClientes(empresaId, chamado.clienteId), fontes.map(f => f.url));
+  // Chamado informado pelo cliente: só o número que o servidor registrou junto deste mesmo texto.
+  const eventoRetorno = repo.listarEventos(empresaId, exec.id).filter(e => e.etapa === 'retorno' && e.detalhes?.texto === textoCliente).at(-1);
+  const numerosCliente = (eventoRetorno?.detalhes?.referenciasCliente || []).map(String).filter(n => /^0\d{5}$/.test(n));
+  const problemas = verificarVazamento(textoCliente, chamado.numero, nomesDeOutrosClientes(empresaId, chamado.clienteId), fontes.map(f => f.url), numerosCliente);
   if (problemas.length) return _falhaDefinitiva(exec, 'O retorno contém referência não autorizada ou não verificável.', 'envio');
   const jade = await _usuarioJade(empresaId, fonte.id, cfg.usuarioSoftexpert);
   const config = _contratoEscrita(empresaId, fonte.id, jade.codigo);
@@ -1154,7 +1392,38 @@ async function salvarConfig(empresaId, fonteId, dados = {}) {
       throw _erro(400, `Não é possível ligar a publicação: ${err.message}`);
     }
   }
+  // Trocar o aviso para o IA Talk só com a aplicação respondendo (token e canal certos).
+  if (dados.canalAviso === 'iatalk' && atual.canalAviso !== 'iatalk') {
+    try {
+      const canais = await iatalkEnvio.listarCanais(empresaId);
+      if (!canais.length) throw new Error('a aplicação do IA Talk não tem canal institucional autorizado.');
+    } catch (err) {
+      throw _erro(400, `Não é possível avisar pelo IA Talk: ${err.message}`);
+    }
+  }
   return repo.salvarConfig(empresaId, fonteId, dados);
+}
+
+/** Tela: canais da aplicação do IA Talk (confere o token e mostra o identificador de cada canal). */
+async function conferirIaTalk(empresaId, fonteId) {
+  _fonteSoftExpert(empresaId, fonteId);
+  try {
+    return { canais: await iatalkEnvio.listarCanais(empresaId) };
+  } catch (err) {
+    throw _erro(err.configuracao ? 400 : 502, err.message);
+  }
+}
+
+/** Auditoria: situação atual, no IA Talk, das mensagens do aviso deste chamado (quem recebeu). */
+async function entregaDoAviso(empresaId, fonteId, execucaoId) {
+  const { eventos } = getAuditoria(empresaId, fonteId, execucaoId);
+  const ids = eventos.filter(e => e.etapa === 'aviso').flatMap(e => (Array.isArray(e.detalhes?.destinatarios) ? e.detalhes.destinatarios : []).map(d => d.mensagemId).filter(Boolean));
+  if (!ids.length) return { situacoes: {} };
+  try {
+    return { situacoes: await iatalkEnvio.situacaoDasMensagens(empresaId, ids) };
+  } catch (err) {
+    throw _erro(err.configuracao ? 400 : 502, err.message);
+  }
 }
 
 /** Tela: grupos de WhatsApp do IA Command que podem receber os avisos. */
@@ -1186,13 +1455,20 @@ function getPainel(empresaId, fonteId) {
   const execAberta = servicoJobs?.ultimaExecucao && !servicoJobs.ultimaExecucao.fim;
   const aguardando = servicoJobs?.noComando && servicoJobs.ativo && (servicoJobs.pedidoPendente || execAberta)
     ? { id: null, inicio: null, origem: servicoJobs.pedidoPendente ? 'manual' : servicoJobs.ultimaExecucao.origem, aguardandoServico: true } : null;
+  // Produto e módulo de cada chamado na grade (uma leitura por chamado, base local).
+  const cache = new Map();
+  const comCadastro = (ex) => {
+    if (!ex) return ex;
+    if (!cache.has(ex.chamadoId)) cache.set(ex.chamadoId, _cadastroDoChamado(empresaId, ex.chamadoId));
+    return { ...ex, cadastro: cache.get(ex.chamadoId) };
+  };
   return {
     config: repo.getConfig(empresaId, fonteId),
     agora: new Date().toISOString(),
     servicoJobs,
     loteEmAndamento: repo.loteEmAndamento(empresaId, fonteId) || aguardando,
-    lotes: repo.listarLotes(empresaId, fonteId),
-    semLote: repo.listarExecucoesSemLote(empresaId, fonteId),
+    lotes: repo.listarLotes(empresaId, fonteId).map(l => ({ ...l, chamados: l.chamados.map(c => ({ ...c, execucao: comCadastro(c.execucao) })) })),
+    semLote: repo.listarExecucoesSemLote(empresaId, fonteId).map(comCadastro),
   };
 }
 
@@ -1223,7 +1499,11 @@ function getAuditoria(empresaId, fonteId, execucaoId) {
     const c = chamadoRepo.getChamado(empresaId, execucao.chamadoId);
     descricaoChamado = [c?.titulo, c?.breveDescricao, c?.assunto].map(v => String(v || '').trim()).find(Boolean) || null;
   }
-  return { execucao, eventos: repo.listarEventos(empresaId, execucaoId), descricaoChamado };
+  // Anexos entregues à IA, para abrir pela atividade "Anexos" (download pela rota de anexos da empresa).
+  const anexos = execucao.atendimentoId
+    ? anexoRepo.listarAnexos(empresaId, execucao.atendimentoId).map(a => ({ id: a.id, nome: a.nomeOriginal, mimeType: a.mimeType, tamanho: a.tamanho }))
+    : [];
+  return { execucao, eventos: repo.listarEventos(empresaId, execucaoId), descricaoChamado, anexos, cadastro: _cadastroDoChamado(empresaId, execucao.chamadoId) };
 }
 
 // Sistema multiempresa (~20 empresas ao mesmo tempo, pedido do usuário,
@@ -1275,7 +1555,9 @@ function iniciarAgendamento() {
 
 module.exports = {
   iniciarAgendamento, executarCiclo, executarAgora, executarAvulsa, JOB_ID_SERVICO, instanciaServico, processarExecucao, gerarTextoCliente, conferirStatus, verificarVazamento,
-  normalizarTextoSoftExpert, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
+  normalizarTextoSoftExpert, padronizarAberturaEFecho, ABERTURA, FECHO, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
   listarElegiveisNaOrigem, getConfig, salvarConfig, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
-  _test: { tick: _tick },
+  numerosDeReferencia, secaoArquivosNaoLidos, conferirIaTalk, entregaDoAviso,
+  linhaCadastro,
+  _test: { tick: _tick, inserirAntesDaAssinatura: _inserirAntesDaAssinatura, textoAnalise: _textoAnalise },
 };

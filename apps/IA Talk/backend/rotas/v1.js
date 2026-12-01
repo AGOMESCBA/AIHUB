@@ -18,6 +18,7 @@ const midia = require('../lib/midia');
 const armazem = require('../midias/armazem');
 const { lerPaginacao, montarPagina } = require('../paginacao');
 const repoAtd = require('../atendimento/repositorio');
+const telefone = require('../seguranca/telefone');
 
 const LIMITE_POR_MINUTO = 120;
 // Sem "webhook" até a C4 entregar os avisos: hoje o estado se acompanha por GET /mensagens/:id.
@@ -85,8 +86,14 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     ? next() : next(erro('sem_permissao', `A aplicação não tem o escopo ${escopo}.`)));
 
   const exigirCanal = (req, canalId) => {
-    const ok = db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(req.aplicacao.aplicacaoId, String(canalId || ''));
+    const ok = db.prepare(`SELECT c.tipo_numero FROM aplicacao_canais ac
+      JOIN canais c ON c.id = ac.canal_id WHERE ac.aplicacao_id = ? AND ac.canal_id = ?
+        AND (c.empresa_dona_id = ? OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = ?))`)
+      .get(req.aplicacao.aplicacaoId, String(canalId || ''), req.aplicacao.empresaId, req.aplicacao.empresaId);
     if (!ok) throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
+    if (ok.tipo_numero === 'individual') {
+      throw erro('canal_nao_autorizado', 'Números individuais não podem ser usados por aplicações integradas. Use um número institucional.');
+    }
   };
 
   const respostaAceita = (m) => ({ id: m.id, estado: 'aceita', canal: m.canal_id, criada_em: m.criada_em, correlacao_id: m.correlacao_id, aviso: AVISO_ACEITA });
@@ -138,6 +145,20 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     const m = repo.buscar(db, req.params.id);
     if (!m || m.empresa_id !== req.aplicacao.empresaId || m.direcao !== 'saida') throw erro('nao_encontrado', 'Mensagem não encontrada.');
     res.json(repo.paraV1(db, m));
+  });
+
+  // Canais que a aplicação pode usar (mesmas regras de exigirCanal): o integrador
+  // descobre o identificador sem precisar dele na tela (IA Service, aviso da Jaade).
+  r.get('/canais', exigirEscopo('canais:ler'), (req, res) => {
+    // tipo_numero chega com a migração de números individuais; antes dela todo canal é institucional.
+    const temTipoNumero = !!db.prepare("SELECT 1 FROM pragma_table_info('canais') WHERE name = 'tipo_numero'").get();
+    const itens = db.prepare(`SELECT c.id, c.nome, c.numero, c.estado, c.envio_modo FROM aplicacao_canais ac
+      JOIN canais c ON c.id = ac.canal_id WHERE ac.aplicacao_id = ?
+        ${temTipoNumero ? "AND COALESCE(c.tipo_numero, 'institucional') <> 'individual'" : ''}
+        AND (c.empresa_dona_id = ? OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = ?))
+      ORDER BY c.nome`).all(req.aplicacao.aplicacaoId, req.aplicacao.empresaId, req.aplicacao.empresaId);
+    res.json({ itens: itens.map(c => ({ id: c.id, nome: c.nome, numero_mascarado: c.numero ? telefone.mascarar(c.numero) : null,
+      estado: c.estado, envio_habilitado: c.envio_modo !== 'desligado', envio_modo: c.envio_modo })) });
   });
 
   r.get('/canais/:id/estado', exigirEscopo('canais:ler'), (req, res) => {

@@ -16,6 +16,7 @@ const repo = require('../mensagens/repositorio');
 const config = require('../config');
 const { SQL_VISIVEIS } = require('./canais');
 const repoAtd = require('../atendimento/repositorio');
+const grupos = require('../grupos-corporativos');
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_EXPORTAR = 10_000;
@@ -33,6 +34,16 @@ function criarRotasMensagens({ db, despachante = null, log = console }) {
     const q = req.query;
     const onde = ['m.empresa_id = @empresa'];
     const p = { empresa: req.contexto.exigirEmpresa() };
+    if (grupos.ativo(db)) {
+      p.usuarioGrupo = req.contexto.usuarioId;
+      onde.push(`(m.destino NOT LIKE '%@g.us' OR EXISTS (SELECT 1 FROM conversas_whatsapp cw
+        JOIN grupo_autorizacoes ga ON ga.conversa_whatsapp_id = cw.id AND ga.empresa_id = cw.empresa_id
+        JOIN empresas e ON e.id = ga.empresa_id AND e.situacao = 'ativa'
+        JOIN membros mb ON mb.empresa_id = ga.empresa_id AND mb.usuario_id = ga.usuario_id AND mb.situacao = 'ativo'
+        JOIN usuarios u ON u.id = ga.usuario_id AND u.situacao = 'ativo'
+        WHERE cw.empresa_id = m.empresa_id AND cw.tipo = 'grupo' AND cw.grupo_ref = m.destino
+          AND cw.importacao = 'corporativa' AND ga.usuario_id = @usuarioGrupo AND ga.pode_ver = 1 AND ga.revogada_em IS NULL))`);
+    }
     if (q.de) { if (!DATA.test(q.de)) throw erro('requisicao_invalida', 'Data inicial inválida.', { campos: { de: 'AAAA-MM-DD' } }); onde.push('m.criada_em >= @de'); p.de = q.de; }
     if (q.ate) { if (!DATA.test(q.ate)) throw erro('requisicao_invalida', 'Data final inválida.', { campos: { ate: 'AAAA-MM-DD' } }); onde.push('substr(m.criada_em, 1, 10) <= @ate'); p.ate = q.ate; }
     if (q.canal_id) { onde.push('m.canal_id = @canal'); p.canal = String(q.canal_id); }
@@ -83,6 +94,11 @@ function criarRotasMensagens({ db, despachante = null, log = console }) {
   const acharDaEmpresa = (req) => {
     const m = repo.buscar(db, req.params.id);
     if (!m || m.empresa_id !== req.contexto.empresaId) throw erro('nao_encontrado', 'Mensagem não encontrada.');
+    if (String(m.destino || '').endsWith('@g.us')) {
+      const cw = grupos.ativo(db) && db.prepare("SELECT id FROM conversas_whatsapp WHERE empresa_id = ? AND tipo = 'grupo' AND grupo_ref = ?").get(m.empresa_id, m.destino);
+      if (!cw || !grupos.permissoes(db, { empresaId: m.empresa_id, usuarioId: req.contexto.usuarioId, conversaId: cw.id }).ver)
+        throw erro('nao_encontrado', 'Mensagem não encontrada.');
+    }
     return m;
   };
 
@@ -92,6 +108,11 @@ function criarRotasMensagens({ db, despachante = null, log = console }) {
   r.post('/mensagens/:id/reenviar', exigir, (req, res) => {
     const m = acharDaEmpresa(req);
     if (!ESTADOS_COM_ACAO_MANUAL.includes(m.estado)) throw erro('conflito', 'Só mensagens com resultado desconhecido ou com falha podem ser reenviadas.');
+    if (String(m.destino || '').endsWith('@g.us')) {
+      const cw = db.prepare("SELECT id FROM conversas_whatsapp WHERE empresa_id = ? AND tipo = 'grupo' AND grupo_ref = ?").get(m.empresa_id, m.destino);
+      if (!cw || !grupos.canaisDeEnvio(db, { empresaId: m.empresa_id, usuarioId: req.contexto.usuarioId, conversaId: cw.id }).some(c => c.id === m.canal_id))
+        throw erro('sem_permissao', 'Você não tem autorização para enviar neste grupo por este número.');
+    }
     const nova = repo.reabrir(db, m.id, 'Reenvio pedido manualmente na tela.');
     auditar(req, 'mensagem.reenviada', m.id, `Pediu o reenvio da mensagem para ${telefone.mascarar(m.destino)} (estava ${m.estado})`);
     despachante?.avisar(nova);

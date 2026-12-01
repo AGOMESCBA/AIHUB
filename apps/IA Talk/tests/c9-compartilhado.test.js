@@ -74,6 +74,8 @@ test.before(async () => {
   atendimento = new Atendimento({ db: talkDb, iaCommand: criarClienteIaCommand({ env }), aoAviso: (c, texto) => avisosTalk.push(texto) });
   const atendente = novoId('usuario');
   talkDb.prepare("INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES (?, 'Carla Souza', '5565999990003', ?, ?)").run(atendente, t, t);
+  // Vínculo ativo com a empresa: quem assume precisa estar ativo nela (conferido na transação que atribui).
+  talkDb.prepare("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, 'atendente', ?, ?)").run(novoId('membro'), emp, atendente, t, t);
   atendimento.acesso = { empresaId: emp, usuarioId: atendente, veTudo: true };
   atendimento.esperasSincronizacao = [0, 10, 20]; // novas tentativas rápidas no teste
   assert.equal(await atendimento.enviarBatimentos(), 1, 'Talk manda o "estou vivo" do número compartilhado conectado');

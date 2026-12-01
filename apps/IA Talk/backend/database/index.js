@@ -58,7 +58,8 @@ function abrirBanco({ arquivo = path.join(config.DIR_DADOS, 'ia-talk.db'), migra
   if (arquivo !== ':memory:') db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
-  aplicarMigracoes(db, migracoes);
+  // Migração falhou: fecha antes de repassar o erro (senão o arquivo fica preso até o processo sair).
+  try { aplicarMigracoes(db, migracoes); } catch (err) { db.close(); throw err; }
   return db;
 }
 

@@ -225,7 +225,7 @@ test('aplicações e tokens: completo uma vez, só hash no banco, revogação e 
   await entrarComLink(nav, { nome: 'Ana Admin', telefone: '5565999990001', apelido: 'j2a' });
   assert.equal((await nav.ir('/api/admin/aplicacoes', { metodo: 'POST', corpo: { nome: 'X', escopos: ['apagar:tudo'] } })).status, 400);
   assert.equal((await nav.ir('/api/admin/aplicacoes', { metodo: 'POST', corpo: { nome: 'X', escopos: ['mensagens:enviar'], webhook: { url: 'http://externo.com/x' } } })).status, 400);
-  const app = (await nav.ir('/api/admin/aplicacoes', { metodo: 'POST', corpo: { nome: 'IA Command', escopos: ['mensagens:enviar'], canais_autorizados: ['cn_teste'], webhook: { url: 'http://127.0.0.1:3000/x', ativo: true } } })).corpo;
+  const app = (await nav.ir('/api/admin/aplicacoes', { metodo: 'POST', corpo: { nome: 'Aplicação de teste', escopos: ['mensagens:enviar'], canais_autorizados: [], webhook: { url: 'http://127.0.0.1:3000/x', ativo: true } } })).corpo;
   forma('aplicacao', app);
   const g = await nav.ir(`/api/admin/aplicacoes/${app.id}/tokens`, { metodo: 'POST' });
   assert.equal(g.status, 201);

@@ -69,6 +69,7 @@ async function executar({ destino, completo = false, manter = 10, dirDados = con
   fs.writeFileSync(path.join(pasta, 'LEIA-ME.txt'), [
     `Backup do IA Talk em ${agora.toISOString()} (versão ${require('../../package-versao.json').versao}).`,
     'Restaurar: pare o serviço IAHub-Talk e copie o conteúdo desta pasta para C:\\Web\\iahub\\apps\\IA Talk\\data\\.',
+    'Antes de restaurar, mova para uma pasta de quarentena ia-talk.db, ia-talk.db-wal e ia-talk.db-shm atuais. Nunca deixe WAL/SHM antigos ao lado do banco restaurado.',
     'A .chave-mestra é obrigatória: sem ela as mídias e os segredos cifrados não abrem. Guarde este backup com o mesmo cuidado de uma senha.',
     completo ? 'Backup completo: banco, chave, mídias e sessões do WhatsApp.' : 'Backup rápido: banco e chave (sem mídias e sessões).',
   ].join('\r\n'));

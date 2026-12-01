@@ -4,7 +4,8 @@
 const crypto = require('crypto');
 const { getDB } = require('../database');
 
-const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], gruposAvisoFalha: [], gruposAvisoSucesso: [] };
+const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
+  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [] };
 
 function _listaChamados(valor) {
   const lista = (Array.isArray(valor) ? valor : String(valor ?? '').split(/[\s,;]+/)).map(v => String(v).trim()).filter(Boolean);
@@ -17,6 +18,28 @@ function _listaGrupos(valor) {
   let lista = valor;
   if (typeof valor === 'string') { try { lista = JSON.parse(valor); } catch (_) { lista = []; } }
   return [...new Set((Array.isArray(lista) ? lista : []).map(v => String(v ?? '').trim()).filter(Boolean))];
+}
+
+// Pessoas que recebem o aviso pelo IA Talk: [{ nome, telefone }] (telefone só dígitos, com DDI).
+// Lê sem lançar (o que veio do banco); a validação de quem salva fica em _validarDestinatarios.
+const CANAIS_AVISO = ['iacommand', 'iatalk'];
+const MAX_DESTINATARIOS = 20;
+function _listaDestinatarios(valor) {
+  let lista = valor;
+  if (typeof valor === 'string') { try { lista = JSON.parse(valor); } catch (_) { lista = []; } }
+  return (Array.isArray(lista) ? lista : []).map(d => ({ nome: String(d?.nome ?? '').trim(), telefone: String(d?.telefone ?? '').replace(/\D/g, '') }));
+}
+// Celular com DDD sem o 55 (10 ou 11 dígitos) é do Brasil, como no IA Talk.
+function _validarDestinatarios(valor, rotulo) {
+  const lista = _listaDestinatarios(valor).filter(d => d.nome || d.telefone)
+    .map(d => ({ ...d, telefone: /^\d{10,11}$/.test(d.telefone) ? `55${d.telefone}` : d.telefone }));
+  if (lista.length > MAX_DESTINATARIOS) throw Object.assign(new Error(`${rotulo}: no máximo ${MAX_DESTINATARIOS} pessoas.`), { status: 400 });
+  for (const d of lista) {
+    if (!d.nome || d.nome.length > 80) throw Object.assign(new Error(`${rotulo}: informe o nome de cada pessoa (até 80 letras).`), { status: 400 });
+    if (!/^\d{12,13}$/.test(d.telefone)) throw Object.assign(new Error(`${rotulo}: telefone de ${d.nome} inválido (use DDD e número, ex.: 65 99999-0000).`), { status: 400 });
+  }
+  const vistos = new Set();
+  return lista.filter(d => !vistos.has(d.telefone) && vistos.add(d.telefone));
 }
 
 // Data local do servidor (YYYY-MM-DD): o "hoje" do contador de leituras, como o limite diário.
@@ -35,13 +58,16 @@ function _config(row, empresaId, fonteId) {
   try { resumo = row.ultimo_ciclo_resumo ? JSON.parse(row.ultimo_ciclo_resumo) : null; } catch (_) { resumo = null; }
   return {
     empresaId: row.empresa_id, fonteId: row.fonte_id, ativo: row.ativo === 1, modo: row.modo,
-    devolucaoAtiva: row.devolucao_ativa === 1, intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
+    devolucaoAtiva: row.devolucao_ativa === 1, referenciaAtiva: row.referencia_ativa === 1, avisoArquivosAtivo: row.aviso_arquivos_ativo === 1,
+    intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
     processamentosSimultaneos: row.processamentos_simultaneos ?? PADRAO.processamentosSimultaneos,
     usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
     proximoCicloEm: row.proximo_ciclo_em ?? null,
     leiturasHoje: { total: hoje ? row.leituras_dia_total ?? 0 : 0, semChamados: hoje ? row.leituras_dia_sem_chamados ?? 0 : 0 },
     leiturasAcumuladas: { desde: row.leituras_desde ?? null, total: row.leituras_total ?? 0, semChamados: row.leituras_sem_chamados ?? 0 },
     gruposAvisoFalha: _listaGrupos(row.grupos_aviso_falha), gruposAvisoSucesso: _listaGrupos(row.grupos_aviso_sucesso),
+    canalAviso: CANAIS_AVISO.includes(row.canal_aviso) ? row.canal_aviso : PADRAO.canalAviso,
+    destinatariosAvisoFalha: _listaDestinatarios(row.destinatarios_aviso_falha), destinatariosAvisoSucesso: _listaDestinatarios(row.destinatarios_aviso_sucesso),
   };
 }
 
@@ -62,6 +88,8 @@ function salvarConfig(empresaId, fonteId, dados) {
     ativo: dados.ativo === undefined ? atual.ativo : dados.ativo === true,
     modo: dados.modo === undefined ? atual.modo : dados.modo,
     devolucaoAtiva: dados.devolucaoAtiva === undefined ? atual.devolucaoAtiva : dados.devolucaoAtiva === true,
+    referenciaAtiva: dados.referenciaAtiva === undefined ? atual.referenciaAtiva : dados.referenciaAtiva === true,
+    avisoArquivosAtivo: dados.avisoArquivosAtivo === undefined ? atual.avisoArquivosAtivo : dados.avisoArquivosAtivo === true,
     intervaloMinutos: dados.intervaloMinutos === undefined ? atual.intervaloMinutos : _inteiro(dados.intervaloMinutos, 1, 60, 'Intervalo de leitura'),
     limiteDiario: dados.limiteDiario === undefined ? atual.limiteDiario : _inteiro(dados.limiteDiario, 0, 1000000, 'Limite diário'),
     processamentosSimultaneos: dados.processamentosSimultaneos === undefined ? atual.processamentosSimultaneos : _inteiro(dados.processamentosSimultaneos, 1, 10, 'Processamentos simultâneos'),
@@ -69,7 +97,11 @@ function salvarConfig(empresaId, fonteId, dados) {
     somenteChamados: dados.somenteChamados === undefined ? atual.somenteChamados : _listaChamados(dados.somenteChamados),
     gruposAvisoFalha: dados.gruposAvisoFalha === undefined ? atual.gruposAvisoFalha : _listaGrupos(dados.gruposAvisoFalha),
     gruposAvisoSucesso: dados.gruposAvisoSucesso === undefined ? atual.gruposAvisoSucesso : _listaGrupos(dados.gruposAvisoSucesso),
+    canalAviso: dados.canalAviso === undefined ? atual.canalAviso : dados.canalAviso,
+    destinatariosAvisoFalha: dados.destinatariosAvisoFalha === undefined ? atual.destinatariosAvisoFalha : _validarDestinatarios(dados.destinatariosAvisoFalha, 'Sem PA'),
+    destinatariosAvisoSucesso: dados.destinatariosAvisoSucesso === undefined ? atual.destinatariosAvisoSucesso : _validarDestinatarios(dados.destinatariosAvisoSucesso, 'Com PA'),
   };
+  if (!CANAIS_AVISO.includes(novo.canalAviso)) throw Object.assign(new Error('Canal do aviso inválido.'), { status: 400 });
   if (!MODOS.includes(novo.modo)) throw Object.assign(new Error('Modo inválido.'), { status: 400 });
   if (novo.usuarioSoftexpert && !/^\d{1,10}$/.test(novo.usuarioSoftexpert)) throw Object.assign(new Error('Código do usuário da Jaade inválido (use o CDUSER numérico).'), { status: 400 });
   if (novo.somenteChamados.length > 20 || novo.somenteChamados.some(n => !/^\d{1,10}$/.test(n))) {
@@ -78,17 +110,23 @@ function salvarConfig(empresaId, fonteId, dados) {
   for (const grupos of [novo.gruposAvisoFalha, novo.gruposAvisoSucesso]) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
-  getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
+      referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
       processamentos_simultaneos = excluded.processamentos_simultaneos, usuario_softexpert = excluded.usuario_softexpert,
       somente_chamados = excluded.somente_chamados, grupos_aviso_falha = excluded.grupos_aviso_falha,
-      grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, atualizado_em = excluded.atualizado_em`)
-    .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
+      grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, atualizado_em = excluded.atualizado_em,
+      canal_aviso = excluded.canal_aviso, destinatarios_aviso_falha = excluded.destinatarios_aviso_falha,
+      destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso`)
+    .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
-      novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null, new Date().toISOString());
+      novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null, new Date().toISOString(),
+      novo.canalAviso, novo.destinatariosAvisoFalha.length ? JSON.stringify(novo.destinatariosAvisoFalha) : null,
+      novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos

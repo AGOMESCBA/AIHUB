@@ -265,8 +265,9 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
   }
   function conversaResumo(cv) {
     const ultima = [...cv.itens].reverse().find(i => i.categoria === 'mensagem');
+    const tipoNumero = dados.canais.find(c => c.id === cv.canal.id)?.tipo_numero || 'institucional';
     return {
-      id: cv.id, protocolo: cv.protocolo, canal: cv.canal, contato: contatoCurto(contatoDe(cv)), setor: cv.setor, responsavel: cv.responsavel,
+      id: cv.id, protocolo: cv.protocolo, canal: { ...cv.canal, tipo: tipoNumero }, contato: contatoCurto(contatoDe(cv)), setor: cv.setor, responsavel: cv.responsavel,
       situacao: cv.situacao, na_fila: cv.situacao === 'aberta' && !cv.responsavel && !cv.triagem, nao_lidas: cv.nao_lidas,
       ultima_mensagem: ultima ? { previa: ultima.texto ? previa(ultima.texto) : md.previaDaMidia(ultima.tipo), direcao: ultima.direcao, autor_tipo: ultima.autor.tipo, em: ultima.em } : null,
       aguardando_desde: aguardandoDesde(cv), etiquetas: cv.etiquetas, prioridade: cv.prioridade, referencias: cv.referencias,
@@ -1102,7 +1103,9 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
     timers.forEach(t => t.unref());
   }
 
-  return { rotas: (admin) => { rotas(admin); o1.rotas(admin); }, rotasV1, aplicarNoCanal, socket, receber, onda1: o1, parar: () => timers.forEach(clearInterval) };
+  return { rotas: (admin) => { rotas(admin); o1.rotas(admin); }, rotasV1, aplicarNoCanal, socket, receber, onda1: o1, parar: () => timers.forEach(clearInterval),
+    // §15: os grupos corporativos do simulado usam a mesma sessão e as mesmas rotinas.
+    ajudas: { usuarioId, exigirRotina } };
 }
 
 module.exports = { criarAtendimentoSimulado };

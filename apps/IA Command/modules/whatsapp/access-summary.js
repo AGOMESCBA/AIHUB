@@ -48,22 +48,11 @@ function empresasDoCanal(channelId) {
 }
 
 function buscarAcessosNumero(sender, { channelId = null } = {}) {
-  const variantes = channelStore.variantesNumeroBrasil(sender);
-  const lid = channelStore.extrairLid(sender);
-  if (!variantes.length && !lid) return [];
+  // Telefone só casa com numero; @lid só com wa_lid (channel-store.condicaoIdentidade).
+  const identidade = channelStore.condicaoIdentidade(sender, 'w.');
+  if (!identidade.valida) return [];
 
   const db = getDB();
-  const params = [];
-  const conds = [];
-  if (variantes.length) {
-    conds.push(`w.numero IN (${variantes.map(() => '?').join(',')})`);
-    params.push(...variantes);
-  }
-  if (lid) {
-    conds.push('w.wa_lid = ?');
-    params.push(lid);
-  }
-
   const empresasCanal = empresasDoCanal(channelId);
   const filtroCanal = empresasCanal.size
     ? ` AND w.empresa_id IN (${[...empresasCanal.keys()].map(() => '?').join(',')})`
@@ -72,10 +61,10 @@ function buscarAcessosNumero(sender, { channelId = null } = {}) {
     SELECT w.*
       FROM whatsapp_allowed_numbers w
      WHERE w.ativo = 1
-       AND (${conds.join(' OR ')})
+       AND ${identidade.sql}
        ${filtroCanal}
      ORDER BY w.empresa_id ASC, w.nome COLLATE NOCASE ASC
-  `).all(...params, ...[...empresasCanal.keys()]);
+  `).all(...identidade.params, ...[...empresasCanal.keys()]);
 
   const modStmt = db.prepare(`
     SELECT erp, modulo, papel, codigo_identidade

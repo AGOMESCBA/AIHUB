@@ -576,7 +576,25 @@ async function sincronizarEValidarAnexosParaAtendimento(empresaId, chamadoId, at
   return { sincronizados: garantia.copiados, indisponiveis, verificado: garantia.verificado, erro: garantia.erro, faltantes: garantia.faltantes };
 }
 
+/**
+ * Anexos do chamado na origem que não chegaram ao atendimento, com o motivo
+ * técnico (as mesmas regras da cópia acima). Só lista, não copia nem baixa.
+ * motivo: 'formato' | 'tamanho' | 'inacessivel' | 'copia'.
+ */
+async function anexosNaoCopiados(empresaId, chamadoId, atendimentoId) {
+  const { anexosBrutos } = await _buscarAnexosBrutos(empresaId, chamadoId, { comConteudo: false });
+  const copiados = new Set(anexoRepo.listarAnexos(empresaId, atendimentoId).map(a => a.origemOid).filter(Boolean));
+  return anexosBrutos.filter(a => !copiados.has(a.OID)).map((a) => {
+    const nome = a.NMNAME || `anexo.${a.IDEXTENSION || 'bin'}`;
+    const motivo = !armazenamento.MIME_PERMITIDOS.has(_mimeTypePorExtensao(a.IDEXTENSION)) ? 'formato'
+      : Number(a.NRSIZE) > LIMITE_TAMANHO_BYTES ? 'tamanho'
+        : Number(a.CONTEUDO_ACESSIVEL) === 0 && !_lidoPelaPasta(empresaId, a) ? 'inacessivel' : 'copia';
+    return { nome, extensao: a.IDEXTENSION ? String(a.IDEXTENSION).toLowerCase() : null, motivo };
+  });
+}
+
 module.exports = {
+  anexosNaoCopiados,
   listarAnexosDoChamado,
   baixarAnexo,
   sincronizarAnexosParaAtendimento: sincronizarAnexosParaAtendimentoComReparo,

@@ -35,7 +35,7 @@ async function novaPagina() {
   return { ctx, page, erros };
 }
 
-test('G2 canais.html: lista mascarada, Meta indisponível no cadastro, QR + contagem, limpar sessão inline e 4 abas', async () => {
+test('G2 canais.html: lista mascarada, QR, atuação híbrida e 5 abas', async () => {
   const { ctx, page, erros } = await novaPagina();
   try {
     await page.goto(`${baseUrl}/canais.html`, { waitUntil: 'networkidle' });
@@ -87,6 +87,24 @@ test('G2 canais.html: lista mascarada, Meta indisponível no cadastro, QR + cont
     await page.goto(`${baseUrl}/canais.html?id=cn_suporte`, { waitUntil: 'networkidle' });
     await page.waitForSelector('#vista-detalhe:not([hidden])');
     await page.waitForFunction(() => document.getElementById('rt-texto')?.textContent?.includes('Tempo real ativo'));
+
+    // Aba Atuação: usa as rotas simuladas com o mesmo contrato do servidor real.
+    await page.click('#aba-atuacao');
+    await page.waitForSelector('#painel-atuacao:not([hidden])');
+    await page.getByLabel('Individual — vinculado a um titular').check();
+    await page.selectOption('#atuacao-titular', 'usr_ana');
+    await page.getByRole('button', { name: 'Salvar configuração' }).click();
+    await page.getByText('Configuração salva.').waitFor();
+    await page.getByRole('combobox').last().selectOption('usr_bruno');
+    await page.getByLabel('Pode enviar').check();
+    await page.getByRole('button', { name: 'Salvar autorização' }).click();
+    await page.getByText('Bruno Lima — Pode ver · Pode enviar').waitFor();
+    for (const w of [1440, 390]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      const med = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+      assert.ok(med.sw <= med.iw + 1, `rolagem horizontal na Atuação em ${w}px: ${med.sw} > ${med.iw}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // Aba Terminal ao vivo: recebe novas linhas via Socket.IO e pausa ao subir rolagem
     await page.click('#aba-terminal');

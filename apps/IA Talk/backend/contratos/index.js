@@ -93,7 +93,11 @@ const FORMAS = Object.freeze({
   emailEnvio: ['tipo', 'email', 'senha_configurada', 'smtp_host', 'smtp_porta', 'smtp_seguro', 'remetente_nome', 'situacao', 'atualizado_em'],
   aplicacao: ['id', 'nome', 'descricao', 'situacao', 'escopos', 'canais_autorizados', 'webhook', 'tokens', 'criado_em'],
   tokenAplicacao: ['id', 'prefixo', 'criado_em', 'ultimo_uso_em', 'revogado_em'],
-  canal: ['id', 'nome', 'numero_mascarado', 'provedor', 'estado', 'estado_desde', 'empresa_dona', 'empresas_vinculadas', 'capacidades', 'fila_pendente', 'ultima_mensagem_em'],
+  canal: ['id', 'nome', 'numero_mascarado', 'provedor', 'estado', 'estado_desde', 'empresa_dona', 'empresas_vinculadas', 'capacidades', 'fila_pendente', 'ultima_mensagem_em', 'tipo_numero'],
+  // §15: grupos corporativos.
+  grupoDetectado: ['grupo_ref', 'nome', 'participantes', 'participa', 'visto_em', 'estado', 'motivo', 'grupo_id', 'historico_preservado'],
+  grupo: ['id', 'grupo_ref', 'nome', 'situacao', 'estado', 'canais', 'participantes', 'setores', 'autorizados', 'classificada_em', 'atualizada_em'],
+  grupoAtendimento: ['grupo'],
   qrCanal: ['canal_id', 'estado', 'qr', 'expira_em'],
   logCanal: ['em', 'tipo', 'mensagem'],
   painel: ['canais', 'mensagens_hoje', 'fila', 'tempo_medio_envio_ms', 'pendencias', 'atualizado_em'],
@@ -126,7 +130,15 @@ const FORMAS = Object.freeze({
   atendente: ['usuario', 'status', 'online', 'conversas_abertas', 'limite', 'setores', 'alertas_whatsapp', 'status_desde'],
   alerta: ['id', 'tipo', 'conversa_id', 'protocolo', 'setor', 'mensagem', 'em'],
   painelAtendimento: ['por_setor', 'atendentes', 'hoje', 'atualizado_em'],
+  // §13 — Transferência em lote antes da inativação
+  atendimentosEmAndamento: ['usuario', 'itens', 'total', 'destinatarios'],
+  transferenciaLote: ['transferidos', 'destino'],
+  pendenciaTransferencia: ['conversa_id', 'protocolo', 'motivos', 'mensagens'],
 });
+
+// §13: motivos de pendência de cada atendimento do lote (o cliente compara o código).
+const MOTIVOS_PENDENCIA_TRANSFERENCIA = congelar(['atendimento_nao_encontrado', 'empresa_diferente', 'responsavel_diferente',
+  'atendimento_nao_aberto', 'destino_inativo', 'destino_fora_do_setor', 'sem_meio_autorizado']);
 
 function camposFaltando(forma, objeto) {
   const campos = FORMAS[forma];
@@ -160,5 +172,6 @@ module.exports = {
   TIPOS_RETORNO,
   EVENTOS_SOCKET,
   FORMAS,
+  MOTIVOS_PENDENCIA_TRANSFERENCIA,
   camposFaltando,
 };

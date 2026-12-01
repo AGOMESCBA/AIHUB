@@ -21,8 +21,11 @@ const LOG_MAXIMO_POR_CANAL = 500;
 const RESUMO_DESCARTADAS_MS = 60_000;
 
 class SupervisorCanais {
-  constructor({ db, emitir = () => {}, dirSessoes = path.join(config.DIR_DADOS, 'sessoes'), envFilho = {}, log = console, esperas = ESPERAS_REINICIO_MS } = {}) {
+  // grupos: registro de grupos (backend/grupos/registro-grupo.js, prova da Fase 1). Sem ele (padrão;
+  // o servidor não passa) o processo do canal não observa grupos e nada muda.
+  constructor({ db, emitir = () => {}, dirSessoes = path.join(config.DIR_DADOS, 'sessoes'), envFilho = {}, log = console, esperas = ESPERAS_REINICIO_MS, grupos = null } = {}) {
     this.db = db;
+    this.grupos = grupos;
     this.emitir = emitir; // (canalId, evento, dados)
     this.dirSessoes = dirSessoes;
     this.envFilho = envFilho;
@@ -35,6 +38,7 @@ class SupervisorCanais {
     this.tentativas = new Map();
     this.descartadas = new Map(); // canalId -> quantidade ainda não resumida no log
     this.pendentesEnvio = new Map();
+    this.pendentesGrupos = new Map();
     this._timers = [];
   }
 
@@ -117,6 +121,18 @@ class SupervisorCanais {
     } catch (_) { this._log(canalId, 'error', 'Falha ao registrar a conversa. Confira as mensagens pendentes.'); }
   }
 
+  // Grupo (prova da Fase 1): a persistência decide autorização, repetição e identificadores.
+  // Log só do que deu errado, sem texto nem grupo.
+  _observarGrupo(canalId, dados) {
+    if (!this.grupos) return;
+    try {
+      const r = this.grupos.registrar(canalId, dados);
+      if (r?.estado === 'falhou') this._log(canalId, 'error', 'Falha ao gravar mensagem de grupo corporativo.');
+    } catch (_) {
+      this._log(canalId, 'error', 'Falha ao gravar mensagem de grupo corporativo.');
+    }
+  }
+
   _resumirDescartadas() {
     for (const [canalId, n] of this.descartadas) {
       if (n > 0) this._log(canalId, 'system', `Recebimento só de números de teste: ${n} mensagem(ns) de outros números ignorada(s) (conteúdo não gravado).`);
@@ -131,6 +147,16 @@ class SupervisorCanais {
     // recebido_ate (P2): o processo do canal recupera o que chegou depois disso enquanto estava fora.
     const canal = this.db.prepare('SELECT id, sessao_id, provedor, recebido_ate FROM canais WHERE id = ?').get(canalId);
     if (!canal) return false;
+    if (this.grupos) {
+      canal.grupos_recuperacao = this.db.prepare(`SELECT cw.grupo_ref, cw.classificada_em, cc.primeira_vez_em FROM conversa_canais cc
+        JOIN conversas_whatsapp cw ON cw.id = cc.conversa_whatsapp_id
+        WHERE cc.canal_id = ? AND cc.observa = 1 AND cw.tipo = 'grupo' AND cw.importacao = 'corporativa' AND cw.situacao = 'ativa'`).all(canalId)
+        .map(g => ({ grupoRef: g.grupo_ref, desde: g.classificada_em && g.classificada_em > g.primeira_vez_em ? g.classificada_em : g.primeira_vez_em }));
+      canal.grupos_recebido_ate = this.db.prepare(`SELECT MIN(cc.recebido_ate) AS em FROM conversa_canais cc
+        JOIN conversas_whatsapp cw ON cw.id = cc.conversa_whatsapp_id
+        WHERE cc.canal_id = ? AND cc.observa = 1 AND cw.tipo = 'grupo'
+          AND cw.importacao = 'corporativa' AND cw.situacao = 'ativa'`).get(canalId)?.em || null;
+    }
     const ficha = this._pegarConcessao(canalId);
     if (ficha === null) {
       this._log(canalId, 'warning', 'Este canal já está conectado em outro processo do IA Talk. Nada foi feito.');
@@ -141,7 +167,7 @@ class SupervisorCanais {
     this.filhos.set(canalId, f);
     proc.on('message', (m) => this._doFilho(canalId, m));
     proc.on('exit', (codigo) => this._saiu(canalId, f, codigo));
-    proc.send({ cmd: 'iniciar', canal, dirSessoes: this.dirSessoes });
+    proc.send({ cmd: 'iniciar', canal, dirSessoes: this.dirSessoes, ...(this.grupos ? { observarGrupos: true } : {}) });
     return true;
   }
 
@@ -157,6 +183,8 @@ class SupervisorCanais {
       this._conferirNumero(canalId, dados.numero);
     } else if (evento === 'mensagem') {
       this._receber(canalId, dados);
+    } else if (evento === 'observacao_grupo') {
+      this._observarGrupo(canalId, dados);
     } else if (evento === 'log') {
       this._log(canalId, dados.tipo || 'info', dados.mensagem);
     } else if (evento === 'status') {
@@ -165,6 +193,9 @@ class SupervisorCanais {
     } else if (evento === 'enviado') {
       const p = this.pendentesEnvio.get(dados.id);
       if (p) { this.pendentesEnvio.delete(dados.id); clearTimeout(p.timer); p.resolver(dados); }
+    } else if (evento === 'grupos-listados') {
+      const p = this.pendentesGrupos.get(dados.id);
+      if (p) { this.pendentesGrupos.delete(dados.id); clearTimeout(p.timer); p.resolver(dados); }
     } else if (evento === 'erro') {
       this._log(canalId, 'error', dados.mensagem || 'Erro no processo do canal.');
     }
@@ -259,6 +290,20 @@ class SupervisorCanais {
       }, tempoMs);
       this.pendentesEnvio.set(id, { resolver, timer });
       f.proc.send({ cmd: 'enviar', id, envelope: { ...envelope, arquivo: envelope.arquivo ? { ...envelope.arquivo, dados: undefined, base64: envelope.arquivo.dados.toString('base64') } : undefined } });
+    });
+  }
+
+  listarGrupos(canalId, { tempoMs = 30_000 } = {}) {
+    const f = this.filhos.get(canalId);
+    if (!f) return Promise.resolve({ ok: false, codigo: 'canal_desconectado', mensagem: 'Canal não está conectado.', grupos: [] });
+    const id = crypto.randomUUID();
+    return new Promise((resolver) => {
+      const timer = setTimeout(() => {
+        this.pendentesGrupos.delete(id);
+        resolver({ ok: false, codigo: 'sem_resposta', mensagem: 'O canal não respondeu a tempo.', grupos: [] });
+      }, tempoMs);
+      this.pendentesGrupos.set(id, { resolver, timer });
+      f.proc.send({ cmd: 'listar-grupos', id });
     });
   }
 

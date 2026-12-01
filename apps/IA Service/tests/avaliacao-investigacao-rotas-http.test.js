@@ -46,6 +46,9 @@ async function iniciarAppTeste({ comUsuario = true } = {}) {
   });
   const server = await new Promise(resolve => {
     const srv = http.createServer(app);
+    // Suíte em paralelo deixa a máquina lenta: com os 5 s padrão o servidor
+    // fechava a conexão ociosa que o fetch ia reaproveitar (ECONNRESET).
+    srv.keepAliveTimeout = 60000;
     srv.listen(0, '127.0.0.1', () => resolve(srv));
   });
   const { port } = server.address();

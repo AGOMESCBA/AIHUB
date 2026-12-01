@@ -10,7 +10,7 @@
        (formulário em página). Contrato: docs/contratos.md §3.3. -->
   <script src="/app/ia-talk/js/talk-ui.js"></script>
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
-  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator.min.css">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
   <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g1.css">
 </head>
@@ -112,7 +112,8 @@
                 <option value="ativo">Ativo</option>
                 <option value="inativo">Inativo (perde o acesso imediatamente)</option>
               </select>
-              <span class="form-hint">Inativar encerra as sessões ativas deste usuário nesta empresa.</span>
+              <span class="form-hint">Inativar encerra as sessões ativas deste usuário nesta empresa. Atendimentos em andamento precisam ser transferidos antes.</span>
+              <button class="btn btn-ghost" type="button" id="btn-transferir" title="Atendimentos em andamento: transferir em lote para outras pessoas" aria-label="Atendimentos em andamento: transferir em lote para outras pessoas">Atendimentos em andamento</button>
             </div>
           </div>
         </form>
@@ -130,12 +131,16 @@
     </div>
   </section>
 
+  <!-- ── Transferência em lote antes da inativação (js/talk-transferencia-lote.js) ── -->
+  <section id="vista-transferir" hidden aria-label="Atendimentos em andamento"></section>
+
 </main>
 
-<script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="vendor/tabulator/tabulator.min.js"></script>
 <script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
+<script src="/app/ia-talk/js/talk-transferencia-lote.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -316,7 +321,16 @@
   function mostrar(vista) {
     $('vista-lista').hidden = vista !== 'lista';
     $('vista-detalhe').hidden = vista !== 'detalhe';
+    $('vista-transferir').hidden = vista !== 'transferir';
     window.scrollTo(0, 0);
+  }
+
+  // Atendimentos em andamento do usuário aberto: transferir em lote (antes de inativar).
+  function abrirTransferencia() {
+    if (!atual) return;
+    const usuario = atual;
+    TalkTransferenciaLote.abrir($('vista-transferir'), usuario, { aoVoltar: () => abrirDetalhe(usuario) });
+    mostrar('transferir');
   }
 
   function abrirDetalhe(usuario) {
@@ -359,6 +373,7 @@
   const voltar = () => { atual = null; mostrar('lista'); };
   $('btn-voltar').addEventListener('click', voltar);
   $('btn-cancelar').addEventListener('click', voltar);
+  $('btn-transferir').addEventListener('click', abrirTransferencia);
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -391,7 +406,12 @@
       await carregar();
       if (salvo?.id) tabela.selectRow?.(salvo.id);
     } catch (err) {
-      if (!TalkUI.errosNoFormulario(form, err)) {
+      if (err.detalhe?.motivo === 'atendimentos_em_andamento') {
+        // Inativação bloqueada pelo servidor: mostra o motivo e leva à transferência em lote.
+        $('alerta-form').replaceChildren(document.createTextNode(`${err.message} `),
+          Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-ghost', textContent: 'Transferir agora', onclick: abrirTransferencia }));
+        $('alerta-form').hidden = false;
+      } else if (!TalkUI.errosNoFormulario(form, err)) {
         $('alerta-form').textContent = err.message;
         $('alerta-form').hidden = false;
       }

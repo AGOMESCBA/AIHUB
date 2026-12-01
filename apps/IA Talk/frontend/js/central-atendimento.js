@@ -65,6 +65,10 @@
 
     let conversaAtual = null;
     let itensConversa = [];
+    // §15: dados de grupo do atendimento aberto ({ grupo: null } quando não é de grupo).
+    let grupoConversa = null;
+    const carregarGrupo = (id) => api.get(`/conversas/${encodeURIComponent(id)}/grupo`).catch(() => null);
+    const ehGrupo = () => !!grupoConversa?.grupo;
     let proximoCursorItens = null;
     let historicoContato = [];
     let respostasRapidas = [];
@@ -306,6 +310,7 @@
         const ofertaTag = temOferta
           ? `<span class="atd-tag-mini atd-tag-mini--oferta">${ofertaMinha ? 'Oferecida a você' : 'Rodízio'}</span>`
           : '';
+        const tipoNumero = c.canal?.tipo === 'individual' ? 'Número individual' : 'Número institucional';
         const dica = `${c.contato?.nome || 'Contato'} · Protocolo ${c.protocolo} · ${c.setor?.nome || ''} · ${dono}`;
         return `<li>
           <button type="button" class="atd-conv-item ${ativa ? 'ativa' : ''} ${c.nao_lidas > 0 ? 'atd-conv-item--nova' : ''} ${ofertaMinha ? 'atd-conv-item--oferta' : ''}" data-conversa-id="${esc(c.id)}" aria-current="${ativa ? 'true' : 'false'}" title="${esc(dica)}">
@@ -322,6 +327,7 @@
             <div class="atd-conv-rodape">
               <div class="atd-conv-tags">
                 <span class="atd-tag-mini">${esc(c.setor?.nome || '—')}</span>
+                <span class="atd-tag-mini">${tipoNumero}</span>
                 <span class="atd-tag-mini ${c.na_fila ? 'atd-tag-mini--fila' : ''}">${esc(dono)}</span>
                 ${ofertaTag}
                 ${c.prioridade === 'alta' ? '<span class="atd-tag-mini atd-tag-mini--alta">Alta</span>' : ''}
@@ -455,10 +461,27 @@
       $('chat-nome').innerHTML = `
         <span>${esc(cv.contato?.nome || 'Contato')}</span>
         ${cv.situacao === 'encerrada' ? '<span class="tlk-pill tlk-pill--neutro">Encerrada</span>' : ''}
-        ${cv.prioridade === 'alta' ? '<span class="tlk-pill tlk-pill--erro">Prioridade alta</span>' : ''}`;
+        ${cv.prioridade === 'alta' ? '<span class="tlk-pill tlk-pill--erro">Prioridade alta</span>' : ''}
+        <span class="tlk-pill tlk-pill--neutro">${cv.canal?.tipo === 'individual' ? 'Número individual' : 'Número institucional'}</span>`;
 
       const respTxt = cv.responsavel ? `Com ${cv.responsavel.nome}` : 'Na fila';
       $('chat-sub').textContent = `${cv.protocolo} · ${cv.setor?.nome || '—'} · ${respTxt} · ${cv.canal?.nome || '—'}`;
+
+      // §15: conversa de grupo — o título é o grupo; o solicitante e os números que observam vão na linha de baixo.
+      if (ehGrupo()) {
+        const g = grupoConversa.grupo;
+        $('chat-avatar').textContent = iniciais(g.nome);
+        $('chat-avatar').style.setProperty('--av-h', matiz(g.nome));
+        $('chat-nome').innerHTML = `
+          <span>${esc(g.nome)}</span>
+          <span class="tlk-pill tlk-pill--info" data-grupo-selo>Grupo</span>
+          ${g.situacao === 'inativa' ? '<span class="tlk-pill tlk-pill--aviso">Grupo desativado</span>' : ''}
+          ${grupoConversa.restrito ? '<span class="tlk-pill tlk-pill--erro">Restrito</span>' : ''}
+          ${cv.situacao === 'encerrada' ? '<span class="tlk-pill tlk-pill--neutro">Encerrada</span>' : ''}
+          ${cv.prioridade === 'alta' ? '<span class="tlk-pill tlk-pill--erro">Prioridade alta</span>' : ''}`;
+        const numeros = (g.canais || []).map(c => c.nome).join(', ') || cv.canal?.nome || '—';
+        $('chat-sub').textContent = `${cv.protocolo} · Solicitante: ${cv.contato?.nome || '—'} · ${cv.setor?.nome || '—'} · ${respTxt} · Números: ${numeros}`;
+      }
 
       const aberta = cv.situacao === 'aberta';
       $('btn-assumir').hidden = !(aberta && cv.na_fila);
@@ -483,8 +506,18 @@
       const cv = conversaAtual;
       if (!cv) return;
 
-      const podeResponder = !!cv.envio?.pode_responder;
-      const motivo = cv.envio?.motivo || '';
+      let podeResponder = !!cv.envio?.pode_responder;
+      let motivo = cv.envio?.motivo || '';
+      // §15: em grupo, enviar exige a permissão do grupo; sem leitura, nem nota (conteúdo restrito).
+      const grupoRestrito = ehGrupo() && !!grupoConversa.restrito;
+      if (ehGrupo() && (grupoRestrito || !grupoConversa.permissao?.enviar)) {
+        podeResponder = false;
+        motivo = grupoRestrito
+          ? 'Conteúdo restrito: você não tem autorização para este grupo.'
+          : (grupoConversa.grupo.situacao === 'inativa'
+            ? 'Grupo desativado: o histórico continua visível, mas ninguém envia.'
+            : 'Você pode ver este grupo, mas não tem permissão para enviar por ele.');
+      }
 
       const banner = $('banner-envio');
       if (!podeResponder && motivo) {
@@ -501,7 +534,7 @@
       $('btn-modo-nota').classList.toggle('ativo', ehNota);
       $('btn-modo-nota').setAttribute('aria-pressed', String(ehNota));
 
-      const bloqueado = !ehNota && !podeResponder;
+      const bloqueado = grupoRestrito || (!ehNota && !podeResponder);
       $('campo-msg').disabled = bloqueado;
       $('btn-enviar').disabled = bloqueado || envioEmAndamento || enviandoAnexos;
       $('btn-atalho-slash').disabled = bloqueado;
@@ -571,16 +604,81 @@
       const corpoHtml = window.TalkMidia
         ? window.TalkMidia.renderizarConteudoMensagemComMidia(it, { simular: simularUrl })
         : `<div class="atd-msg-texto">${esc(it.texto)}</div>`;
+      // §15: em grupo, cada mensagem mostra o autor (participante), o número que a viu e a associação.
+      const gm = metaGrupoDoItem(it.id);
+      const autorNome = gm && !saida ? gm.autor?.nome : it.autor?.nome;
       return `<article class="atd-msg ${saida ? 'atd-msg--atendente' : 'atd-msg--cliente'}" data-item-id="${esc(it.id)}">
         <div class="atd-msg-head">
-          <strong>${esc(it.autor?.nome || (saida ? 'Atendente' : 'Contato'))}</strong>
+          <strong>${esc(autorNome || (saida ? 'Atendente' : 'Contato'))}</strong>
+          ${gm && !saida && gm.autor?.identificacao ? `<span class="atd-grupo-autor"> · ${esc(gm.autor.identificacao)}</span>` : ''}
         </div>
         ${corpoHtml}
         <div class="atd-msg-meta">
           <span>${esc(dataHora(it.em))}</span>
           ${saida && it.estado ? `<span data-item-estado="${esc(it.id)}">${pill(it.estado)}</span>` : ''}
+          ${gm?.canal ? `<span data-grupo-canal>via ${esc(gm.canal.nome)}</span>` : ''}
+          ${gm ? associacaoHtml(gm) : ''}
         </div>
       </article>`;
+    }
+
+    // ── §15: apresentação de conversa de grupo ─────────────────────────────
+    const TEXTO_ASSOCIACAO = { automatica: 'automática', manual: 'corrigida', pendente: 'aguardando', ambigua: 'ambígua', sem_atendimento: 'sem atendimento' };
+    function metaGrupoDoItem(itemId) {
+      if (!ehGrupo() || grupoConversa.restrito) return null;
+      return (grupoConversa.mensagens || []).find(m => m.item_id === itemId) || null;
+    }
+    function opcoesAtendimento(atualId) {
+      const ops = (grupoConversa?.atendimentos || []).filter(a => a.situacao === 'aberta')
+        .map(a => `<option value="${esc(a.id)}"${a.id === atualId ? ' selected' : ''}>${esc(a.protocolo)}${a.id === conversaAtual?.id ? ' (este)' : ''}</option>`);
+      return `${ops.join('')}<option value="">Sem atendimento</option>`;
+    }
+    function associacaoHtml(m) {
+      const atd = m.associacao?.atendimento;
+      const rotulo = atd ? `Atendimento ${atd.protocolo}` : 'Sem atendimento';
+      const classe = ['pendente', 'ambigua'].includes(m.associacao?.estado) ? 'aviso' : 'neutro';
+      const corrigir = grupoConversa.permissao?.corrigir
+        ? `<button class="btn btn-ghost btn-sm" type="button" data-grupo-corrigir="${esc(m.id)}" title="Corrigir a que atendimento esta mensagem pertence">Corrigir</button>
+           <span class="atd-grupo-associar" data-grupo-form="${esc(m.id)}" hidden>
+                          <select class="form-control" id="grupo-assoc-${esc(m.id)}" aria-label="Atendimento desta mensagem" data-grupo-destino="${esc(m.id)}">${opcoesAtendimento(atd?.id)}</select>
+             <button class="btn btn-primary btn-sm" type="button" data-grupo-associar="${esc(m.id)}">Salvar</button>
+           </span>`
+        : '';
+      return `<span class="tlk-pill tlk-pill--${classe}" data-associacao="${esc(m.associacao?.estado || '')}" title="Associação ${esc(TEXTO_ASSOCIACAO[m.associacao?.estado] || '')}">${esc(rotulo)}</span>${corrigir}`;
+    }
+    function pendentesGrupoHtml() {
+      if (!ehGrupo() || grupoConversa.restrito) return '';
+      // As que já têm item nesta linha do tempo são corrigidas no próprio balão.
+      const pend = (grupoConversa.mensagens || []).filter(m => ['pendente', 'ambigua'].includes(m.associacao?.estado) && !m.item_id);
+      if (!pend.length) return '';
+      return `<div class="tlk-alerta tlk-alerta--aviso" id="grupo-pendentes" role="region" aria-label="Mensagens do grupo sem atendimento definido">
+        <strong>${pend.length === 1 ? '1 mensagem do grupo' : `${pend.length} mensagens do grupo`} sem atendimento definido.</strong>
+        Escolha a que atendimento cada uma pertence.
+        <ul style="margin:6px 0 0;padding-left:18px;">
+          ${pend.map(m => `<li data-grupo-pendente="${esc(m.id)}">
+            <strong>${esc(m.autor?.nome || 'Participante')}</strong>${m.previa ? `: “${esc(m.previa)}”` : ''}
+            <span class="atd-grupo-autor"> · ${esc(dataHora(m.em))}${m.canal ? ` · via ${esc(m.canal.nome)}` : ''}</span>
+            <span class="atd-grupo-associar">
+                            <select class="form-control" id="grupo-assoc-${esc(m.id)}" aria-label="Atendimento desta mensagem" data-grupo-destino="${esc(m.id)}">${opcoesAtendimento(conversaAtual?.id)}</select>
+              <button class="btn btn-primary btn-sm" type="button" data-grupo-associar="${esc(m.id)}">Associar</button>
+            </span>
+          </li>`).join('')}
+        </ul>
+      </div>`;
+    }
+    async function salvarAssociacaoGrupo(mensagemId, botao) {
+      if (!ehGrupo()) return;
+      const destino = $('lista-mensagens').querySelector(`[data-grupo-destino="${CSS.escape(mensagemId)}"]`);
+      botao.disabled = true;
+      try {
+        await api.put(`/grupos/${encodeURIComponent(grupoConversa.grupo.id)}/mensagens/${encodeURIComponent(mensagemId)}/atendimento`,
+          { atendimento_id: destino?.value || null });
+        TalkUI.toast('Associação da mensagem atualizada.', 'ok');
+        await recarregarConversaAtual();
+      } catch (err) {
+        TalkUI.toast(err.message, 'erro');
+        botao.disabled = false;
+      }
     }
 
     function renderizarItensConversa({ rolarFim = true } = {}) {
@@ -590,7 +688,16 @@
       const btnMais = proximoCursorItens
         ? `<div style="text-align:center;"><button class="btn btn-ghost btn-sm" type="button" id="btn-mais-itens" title="Carregar mensagens mais antigas desta conversa" aria-label="Carregar mensagens mais antigas desta conversa">${TalkIcones.svg('atualizar')} Carregar anteriores</button></div>`
         : '';
-      box.innerHTML = btnMais + itensConversa.map(renderizarItemHtml).join('');
+      // §15: sem autorização no grupo, a Central não mostra o conteúdo (o servidor também nega).
+      if (ehGrupo() && grupoConversa.restrito) {
+        box.innerHTML = '<div id="grupo-restrito"></div>';
+        TalkUI.estado($('grupo-restrito'), 'sem_permissao', {
+          titulo: 'Conteúdo restrito',
+          texto: `Você não tem autorização para ver o grupo “${grupoConversa.grupo.nome}”. Peça a quem administra os grupos corporativos.`,
+        });
+        return;
+      }
+      box.innerHTML = btnMais + pendentesGrupoHtml() + itensConversa.map(renderizarItemHtml).join('');
       if (rolarFim || estavaNoFim) box.scrollTop = box.scrollHeight;
       else box.scrollTop = prevTop;
     }
@@ -806,14 +913,16 @@
       $('alerta-compositor').hidden = true;
 
       try {
-        const [detalhe, pagItens] = await Promise.all([
+        const [detalhe, pagItens, grupo] = await Promise.all([
           api.get(`/conversas/${encodeURIComponent(id)}`),
           api.get(`/conversas/${encodeURIComponent(id)}/itens`, { limite: 100 }),
+          carregarGrupo(id),
         ]);
         if (seq !== conversaSeq) return;
         guardarRascunho();
         if (conversaAtual?.id !== detalhe.id) limparFilaAnexos();
         conversaAtual = detalhe;
+        grupoConversa = grupo;
         itensConversa = [...(pagItens?.itens || [])].reverse();
         proximoCursorItens = pagItens?.proximo_cursor || null;
         historicoContato = null;
@@ -873,12 +982,14 @@
       const seq = conversaSeq;
       const idSolicitado = conversaAtual.id;
       try {
-        const [detalhe, pagItens] = await Promise.all([
+        const [detalhe, pagItens, grupo] = await Promise.all([
           api.get(`/conversas/${encodeURIComponent(idSolicitado)}`),
           api.get(`/conversas/${encodeURIComponent(idSolicitado)}/itens`, { limite: 100 }),
+          carregarGrupo(idSolicitado),
         ]);
         if (seq !== conversaSeq || conversaAtual?.id !== idSolicitado || idSolicitado === encerrandoConversaId) return;
         conversaAtual = detalhe;
+        grupoConversa = grupo;
         itensConversa = [...(pagItens?.itens || [])].reverse();
         proximoCursorItens = pagItens?.proximo_cursor || null;
         renderizarCabecalhoConversa();
@@ -1765,6 +1876,14 @@
 
     $('lista-mensagens').addEventListener('click', (e) => {
       if (e.target.closest('#btn-mais-itens')) { carregarMaisItens(); return; }
+      const btnCorrigir = e.target.closest('[data-grupo-corrigir]');
+      if (btnCorrigir) {
+        const form = $('lista-mensagens').querySelector(`[data-grupo-form="${CSS.escape(btnCorrigir.dataset.grupoCorrigir)}"]`);
+        if (form) { form.hidden = !form.hidden; if (!form.hidden) form.querySelector('select')?.focus(); }
+        return;
+      }
+      const btnAssociar = e.target.closest('[data-grupo-associar]');
+      if (btnAssociar) { salvarAssociacaoGrupo(btnAssociar.dataset.grupoAssociar, btnAssociar); return; }
       const btnAmp = e.target.closest('[data-ampliar-midia]');
       if (btnAmp) {
         abrirImagemAmpliada(btnAmp.dataset.ampliarMidia, btnAmp.dataset.midiaNome);

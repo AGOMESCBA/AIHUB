@@ -21,6 +21,7 @@ const telefone = require('../seguranca/telefone');
 const armazem = require('../midias/armazem');
 const regras = require('../canais/regras');
 const { agora } = require('../ids');
+const gruposCorporativos = require('../grupos-corporativos');
 
 const TICK_MS = 1_000;
 const INTERVALO_MINIMO_MS = 3_000;   // entre duas mensagens do mesmo canal
@@ -28,10 +29,11 @@ const VARIACAO_MS = 2_000;           // + 0 a 2 s aleatórios
 const ESPERAS_NOVA_TENTATIVA_MS = [30_000, 120_000, 600_000, 1_800_000];
 const VALIDADE_FILA_MS = 24 * 60 * 60 * 1000; // não sai em 24 h → falhou
 const RECIBO_ORFAO_MS = 60_000;      // recibo que chega antes do id do provedor ser gravado
+const GRUPO_REF = /^\d+(?:-\d+)?@g\.us$/;
 
 class Despachante {
   constructor({ db, supervisor, emitir = () => {}, intervaloMinimoMs = INTERVALO_MINIMO_MS, variacaoMs = VARIACAO_MS,
-    esperas = ESPERAS_NOVA_TENTATIVA_MS, validadeFilaMs = VALIDADE_FILA_MS, tickMs = TICK_MS } = {}) {
+    esperas = ESPERAS_NOVA_TENTATIVA_MS, validadeFilaMs = VALIDADE_FILA_MS, tickMs = TICK_MS, grupos = null } = {}) {
     this.db = db;
     this.supervisor = supervisor;
     this.emitir = emitir; // (canalId, evento, dados, { empresaId })
@@ -40,6 +42,7 @@ class Despachante {
     this.esperas = esperas;
     this.validadeFilaMs = validadeFilaMs;
     this.tickMs = tickMs;
+    this.grupos = grupos;
     this.ocupados = new Set();        // canais com um envio em andamento
     this.liberadoEm = new Map();      // canalId -> ms a partir do qual pode enviar a próxima
     this.recibosOrfaos = new Map();   // `${canal}|${idProvedor}` -> [{ estado, em, ate }]
@@ -115,14 +118,27 @@ class Despachante {
   async _enviar(canalId, m) {
     // Regra de envio conferida de novo na hora de sair (regra ou lista podem ter mudado).
     const canal = this.db.prepare('SELECT envio_modo, numeros_teste FROM canais WHERE id = ?').get(canalId);
-    if (!regras.podeEnviarPara(canal, m.destino)) {
+    const paraGrupo = GRUPO_REF.test(String(m.destino || ''));
+    if (paraGrupo && !this.grupos?.podeDespachar?.({ empresaId: m.empresa_id, canalId, grupoRef: m.destino })) {
+      this._mudar(m, 'falhou', { detalhe: 'O grupo não está ativo, corporativo ou disponível neste canal.' });
+      return;
+    }
+    if (paraGrupo) {
+      const cw = this.db.prepare("SELECT id FROM conversas_whatsapp WHERE empresa_id = ? AND tipo = 'grupo' AND grupo_ref = ?").get(m.empresa_id, m.destino);
+      const ctx = { empresaId: m.empresa_id, usuarioId: m.usuario_id, conversaId: cw?.id };
+      if (!cw || !gruposCorporativos.canaisDeEnvio(this.db, ctx).some(c => c.id === canalId)) {
+        this._mudar(m, 'falhou', { detalhe: 'A autorização de envio neste grupo ou número não está mais disponível.' });
+        return;
+      }
+    }
+    if (!paraGrupo && !regras.podeEnviarPara(canal, m.destino)) {
       this._mudar(m, 'falhou', { detalhe: 'Envio só para números de teste: o destino não está (mais) na lista.' });
       return;
     }
     const encaminhada = this._mudar(m, 'encaminhada', { campos: { tentativas: m.tentativas + 1 }, detalhe: m.tentativas ? `Tentativa ${m.tentativas + 1}.` : null });
     if (!encaminhada) return;
     // Mídia (§10): o arquivo sai decifrado só neste envelope, para o processo do canal; texto = legenda.
-    const envelope = { id: m.id, destinatario: { tipo: 'telefone', valor: m.destino }, tipo: m.tipo, texto: m.tipo === 'texto' ? m.conteudo : undefined };
+    const envelope = { id: m.id, destinatario: { tipo: paraGrupo ? 'grupo' : 'telefone', valor: m.destino }, tipo: m.tipo, texto: m.tipo === 'texto' ? m.conteudo : undefined };
     if (m.midia_id) {
       const md = this.db.prepare('SELECT * FROM midias WHERE id = ?').get(m.midia_id);
       const dados = md && armazem.ler(md);
@@ -137,7 +153,13 @@ class Despachante {
     const origem = m.origem === 'teste_tela' ? ' (teste pela tela)' : '';
     if (r.ok) {
       this.db.prepare('UPDATE mensagens SET id_provedor = ?, ultimo_erro = NULL WHERE id = ?').run(r.id_provedor || null, m.id);
-      this.supervisor.log?.(canalId, 'sent', `Mensagem (${m.tipo}) enviada para ${telefone.mascarar(m.destino)}${origem}.`, { mensagemId: m.id });
+      const destinoLog = paraGrupo ? `grupo ••••${m.destino.replace(/@g\.us$/, '').slice(-4)}` : telefone.mascarar(m.destino);
+      this.supervisor.log?.(canalId, 'sent', `Mensagem (${m.tipo}) enviada para ${destinoLog}${origem}.`, { mensagemId: m.id });
+      if (paraGrupo && r.id_provedor) {
+        try { this.grupos.registrarEnvioCentral?.(canalId, m.id); } catch (_) {
+          this.supervisor.log?.(canalId, 'error', 'A mensagem saiu, mas o vínculo com o histórico do grupo ficou pendente.', { mensagemId: m.id });
+        }
+      }
       if (r.id_provedor) this._aplicarRecibosOrfaos(canalId, r.id_provedor, m);
       return;
     }

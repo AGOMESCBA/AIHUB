@@ -28,10 +28,39 @@ function variantesNumeroBrasil(numero) {
   return [...variantes];
 }
 
+// Identidade do remetente para autorização: telefone OU código interno do WhatsApp, nunca os dois.
+//   "<dígitos>@lid"            → { tipo: 'lid', lid }          (só casa com wa_lid)
+//   "<dígitos>@c.us" ou número → { tipo: 'telefone', variantes } (só casa com numero, com/sem nono dígito)
+//   qualquer outro formato     → null (grupo, mais de um "@", letras, vazio): não é ninguém.
+// Os dígitos de um LID nunca são procurados em numero (um LID desconhecido pode ter os mesmos
+// dígitos de um telefone cadastrado), e o telefone nunca é procurado em wa_lid.
+function identidadeRemetente(sender) {
+  const valor = String(sender ?? '').trim();
+  const partes = valor.split('@');
+  if (partes.length > 2) return null;
+  const [usuario, dominio] = partes;
+  if (dominio === 'lid') return /^\d+$/.test(usuario) ? { tipo: 'lid', lid: usuario } : null;
+  if (dominio !== undefined && dominio !== 'c.us') return null;
+  // Número sem domínio vem de cadastro/rotas internas e pode ter máscara (+55 (65) 9...).
+  if (dominio === 'c.us' ? !/^\d+$/.test(usuario) : !/^[\d\s()+.-]+$/.test(usuario)) return null;
+  const variantes = variantesNumeroBrasil(usuario);
+  return variantes.length ? { tipo: 'telefone', variantes } : null;
+}
+
+// Trecho SQL da identidade para whatsapp_allowed_numbers (prefixo = alias da tabela, ex.: 'w.').
+// Sem identidade válida devolve uma condição que não casa com nenhuma linha.
+function condicaoIdentidade(sender, prefixo = '') {
+  const id = identidadeRemetente(sender);
+  if (!id) return { valida: false, sql: '0', params: [] };
+  if (id.tipo === 'lid') return { valida: true, sql: `${prefixo}wa_lid = ?`, params: [id.lid] };
+  return { valida: true, sql: `${prefixo}numero IN (${id.variantes.map(() => '?').join(',')})`, params: id.variantes };
+}
+
+// Código interno do WhatsApp ("<dígitos>@lid") ou null. Nunca devolve '': nas consultas
+// "wa_lid = ?" o null não casa com nada, e '' casaria com linhas de wa_lid vazio.
 function extrairLid(sender) {
-  const valor = String(sender || '');
-  if (!valor.includes('@lid')) return '';
-  return normalizarNumero(valor.split('@')[0]);
+  const id = identidadeRemetente(sender);
+  return id?.tipo === 'lid' ? id.lid : null;
 }
 
 function normalizarBusca(valor) {
@@ -283,9 +312,8 @@ function empresaProprietariaCanal(channel, empresas = []) {
 }
 
 function senderAutorizadoEmpresa(empresaId, sender) {
-  const numeros = variantesNumeroBrasil(sender);
-  const lid = extrairLid(sender);
-  if (!numeros.length) return false;
+  const identidade = condicaoIdentidade(sender);
+  if (!identidade.valida) return false;
   const db = getDB();
   const total = db.prepare(
     'SELECT COUNT(*) AS total FROM whatsapp_allowed_numbers WHERE empresa_id = ? AND ativo = 1'
@@ -293,13 +321,12 @@ function senderAutorizadoEmpresa(empresaId, sender) {
 
   if (!total) return false;
 
-  const placeholders = numeros.map(() => '?').join(',');
   return !!db.prepare(`
     SELECT id FROM whatsapp_allowed_numbers
     WHERE empresa_id = ? AND ativo = 1
-      AND (numero IN (${placeholders}) OR wa_lid = ?)
+      AND ${identidade.sql}
     LIMIT 1
-  `).get(Number(empresaId), ...numeros, lid);
+  `).get(Number(empresaId), ...identidade.params);
 }
 
 function resolverEmpresaDoCanal({ channelId, sender, texto, sessaoEmpresaId = null, pending = null, usarPadrao = true, empresasDisponiveis = null }) {
@@ -436,6 +463,8 @@ module.exports = {
   normalizarNumero,
   variantesNumeroBrasil,
   extrairLid,
+  identidadeRemetente,
+  condicaoIdentidade,
   listarTodosCanais,
   atualizarCanalWindowsService,
   definirRepassarTalk,

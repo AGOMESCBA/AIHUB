@@ -168,6 +168,38 @@ paths:
         '403': { $ref: '#/components/responses/Erro' }
         '404': { $ref: '#/components/responses/Erro' }
         '429': { $ref: '#/components/responses/Limite' }
+  /canais:
+    get:
+      tags: [Canais]
+      summary: Listar os canais que a aplicação pode usar
+      description: |
+        Canais institucionais autorizados para a aplicação e usados pela empresa dela,
+        com o número mascarado. Exige escopo `canais:ler`.
+      operationId: listarCanais
+      responses:
+        '200':
+          description: Canais autorizados
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [itens]
+                properties:
+                  itens:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, nome, estado, envio_habilitado, envio_modo]
+                      properties:
+                        id: { type: string }
+                        nome: { type: string }
+                        numero_mascarado: { type: string, nullable: true }
+                        estado: { type: string }
+                        envio_habilitado: { type: boolean }
+                        envio_modo: { type: string }
+              example:
+                itens:
+                  - { id: cn_suporte, nome: Suporte, numero_mascarado: '+55 65 9••••-1752', estado: conectado, envio_habilitado: true, envio_modo: qualquer }
   /canais/{id}/estado:
     get:
       tags: [Canais]
@@ -371,7 +403,7 @@ components:
       name: X-Correlation-Id
       in: header
       required: false
-      description: Identificador de rastreio do sistema integrador (ex.: número do chamado ou pedido); ecoa nas consultas e eventos.
+      description: 'Identificador de rastreio do sistema integrador (ex.: número do chamado ou pedido); ecoa nas consultas e eventos.'
       schema: { type: string, maxLength: 120, example: 'chamado-36901' }
   responses:
     Erro:

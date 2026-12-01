@@ -143,7 +143,7 @@ IA Gestão (Usuários › Permissões, por usuário e empresa; o ticket as leva)
 | Segredo do webhook | `POST /aplicacoes/:id/webhook/segredo` → `{ segredo, aviso }` | — | Mostrado uma vez |
 
 Corpo de usuário: `{ nome, telefone (dígitos com DDI), email?, papel, situacao? }`.
-Corpo de aplicação: `{ nome, descricao?, escopos: ['mensagens:enviar'|'mensagens:ler'|'eventos:ler'|'canais:ler'], canais_autorizados: [cn_…], webhook?: { url, ativo } }`.
+Corpo de aplicação: `{ nome, descricao?, escopos: ['mensagens:enviar'|'mensagens:ler'|'eventos:ler'|'canais:ler'], canais_autorizados: [cn_…], webhook?: { url, ativo } }`. Aplicações integradas usam somente números institucionais; números individuais são recusados no cadastro e na API v1. A tela Aplicações só oferece canais com `tipo_numero = 'institucional'`; um vínculo antigo com número individual aparece como incompatível e sai da aplicação ao salvar (o canal não muda).
 
 ---
 
@@ -151,7 +151,7 @@ Corpo de aplicação: `{ nome, descricao?, escopos: ['mensagens:enviar'|'mensage
 
 | Rota | Efeito |
 |---|---|
-| `GET /canais` | Lista (forma `canal`). Filtros `busca`, `estado`, `provedor` |
+| `GET /canais` | Lista (forma `canal`, com `tipo_numero`: `institucional` ou `individual`, §14). Filtros `busca`, `estado`, `provedor` |
 | `POST /canais` | `{ nome, numero, provedor: 'wweb' }` (Meta → 400 até a G6). Nasce `parado`. `numero` com DDI e DDD, obrigatório e único entre os canais (com ou sem o nono dígito) → 409 `conflito` |
 | `GET/PUT /canais/:id` | `PUT { nome?, numero?, empresas_vinculadas?: [{ id, padrao }] }`. Trocar `numero` só com o canal parado e sem sessão salva (senão 409) |
 | `POST /canais/:id/conectar` | `parado` → `qr_pendente` (gera QR). Canal sem `numero` → 400 |
@@ -240,12 +240,13 @@ Especificação: `docs/openapi-v1.yaml`. Resumo:
 |---|---|
 | `POST /v1/mensagens` | Cabeçalhos: `Authorization: Bearer`, **`Idempotency-Key` obrigatório** (24 h), `X-Correlation-Id` opcional. Corpo `{ canal, para, tipo, texto?, legenda?, arquivo?: { nome, mime, base64 \| url \| midia_id }, metadados? }`. Resposta **202** `{ id, estado: 'aceita', canal, criada_em, correlacao_id, aviso }` |
 | `GET /v1/mensagens/:id` | `{ id, estado, canal, para_mascarado, tipo, correlacao_id, criada_em, atualizada_em, historico_estados }` |
+| `GET /v1/canais` | **30/11.** Canais que a aplicação pode usar (institucionais, em `canais_autorizados` e da empresa): `{ itens: [{ id, nome, numero_mascarado, estado, envio_habilitado, envio_modo }] }`. Escopo `canais:ler`. O integrador descobre o `id` sem vê-lo na tela (o IA Service usa o único canal quando houver só um) |
 | `GET /v1/canais/:id/estado` | `{ id, estado, estado_desde, capacidades }` |
 | `GET /v1/eventos?depois=<cursor>` | Recuperar o que o webhook não entregou: `{ itens, proximo_cursor, tem_mais }` |
 
 * Mesma chave + mesmo corpo → mesma resposta (`Idempotent-Replayed: true`). Mesma chave + outro corpo → 409 `idempotencia_conflito`.
 * **C3 (26/11), como está no servidor real:**
-  - Token `Authorization: Bearer tk_live_…` da tela Aplicações. Escopos: `mensagens:enviar` (POST), `mensagens:ler` (GET mensagem), `canais:ler` (estado do canal). O canal precisa estar em `canais_autorizados` da aplicação **e** a empresa da aplicação precisa usar o canal → senão 403 `canal_nao_autorizado`.
+  - Token `Authorization: Bearer tk_live_…` da tela Aplicações. Escopos: `mensagens:enviar` (POST), `mensagens:ler` (GET mensagem), `canais:ler` (estado do canal). O canal precisa ser institucional, estar em `canais_autorizados` da aplicação **e** a empresa da aplicação precisa usá-lo → senão 403 `canal_nao_autorizado`.
   - **Só texto** por enquanto (até 4096 caracteres); outro `tipo` → 422 `recurso_nao_suportado`. `GET /canais/:id/estado` devolve as capacidades **reais de envio** (imagem/documento/áudio `false` até a C3b) e `envio_habilitado`.
   - Envio desligado no canal → 422 `envio_desligado`. Canal parado → 422 `canal_desconectado`. Canal ligado mas reconectando → aceita e espera na fila (`aguardando`); sem sair em 24 h → `falhou`.
   - Canal em modo de teste: só os números da lista → senão 403 `sem_permissao` (`campos.para`).
@@ -410,7 +411,7 @@ Campos do `conversaResumo`:
 | Campo | Conteúdo |
 |---|---|
 | `protocolo` | número de exibição, ex.: `2026-000123` |
-| `canal` | `{ id, nome }` |
+| `canal` | `{ id, nome, tipo }`, onde `tipo` é `institucional` ou `individual` |
 | `contato` | `{ id, nome, telefone_mascarado }` |
 | `setor` | `{ id, nome }` |
 | `responsavel` | `{ id, nome }` ou `null` |
@@ -936,3 +937,149 @@ Erros: 413 `arquivo_grande`, 422 `tipo_nao_suportado`, 422 `url_invalida` / `des
   3. e-mail de envio.
 - **Celular** no cadastro e no login: só DDD + número (10 ou 11 dígitos) ganha o 55.
 - **Número não cadastrado:** a resposta da tela é igual, e a Auditoria da empresa registra `login.numero_nao_cadastrado` com o número mascarado.
+
+## 13. Transferência em lote antes da inativação
+
+Regra aprovada: ninguém é inativado com atendimento em andamento. A supervisão transfere em lote,
+para uma pessoa por vez (lotes seguidos podem ir para pessoas diferentes). Servidor: `backend/atendimento/transferencia-lote.js`.
+
+| Rota | Detalhe |
+|---|---|
+| `GET /usuarios/:id/atendimentos-em-andamento` | Rotina `talk-usuarios` **e** supervisão (admin_empresa, supervisor, `talk-setores` ou plataforma), senão 403. Pessoa de outra empresa → 404. Corpo `atendimentosEmAndamento`: `usuario { id, nome, situacao }`, `itens` (`conversaResumo` + `numero { tipo: 'institucional'\|'individual' }` + `aviso` com o motivo de o canal não enviar agora, ou `null`), `total`, `destinatarios [{ id, nome, setores [{ id, nome }] }]` (membros ativos, menos a própria pessoa) |
+| `POST /usuarios/:id/transferir-atendimentos` | `{ destino_id, conversa_ids: [id], conferir? }`, até 200 ids sem repetição. `conferir: true` só confere (nada gravado). Sem pendência → 200 `transferenciaLote` `{ transferidos: [conversaResumo], destino: { id, nome }, conferido? }`. **Qualquer pendência → 409 `conflito`, nada transferido**, com `detalhe { motivo: 'lote_com_pendencias', pendencias: [pendenciaTransferencia] }`. Mudou durante a gravação → 409 com `detalhe.motivo: 'lote_alterado'` (nada gravado) |
+
+- **Tudo conferido no servidor, na mesma transação da gravação** (trava de escrita antes de ler): empresa da sessão, supervisão de quem transfere, atendimento aberto e ainda com a pessoa, destinatário ativo na empresa e membro do setor (ativo) do atendimento, e meio de continuidade.
+- **Motivos** (`pendenciaTransferencia.motivos`, `MOTIVOS_PENDENCIA_TRANSFERENCIA`): `atendimento_nao_encontrado` (inclui outra empresa: nunca revela), `responsavel_diferente`, `atendimento_nao_aberto`, `destino_inativo`, `destino_fora_do_setor`, `sem_meio_autorizado`. `mensagens` traz o texto de cada um.
+- **Meio de continuidade:** número institucional (todos os de hoje) → o substituto continua pelo mesmo número enquanto ele atender a empresa. Número individual (quando existir `tipo_numero`, especificação §1.5) → o substituto precisa **já ter** autorização de ver e enviar naquele número. **Transferir nunca concede autorização** e não mexe na sessão do número (política de desconectar/trocar titular ainda não decidida).
+- **Efeitos por atendimento:** sai da triagem, muda só o responsável (setor e número continuam), evento na linha do tempo, retorno `conversa.transferida` para o sistema de origem e auditoria `conversa.transferida`, tudo na transação. `conversa:item` e `conversa:atualizada`/`conversa:saiu` só depois de gravado.
+- **Inativação** (`PUT /usuarios/:id` com `situacao: 'inativo'`): com atendimento em andamento → **409** `conflito`, `detalhe { motivo: 'atendimentos_em_andamento', total, caminho }`, nada alterado. A contagem é feita na mesma transação da inativação (atribuição que chegar antes bloqueia; depois de inativada, a pessoa não recebe nada: a transferência individual exige membro ativo e a sessão dela cai).
+- **Número individual que quem transfere não vê** (modelo híbrido, §14): o item vem com `restrito: true`, `contato: null` e sem prévia de mensagem, na lista e no resultado. Os demais itens trazem `restrito: false`.
+- **Corrida com a atribuição:** assumir (também pelo responder/anexar), reabrir e a transferência individual conferem a pessoa que recebe (usuário ativo, vínculo ativo na empresa) **dentro** da transação que grava. Se a inativação vencer, nada é gravado (403 `sem_permissao` para quem assume/reabre; 400 em `campos.responsavel_id` na transferência).
+- Histórico preservado; ninguém é tirado de grupo do WhatsApp. Servidor simulado: ainda sem estas rotas.
+
+## 14. Modelo híbrido: número institucional, individual ou os dois
+
+Implementado pela migration 16, pelas regras de `backend/atuacao/index.js` e pelas rotas e tela de Canais. Canais existentes passam a institucionais sem ganhar titular ou autorização.
+
+Antes da homologação, uma **cópia** do banco pode ser inspecionada sem escrita por `node backend/cli/preflight-homologacao.js <caminho-da-copia.db>`. A versão de grupos exige a migration 18: quando pendente, aplique-a somente em uma cópia isolada e inspecione novamente. Saída 0 significa pronta; 2 indica bloqueios de dados ou migration; 1 indica erro de execução. O comando nunca aplica migration nem corrige registros.
+
+- **Institucional:** atende quem é dos setores do número (`canal_setores`; sem linha = todos os setores da empresa, como hoje). A lista precisa incluir o setor padrão. Transferência para setor que não atende pelo número → 400 `campos.setor_id`. Número compartilhado com o IA Command é sempre institucional.
+- **Individual:** `canais.tipo_numero = 'individual'` + `titular_usuario_id` (usuário ativo da empresa). O titular ganha ver+enviar (`origem: 'titular'`). **Na Central**, terceiro só com autorização explícita; papel não dá acesso. Ver não é enviar. Só envia e assume quem tem as duas.
+- **D11 (decidida em 2026-11-29):**
+  - quem tem a rotina **Histórico de mensagens** (`talk-mensagens`) consulta o histórico da empresa inteira, inclusive de número individual: lista, detalhe, exportação, prévia e mídia (`GET /midias/:id`);
+  - essa rotina **não** dá direito de enviar nem de abrir a conversa na Central;
+  - **administrar números e autorizações** (`definirNumero`, `autorizar`, `revogar`, `configuracaoDoCanal`, `atuacaoDoUsuario`) exige a rotina **Canais** (`talk-canais`), não o papel;
+  - as rotinas vêm dos direitos de acesso do IAHub (IA Gestão › Usuários › Permissões, por usuário e empresa, `sessoes.rotinas_hub`) ou do papel do Talk; **nenhuma rotina nova**;
+  - o isolamento é sempre pela empresa da sessão.
+- **Lote (§13):** o item de número individual vem completo para quem vê na Central ou tem o Histórico, e `restrito` para os demais.
+- **Menu de setores (§9.3):** só oferece e só aceita os setores habilitados no número institucional. Sem lista, todos os setores ativos (como hoje). Setor inativo sai do menu. A mudança da lista vale na próxima resposta do contato. Sem opção, o contato vai para o setor padrão.
+- **`canal_autorizacoes` por empresa:** chave `(empresa_id, canal_id, usuario_id)`. Toda leitura confere a empresa da conversa e o vínculo ativo da pessoa nessa empresa. Conceder, revogar e inativar numa empresa não mexe na outra. A inativação revoga só as autorizações da empresa em que a pessoa foi inativada.
+- **Celular de login ≠ número conectado:** cadastrar usuário nunca cria canal. Classificar um número nunca liga a sessão, troca o número ou lê QR.
+- **Recusado** (409): individual em número usado por mais de uma empresa; trocar o titular; trocar o tipo com conversa aberta; tornar individual um canal autorizado para aplicação integrada. Aplicações só podem cadastrar e usar canais institucionais.
+- **Cadastro:** `GET /canais/:id/atuacao` devolve `{ canal, setores, usuarios }`; `PUT /canais/:id/atuacao` recebe `{ tipo: 'institucional', setor_ids }` ou `{ tipo: 'individual', titular_id }`; `PUT /canais/:id/atuacao/autorizacoes/:usuarioId` recebe `{ pode_ver, pode_enviar }`; `DELETE` na mesma rota revoga o terceiro. Todas exigem `talk-canais`, usam exclusivamente a empresa da sessão e registram as alterações na auditoria. `atuacaoDoUsuario` descreve o cenário `institucional`, `individual`, `combinado` ou `nenhum`, com `celular_login_mascarado` separado de `numero_mascarado`.
+
+## 15. Grupos corporativos
+
+Implementado pela migration 17, pelo módulo `backend/grupos-corporativos/index.js` e pelas rotas de `backend/rotas/grupos.js`. A tela fica na aba **Grupos corporativos** do detalhe do canal. Nenhum grupo, autorização ou participante nasce da migration.
+
+### 15.1 Modelo
+- **`conversas_whatsapp`** (mesmo esquema da prova). Para grupo, guarda `grupo_ref` (`<dígitos>[-<dígitos>]@g.us`), `nome`, `importacao` e `situacao`.
+  - `importacao = 'corporativa'` é grupo cadastrado; `'ignorada'` é classificação removida, com o histórico mantido.
+  - `situacao = 'ativa'` grava conteúdo novo; `'inativa'` não grava.
+  - Grupo sem classificação corporativa nunca fica ativo (CHECK).
+  - **Um grupo ativo pertence a uma única empresa**: índice único em `grupo_ref` para os ativos.
+- **`conversa_canais`:** números que observam o grupo.
+  - `observa`: habilitado pelo administrador.
+  - `participa`: o número está hoje no grupo, segundo o provedor.
+  - `recebido_ate` e `recebido_ate_id`: ponto de recuperação por grupo e canal.
+  - Um gatilho recusa canal que não seja da empresa do grupo (dona ou vinculada).
+- **`grupos_detectados`:** grupos que a sessão encontrou. Guarda só nome, quantidade de participantes e se ainda participa, **nunca conteúdo nem a lista de participantes**.
+- **`grupo_setores`** e **`grupo_autorizacoes`:**
+  - têm chaves compostas com a empresa: setor, pessoa (`membros`) e grupo precisam ser da **mesma** empresa;
+  - `pode_enviar = 1` exige `pode_ver = 1` (CHECK);
+  - revogar preenche `revogada_em` e não apaga a linha.
+- **`grupo_participantes`:** telefone (`@c.us`) **ou** código interno (`@lid`), nunca os dois.
+- **`conversa_mensagens`, `mensagem_observacoes`, `observacoes_sem_identificador` e `grupo_sinais`** seguem a prova §1.3, com dois acréscimos:
+  - `midia_id` passa a ser chave estrangeira de `midias`;
+  - `conversa_mensagens` ganha a associação com o atendimento: `atendimento_id`, `associacao` (`pendente`, `ambigua`, `automatica`, `manual` ou `sem_atendimento`), `associada_por` e `associada_em`.
+  - A deduplicação entre sessões continua pendente (D1). `possivel_duplicata_de` só marca o indício.
+- **Gatilhos do banco:**
+  - recusam mensagem e participante em grupo não cadastrado ou inativo (`grupo_nao_corporativo`);
+  - recusam atendimento (`conversas.conversa_whatsapp_id`) de outra empresa;
+  - recusam associar mensagem a atendimento de outra conversa.
+- **`conversa_itens.conversa_mensagem_id`:** o item da linha do tempo que espelha a mensagem canônica.
+
+### 15.2 Rotas (prefixo `/api/admin`)
+
+**Rotas de administração** (exigem `talk-canais`; grupo de outra empresa responde 404):
+
+| Rota | O que faz |
+|---|---|
+| `GET /canais/:id/grupos` | Lista `{ itens: grupoDetectado[], empresas_responsaveis }` do número. `estado` é `detectado`, `corporativo`, `desativado` ou `ambiguo` (ativo como corporativo em **outra** empresa; não revela qual). |
+| `GET /grupos` | Corporativos da empresa (`grupo[]`), ativos e desativados. |
+| `GET /grupos/:id` | `grupo` mais `setores`, `autorizacoes` e `opcoes` (`setores`, `usuarios` e `canais` da empresa que encontraram o grupo). |
+| `POST /grupos` | Corpo `{ canal_id, grupo_ref, empresa_id?, nome? }`. Só grupo que o número encontrou. Se a classificação tinha sido removida, retoma o mesmo histórico. Recusa com 409 quando já está cadastrado ou ativo em outra empresa. `empresa_id`, se diferente da sessão, precisa ser uma empresa que a sessão administra e que usa o número. |
+| `PUT /grupos/:id` | Corpo `{ nome?, setor_ids?, canal_ids? }`. Setores ativos da empresa; números da empresa que encontraram o grupo. Número retirado fica com `observa = 0`, sem apagar nada. |
+| `PUT /grupos/:id/autorizacoes/:usuarioId` | Corpo `{ pode_ver, pode_enviar }`. Pessoa ativa da empresa. Enviar exige ver. |
+| `DELETE /grupos/:id/autorizacoes/:usuarioId` | Revoga a autorização da pessoa. |
+| `POST /grupos/:id/ativar` | Recusa com 409 se o grupo estiver ativo em outra empresa. |
+| `POST /grupos/:id/desativar` | Desativa o grupo. |
+| `GET /grupos/:id/participantes` | Telefone mascarado ou código interno mascarado. |
+| `DELETE /grupos/:id/classificacao` | Remove só a classificação: para de gravar e revoga as autorizações. Mensagens, observações e participantes ficam. |
+
+**Rotas da Central** (exigem `talk-atendimento` e autorização no grupo):
+
+| Rota | O que faz |
+|---|---|
+| `GET /conversas/:id/grupo` | Devolve `{ grupo: null }` (não é de grupo); `{ grupo, restrito: true }` (sem autorização: só o nome); ou `{ grupo, restrito: false, permissao, canais_envio, mensagens, atendimentos, pendentes }`. Cada mensagem traz `item_id`, `autor` (nome e identificação mascarada), `canal` e `associacao`. Atendimento de outra empresa responde 404. |
+| `PUT /grupos/:id/mensagens/:mensagemId/atendimento` | Corpo `{ atendimento_id }` ou `{ atendimento_id: null }`. Exige ver o grupo. O destino tem de ser atendimento **aberto** do mesmo grupo. O item da linha do tempo acompanha a mensagem. `null` marca `sem_atendimento` e o item fica onde está. |
+
+- **Auditoria:** toda ação (`grupo.cadastrado`, `grupo.alterado`, `grupo.autorizacao_alterada`, `grupo.autorizacao_revogada`, `grupo.ativado`, `grupo.desativado`, `grupo.classificacao_removida`, `grupo.associacao_corrigida`) registra o antes → depois no resumo, com `alvo_tipo = 'grupo'`.
+- **Sessão do WhatsApp:** nenhuma dessas rotas conecta, desconecta ou troca a sessão.
+
+### 15.3 Permissões
+- **Administrar** (`talk-canais`) **não** dá leitura nem envio.
+- **Ver e enviar:** só `grupo_autorizacoes` dá, e é conferida a cada chamada. A pessoa precisa estar ativa, ter vínculo ativo e a empresa precisa estar ativa.
+- **Grupo desativado:** quem vê continua vendo o histórico, mas não envia.
+- **Classificação removida:** ninguém vê nem envia.
+- **Enviar** (`canaisDeEnvio`) exige:
+  - `pode_enviar` no grupo;
+  - número com `participa = 1` e `observa = 1`, da empresa;
+  - se o número for individual, também `canal_autorizacoes.pode_enviar` nesse número (§14).
+- **Setores autorizados** delimitam onde o atendimento do grupo pode correr. Ser de um setor não dá leitura.
+
+### 15.4 Simulado
+O simulado tem os casos fixos abaixo e as mesmas rotas e regras (isolamento, enviar exige ver, ambiguidade 409, auditoria).
+
+**Grupos:**
+
+| Grupo | Situação |
+|---|---|
+| "Obra Centro" | Corporativo ativo |
+| "Compras" | Desativado |
+| "Família Silva" | Detectado e não classificado |
+| "Fornecedor Aço" | Ativo na Horizonte (ambíguo para a J2A) |
+| "Diretoria Horizonte" | Da outra empresa |
+
+**Pessoas:** Bruno tem leitura; Carla (`?simular=atendente`) tem leitura e envio; Ana administra (`talk-canais`) sem autorização, então na Central vê "Conteúdo restrito".
+
+**Associação ambígua:** com `?simular=grupos`, a Central ganha dois atendimentos abertos de "Obra Centro" (`cv_grp01`, `cv_grp02`) e uma mensagem `ambigua` (`cm_g4`). Sem esse cenário, os contadores da Central ficam como antes.
+
+### 15.5 O que o processamento do WhatsApp consome (área do Codex)
+Funções de `backend/grupos-corporativos`, todas síncronas e sobre o mesmo `db`:
+- **`destinoDoGrupo(db, canalId, grupoRef)`**
+  - Devolve `{ conversa }` só com grupo cadastrado e ativo, número da empresa e número habilitado.
+  - Senão devolve `{ estado }` (`invalido`, `nao_corporativo`, `canal_fora_da_empresa` ou `canal_nao_habilitado`), e **nada do conteúdo é gravado**, só a contagem do canal.
+  - Substitui o `_destino` da prova; não há mais estado "ambígua", porque o banco impede dois ativos.
+- **`registrarDetectados(db, canalId, [{ grupoRef, nome, participantes }], { completa })`**
+  - Recebe a lista de grupos da sessão (nome e quantidade, sem participantes).
+  - `completa: true` marca como "saiu" quem não veio e atualiza `conversa_canais.participa`.
+- **`registrarParticipante(db, conversaId, { telefone | lid, nome, administrador, saiu })`:** só em grupo ativo.
+- **`pontoDeRecuperacao(db, conversaId, canalId)`** e **`avancarPonto(db, conversaId, canalId, { ate, id })`:** o ponto nunca recua.
+- **`permissoes(db, { empresaId, usuarioId, conversaId })`** e **`canaisDeEnvio(db, ctx)`:** conferir de novo no envio, na hora de executar.
+- **Ao gravar `conversa_mensagens`:**
+  - `associacao` nasce `pendente` (padrão);
+  - o processamento grava `atendimento_id` + `automatica` quando a regra escolhe um atendimento só;
+  - grava `ambigua` quando há mais de um candidato e não escolhe.
+- **Atendimento de grupo:** `conversas.conversa_whatsapp_id` aponta o grupo; o item da linha do tempo leva `conversa_mensagem_id`.
+- **Rotas de atendimento:** precisam negar o conteúdo do atendimento de grupo a quem não tem `permissoes(...).ver`. A Central só esconde o conteúdo; quem garante é o servidor.

@@ -51,7 +51,13 @@ function selecionarPaginasPdf({ conteudoExtraido, pergunta = '', maxPaginas = LI
     if (idx >= 0) paginas.splice(idx, 1);
     paginas.unshift(p);
   }
-  if (!paginas.length) paginas.push(1);
+  // Sem marcador de página (PDF escaneado, sem texto): segue da 1ª até o total
+  // informado pela extração ("Paginas: N"). Antes ia só a 1ª e a DANFE da
+  // devolução, na página 2, nunca chegava à IA (achado real, #037190, 2026-11-30).
+  if (!paginas.length) {
+    const total = Number((texto.match(/^\s*(?:Paginas|Páginas|Pages?)\s*:\s*(\d{1,4})\s*$/im) || [])[1]) || 1;
+    for (let p = 1; p <= Math.min(total, maxPaginas); p++) paginas.push(p);
+  }
   return paginas.filter(p => p > 0).slice(0, maxPaginas);
 }
 

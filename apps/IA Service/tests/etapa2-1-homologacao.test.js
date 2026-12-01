@@ -202,6 +202,10 @@ async function main() {
   assert.strictEqual(pdfVisual.detectarNecessidadeVisualPdf({ conteudoExtraido: '[PDF detectado]', pergunta: 'analise o pdf' }), true);
   assert.deepStrictEqual(pdfVisual.selecionarPaginasPdf({ conteudoExtraido: 'Pagina: 2\ntexto', pergunta: 'ver pagina 2' }), [2]);
   assert.deepStrictEqual(pdfVisual.selecionarPaginasPdf({ conteudoExtraido: 'sem paginas', pergunta: 'screenshot' }, ), [1]);
+  // PDF escaneado (#037190): sem marcadores, segue da 1ª até o total, no limite.
+  const escaneado = (n) => `[PDF extraido textualmente]\nPaginas: ${n}\nObservacao: imagens, prints, graficos e diagramas internos do PDF nao foram extraidos nesta etapa; o arquivo original permanece preservado.`;
+  assert.deepStrictEqual(pdfVisual.selecionarPaginasPdf({ conteudoExtraido: escaneado(2) }), [1, 2]);
+  assert.deepStrictEqual(pdfVisual.selecionarPaginasPdf({ conteudoExtraido: escaneado(8), maxPaginas: 3 }), [1, 2, 3]);
   assert.strictEqual(pdfVisual.detectarNecessidadeVisualPdf({ conteudoExtraido: 'Texto longo '.repeat(40), pergunta: 'qual o texto?' }), false);
   const pdfTextual = await extrairConteudo({ buffer: criarPdfBuffer('Manual tecnico PDF-777 com conteudo textual suficiente para fallback seguro'), nomeOriginal: 'manual.pdf', mimeDeclarado: 'application/pdf' });
   assert.strictEqual(pdfTextual.linguagemDetectada, 'pdf');

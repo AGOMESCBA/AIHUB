@@ -51,6 +51,44 @@ test('caminho feliz: aceita → encaminhada → enviada → entregue → lida; r
   assert.ok(logs.some(l => l.tipo === 'sent' && /\+55 65 9••••-0010/.test(l.msg)), 'Terminal mostra o envio mascarado');
 });
 
+test('grupo corporativo: revalida no despacho, usa destino de grupo e vincula uma única vez ao histórico', async () => {
+  const { db, d, enviados } = montar();
+  const t = agoraIso();
+  db.prepare("INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES ('u', 'Usuário', '5565991111111', ?, ?)").run(t, t);
+  db.prepare("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES ('mb', 'emp_a', 'u', 'atendente', ?, ?)").run(t, t);
+  db.prepare("INSERT INTO conversas_whatsapp (id, empresa_id, tipo, grupo_ref, importacao, situacao, criada_em, atualizada_em) VALUES ('g', 'emp_a', 'grupo', '120363000000000001@g.us', 'corporativa', 'ativa', ?, ?)").run(t, t);
+  db.prepare("INSERT INTO conversa_canais (conversa_whatsapp_id, canal_id, participa, observa, primeira_vez_em, ultima_vez_em) VALUES ('g', 'cn_a', 1, 1, ?, ?)").run(t, t);
+  db.prepare("INSERT INTO grupo_autorizacoes (conversa_whatsapp_id, empresa_id, usuario_id, pode_ver, pode_enviar, concedida_em) VALUES ('g', 'emp_a', 'u', 1, 1, ?)").run(t);
+  const vinculadas = [];
+  d.grupos = {
+    podeDespachar: ({ empresaId, canalId, grupoRef }) => empresaId === 'emp_a' && canalId === 'cn_a' && grupoRef.endsWith('@g.us'),
+    registrarEnvioCentral: (canalId, mensagemId) => vinculadas.push({ canalId, mensagemId }),
+  };
+  const m = repo.criar(db, {
+    empresaId: 'emp_a', canalId: 'cn_a', usuarioId: 'u', origem: 'atendimento', destino: '120363000000000001@g.us',
+    tipo: 'texto', conteudo: 'Mensagem ao grupo', metadados: {},
+  });
+  await rodada(d);
+  assert.deepEqual(enviados.map((e) => e.destinatario), [{ tipo: 'grupo', valor: '120363000000000001@g.us' }]);
+  assert.deepEqual(vinculadas, [{ canalId: 'cn_a', mensagemId: m.id }]);
+  assert.equal(repo.buscar(db, m.id).id_provedor, 'wa_1');
+
+  const revogada = repo.criar(db, { empresaId: 'emp_a', canalId: 'cn_a', usuarioId: 'u', origem: 'atendimento', destino: '120363000000000001@g.us', tipo: 'texto', conteudo: 'Não deve sair' });
+  db.prepare("UPDATE grupo_autorizacoes SET revogada_em = ? WHERE conversa_whatsapp_id = 'g' AND usuario_id = 'u'").run(t);
+  await rodada(d);
+  assert.equal(repo.buscar(db, revogada.id).estado, 'falhou');
+  assert.equal(enviados.length, 1);
+
+  d.grupos.podeDespachar = () => false;
+  const bloqueada = repo.criar(db, {
+    empresaId: 'emp_a', canalId: 'cn_a', origem: 'atendimento', destino: '120363000000000002@g.us',
+    tipo: 'texto', conteudo: 'Não deve sair', metadados: {},
+  });
+  await rodada(d);
+  assert.equal(repo.buscar(db, bloqueada.id).estado, 'falhou');
+  assert.equal(enviados.length, 1);
+});
+
 test('recibo de mensagem que não é do Talk (IA Command no mesmo número) é ignorado; recibo adiantado vale quando o id chega', async () => {
   const { db, d, nova } = montar({ respostas: [{ ok: true, id_provedor: 'wa_cedo' }] });
   d.aoRecibo('cn_a', { id_provedor: 'wa_do_ia_command', estado: 'lida' });

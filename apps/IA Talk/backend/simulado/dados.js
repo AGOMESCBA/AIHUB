@@ -58,6 +58,9 @@ function criarDados() {
       escopos: ['mensagens:enviar'], canais_autorizados: ['cn_suporte'], webhook: { url: null, ativo: false, segredo_configurado: false }, tokens: tokens('iaservice', 1), criado_em: em(25 * DIA) },
     { id: 'app_jobs', nome: 'IAHub-Jobs', descricao: 'Alertas operacionais dos jobs.', situacao: 'inativa',
       escopos: ['mensagens:enviar'], canais_autorizados: [], webhook: { url: null, ativo: false, segredo_configurado: false }, tokens: [], criado_em: em(8 * DIA) },
+    // Vínculo antigo com um número que depois virou individual (§14): a tela avisa e o salvar remove.
+    { id: 'app_legado', nome: 'Portal legado (exemplo)', descricao: 'Integração antiga, anterior ao modelo híbrido.', situacao: 'ativa',
+      escopos: ['mensagens:enviar'], canais_autorizados: ['cn_teste', 'cn_diretoria'], webhook: { url: null, ativo: false, segredo_configurado: false }, tokens: [], criado_em: em(60 * DIA) },
   ];
 
   const capacidadesWweb = {
@@ -82,6 +85,16 @@ function criarDados() {
       empresa_dona: { id: 'emp_j2a', nome: 'J2A Consultoria' }, empresas_vinculadas: [vinculo('emp_j2a', 'J2A Consultoria', false)],
       capacidades: capacidadesWweb, fila_pendente: 0, ultima_mensagem_em: null,
       envio_modo: 'desligado', recebimento_modo: 'teste', numeros_teste: ['5565999990010'], recebidas_descartadas: 0 },
+    // Número individual (titular Ana): nunca autorizável para aplicações integradas.
+    { id: 'cn_diretoria', nome: 'Diretoria (Ana)', numero: '5565999900004', provedor: 'wweb', estado: 'parado', estado_desde: em(2 * DIA),
+      empresa_dona: { id: 'emp_j2a', nome: 'J2A Consultoria' }, empresas_vinculadas: [vinculo('emp_j2a', 'J2A Consultoria', false)],
+      capacidades: capacidadesWweb, fila_pendente: 0, ultima_mensagem_em: null, tipo_numero: 'individual',
+      envio_modo: 'desligado', recebimento_modo: 'teste', numeros_teste: [], recebidas_descartadas: 0 },
+    // Canal de outra empresa: não aparece para a J2A.
+    { id: 'cn_horizonte', nome: 'Obras Horizonte', numero: '5565999900005', provedor: 'wweb', estado: 'parado', estado_desde: em(5 * DIA),
+      empresa_dona: { id: 'emp_horizonte', nome: 'Construtora Horizonte (exemplo)' }, empresas_vinculadas: [vinculo('emp_horizonte', 'Construtora Horizonte (exemplo)', true)],
+      capacidades: capacidadesWweb, fila_pendente: 0, ultima_mensagem_em: null,
+      envio_modo: 'desligado', recebimento_modo: 'teste', numeros_teste: [], recebidas_descartadas: 0 },
   ];
 
   const ESTADOS_ROTACAO = ['lida', 'entregue', 'lida', 'enviada', 'lida', 'aguardando', 'lida', 'falhou', 'lida', 'desconhecida', 'entregue', 'lida'];
