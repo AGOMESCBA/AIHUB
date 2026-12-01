@@ -8,13 +8,15 @@
        Duas visões em grade Tabulator com colunas móveis (persistidas em localStorage),
        filtros por coluna, painel de agrupamento funcional e leitor lateral (split-view):
          1. Conversas (auditoria completa: cliente, atendente, setor, datas e fio cronológico).
-         2. Envios e entregas (fila individual, API v1, testes, linha do tempo e ações manuais). -->
+         2. Envios e entregas (fila individual, API v1, testes, linha do tempo e ações manuais).
+         3. Limpeza manual (§16.4): só administrador da empresa ou da plataforma (js/telas/limpeza-manual.js). -->
   <script src="/app/ia-talk/js/talk-ui.js"></script>
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
   <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
   <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g3.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g23.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/auditoria-mensagens.css">
 </head>
 <body class="tlk-pagina">
 <main class="tlk-conteudo">
@@ -42,7 +44,10 @@
         <span>Envios e entregas</span>
         <span class="tlk-hist-aba-qtd" id="qtd-aba-envios"></span>
       </button>
-      <span class="tlk-hist-dica-col">Clique em uma linha para abrir o conteúdo na lateral · Arraste colunas para reordenar</span>
+      <button class="tlk-hist-aba" type="button" role="tab" id="aba-limpeza" aria-controls="painel-limpeza" aria-selected="false" hidden>
+        <span>Limpeza manual</span>
+      </button>
+      <span class="tlk-hist-dica-col" id="dica-colunas">Clique em uma linha para abrir o conteúdo na lateral · Arraste colunas para reordenar</span>
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
@@ -335,6 +340,13 @@
         </aside>
       </div>
     </div>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- ABA 3: LIMPEZA MANUAL (só administrador da empresa/plataforma)  -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <div id="painel-limpeza" role="tabpanel" aria-labelledby="aba-limpeza" hidden>
+      <div id="limpeza-manual-raiz"></div>
+    </div>
   </section>
 
 </main>
@@ -345,6 +357,7 @@
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
 <script src="/app/ia-talk/js/telas/midia-ui.js"></script>
+<script src="/app/ia-talk/js/telas/limpeza-manual.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -361,7 +374,8 @@
     aguardando: 'aviso', falhou: 'erro', desconhecida: 'erro', aceita: 'neutro',
   };
 
-  let abaAtiva = 'conversas'; // 'conversas' | 'envios'
+  let abaAtiva = 'conversas'; // 'conversas' | 'envios' | 'limpeza'
+  let telaLimpeza = null;     // §16.4: montada só para quem pode limpar (sessão)
   let conversasCarregadas = false;
   let enviosCarregados = false;
   let semPermissaoConversas = false;
@@ -447,7 +461,7 @@
   }
 
   function atualizarContadorTopo() {
-    const n = abaAtiva === 'conversas' ? convTotal : total;
+    const n = abaAtiva === 'limpeza' ? 0 : abaAtiva === 'conversas' ? convTotal : total;
     $('contador').textContent = n ? `(${n})` : '';
   }
 
@@ -460,13 +474,19 @@
 
   // ── Abas: Conversas × Envios e entregas ──────────────────────────────
   function trocarAba(novaAba, { carregarSePreciso = true } = {}) {
-    abaAtiva = novaAba === 'envios' ? 'envios' : 'conversas';
+    abaAtiva = novaAba === 'envios' ? 'envios' : novaAba === 'limpeza' && telaLimpeza ? 'limpeza' : 'conversas';
     const ehConv = abaAtiva === 'conversas';
+    const ehLimpeza = abaAtiva === 'limpeza';
     $('aba-conversas').setAttribute('aria-selected', String(ehConv));
-    $('aba-envios').setAttribute('aria-selected', String(!ehConv));
+    $('aba-envios').setAttribute('aria-selected', String(abaAtiva === 'envios'));
+    $('aba-limpeza').setAttribute('aria-selected', String(ehLimpeza));
     $('painel-conversas').hidden = !ehConv;
-    $('painel-envios').hidden = ehConv;
+    $('painel-envios').hidden = abaAtiva !== 'envios';
+    $('painel-limpeza').hidden = !ehLimpeza;
+    // Ampliar, exportar e atualizar valem para as grades; a limpeza tem as próprias ações.
+    for (const id of ['btn-ampliar', 'btn-exportar', 'btn-atualizar', 'dica-colunas']) $(id).hidden = ehLimpeza;
     atualizarContadorTopo();
+    if (ehLimpeza) { telaLimpeza.garantir(); return; }
 
     if (ehConv) {
       if (!tabelaConv) criarTabelaConversas();
@@ -481,6 +501,17 @@
 
   $('aba-conversas').addEventListener('click', () => trocarAba('conversas'));
   $('aba-envios').addEventListener('click', () => trocarAba('envios'));
+  $('aba-limpeza').addEventListener('click', () => trocarAba('limpeza'));
+
+  // §16.4: a aba só aparece para administrador da empresa ou da plataforma (a API também recusa os demais).
+  async function prepararLimpeza() {
+    try {
+      const sessao = await TalkApi.get('/sessao'); // sempre a sessão atual (a empresa pode ter sido trocada)
+      if (!window.TalkLimpezaManual?.podeLimpar(sessao)) return;
+      telaLimpeza = window.TalkLimpezaManual.montar($('limpeza-manual-raiz'), { api: TalkApi });
+      $('aba-limpeza').hidden = false;
+    } catch (_) { /* sem sessão: a aba continua oculta */ }
+  }
 
   // ── Modo Ampliar grade (Esc volta) ───────────────────────────────────
   function alternarAmpliar(forcar) {
@@ -789,6 +820,7 @@
             <div class="tlk-chat-balao-rodape">
               <span>${esc(dataHora(it.em))}</span>
               ${saida && it.estado ? pill(it.estado) : ''}
+              ${window.TalkMidia?.seloForaDaCentral?.(it) || ''}
             </div>
           </article>`);
       }
@@ -1521,8 +1553,9 @@
 
   (async function iniciar() {
     const { canalId, aplicacaoId, abrirId, abrirConversaId, abaInicial } = lerFiltrosDaUrl();
-    await carregarOpcoesFiltro(canalId, aplicacaoId);
-    trocarAba(abaInicial, { carregarSePreciso: true });
+    await Promise.all([carregarOpcoesFiltro(canalId, aplicacaoId), prepararLimpeza()]);
+    const pedida = new URLSearchParams(location.search).get('aba') === 'limpeza' ? 'limpeza' : abaInicial;
+    trocarAba(pedida, { carregarSePreciso: true });
     iniciarTempoReal();
     if (abrirId) abrirDetalhe(abrirId);
     else if (abrirConversaId) abrirDetalheConversa(abrirConversaId);

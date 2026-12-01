@@ -81,3 +81,26 @@ Plano completo e decisões: relatório "IA Talk — arquitetura e planejamento" 
 - P4 (28/11/2026): `3-atualizar.ps1` com backup do IA Talk antes (para se falhar), parada/subida do IAHub-Talk e conferência da versão no fim; `cli/backup.js` (cópia online do SQLite + chave; `--completo` com mídias e sessões; retenção); `7-instalar-servico-talk.ps1` e `8-configurar-iis.ps1` (`-SoConferir`); limpeza de mídias vencidas a cada 6 h; vigia de canais (fora do ar > 5 min → alerta pela reserva da empresa, aviso de volta). Proxy padrão: IIS. Scripts do IIS não testados em IIS real: rodar `-SoConferir` primeiro.
 
 - G24 (28/11/2026): portal do atendente reorganizado para uso contínuo no estilo WhatsApp, com visões e setores, estados de espera, conversa e nota interna, menu de ações, guia e tour; lista e dados do contato retráteis por setas em desktop, gaveta em notebook e navegação dedicada no celular. Evidências em `tests/telas/capturas/g24-*.png`; regressão em `g13-atendimento`, `g15-portal`, `g23-midia` e `g24-portal-conversa`.
+
+- P5 (01/12/2026): auditoria de mensagens (contratos §16). Migração 20 (só acrescenta: `recebimento_ocorrencias`, `limpezas`, `mensagens_apagadas`, `midias_remover`, `midias.motivo_detalhe`); a 19 passou a usar `CREATE TRIGGER IF NOT EXISTS` (não publicada).
+  - **Ponto de controle:** só avança com destino gravado. Falha vira fila de nova tentativa (canal de atendimento) ou piso + ocorrência. O processo do canal trata a entrada em ordem e a recuperação tem 10 min de margem.
+  - **Resposta pelo celular:** entra só com atendimento aberto. No número compartilhado, também com a confirmação do IA Command.
+  - **Grupos:** recuperação pelo ponto de cada grupo (teto de 1.000 mensagens). Falha consultável com horário.
+  - **Mídia:** guarda de recebidos com vídeo MP4, M4A, GIF e PPTX; erro de disco não derruba a mensagem; `motivo_texto`.
+  - **Limpeza manual** com prévia, confirmação, proteção do que está pendente, hash contra reimportação e auditoria.
+  - **Backup** em pasta `.parcial`; anexo ausente na origem vira aviso.
+  - **Retorno de versão** (`deploy/ia-talk/preservar-midias.js`) protege os anexos antes de religar.
+  - Participantes atuais com telefone completo quando disponível; identificadores internos mascarados.
+  - Testes: `p5-recebimento-auditoria`, `p5-limpeza-manual`, `p5-retorno-versao`.
+  - **Telas (01/12/2026, feitas pelo Claude Code a pedido do usuário, contratos §16.7):**
+    - aba Limpeza manual no Histórico (`js/telas/limpeza-manual.js`);
+    - aba Recebimento no canal (`js/telas/ocorrencias-recebimento.js`);
+    - `motivo_texto` e selo "Enviada pelo celular" (`midia-ui.js`, Central/portal/Histórico);
+    - aviso "Duas listas independentes" nos grupos;
+    - CSS em `css/telas/auditoria-mensagens.css`;
+    - simulado `backend/simulado/auditoria-mensagens.js` (cenários `supervisor`, `limpeza_desatualizada`, `limpeza_expirada`, `arquivos_pendentes`);
+    - guia (seções Recebimento e Limpeza);
+    - testes `tests/telas/p5-auditoria-mensagens-browser.test.js` e capturas `capturas/p5-*.png` (`capturar-p5.js`).
+    - Participantes atuais com telefone completo quando disponível (decisão do usuário; correção do Codex preservada).
+  - **Pendências de homologação com WhatsApp real:** resposta pelo celular em número de atendimento e no compartilhado; mensagem represada; queda de mais de 24 h; grupo com mais de 1.000 mensagens.
+  - **Correção de limpeza:** mensagens de grupo vinculadas a atendimento protegido também ficam protegidas. A prévia e sua assinatura são geradas na mesma transação e incluem os itens, mensagens, observações e mídias selecionados; alterações posteriores exigem nova prévia. Testes de regressão em `tests/p5-limpeza-manual.test.js`.

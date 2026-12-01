@@ -22,6 +22,7 @@
     const { esc } = window.TalkUI;
     const pill = (estado) => { const [t, c] = ESTADOS[estado] || [estado, 'neutro']; return `<span class="tlk-pill tlk-pill--${c}" data-estado="${esc(estado)}">${esc(t)}</span>`; };
     const plural = (n, um, varios) => `${n ?? 0} ${(n === 1) ? um : varios}`;
+    const ico = nome => window.TalkIcones?.svg(nome) || '';
 
     raiz.innerHTML = `
       <section class="tlk-grupos" aria-labelledby="grupos-titulo">
@@ -160,10 +161,13 @@
       const observando = new Set(g.canais.filter(c => c.observa).map(c => c.id));
       const autorizados = new Map(g.autorizacoes.map(a => [a.id, a]));
       $('#grupos-editor').innerHTML = `
-        <div class="tlk-grupo-nome"><h3 style="margin:0;">${esc(g.nome)}</h3>${pill(g.estado)}</div>
+        <div class="tlk-grupo-cabecalho">
+          <div><div class="tlk-grupo-nome"><h3 style="margin:0;">${esc(g.nome)}</h3>${pill(g.estado)}</div>
         <div class="tlk-grupo-meta">${esc([plural(g.participantes, 'participante', 'participantes'),
           plural(g.canais.filter(c => c.observa).length, 'número observando', 'números observando'),
-          plural(g.autorizados, 'pessoa com acesso', 'pessoas com acesso')].join(' · '))}</div>
+          plural(g.autorizados, 'pessoa com acesso', 'pessoas com acesso')].join(' · '))}</div></div>
+          <button class="btn btn-primary" type="submit" form="grupos-form-config" id="grupo-salvar">${ico('salvar')} Salvar cadastro</button>
+        </div>
         ${g.motivo ? `<div class="tlk-alerta tlk-alerta--aviso" style="margin-top:10px;">${esc(g.motivo)}</div>` : ''}
         ${g.situacao === 'inativa' ? '<div class="tlk-alerta tlk-alerta--info" style="margin-top:10px;">Grupo desativado: nenhuma mensagem nova é gravada e ninguém envia. Quem vê continua vendo o histórico.</div>' : ''}
 
@@ -187,11 +191,14 @@
             </div>
             <span class="form-hint">Só números desta empresa que encontraram o grupo. Tirar um número não apaga o que ele já gravou.</span>
           </div>
-          <div><button class="btn btn-primary" type="submit" id="grupo-salvar">Salvar cadastro</button></div>
         </form>
 
-        <h4>Quem vê e quem envia</h4>
-        <p class="form-hint">Só as pessoas abaixo leem o grupo. Enviar exige ver. Administrar o sistema não dá acesso automático.</p>
+        <div class="tlk-grupo-duas-listas" data-duas-listas role="note">
+          <strong>Duas listas independentes.</strong>
+          <span><b>Usuários autorizados no IA Talk</b> (abaixo) leem e enviam pelo Talk. <b>Participantes do grupo no WhatsApp</b> (mais abaixo) são quem está no grupo hoje. Estar no grupo não dá acesso ao Talk, e ter acesso no Talk não coloca ninguém no grupo.</span>
+        </div>
+        <h4>Usuários autorizados no IA Talk</h4>
+        <p class="form-hint">Só as pessoas abaixo leem o grupo pelo IA Talk. Enviar exige ver, e o número usado também precisa permitir o envio. Administrar o sistema não dá acesso automático.</p>
         <ul class="tlk-grupo-pessoas" id="grupo-pessoas">
           ${g.autorizacoes.map(a => `<li class="tlk-grupo-pessoa" data-pessoa="${esc(a.id)}">
               <span><strong>${esc(a.nome)}</strong> — ${a.pode_enviar ? 'pode ver e enviar' : 'pode ver (sem envio)'}</span>
@@ -212,19 +219,23 @@
               <label><input type="checkbox" name="pode_enviar" id="grupo-pode-enviar"> Pode enviar</label>
             </div>
           </div>
-          <button class="btn btn-ghost" type="submit" id="grupo-salvar-pessoa">Salvar permissão</button>
+          <button class="btn btn-primary" type="submit" id="grupo-salvar-pessoa">${ico('salvar')} Salvar permissão</button>
         </form>
 
-        <h4>Participantes conhecidos</h4>
+        <h4>Participantes do grupo no WhatsApp</h4>
+        <p class="form-hint">Quem está no grupo hoje, consultado no número conectado. Não dá acesso ao IA Talk. O telefone aparece completo quando o WhatsApp informa; quando só há o código interno do WhatsApp, ele aparece mascarado.</p>
+        <div id="grupo-participantes-atuais" aria-live="polite">Consultando participantes…</div>
+        <button class="btn btn-ghost btn-sm" type="button" id="grupo-atualizar-participantes">${ico('atualizar')} Atualizar participantes</button>
+        <h4>Participantes conhecidos por mensagens</h4>
         <div id="grupo-participantes"><button class="btn btn-ghost btn-sm" type="button" id="grupo-ver-participantes">Ver participantes</button></div>
 
         <div class="tlk-grupo-rodape">
-          <button class="btn btn-ghost" type="button" data-voltar>Voltar para a lista</button>
+          <button class="btn btn-ghost" type="button" data-voltar>${ico('voltar')} Voltar para a lista</button>
           <div>
             ${g.situacao === 'ativa'
-              ? '<button class="btn btn-ghost" type="button" id="grupo-desativar">Desativar grupo</button>'
-              : `<button class="btn btn-ghost" type="button" id="grupo-ativar"${g.estado === 'ambiguo' ? ' disabled title="Ativo em outra empresa"' : ''}>Ativar grupo</button>`}
-            <button class="btn btn-ghost" type="button" id="grupo-remover">Remover classificação</button>
+              ? `<button class="btn btn-ghost tlk-grupo-perigo" type="button" id="grupo-desativar">${ico('pausa')} Desativar grupo</button>`
+              : `<button class="btn btn-ghost tlk-grupo-ativar" type="button" id="grupo-ativar"${g.estado === 'ambiguo' ? ' disabled title="Ativo em outra empresa"' : ''}>${ico('play')} Ativar grupo</button>`}
+            <button class="btn btn-ghost tlk-grupo-perigo" type="button" id="grupo-remover">${ico('lixeira')} Remover classificação</button>
           </div>
         </div>
         <div class="tlk-confirm-inline" id="grupo-confirmar-remocao" role="alertdialog" aria-labelledby="grupo-confirmar-texto" hidden>
@@ -234,6 +245,17 @@
             <button class="btn btn-primary btn-sm" type="button" id="grupo-remover-confirmar">Remover classificação</button>
           </div>
         </div>`;
+      carregarParticipantesAtuais(g.id);
+    }
+    async function carregarParticipantesAtuais(id) {
+      const box = $('#grupo-participantes-atuais');
+      if (!box || typeof ad.participantesAtuais !== 'function') { if (box) box.textContent = 'Consulta de participantes indisponível.'; return; }
+      box.textContent = 'Consultando participantes…';
+      try {
+        const r = await ad.participantesAtuais(id);
+        if (box !== $('#grupo-participantes-atuais')) return;
+        box.innerHTML = r.itens.length ? `<ul class="tlk-grupo-pessoas">${r.itens.map(p => `<li class="tlk-grupo-pessoa"><span>${esc(p.identificacao)}${p.administrador ? ' · administrador do grupo' : ''}</span></li>`).join('')}</ul>` : '<p class="tlk-grupo-meta">O WhatsApp não retornou participantes para este grupo.</p>';
+      } catch (_) { if (box === $('#grupo-participantes-atuais')) box.textContent = 'Não foi possível consultar. Confira a conexão do canal e tente atualizar.'; }
     }
     async function acao(fn, sucesso, form = null) {
       if (ocupado) return;
@@ -257,6 +279,7 @@
       if (!alvo || alvo.disabled) return;
       if (alvo.dataset.filtro) { filtro = alvo.dataset.filtro; renderizarLista(); return; }
       if (alvo.id === 'grupos-atualizar') { carregarLista(); return; }
+      if (alvo.id === 'grupo-atualizar-participantes' && atual) { await carregarParticipantesAtuais(atual.id); return; }
       if (alvo.dataset.cadastrar) { abrirCadastro(alvo.dataset.cadastrar); return; }
       if (alvo.dataset.configurar) { abrirEditor(alvo.dataset.configurar); return; }
       if (alvo.hasAttribute('data-voltar')) { atual = null; vista('lista'); mostrarErro(null); status(''); return; }

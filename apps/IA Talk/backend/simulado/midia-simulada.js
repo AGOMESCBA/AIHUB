@@ -64,21 +64,22 @@ const AMOSTRAS = {
   voz: () => ({ nome: 'audio.wav', mime: 'audio/wav', dados: wav(), voz: true }),
 };
 
-function criarMidiaSimulada({ novo, agora, diasGuarda = 180 }) {
+function criarMidiaSimulada({ novo, agora }) {
   const midias = new Map(); // id → { ...publica, empresa_id, conversa_id, dados }
 
   function guardar({ empresaId, conversaId, nome, mime, dados, voz = false, expirada = false }) {
     const id = novo('md');
-    const expira = expirada ? new Date(Date.now() - 60_000) : new Date(Date.now() + diasGuarda * 86_400_000);
     const m = { id, empresa_id: empresaId, conversa_id: conversaId, nome, mime, tamanho: dados.length, voz, dados: expirada ? null : dados,
-      expira_em: expira.toISOString(), criada_em: agora() };
+      expira_em: null, criada_em: agora() };
     midias.set(id, m);
     return publica(m);
   }
 
   function publica(m) {
-    const expirado = !m.dados || Date.parse(m.expira_em) <= Date.now();
-    return { id: m.id, nome: m.nome, mime: m.mime, tamanho: m.tamanho, voz: !!m.voz, disponivel: !expirado, motivo: expirado ? 'expirado' : null, expira_em: m.expira_em };
+    const expirado = !m.dados;
+    // motivo_texto: o mesmo texto do servidor real (midias/armazem.js, contratos §10.2).
+    return { id: m.id, nome: m.nome, mime: m.mime, tamanho: m.tamanho, voz: !!m.voz, disponivel: !expirado, motivo: expirado ? 'expirado' : null,
+      motivo_texto: expirado ? 'Arquivo apagado anteriormente pela regra antiga de prazo de guarda.' : null, expira_em: m.expira_em };
   }
 
   const amostra = (qual, empresaId, conversaId, opcoes = {}) => guardar({ empresaId, conversaId, ...AMOSTRAS[qual](), ...opcoes });

@@ -27,6 +27,8 @@ const PREFIXOS = Object.freeze({
   sessao: 'ses',
   link: 'lnk',
   participante: 'gpt',
+  ocorrencia: 'oco',
+  limpeza: 'lmp',
 });
 
 function novoId(tipo) {

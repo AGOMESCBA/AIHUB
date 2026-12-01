@@ -850,8 +850,8 @@ fica desabilitado com o selo "Ainda não ativo".
 | Onde | Pasta de dados do IA Talk, por empresa. **Cifrado no disco** com a chave mestra (a mesma dos segredos); quem copia a pasta sem a chave não abre nada |
 | Tipo real | Conferido pelo **conteúdo** (biblioteca G4, `lib/midia`), nunca pelo nome ou pelo que o remetente declarou |
 | Tamanho | Até 16 MB por arquivo (limite do canal, `max_midia_bytes`) |
-| Tipos aceitos | Os de `mimes_aceitos` do canal: imagem (PNG, JPEG, WEBP), PDF, Word, Excel, CSV, texto, áudio (OGG, MP3). Vídeo fica para depois |
-| Prazo | **180 dias** por padrão, configurável por empresa nos Parâmetros da IA Gestão (lido a partir do P4). Depois do prazo, o arquivo é apagado e a mensagem continua na conversa com "Arquivo expirado". O **texto** da conversa não tem prazo |
+| Tipos aceitos | **Envio:** os de `mimes_aceitos` do canal: imagem (PNG, JPEG, WEBP), PDF, Word, Excel, CSV, texto, áudio (OGG, MP3). **Guarda do que chega:** esses e mais vídeo MP4, áudio M4A, GIF e PowerPoint (sempre pelo conteúdo). Guardar um vídeo recebido não habilita enviar vídeo |
+| Prazo | Sem expiração automática para mídias ainda disponíveis e texto. Arquivos anteriormente apagados não podem ser recuperados por esta alteração. |
 
 ### 10.2 Na conversa
 
@@ -859,16 +859,19 @@ Item de mensagem com `tipo` ∈ `texto` | `imagem` | `documento` | `audio` | `vi
 
 ```json
 "midia": { "id": "md_…", "nome": "comprovante.pdf", "mime": "application/pdf", "tamanho": 183422,
-           "voz": false, "disponivel": true, "motivo": null, "expira_em": "…" }
+           "voz": false, "disponivel": true, "motivo": null, "expira_em": null }
 ```
 
 - `texto` do item é a **legenda** (pode ser `null`).
 - `voz: true` = áudio gravado no WhatsApp (mensagem de voz).
 - `disponivel: false` com `motivo`:
-  - `expirado`: passou do prazo de guarda;
+  - `expirado`: arquivo apagado antes, pela regra antiga de prazo de guarda (não acontece mais);
+  - `ausente`: a descrição existe, mas o arquivo não está no armazenamento do servidor;
   - `grande`: acima de 16 MB, não foi baixado;
   - `recusado`: tipo não aceito por segurança (ex.: executável), não foi guardado;
-  - `falhou`: o WhatsApp não entregou o arquivo.
+  - `falhou`: o WhatsApp não entregou o arquivo, o download passou de 60 s ou o servidor não conseguiu gravá-lo.
+- `motivo_texto` (novo, sempre preenchido quando `disponivel: false`): a explicação em pt-BR para a tela. Nunca diz que o conteúdo foi preservado quando não foi. Vem de `midias.motivo_detalhe` (`acima_do_limite`, `tipo_nao_suportado`, `arquivo_vazio`, `download_falhou`, `tempo_esgotado`, `erro_armazenamento`).
+- Todo anexo recebido e não guardado também gera uma ocorrência `midia_nao_guardada` (§16.1).
 
   Nesses casos a mensagem aparece assim mesmo, com a explicação.
 - `midia: null` em itens de texto.
@@ -904,7 +907,8 @@ Erros: 413 `arquivo_grande`, 422 `tipo_nao_suportado`, 422 `url_invalida` / `des
 ### 10.6 Recebimento
 
 - Mensagem com mídia num número em atendimento: o IA Talk **baixa e guarda** o arquivo antes de gravar a mensagem.
-- Se baixar falhar ou demorar mais de 60 s, a mensagem é gravada assim mesmo, com `disponivel: false` e o `motivo`.
+- Se baixar falhar ou demorar mais de 60 s, ou se o disco recusar a gravação, a mensagem é gravada assim mesmo, com `disponivel: false`, o `motivo` e o `motivo_texto`.
+- Grupos corporativos seguem as mesmas regras de guarda e de motivo.
 - Figurinhas viram `imagem`. Localização, contato compartilhado e enquete viram texto descritivo (ex.: "📍 Localização: -15.60, -56.09").
 - Número em `integracao` continua sem gravar a entrada (C4).
 
@@ -917,12 +921,15 @@ Erros: 413 `arquivo_grande`, 422 `tipo_nao_suportado`, 422 `url_invalida` / `des
 ## 11. P2 — Mensagens recebidas com o canal fora do ar
 
 - Cada canal guarda até quando já recebeu (`recebido_ate`, só avança).
-- Na conexão, o canal procura as **conversas individuais com mensagens não lidas** e recupera as que chegaram depois desse ponto. Limites: 24 h, 200 conversas, 50 mensagens por conversa.
+- O ponto só avança depois que a mensagem tem destino gravado (§16.2).
+- Na conexão, o canal procura as **conversas individuais com mensagens não lidas** e recupera as que chegaram depois desse ponto, com 10 min de margem (mensagem represada no WhatsApp chega depois com o horário original). Limites: 24 h, 200 conversas, 50 mensagens por conversa. Passar de um limite gera lacuna (§16.1).
+- As conversas com **atendimento aberto** no Talk são revistas mesmo sem não lidas (até 50 mensagens), inclusive as respostas feitas pelo celular (§16.3).
+- Grupos corporativos revêem a partir do ponto de cada grupo, nunca antes da classificação, até 1.000 mensagens por grupo.
 - Elas passam pelo mesmo caminho de uma mensagem nova (regras do canal, atendimento, mídia). O que já foi gravado é ignorado pelo identificador da mensagem, então nada aparece em dobro.
 - **Número novo** (sem ponto de controle): nada antigo é importado; vale o que chegar dali em diante.
 - **Fora do escopo:**
   - mensagens que alguém já **leu no celular** com o canal fora (deixam de ser "não lidas");
-  - mensagens enviadas pelo próprio aparelho;
+  - mensagens enviadas pelo próprio aparelho fora de um atendimento aberto do Talk;
   - edições e exclusões.
 - O Terminal do canal mostra quantas mensagens foram recuperadas.
 
@@ -1083,3 +1090,87 @@ Funções de `backend/grupos-corporativos`, todas síncronas e sobre o mesmo `db
   - grava `ambigua` quando há mais de um candidato e não escolhe.
 - **Atendimento de grupo:** `conversas.conversa_whatsapp_id` aponta o grupo; o item da linha do tempo leva `conversa_mensagem_id`.
 - **Rotas de atendimento:** precisam negar o conteúdo do atendimento de grupo a quem não tem `permissoes(...).ver`. A Central só esconde o conteúdo; quem garante é o servidor.
+
+## 16. Auditoria de mensagens: falhas, lacunas e limpeza manual
+
+Migração 20 (só acrescenta), módulos `backend/recebimento` e `backend/limpeza`, rotas em `backend/rotas/auditoria-mensagens.js`.
+
+### 16.1 Ocorrências do recebimento (consultáveis)
+
+| Rota | Detalhe |
+|---|---|
+| `GET /recebimento/ocorrencias?canal_id=&situacao=abertas\|resolvidas\|todas&tipo=&limite=` | Rotina `talk-canais`. Só a empresa da sessão; canal de outra empresa = 404. `{ itens: ocorrencia[], total }` |
+
+`ocorrencia`: `{ id, canal_id, canal_nome, conversa_whatsapp_id, grupo_nome, escopo: 'individual'|'grupo'|'canal', tipo, motivo, detalhe, mensagem_em, periodo_de, periodo_ate, quantidade, criada_em, atualizada_em, resolvida_em, resolucao }`. **Nunca** traz conteúdo nem identificador em claro (só um SHA-256 interno, fora da resposta).
+
+| `tipo` | Quando |
+|---|---|
+| `falha_gravacao` | A mensagem chegou e não foi gravada. Individual de canal de atendimento: vai para a fila de nova tentativa (a cada minuto). Grupo: a recuperação revê a partir dela. `resolucao`: `gravada`, `apagada` (limpeza manual) ou `fora_da_janela` (individual com mais de 24 h: vira lacuna) |
+| `lacuna` | O WhatsApp não devolve parte do histórico. `motivo`: `janela_excedida` (canal fora mais de 24 h), `limite_conversas` (mais de 200 conversas com não lidas), `limite_por_conversa` (mais de 50 não lidas), `limite_mensagens` (grupo com mais de 1.000 desde o ponto), `falha_recuperacao` (o WhatsApp não devolveu o histórico) |
+| `midia_nao_guardada` | Anexo não guardado; `motivo` = `motivo_detalhe` da mídia (§10.2) |
+| `saida_nao_vinculada` | Resposta própria que não pôde ser ligada com segurança a um atendimento (§16.3); o conteúdo não foi gravado |
+
+### 16.2 Ponto de controle e durabilidade
+
+- `canais.recebido_ate` significa "tudo até aqui tem destino gravado". Avança só depois de: item na conversa, linha na fila de decisão do número compartilhado, linha na fila de nova tentativa, ou descarte pela regra do canal (modo teste, grupo não corporativo).
+- Sem destino durável (nem a fila de nova tentativa gravou), a mensagem vira **piso**: o ponto não passa dela enquanto o processo estiver no ar, e a ocorrência guarda o horário.
+- No início do canal, a recuperação começa no menor entre o ponto e a falha aberta mais antiga.
+- O processo do canal trata as mensagens recebidas **uma de cada vez, na ordem de chegada** (mídia lenta não deixa a mais nova passar à frente).
+- Repetição (evento + recuperação, reinício, duas tentativas) é eliminada pelo identificador da mensagem no banco. Nada aparece em dobro.
+
+### 16.3 Resposta feita pelo celular (atendimento individual)
+
+- Mensagem própria em conversa individual que **não** saiu pela fila do Talk vira item `direcao: 'saida'`, `autor { tipo: 'atendente', id: null, nome: 'Pelo celular (fora do IA Talk)' }`, `estado: 'enviada'` e o campo novo `fora_da_central: true` no `itemConversa`.
+- Só entra com **atendimento aberto** do Talk para o contato naquele número. Sem isso, nada é gravado.
+- O envio da própria fila é reconhecido pelo identificador devolvido ao enviar. O supervisor espera 15 s, e adia enquanto houver envio em andamento para o mesmo número.
+- **Número compartilhado:** só entra se o IA Command confirmar que a pessoa não é autorizada lá ou está em atendimento humano, e se não houver decisão pendente do contato. Sem confirmação (inclusive IA Command fora do ar), nada é gravado e fica a ocorrência `saida_nao_vinculada`. Conversas só do IA Command nunca entram.
+
+### 16.4 Limpeza manual definitiva
+
+| Rota | Detalhe |
+|---|---|
+| `POST /limpeza/previa` | `{ escopo: 'individuais'\|'grupos'\|'tudo', de, ate, grupo_id? }`. Datas ISO com fuso; `ate` não pode estar no futuro; `grupo_id` só com `grupos` (outra empresa = 404). 201 `limpeza` com `previa { atendimentos, mensagens_de_atendimento, mensagens_de_grupo, mensagens_avulsas, arquivos, protegidas: { motivo: quantidade } }` e `confirmacao: 'APAGAR'`. **Nada é apagado** |
+| `POST /limpeza/:id/executar` | `{ confirmacao: 'APAGAR' }`. Mesma pessoa e empresa da prévia, em até 15 min. A seleção é refeita na mesma transação: se mudou → 409 `detalhe.motivo: 'previa_desatualizada'`, nada apagado. Prévia já usada → 409 `previa_usada`; vencida → 409 `previa_expirada` |
+| `GET /limpeza` | Limpezas executadas: quem (`executada_por`), quando, filtro e resultado. `resultado.arquivos_pendentes_no_disco` = arquivos daquela limpeza que ainda serão removidos (contagem atual) |
+
+- **Quem:** administrador da empresa (papel `admin_empresa`) ou da plataforma, **sempre na empresa da sessão**. Os demais → 403.
+- **O que sai:**
+  - atendimentos individuais **encerrados** inteiramente dentro do período (itens, notas, eventos, anexos, envios finalizados ligados);
+  - envios avulsos da API em estado final;
+  - mensagens de grupos corporativos no período (todos ou um), com os itens de atendimento que as espelham e os atendimentos de grupo encerrados no período.
+- **Protegidas** (contadas na prévia, nunca apagadas): `atendimento_aberto`, `atendimento_fora_do_periodo`, `envio_pendente` (aceita, aguardando, encaminhada ou desconhecida), `retorno_pendente` (retorno ao sistema de origem não confirmado), `associada_a_atendimento_aberto`, `atendimento_protegido` (mensagem de grupo ligada a atendimento não selecionado), `entrada_aguardando_decisao`.
+- **Banco e arquivos:**
+  - tudo do banco sai numa transação, junto com o registro da limpeza e a auditoria `limpeza.executada` (resumo só com quantidades);
+  - os arquivos cifrados saem do disco depois da confirmação;
+  - um arquivo que falhar fica em `midias_remover` e é tentado de novo a cada hora (`arquivos_pendentes_no_disco` no resultado).
+- **Não reimportar:** fica só o SHA-256 dos identificadores técnicos (`mensagens_apagadas`). A recuperação e os eventos reconhecem e descartam a mensagem (individual pelo identificador do canal; grupo também pelo id final, valendo para qualquer número do grupo).
+- **Backups** não são tocados. Restaurar um backup antigo traz de volta o que ele contém.
+
+### 16.5 Guarda sem expiração e retorno de versão
+
+- Mensagens e anexos não expiram. A migração 19 tira o vencimento e cria gatilhos que valem também para gravações de versões antigas.
+- No retorno de versão do pacote do Talk (`deploy/ia-talk/3-atualizar.ps1` em falha e `4-restaurar.ps1`), `preservar-midias.js` protege o banco restaurado **antes** de religar o serviço; se falhar, o serviço fica parado.
+- Backup completo (`cli/backup.js --completo`): montado em `<nome>.parcial` e renomeado só no fim (cópia interrompida nunca entra na retenção). Anexo ausente já na origem vira AVISO; anexo existente e não copiado impede o backup.
+
+### 16.6 Participantes do grupo × usuários autorizados
+
+- `GET /canais/:id/grupos/:grupoId/participantes-atuais` (rotina `talk-canais`): quem está **no grupo do WhatsApp** hoje. Mostra o telefone completo quando disponível ou uma identificação interna mascarada, além de `origem: 'whatsapp'` e `observacao`.
+- Isso **não** dá acesso no Talk. Ler e enviar pelo Talk dependem só de `grupo_autorizacoes` e das regras do canal (§15.3).
+- As duas listas são independentes: alguém pode estar no grupo sem ver nada no Talk, e alguém autorizado no Talk não precisa estar no grupo.
+
+### 16.7 Telas e simulado
+
+- **Limpeza manual:** aba **Limpeza manual** do Histórico de mensagens (`mensagens.html?aba=limpeza`, `js/telas/limpeza-manual.js`).
+  - Só aparece para `papel = admin_empresa` ou administrador da plataforma (`GET /sessao`). Os demais caem na aba Conversas, e a API recusa com 403.
+  - Fluxo: filtro (dia local → ISO; o fim é limitado a agora), prévia, campo "Digite APAGAR", resultado e histórico.
+  - Os 409 `previa_desatualizada`, `previa_expirada` e `previa_usada` levam a "Gerar nova prévia".
+- **Ocorrências:** aba **Recebimento** do detalhe do canal (`js/telas/ocorrencias-recebimento.js`), com filtro por situação e tipo, explicação por tipo e motivo e o quadro das limitações do WhatsApp.
+- **Mensagens:**
+  - o anexo indisponível mostra `motivo_texto`;
+  - o item com `fora_da_central` mostra o selo "Enviada pelo celular", na Central, no portal e no Histórico.
+- **Grupos:** o aviso "Duas listas independentes" separa os **Usuários autorizados no IA Talk** dos **Participantes do grupo no WhatsApp**.
+- **Simulado:** `backend/simulado/auditoria-mensagens.js`, com as mesmas rotas e regras e dados fictícios (nada é apagado de fato). Cenários do `?simular=` / `talk_simular`:
+  - `supervisor`: sessão do Bruno, sem a plataforma;
+  - `limpeza_desatualizada` e `limpeza_expirada`: a execução responde o 409 correspondente;
+  - `arquivos_pendentes`: o resultado informa 2 arquivos pendentes;
+  - `vazio`.

@@ -49,6 +49,13 @@ function Criar-BackupFontes {
     } finally { $arquivo.Dispose() }
 }
 
+# Banco restaurado de antes da migração 19 + versão antiga = exclusão automática de anexos com mais
+# de 180 dias. preservar-midias.js tira o vencimento e cria os gatilhos; se falhar, não religa.
+function Preservar-Midias {
+    & node (Join-Path $PSScriptRoot 'preservar-midias.js') --banco (Join-Path $dados 'ia-talk.db') --projeto $Projeto
+    if ($LASTEXITCODE -ne 0) { throw 'Não foi possível proteger os anexos do banco restaurado.' }
+}
+
 function Restaurar {
     Write-Host 'Falha detectada; restaurando fontes e banco anteriores...' -ForegroundColor Yellow
     try { Parar-Talk } catch {}
@@ -60,6 +67,11 @@ function Restaurar {
         Remove-Item -LiteralPath (Join-Path $dados $nome) -Force -ErrorAction SilentlyContinue
         $origem = Join-Path $backupDados $nome
         if (Test-Path -LiteralPath $origem) { Copy-Item -LiteralPath $origem -Destination (Join-Path $dados $nome) -Force }
+    }
+    try { Preservar-Midias }
+    catch {
+        Write-Host "ERRO: $($_.Exception.Message) O serviço $servico NÃO foi religado para não apagar anexos. Rode preservar-midias.js e depois Start-Service $servico." -ForegroundColor Red
+        return
     }
     if ($script:estavaRodando) { Iniciar-Talk }
 }

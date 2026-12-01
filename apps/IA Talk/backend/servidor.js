@@ -27,6 +27,7 @@ const { SupervisorCanais } = require('./canais/supervisor');
 const { Despachante } = require('./mensagens/despachante');
 const { RegistroGrupos } = require('./grupos/registro-grupo');
 const { criarRotasMensagens } = require('./rotas/mensagens');
+const { criarRotasAuditoriaMensagens } = require('./rotas/auditoria-mensagens');
 const { criarRotasV1 } = require('./rotas/v1');
 const { criarRotasAtendimento } = require('./rotas/atendimento');
 const { Atendimento } = require('./atendimento/servico');
@@ -164,6 +165,7 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     app.use(config.API_V1, criarRotasV1({ db, despachante, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log }));
     app.use(config.API_ADMIN, criarRotasMensagens({ db, despachante, log }));
+    app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, log }));
     app.use(config.API_ADMIN, criarRotasAtendimento({ db, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasAdmin({ db, log, ...(testarEmail ? { testarEmail } : {}) }));
   }
@@ -208,6 +210,8 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     aoAviso: (canalId, texto) => supervisor.log(canalId, 'warning', texto),
     aoMudar: (...a) => avisosAtd?.aoMudar(...a), aoItem: (...a) => avisosAtd?.aoItem(...a), aoEstadoItem: (...a) => avisosAtd?.aoEstadoItem(...a) });
   supervisor.aoReceber = (canalId, m) => atendimento.receber(canalId, m);
+  // Resposta feita pelo celular: só entra se ligar com segurança a um atendimento aberto (contratos §16.2).
+  supervisor.aoSaidaExterna = (canalId, dados) => atendimento.registrarSaidaExterna(canalId, dados);
   despachante.aoAvisar = (m) => atendimento.aoEstadoMensagem(m);
   const app = criarApp({ db, supervisor, despachante, atendimento });
   const servidor = http.createServer(app);
@@ -221,15 +225,16 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     supervisor.iniciarTodos(); // religa os canais que estavam conectados
     despachante.iniciar();
     atendimento.iniciarBatimentos(); // número compartilhado: "estou vivo" para o IA Command
-    // Mídia (§10.1): apaga os arquivos que passaram do prazo de guarda (a descrição fica na conversa).
-    const limparMidias = () => {
+    // Os anexos permanecem guardados; não há limpeza automática por tempo. Só a limpeza manual
+    // (contratos §16.4) apaga, e os arquivos cuja remoção falhou são tentados de novo a cada hora.
+    const removerPendentes = () => {
       try {
-        const n = require('./midias/armazem').apagarVencidas(db);
-        if (n) console.log(`[IA Talk] ${n} arquivo(s) de mídia vencido(s) apagado(s).`);
-      } catch (err) { console.error(`[IA Talk] Limpeza de mídias: ${err.message}`); }
+        const r = require('./limpeza').removerArquivos(db);
+        if (r.pendentes) console.error(`[IA Talk] Limpeza manual: ${r.pendentes} arquivo(s) ainda não removido(s) do disco.`);
+      } catch (err) { console.error(`[IA Talk] Remoção de arquivos da limpeza manual: ${err.message}`); }
     };
-    setTimeout(limparMidias, 60_000).unref();
-    setInterval(limparMidias, 6 * 60 * 60 * 1000).unref();
+    setTimeout(removerPendentes, 60_000).unref();
+    setInterval(removerPendentes, 60 * 60 * 1000).unref();
     // Canal fora do ar há mais de 5 min → alerta pela reserva da empresa (e-mail/Telegram dos Parâmetros).
     require('./canais/vigia').criarVigiaCanais({ db }).iniciar();
   });

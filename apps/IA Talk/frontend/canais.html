@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g2.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g16.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/grupos-corporativos.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/auditoria-mensagens.css">
 </head>
 <body class="tlk-pagina">
 <main class="tlk-conteudo">
@@ -161,6 +162,7 @@
         <button class="tlk-aba" type="button" role="tab" id="aba-terminal" aria-controls="painel-terminal" aria-selected="false">Terminal ao vivo</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-atuacao" aria-controls="painel-atuacao" aria-selected="false">Atuação no atendimento</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-grupos" aria-controls="painel-grupos" aria-selected="false">Grupos corporativos</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-recebimento" aria-controls="painel-recebimento" aria-selected="false">Recebimento</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-empresas" aria-controls="painel-empresas" aria-selected="false">Empresas que usam o número</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-capacidades" aria-controls="painel-capacidades" aria-selected="false">Capacidades</button>
       </div>
@@ -546,6 +548,11 @@
         <div id="grupos-corporativos-raiz"></div>
       </div>
 
+      <!-- §16.1: falhas e lacunas do recebimento deste número (somente leitura, sem conteúdo). -->
+      <div class="tlk-painel-aba" id="painel-recebimento" role="tabpanel" aria-labelledby="aba-recebimento" hidden>
+        <div id="ocorrencias-recebimento-raiz"></div>
+      </div>
+
       <!-- Aba 4: Empresas que usam o número (padrão = código de login) -->
       <div class="tlk-painel-aba" id="painel-empresas" role="tabpanel" aria-labelledby="aba-empresas" hidden>
         <div class="tlk-alerta tlk-alerta--erro" id="alerta-empresas" role="alert" hidden></div>
@@ -603,6 +610,7 @@
 <script src="/app/ia-talk/js/talk-icones.js"></script>
 <script src="/app/ia-talk/js/telas/atuacao-hibrida.js"></script>
 <script src="/app/ia-talk/js/telas/grupos-corporativos.js"></script>
+<script src="/app/ia-talk/js/telas/ocorrencias-recebimento.js"></script>
 <script src="/app/ia-talk/socket.io/socket.io.js"></script>
 <script>
 (function () {
@@ -631,6 +639,7 @@
   let canalAtual = null;
   let canaisCatalogo = [];
   let observadorAbaGrupos = null; // §15: carrega os grupos só quando a aba é aberta
+  let observadorAbaRecebimento = null; // §16.1: carrega as ocorrências só quando a aba é aberta
   let empresasCatalogo = [];
   let vinculosEditados = [];
   let sidebarRecolhida = null;
@@ -2078,6 +2087,7 @@
         listarDetectados: () => TalkApi.get(`/canais/${encodeURIComponent(c.id)}/grupos`),
         detalhe: (id) => TalkApi.get(grupoUrl(id)),
         participantes: (id) => TalkApi.get(grupoUrl(id, '/participantes')),
+        participantesAtuais: (id) => TalkApi.get(`/canais/${encodeURIComponent(c.id)}/grupos/${encodeURIComponent(id)}/participantes-atuais`),
         cadastrar: (corpo) => TalkApi.post('/grupos', corpo),
         alterar: (id, corpo) => TalkApi.put(grupoUrl(id), corpo),
         autorizar: (id, usuarioId, corpo) => TalkApi.put(grupoUrl(id, `/autorizacoes/${encodeURIComponent(usuarioId)}`), corpo),
@@ -2090,6 +2100,15 @@
       observadorAbaGrupos?.disconnect();
       observadorAbaGrupos = new MutationObserver(() => { if ($('aba-grupos').getAttribute('aria-selected') === 'true') telaGrupos.garantir(); });
       observadorAbaGrupos.observe($('aba-grupos'), { attributes: true, attributeFilter: ['aria-selected'] });
+      // §16.1: ocorrências do recebimento, carregadas ao abrir a aba (mesmo padrão dos grupos).
+      const telaOcorrencias = window.TalkOcorrenciasRecebimento.montar($('ocorrencias-recebimento-raiz'), {
+        canal: { id: c.id, nome: c.nome },
+        listar: (params) => TalkApi.get('/recebimento/ocorrencias', { canal_id: c.id, ...params }),
+      });
+      if ($('aba-recebimento').getAttribute('aria-selected') === 'true') telaOcorrencias.garantir();
+      observadorAbaRecebimento?.disconnect();
+      observadorAbaRecebimento = new MutationObserver(() => { if ($('aba-recebimento').getAttribute('aria-selected') === 'true') telaOcorrencias.garantir(); });
+      observadorAbaRecebimento.observe($('aba-recebimento'), { attributes: true, attributeFilter: ['aria-selected'] });
 
       await carregarLogInicial(c.id);
       if (c.estado === 'qr_pendente') {

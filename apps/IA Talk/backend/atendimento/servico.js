@@ -21,6 +21,7 @@ const atuacao = require('../atuacao');
 const horario = require('../lib/horario');
 const menuSetores = require('../lib/menu-setores');
 const gruposCorporativos = require('../grupos-corporativos');
+const recebimento = require('../recebimento');
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
 const LIMITE_NOTA = 2000;
@@ -214,11 +215,28 @@ class Atendimento {
   // Número compartilhado: a mensagem só é do Talk se a pessoa NÃO é autorizada no IA Command ou
   // está em atendimento humano. Na dúvida (IA Command fora, sem canal, chave desligada) não grava:
   // a conversa pode ser do assistente do ERP. Devolve uma Promise (resolvida na ordem de chegada).
+  // Durabilidade (contratos §16): quando esta função volta sem lançar, a mensagem já tem destino
+  // gravado (conversa, fila de decisão ou fila de nova tentativa). Só então o supervisor avança o
+  // ponto de controle. Se nem a fila de nova tentativa grava (banco fora), lança.
   receber(canalId, m) {
     const canal = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id, setor_padrao_id FROM canais WHERE id = ?').get(canalId);
     if (!canal || !['atendimento', 'compartilhado'].includes(canal.uso) || !canal.atendimento_empresa_id || !canal.setor_padrao_id) return null;
     if (m?.de?.tipo !== 'telefone' || !telefone.valido(m.de.valor)) return null;
-    if (canal.uso === 'atendimento') return this._gravarEntrada(canal, m);
+    if (canal.uso === 'atendimento') {
+      try {
+        return this._gravarEntrada(canal, m);
+      } catch (err) {
+        // Sem identificador não há como reconhecer a mensagem depois: só a ocorrência (lança se nem ela grava).
+        if (!m.id_provedor) throw err;
+        this.db.prepare(`INSERT OR IGNORE INTO atendimento_entradas_pendentes (canal_id, mensagem_id, dados, criada_em) VALUES (?, ?, ?, ?)`)
+          .run(canal.id, String(m.id_provedor), JSON.stringify(m), agora());
+        recebimento.registrar(this.db, { empresaId: canal.atendimento_empresa_id, canalId: canal.id, escopo: 'individual', tipo: 'falha_gravacao',
+          motivo: 'erro_banco', detalhe: 'A mensagem não foi gravada na conversa; ficou na fila de nova tentativa (a cada minuto).',
+          chave: recebimento.chaves.individual(canal.id, m.id_provedor), mensagemEm: m.em || null });
+        this.aoAviso(canal.id, 'Falha ao gravar uma mensagem recebida: ela ficou guardada para nova tentativa automática.');
+        return null;
+      }
+    }
     // Sem o ID final da mensagem não há como decidir com o IA Command: não grava (o IA Command,
     // sem decisão, responde como sempre). Nunca usar o _serialized como plano B.
     if (!m.id_provedor || !m.id_decisao) {
@@ -240,8 +258,15 @@ class Atendimento {
     const pendente = this.db.prepare('SELECT * FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').get(canalId, mensagemId);
     if (!pendente) return null;
     const canal = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id, setor_padrao_id FROM canais WHERE id = ?').get(canalId);
-    if (!canal || canal.uso !== 'compartilhado' || !canal.numero || !this.iaCommand) return null;
     const m = JSON.parse(pendente.dados);
+    // Canal de atendimento: é a fila de nova tentativa de uma gravação que falhou (receber()).
+    if (canal?.uso === 'atendimento' && canal.atendimento_empresa_id && canal.setor_padrao_id) {
+      this.db.prepare('UPDATE atendimento_entradas_pendentes SET ultima_tentativa_em = ?, tentativas = tentativas + 1 WHERE canal_id = ? AND mensagem_id = ?').run(agora(), canalId, mensagemId);
+      const gravada = this._gravarEntrada(canal, m);
+      this.db.prepare('DELETE FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').run(canalId, mensagemId);
+      return gravada;
+    }
+    if (!canal || canal.uso !== 'compartilhado' || !canal.numero || !this.iaCommand) return null;
     this.db.prepare('UPDATE atendimento_entradas_pendentes SET ultima_tentativa_em = ?, tentativas = tentativas + 1 WHERE canal_id = ? AND mensagem_id = ?').run(agora(), canalId, mensagemId);
     let decisao;
     try { decisao = await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, m.tipo === 'texto' ? m.texto : ''); } catch (_) { decisao = null; }
@@ -269,9 +294,11 @@ class Atendimento {
   }
 
   async retomarPendentes() {
-    const itens = this.db.prepare('SELECT canal_id, mensagem_id, criada_em FROM atendimento_entradas_pendentes ORDER BY criada_em, rowid').all();
+    const itens = this.db.prepare(`SELECT p.canal_id, p.mensagem_id, p.criada_em, c.uso FROM atendimento_entradas_pendentes p
+      LEFT JOIN canais c ON c.id = p.canal_id ORDER BY p.criada_em, p.rowid`).all();
     for (const item of itens) {
-      if (Date.now() - Date.parse(item.criada_em) >= 30 * 60 * 1000) {
+      // Nova tentativa de gravação (canal de atendimento) não depende de decisão: tenta sempre.
+      if (item.uso !== 'atendimento' && Date.now() - Date.parse(item.criada_em) >= 30 * 60 * 1000) {
         // Fica guardada (não some); o aviso sai uma vez por mensagem, não a cada minuto.
         const chave = `${item.canal_id}|${item.mensagem_id}`;
         if (!this._pendentesAvisados.has(chave)) {
@@ -299,9 +326,12 @@ class Atendimento {
   // Grava a mensagem recebida na conversa aberta do contato (ou abre uma nova no setor padrão).
   _gravarEntrada(canal, m) {
     const canalId = canal.id;
-    if (m.id_provedor && this.db.prepare(`SELECT 1 FROM conversa_itens i JOIN conversas cv ON cv.id = i.conversa_id
-        WHERE cv.canal_id = ? AND i.id_provedor = ?`).get(canalId, m.id_provedor)) return null; // repetida
     const empresaId = canal.atendimento_empresa_id;
+    const chave = m.id_provedor ? recebimento.chaves.individual(canalId, m.id_provedor) : null;
+    if (m.id_provedor && this.db.prepare(`SELECT 1 FROM conversa_itens i JOIN conversas cv ON cv.id = i.conversa_id
+        WHERE cv.canal_id = ? AND i.id_provedor = ?`).get(canalId, m.id_provedor)) { recebimento.resolver(this.db, canalId, chave); return null; } // repetida
+    // Apagada pela limpeza manual: a recuperação não a traz de volta (só o hash do identificador ficou).
+    if (chave && recebimento.foiApagada(this.db, empresaId, [chave])) { recebimento.resolver(this.db, canalId, chave, 'apagada'); return null; }
     let enviouMenu = false;
     const guardadas = []; // arquivos gravados nesta entrada: saem do disco se a transação voltar
     const gravar = this.db.transaction(() => {
@@ -341,6 +371,7 @@ class Atendimento {
         entrada();
       }
       this.db.prepare('UPDATE conversas SET nao_lidas = nao_lidas + 1 WHERE id = ?').run(aberta.id);
+      recebimento.resolver(this.db, canalId, chave);
       return { id: aberta.id, empresa_id: empresaId, itens, triagem };
     });
     let cv;
@@ -356,24 +387,91 @@ class Atendimento {
 
   // Arquivo de uma mensagem recebida (§10.6): guarda (tipo pelo conteúdo) ou registra por que não guardou.
   // Nunca derruba a mensagem: ela aparece com a explicação. Dentro da transação de quem chama.
+  // Arquivo não guardado (validação, disco ou WhatsApp): linha indisponível com o motivo e ocorrência
+  // consultável. O texto da mensagem é gravado; nunca se afirma que o arquivo foi preservado.
   _midiaDaEntrada(empresaId, canalId, conversaId, m) {
     const base = { empresaId, canalId, conversaId, direcao: 'entrada' };
+    const indisponivel = (dadosLinha) => {
+      const md = armazem.registrarIndisponivel(this.db, { ...base, ...dadosLinha });
+      recebimento.registrar(this.db, { empresaId, canalId, escopo: 'individual', tipo: 'midia_nao_guardada', motivo: dadosLinha.detalhe || dadosLinha.motivo,
+        detalhe: armazem.DETALHES[dadosLinha.detalhe] || 'Anexo não guardado.', mensagemEm: m.em || null });
+      return md;
+    };
     if (m.arquivo?.base64) {
       const dados = Buffer.from(String(m.arquivo.base64), 'base64');
       try {
-        return armazem.guardar(this.db, { ...base, nome: m.arquivo.nome, dados, voz: !!m.arquivo.voz });
+        return armazem.guardar(this.db, { ...base, nome: m.arquivo.nome, dados, voz: !!m.arquivo.voz, recebido: true });
       } catch (err) {
-        if (!['tipo_nao_suportado', 'arquivo_grande', 'requisicao_invalida'].includes(err.codigo)) throw err;
-        return armazem.registrarIndisponivel(this.db, { ...base, nome: m.arquivo.nome, tamanho: dados.length, voz: !!m.arquivo.voz,
-          motivo: err.codigo === 'arquivo_grande' ? 'grande' : 'recusado' });
+        const motivo = armazem.motivoDoErro(err);
+        if (!motivo) throw err;
+        return indisponivel({ nome: m.arquivo.nome, tamanho: dados.length, voz: !!m.arquivo.voz, ...motivo });
       }
     }
     if (m.arquivo_falha) {
       const f = m.arquivo_falha;
-      return armazem.registrarIndisponivel(this.db, { ...base, nome: f.nome, mime: f.mime, tamanho: Number(f.tamanho) || 0, voz: !!f.voz,
-        motivo: ['grande', 'falhou'].includes(f.motivo) ? f.motivo : 'falhou' });
+      const motivo = ['grande', 'falhou'].includes(f.motivo) ? f.motivo : 'falhou';
+      return indisponivel({ nome: f.nome, mime: f.mime, tamanho: Number(f.tamanho) || 0, voz: !!f.voz, motivo,
+        detalhe: motivo === 'grande' ? 'acima_do_limite' : (armazem.DETALHES[f.detalhe] ? f.detalhe : 'download_falhou') });
     }
     return null;
+  }
+
+  // ── Resposta feita pelo celular (mensagem própria que não saiu pela fila do Talk) ──
+  // s = { id_provedor, id_decisao, para, tipo, texto, em, arquivo?, arquivo_falha? } do processo do canal.
+  // Só é gravada quando dá para ligar com segurança a um atendimento do Talk: conversa ABERTA do
+  // contato neste número. No número compartilhado, ainda é preciso o IA Command confirmar que a
+  // pessoa não é do assistente (não autorizada lá, ou em atendimento humano) e não haver decisão
+  // pendente do contato: a mensagem própria pode ser resposta do assistente do ERP. Sem isso, nada
+  // do conteúdo é gravado. Devolve { estado } ('gravada' | 'repetida' | 'do_talk' | 'sem_atendimento' |
+  // 'nao_vinculada' | 'apagada' | 'ignorada').
+  async registrarSaidaExterna(canalId, s) {
+    const canal = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id FROM canais WHERE id = ?').get(canalId);
+    if (!canal || !['atendimento', 'compartilhado'].includes(canal.uso) || !canal.atendimento_empresa_id) return { estado: 'ignorada' };
+    if (!s?.id_provedor || !telefone.valido(s.para)) return { estado: 'ignorada' };
+    const empresaId = canal.atendimento_empresa_id;
+    const doTalk = () => this.db.prepare('SELECT 1 FROM mensagens WHERE canal_id = ? AND id_provedor = ?').get(canalId, s.id_provedor);
+    const jaGravada = () => this.db.prepare(`SELECT 1 FROM conversa_itens i JOIN conversas cv ON cv.id = i.conversa_id
+      WHERE cv.canal_id = ? AND i.id_provedor = ?`).get(canalId, s.id_provedor);
+    if (doTalk()) return { estado: 'do_talk' };
+    if (jaGravada()) return { estado: 'repetida' };
+    if (recebimento.foiApagada(this.db, empresaId, [recebimento.chaves.individual(canalId, s.id_provedor)])) return { estado: 'apagada' };
+    const contato = this.db.prepare('SELECT id FROM contatos WHERE empresa_id = ? AND telefone = ?').get(empresaId, s.para);
+    const aberta = contato && repo.conversaAbertaDoContato(this.db, canalId, contato.id);
+    if (!aberta) return { estado: 'sem_atendimento' };
+    const naoVinculada = (motivo, detalhe) => {
+      recebimento.registrar(this.db, { empresaId, canalId, escopo: 'individual', tipo: 'saida_nao_vinculada', motivo, detalhe,
+        chave: recebimento.chaves.individual(canalId, s.id_provedor), mensagemEm: s.em || null });
+      return { estado: 'nao_vinculada' };
+    };
+    if (canal.uso === 'compartilhado') {
+      const pendente = this.db.prepare(`SELECT dados FROM atendimento_entradas_pendentes WHERE canal_id = ?`).all(canalId)
+        .some(r => { try { return JSON.parse(r.dados)?.de?.valor === s.para; } catch (_) { return false; } });
+      if (pendente) return naoVinculada('decisao_pendente', 'Resposta própria no número compartilhado com decisão ainda pendente com o IA Command: não gravada (pode ser do assistente).');
+      const r = this.iaCommand ? await this.iaCommand.mensagem(canal.numero, s.para, '', { apenasConsulta: true }).catch(() => null) : null;
+      const segura = r?.canal_encontrado === true && r.repassar_ligado !== false && (r.autorizado === false || r.em_atendimento === true);
+      if (!segura) return naoVinculada('sem_confirmacao_ia_command', 'Resposta própria no número compartilhado sem confirmação do IA Command de que a pessoa está com o IA Talk: não gravada.');
+    }
+    // A conferência com o IA Command é assíncrona: tudo é conferido de novo dentro da transação.
+    const guardadas = [];
+    let item = null;
+    try {
+      item = this.db.transaction(() => {
+        if (doTalk() || jaGravada()) return null;
+        const cv = repo.conversaAbertaDoContato(this.db, canalId, contato.id);
+        if (!cv || cv.id !== aberta.id) return null;
+        const md = this._midiaDaEntrada(empresaId, canalId, cv.id, s);
+        if (md?.caminho) guardadas.push(md);
+        if (md) this.db.prepare("UPDATE midias SET direcao = 'saida' WHERE id = ?").run(md.id);
+        return repo.adicionarItem(this.db, cv.id, { categoria: 'mensagem', direcao: 'saida',
+          autor: { tipo: 'atendente', id: null, nome: 'Pelo celular (fora do IA Talk)' },
+          tipo: md?.caminho ? armazem.tipoDoMime(md.mime) : (s.tipo || 'texto'), texto: s.texto || null, idProvedor: s.id_provedor,
+          midiaId: md?.id || null, em: s.em || agora() });
+      }).immediate();
+    } catch (err) { guardadas.forEach(armazem.descartar); throw err; }
+    if (!item) return { estado: doTalk() ? 'do_talk' : 'repetida' };
+    this.aoItem(aberta.id, repo.paraItem(item));
+    this._avisar(this._recarregar({ id: aberta.id, empresa_id: empresaId }) || aberta);
+    return { estado: 'gravada', conversaId: aberta.id };
   }
 
   // ── Menu de setores (§9.3; leitura da resposta pela biblioteca X1) ─────────

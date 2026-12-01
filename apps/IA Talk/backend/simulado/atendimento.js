@@ -202,6 +202,10 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
     cv1.nao_lidas = entradasSemResposta(cv1.itens).length;
     const cv7 = at.conversas.find(c => c.id === 'cv_ex07');
     cv7.itens.splice(2, 0, entrada(cv7, 'itm_md_4', 'audio', null, md.amostra('voz', cv7.empresa_id, cv7.id, { expirada: true }), 2 * 24 * 60 + 29));
+    // §16.3: resposta feita pelo celular do número, fora da Central (sem fila do Talk; estado 'enviada').
+    cv7.itens.splice(3, 0, { id: 'itm_cel_1', categoria: 'mensagem', direcao: 'saida', autor: { tipo: 'atendente', id: null, nome: 'Pelo celular (fora do IA Talk)' },
+      tipo: 'texto', texto: 'Recebi o áudio, vou verificar e retorno.', estado: 'enviada', mensagem_id: null, fora_da_central: true,
+      em: minAtras(2 * 24 * 60 + 25), midia: null });
   }
 
   // Uso dos números: o Suporte J2A está compartilhado com o IA Command (opção B), os demais só integração.
@@ -217,8 +221,9 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
   }
 
   // ── Quem está pedindo e o que pode ver ──────────────────────────────────────
-  const usuarioId = (req) => (req?.cenarios?.has('atendente') ? 'usr_carla' : sessao.usuarioId);
-  const plataforma = (req) => sessao.plataforma && !req?.cenarios?.has('atendente');
+  // ?simular=atendente → Carla (atendente); ?simular=supervisor → Bruno (supervisor, sem plataforma).
+  const usuarioId = (req) => (req?.cenarios?.has('atendente') ? 'usr_carla' : req?.cenarios?.has('supervisor') ? 'usr_bruno' : sessao.usuarioId);
+  const plataforma = (req) => sessao.plataforma && !req?.cenarios?.has('atendente') && !req?.cenarios?.has('supervisor');
   const usuario = (uid) => dados.usuarios.find(x => x.id === uid);
   const ref = (uid) => { const x = usuario(uid); return { id: x.id, nome: x.nome }; };
   const rotinas = (req) => {
@@ -1105,7 +1110,7 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
 
   return { rotas: (admin) => { rotas(admin); o1.rotas(admin); }, rotasV1, aplicarNoCanal, socket, receber, onda1: o1, parar: () => timers.forEach(clearInterval),
     // §15: os grupos corporativos do simulado usam a mesma sessão e as mesmas rotinas.
-    ajudas: { usuarioId, exigirRotina } };
+    ajudas: { usuarioId, exigirRotina, plataforma, usuario } };
 }
 
 module.exports = { criarAtendimentoSimulado };

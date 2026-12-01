@@ -616,6 +616,7 @@
         <div class="atd-msg-meta">
           <span>${esc(dataHora(it.em))}</span>
           ${saida && it.estado ? `<span data-item-estado="${esc(it.id)}">${pill(it.estado)}</span>` : ''}
+          ${window.TalkMidia?.seloForaDaCentral?.(it) || ''}
           ${gm?.canal ? `<span data-grupo-canal>via ${esc(gm.canal.nome)}</span>` : ''}
           ${gm ? associacaoHtml(gm) : ''}
         </div>

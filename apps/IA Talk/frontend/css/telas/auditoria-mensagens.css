@@ -1,0 +1,70 @@
+/* IA Talk — Auditoria de mensagens (contratos §16). J2A Consultoria.
+   Aba "Recebimento" do canal (ocorrências) e aba "Limpeza manual" do Histórico de mensagens.
+   Só tokens do tema (claro/escuro); no celular tudo vira uma coluna, sem rolagem horizontal. */
+
+/* ── Ocorrências de recebimento ─────────────────────────────────────────── */
+.tlk-oco { display: flex; flex-direction: column; gap: 12px; }
+.tlk-oco-limites { border: 1px solid var(--border); border-radius: var(--radius, 10px); padding: 8px 12px; background: var(--bg-card); font-size: 13px; color: var(--text-md); }
+.tlk-oco-limites summary { cursor: pointer; font-weight: 700; color: var(--text-hi); }
+.tlk-oco-limites ul { margin: 8px 0 2px; padding-left: 18px; line-height: 1.55; }
+.tlk-oco-filtros { flex-wrap: wrap; gap: 8px; }
+.tlk-oco-total { margin: 0 0 6px; font-size: 12px; color: var(--text-lo); }
+.tlk-oco-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tlk-oco-item { border: 1px solid var(--border); border-radius: var(--radius, 10px); background: var(--bg-card); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tlk-oco-item[data-resolvida="1"] { opacity: .85; }
+.tlk-oco-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tlk-oco-qtd { font-size: 12px; font-weight: 700; color: var(--text-md); }
+.tlk-oco-quando { margin-left: auto; font-size: 12px; color: var(--text-lo); }
+.tlk-oco-motivo, .tlk-oco-detalhe, .tlk-oco-explica, .tlk-oco-resolucao { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.tlk-oco-motivo { color: var(--text-hi); }
+.tlk-oco-detalhe { color: var(--text-md); }
+.tlk-oco-explica { color: var(--text-lo); font-size: 12.5px; }
+.tlk-oco-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-lo); }
+.tlk-oco-resolucao { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--tlk-ok); font-weight: 600; }
+.tlk-oco-resolucao svg { width: 14px; height: 14px; }
+.tlk-oco-resolucao span { color: var(--text-lo); font-weight: 400; }
+
+/* ── Limpeza manual ─────────────────────────────────────────────────────── */
+.tlk-limpeza { display: flex; flex-direction: column; gap: 14px; padding-top: 4px; }
+.tlk-limpeza-bloco { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; overflow: visible; }
+.tlk-limpeza-bloco .tlk-detalhe-secao-titulo { margin: 0; }
+.tlk-limpeza-escopo { border: 0; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.tlk-limpeza-escopo legend { font-size: 12px; font-weight: 700; color: var(--text-md); margin-bottom: 6px; padding: 0; }
+.tlk-limpeza-escopo label { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-hi); }
+.tlk-limpeza-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.tlk-limpeza-filtro-resumo { margin: 0; font-size: 13px; color: var(--text-md); }
+.tlk-limpeza-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.tlk-limpeza-numero { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--bg-base); }
+.tlk-limpeza-numero b { font-size: 20px; color: var(--text-hi); }
+.tlk-limpeza-numero span { font-size: 12px; color: var(--text-md); }
+.tlk-limpeza-protegidas { border-radius: 10px; padding: 10px 12px; background: var(--tlk-info-bg); color: var(--text-md); font-size: 13px; }
+.tlk-limpeza-protegidas strong { color: var(--tlk-info); }
+.tlk-limpeza-protegidas ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tlk-limpeza-protegidas li { display: flex; justify-content: space-between; gap: 12px; }
+.tlk-limpeza-confirmar { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.tlk-limpeza-confirmar h3 { margin: 0; font-size: 14px; color: var(--text-hi); }
+.tlk-limpeza-confirmar p { margin: 0; font-size: 13px; color: var(--text-md); }
+.tlk-limpeza-confirmar code { font-weight: 700; color: var(--tlk-erro); }
+.tlk-limpeza-confirmar .tlk-campo { max-width: 260px; }
+.tlk-limpeza-acoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.btn.tlk-limpeza-apagar { background: var(--tlk-erro); border-color: var(--tlk-erro); color: #fff; }
+.btn.tlk-limpeza-apagar:disabled { opacity: .45; cursor: not-allowed; }
+.tlk-limpeza-hist-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tlk-limpeza-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tlk-limpeza-hist li { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.tlk-limpeza-hist li:last-child { border-bottom: 0; }
+.tlk-limpeza-hist-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--text-hi); }
+.tlk-limpeza-hist-meta { font-size: 12px; color: var(--text-lo); overflow-wrap: anywhere; }
+.tlk-alerta--ok { background: var(--tlk-ok-bg); color: var(--tlk-ok); }
+
+@media (max-width: 600px) {
+  .tlk-limpeza-bloco { padding: 14px; }
+  .tlk-limpeza-acoes { flex-direction: column-reverse; }
+  .tlk-limpeza-acoes .btn { width: 100%; justify-content: center; }
+  .tlk-limpeza-confirmar .tlk-campo { max-width: none; }
+  .tlk-oco-quando { margin-left: 0; width: 100%; }
+}
+
+/* A aba de limpeza e as ações das grades usam [hidden]; o display dos botões não pode vencer. */
+.tlk-hist-aba[hidden], .head-actions .btn[hidden], .tlk-hist-dica-col[hidden] { display: none !important; }
+.tlk-limpeza-bloco[hidden], .tlk-limpeza [hidden] { display: none !important; }

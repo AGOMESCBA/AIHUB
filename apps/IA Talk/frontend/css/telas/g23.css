@@ -520,3 +520,18 @@
     padding: 0 10px;
   }
 }
+
+/* Resposta enviada pelo celular, fora da Central (contratos §16.3). */
+.tlk-selo-celular {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--tlk-info-bg);
+  color: var(--tlk-info);
+  white-space: nowrap;
+}
+.tlk-selo-celular svg { width: 12px; height: 12px; }

@@ -19,7 +19,9 @@
   };
 
   const MOTIVOS_INDISPONIVEL = {
-    expirado: 'Arquivo expirado (prazo de guarda).',
+    // Reserva para respostas antigas sem motivo_texto (contratos §10.2); o servidor manda o texto exato.
+    expirado: 'Arquivo apagado anteriormente pela regra antiga de prazo de guarda.',
+    ausente: 'Arquivo não encontrado no armazenamento.',
     grande: 'Arquivo grande demais (mais de 16 MB): não foi recebido.',
     recusado: 'Arquivo recusado por segurança.',
     falhou: 'O WhatsApp não entregou o arquivo.',
@@ -172,7 +174,8 @@
     const legendaHtml = it.texto ? `<div class="atd-msg-texto atd-msg-legenda">${esc(it.texto)}</div>` : '';
 
     if (md.disponivel === false) {
-      const textoMotivo = MOTIVOS_INDISPONIVEL[md.motivo] || MOTIVOS_INDISPONIVEL.expirado;
+      // motivo_texto vem do servidor e nunca afirma que o conteúdo foi guardado quando não foi.
+      const textoMotivo = md.motivo_texto || MOTIVOS_INDISPONIVEL[md.motivo] || 'Arquivo indisponível: o conteúdo não está guardado no servidor.';
       const metaPartes = [];
       if (md.voz) metaPartes.push('Mensagem de voz');
       else if (md.nome) metaPartes.push(md.nome);
@@ -266,7 +269,20 @@
     }).join('');
   }
 
+  /**
+   * Selo de resposta feita pelo celular, fora da Central (itemConversa.fora_da_central, contratos §16.3).
+   * O IA Talk só sabe que a mensagem saiu da conta do WhatsApp; entrega e leitura não são acompanhadas.
+   * @param {object} it Item da conversa.
+   * @returns {string} HTML do selo ou ''.
+   */
+  function seloForaDaCentral(it) {
+    if (!it?.fora_da_central) return '';
+    return '<span class="tlk-selo-celular" data-fora-da-central title="Resposta enviada pelo celular do número, fora da Central do IA Talk. Entrega e leitura não são acompanhadas.">'
+      + `${window.TalkIcones?.svg('celular') || ''} Enviada pelo celular</span>`;
+  }
+
   window.TalkMidia = {
+    seloForaDaCentral,
     MAX_BYTES,
     MAX_LEGENDA,
     EXTENSOES_ACEITAS,

@@ -5,7 +5,7 @@
 // conforme docs/contratos.md §10 contra o servidor simulado:
 //   1. cv_ex01 mostra miniatura de imagem (<= 240 px, abre ampliada + Baixar), PDF (Abrir + Baixar)
 //      e áudio de voz (<audio controls preload="none"> + "Mensagem de voz") + legenda abaixo;
-//   2. cv_ex07 mostra o áudio expirado esmaecido ("Arquivo expirado (prazo de guarda).") sem botões
+//   2. cv_ex07 mostra o áudio expirado esmaecido (motivo_texto do servidor, contratos §10.2) sem botões
 //      + cobertura dos outros motivos de indisponibilidade (grande, recusado, falhou) e 410/404 ao abrir;
 //   3. Anexar PDF com legenda (POST /conversas/:id/anexos binário via XHR) e ver o item com anexo + legenda;
 //   4. Colar imagem (Ctrl+V / ClipboardEvent) + fila de múltiplos arquivos (legenda só no primeiro) + arrastar/soltar;
@@ -176,7 +176,7 @@ test('G23 exibição: cv_ex01 (imagem <= 240px + lightbox, PDF Abrir/Baixar, áu
         botoes: card ? card.querySelectorAll('button, a').length : -1,
       };
     });
-    assert.equal(expInfo.motivoTxt, 'Arquivo expirado (prazo de guarda).');
+    assert.equal(expInfo.motivoTxt, 'Arquivo apagado anteriormente pela regra antiga de prazo de guarda.', 'motivo_texto vindo do servidor');
     assert.equal(expInfo.botoes, 0, 'cartão indisponível não deve exibir botões');
 
     // Demais motivos do contrato (grande, recusado, falhou)

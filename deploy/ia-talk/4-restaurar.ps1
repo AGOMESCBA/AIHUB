@@ -42,6 +42,10 @@ try {
         $origem = Join-Path $dadosBackup $nome
         if (Test-Path -LiteralPath $origem) { Copy-Item -LiteralPath $origem -Destination (Join-Path $dados $nome) -Force }
     }
+    # Antes de religar: o banco restaurado pode ser de antes da migração 19 (anexos com vencimento de
+    # 180 dias, que a versão antiga apaga do disco). Sem essa proteção, o serviço não sobe.
+    & node (Join-Path $PSScriptRoot 'preservar-midias.js') --banco (Join-Path $dados 'ia-talk.db') --projeto $Projeto
+    if ($LASTEXITCODE -ne 0) { throw "Não foi possível proteger os anexos do banco restaurado; o serviço $servico não foi religado." }
     Start-Service -Name $servico
     (Get-Service -Name $servico).WaitForStatus('Running', [TimeSpan]::FromSeconds(120))
     Write-Host 'IA Talk restaurado. IA Command não foi parado nem alterado.' -ForegroundColor Green

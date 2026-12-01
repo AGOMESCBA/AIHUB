@@ -26,7 +26,7 @@ cifra.definirChaveParaTeste(crypto.randomBytes(32));
 let pasta; let db; let servidor; let base;
 const chamadasSupervisor = [];
 let seq = 5565900007000;
-const supervisorFalso = new Proxy({}, { get: (_alvo, nome) => (nome === 'then' ? undefined : (...a) => { chamadasSupervisor.push(String(nome)); return nome === 'temSessao' ? false : undefined; }) });
+const supervisorFalso = new Proxy({}, { get: (_alvo, nome) => (nome === 'then' ? undefined : (...a) => { chamadasSupervisor.push(String(nome)); return nome === 'temSessao' ? false : nome === 'listarParticipantesGrupo' ? { ok: true, itens: [{ identificacao: '+5565999995117', forma: 'telefone', administrador: false }] } : undefined; }) });
 
 test.before(async () => {
   pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-f9-'));
@@ -97,6 +97,22 @@ test('empresa vinculada não descobre metadados de grupos do canal de outra empr
   assert.equal((await adminVinculada.ir(`/canais/${cn}/grupos`)).status, 404);
 });
 
+test('participantes atuais exigem acesso ao canal e ao grupo da empresa', async () => {
+  const c = cenario(); const ref = novoGrupo();
+  grupos.registrarDetectados(db, c.ca, [{ grupoRef: ref, nome: 'Grupo' }]);
+  const criado = await c.adm.ir('/grupos', { metodo: 'POST', corpo: { canal_id: c.ca, grupo_ref: ref } });
+  const id = criado.corpo.id;
+  const rota = `/canais/${c.ca}/grupos/${id}/participantes-atuais`;
+  const autorizado = await c.adm.ir(rota);
+  assert.equal(autorizado.status, 200);
+  // Participantes atuais do WhatsApp, separados de quem é autorizado no Talk.
+  assert.equal(autorizado.corpo.itens[0].identificacao, '+5565999995117');
+  assert.equal(autorizado.corpo.origem, 'whatsapp');
+  assert.equal((await c.leitor.ir(rota)).status, 403);
+  assert.equal((await c.admB.ir(rota)).status, 404);
+  assert.equal((await c.adm.ir(`/canais/${c.ca2}/grupos/${id}/participantes-atuais`)).status, 404);
+});
+
 // ── Migration 17 ────────────────────────────────────────────────────────────
 // Banco na versão 16 com uma linha em cada tabela (preenchida pelo próprio esquema), em arquivo e WAL.
 function bancoV16ComDados(arquivo) {
@@ -141,7 +157,7 @@ test('migration 17 em banco fictício na versão 16: aditiva, preserva tudo, nã
   assert.equal(preenchidas, tabelas, 'toda tabela da versão 16 tem dado no ensaio');
   const d = abrirBanco({ arquivo });
   try {
-    assert.equal(d.prepare('SELECT MAX(versao) AS v FROM talk_migracoes').get().v, 18);
+    assert.equal(d.prepare('SELECT MAX(versao) AS v FROM talk_migracoes').get().v, 20);
     for (const [tabela, antes] of Object.entries(retrato)) {
       const cols = JSON.parse(antes)[0] ? Object.keys(JSON.parse(antes)[0]) : [];
       const depois = d.prepare(`SELECT ${cols.map(c => `"${c}"`).join(',') || '*'} FROM "${tabela}" ORDER BY rowid`).all();

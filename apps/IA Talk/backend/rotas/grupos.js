@@ -75,6 +75,23 @@ function criarRotasGrupos({ db, empresasVinculaveis, supervisor = null }) {
     res.json({ itens, total: itens.length });
   });
 
+  r.get('/canais/:id/grupos/:grupoId/participantes-atuais', exigir, modelo, async (req, res, next) => {
+    try {
+      const { empresaId } = ctx(req);
+      const canal = grupos.canalDaEmpresa(db, empresaId, req.params.id);
+      if (!canal || canal.empresa_dona_id !== empresaId) throw erro('nao_encontrado', 'Canal não encontrado.');
+      const grupo = grupos.detalhe(db, empresaId, req.params.grupoId);
+      if (!grupo.canais.some(c => c.id === canal.id && c.participa)) throw erro('nao_encontrado', 'Grupo não encontrado neste canal.');
+      const resultado = await supervisor?.listarParticipantesGrupo?.(canal.id, grupo.grupo_ref);
+      if (!resultado?.ok || !Array.isArray(resultado.itens)) throw erro('indisponivel', 'Não foi possível consultar os participantes. Confira se o canal está conectado e tente novamente.');
+      // Participantes do grupo NO WHATSAPP (quem está lá hoje). Não é a lista de quem lê ou envia pelo
+      // IA Talk (grupo_autorizacoes): as duas são independentes (§15.3).
+      const itens = resultado.itens;
+      res.set('Cache-Control', 'no-store');
+      res.json({ itens, origem: 'whatsapp', observacao: 'Participantes do grupo no WhatsApp. Quem lê e envia pelo IA Talk é definido em Autorizações.' });
+    } catch (e) { next(e); }
+  });
+
   // Cadastrar: empresa responsável = a da sessão, ou outra que a sessão administre e que use o canal.
   r.post('/grupos', exigir, modelo, (req, res) => {
     const base = ctx(req);

@@ -126,6 +126,26 @@ test('descoberta lista somente grupos válidos sem expor participantes', async (
   }]);
 });
 
+test('consulta de participantes distingue telefone de código interno e exige canal conectado', async () => {
+  const p = provedor();
+  await assert.rejects(() => p.listarParticipantesGrupo(GRUPO), /conectado/);
+  p._estado = 'conectado';
+  p.client = { getChatById: async ref => {
+    assert.equal(ref, GRUPO);
+    return { isGroup: true, participants: [
+      { id: { _serialized: '5565999995117@c.us' }, isAdmin: true },
+      { id: { _serialized: '123456789012345@lid' } },
+      { id: { _serialized: 'desconhecido' } },
+    ] };
+  } };
+  assert.deepEqual(await p.listarParticipantesGrupo(GRUPO), [
+    { identificacao: '+5565999995117', forma: 'telefone', administrador: true },
+    { identificacao: 'Código interno •••2345', forma: 'codigo_interno', administrador: false },
+    { identificacao: 'Identificação indisponível', forma: 'indisponivel', administrador: false },
+  ]);
+  await assert.rejects(() => p.listarParticipantesGrupo('inválido'), /inválido/);
+});
+
 test('supervisor solicita a descoberta ao processo do canal e aplica timeout seguro', async () => {
   const sup = new SupervisorCanais();
   sup.filhos.set('cn_ok', { proc: { send: ({ id }) => setImmediate(() => sup._doFilho('cn_ok', {

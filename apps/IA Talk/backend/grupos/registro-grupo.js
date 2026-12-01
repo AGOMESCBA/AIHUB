@@ -20,6 +20,7 @@ const { novoId, agora } = require('../ids');
 const armazemMidias = require('../midias/armazem');
 const gruposCorporativos = require('../grupos-corporativos');
 const associacaoAtendimento = require('./associacao-atendimento');
+const recebimento = require('../recebimento');
 
 const ESQUEMA_PROVA = `
   CREATE TABLE conversas_whatsapp (
@@ -247,6 +248,14 @@ class RegistroGrupos {
       this._sinalizar(canalId, conversa.id, 'sem_identificador_na_recuperacao');
       return { estado: 'sinalizada', motivo: 'recuperada sem identificador' };
     }
+    // Apagada pela limpeza manual (contratos §16.4): não volta pela recuperação. Destino final: o ponto avança.
+    const chaveObs = c.idProvedor ? recebimento.chaves.grupoObservacao(canalId, c.idProvedor) : null;
+    const chaveFinal = c.idFinal ? recebimento.chaves.grupoFinal(o.grupoRef, c.idFinal) : null;
+    if (recebimento.foiApagada(this.db, conversa.empresa_id, [chaveObs, chaveFinal])) {
+      gruposCorporativos.avancarPonto(this.db, conversa.id, canalId, { ate: o.em, id: c.idFinal });
+      recebimento.resolver(this.db, canalId, chaveObs, 'apagada');
+      return { estado: 'apagada' };
+    }
     const guardadas = [];
     try {
       return this.db.transaction(() => {
@@ -254,12 +263,17 @@ class RegistroGrupos {
         if (['gravada', 'repetida'].includes(resultado.estado)) {
           gruposCorporativos.avancarPonto(this.db, conversa.id, canalId, { ate: o.em, id: c.idFinal });
           if (resultado.conversaMensagemId) resultado.associacao = this.associacao.associarRecebida(this.db, resultado.conversaMensagemId);
+          recebimento.resolver(this.db, canalId, chaveObs);
         }
         return resultado;
       })();
     } catch (_) {
       guardadas.forEach((m) => this.midias.descartar?.(m));
       try { this._sinalizar(canalId, conversa.id, 'falha_gravacao'); } catch (_) { /* banco indisponível */ }
+      // Consultável e com horário: a recuperação do grupo começa antes desta falha (supervisor.iniciar).
+      recebimento.registrar(this.db, { empresaId: conversa.empresa_id, canalId, conversaWhatsappId: conversa.id, escopo: 'grupo',
+        tipo: 'falha_gravacao', motivo: 'erro_banco', detalhe: 'Mensagem de grupo corporativo não gravada; a recuperação tenta de novo na reconexão.',
+        chave: chaveObs, mensagemEm: o.em });
       return { estado: 'falhou' };
     }
   }
@@ -318,21 +332,32 @@ class RegistroGrupos {
 
   _guardarMidia({ canalId, conversa, o, guardadas }) {
     const base = { empresaId: conversa.empresa_id, canalId, conversaId: null, direcao: o.propria ? 'saida' : 'entrada' };
+    // Não guardado: linha indisponível com o motivo real e ocorrência consultável (sem conteúdo).
+    const indisponivel = (linha) => {
+      const md = this.midias.registrarIndisponivel(this.db, { ...base, ...linha });
+      recebimento.registrar(this.db, { empresaId: conversa.empresa_id, canalId, conversaWhatsappId: conversa.id, escopo: 'grupo',
+        tipo: 'midia_nao_guardada', motivo: linha.detalhe || linha.motivo, detalhe: armazemMidias.DETALHES[linha.detalhe] || 'Anexo não guardado.', mensagemEm: o.em });
+      return md;
+    };
     if (o.arquivo?.base64) {
       const dados = Buffer.from(o.arquivo.base64, 'base64');
       try {
-        const m = this.midias.guardar(this.db, { ...base, nome: o.arquivo.nome, dados, voz: !!o.arquivo.voz });
+        const m = this.midias.guardar(this.db, { ...base, nome: o.arquivo.nome, dados, voz: !!o.arquivo.voz, recebido: true });
         guardadas.push(m);
         return m;
-      } catch (_) {
-        return this.midias.registrarIndisponivel(this.db, { ...base, nome: o.arquivo.nome, tamanho: dados.length,
-          voz: !!o.arquivo.voz, motivo: 'recusado' });
+      } catch (err) {
+        // Erro de banco sobe (a transação volta e vira falha_gravacao); validação e disco viram indisponível.
+        const motivo = armazemMidias.motivoDoErro(err) || (err?.codigo ? { motivo: 'recusado', detalhe: 'tipo_nao_suportado' } : null);
+        if (!motivo) throw err;
+        return indisponivel({ nome: o.arquivo.nome, tamanho: dados.length, voz: !!o.arquivo.voz, ...motivo });
       }
     }
     if (o.arquivo_falha) {
       const f = o.arquivo_falha;
-      return this.midias.registrarIndisponivel(this.db, { ...base, nome: f.nome, mime: f.mime, tamanho: Number(f.tamanho) || 0,
-        voz: !!f.voz, motivo: ['grande', 'recusado', 'falhou'].includes(f.motivo) ? f.motivo : 'falhou' });
+      const motivo = ['grande', 'recusado', 'falhou'].includes(f.motivo) ? f.motivo : 'falhou';
+      return indisponivel({ nome: f.nome, mime: f.mime, tamanho: Number(f.tamanho) || 0, voz: !!f.voz, motivo,
+        detalhe: motivo === 'grande' ? 'acima_do_limite' : motivo === 'recusado' ? 'tipo_nao_suportado'
+          : (armazemMidias.DETALHES[f.detalhe] ? f.detalhe : 'download_falhou') });
     }
     return null;
   }

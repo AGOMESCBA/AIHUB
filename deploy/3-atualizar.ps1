@@ -297,7 +297,7 @@ function Backup-IaTalk {
         return
     }
     if (!(Test-Path -LiteralPath $cli)) {
-        Write-Host "[0/5] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco e a chave." -ForegroundColor Yellow
+        Write-Host "[0/5] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco, a chave e as midias." -ForegroundColor Yellow
         $destino = Join-Path $BACKUP_ROOT ("ia-talk-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
         New-Item -ItemType Directory -Force -Path $destino | Out-Null
         Copy-Item -LiteralPath $banco -Destination $destino -Force
@@ -305,14 +305,33 @@ function Backup-IaTalk {
             $arq = Join-Path $PROJECT_PATH "apps\IA Talk\data\$extra"
             if (Test-Path -LiteralPath $arq) { Copy-Item -LiteralPath $arq -Destination $destino -Force }
         }
+        $midias = Join-Path $PROJECT_PATH "apps\IA Talk\data\midias"
+        if (Test-Path -LiteralPath $midias) { Copy-Item -LiteralPath $midias -Destination $destino -Recurse -ErrorAction Stop }
+        if (!(Test-Path -LiteralPath (Join-Path $destino '.chave-mestra'))) { throw 'Backup do IA Talk sem chave mestra. Atualizacao interrompida.' }
         Write-Host "      Backup do IA Talk: $destino" -ForegroundColor Green
         return
     }
-    Write-Host "[0/5] Backup do IA Talk (banco + chave mestra)..." -ForegroundColor Yellow
+    Write-Host "[0/5] Backup completo do IA Talk (banco, chave e midias)..." -ForegroundColor Yellow
     New-Item -ItemType Directory -Force -Path $BACKUP_ROOT | Out-Null
-    & node $cli --destino $BACKUP_ROOT --manter 10
+    $saidaBackup = @(& node $cli --destino $BACKUP_ROOT --completo --manter 10)
+    $saidaBackup | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) {
         throw "Backup do IA Talk falhou. Atualizacao interrompida antes de parar os servicos (nada foi alterado)."
+    }
+    # A versao instalada do CLI pode ser antiga e informar sucesso mesmo com arquivos nao copiados.
+    $linhaBackup = $saidaBackup | Where-Object { $_ -like 'Backup do IA Talk: *' } | Select-Object -First 1
+    if (!$linhaBackup) { throw 'Nao foi possivel verificar o backup do IA Talk. Atualizacao interrompida.' }
+    $pastaBackupTalk = $linhaBackup.Substring('Backup do IA Talk: '.Length).Trim()
+    if (!(Test-Path -LiteralPath (Join-Path $pastaBackupTalk '.chave-mestra'))) { throw 'Backup do IA Talk sem chave mestra. Atualizacao interrompida.' }
+    $origemMidias = Join-Path $PROJECT_PATH 'apps\IA Talk\data\midias'
+    if (Test-Path -LiteralPath $origemMidias) {
+        foreach ($arquivoMidia in (Get-ChildItem -LiteralPath $origemMidias -File -Recurse)) {
+            $relativo = $arquivoMidia.FullName.Substring($origemMidias.Length).TrimStart('\')
+            $copiaMidia = Join-Path (Join-Path $pastaBackupTalk 'midias') $relativo
+            if (!(Test-Path -LiteralPath $copiaMidia) -or (Get-Item -LiteralPath $copiaMidia).Length -ne $arquivoMidia.Length) {
+                throw "Backup incompleto: midia nao copiada corretamente ($relativo). Atualizacao interrompida."
+            }
+        }
     }
 }
 

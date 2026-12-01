@@ -850,4 +850,91 @@ module.exports = [
     descricao: 'Estado de leitura dos itens de grupo',
     sql: `ALTER TABLE conversa_itens ADD COLUMN grupo_nao_lida INTEGER CHECK (grupo_nao_lida IN (0, 1));`,
   },
+  {
+    versao: 19,
+    descricao: 'Preservação das mídias sem expiração automática',
+    sql: `
+      UPDATE midias SET expira_em = '9999-12-31T23:59:59.999Z'
+        WHERE caminho IS NOT NULL AND apagada_em IS NULL;
+      -- IF NOT EXISTS: o retorno de versão (deploy/ia-talk/preservar-midias.js) cria os mesmos
+      -- gatilhos num banco restaurado de antes desta migração; ao atualizar de novo, não pode falhar.
+      CREATE TRIGGER IF NOT EXISTS midias_sem_expiracao_insert AFTER INSERT ON midias
+        WHEN NEW.caminho IS NOT NULL AND NEW.apagada_em IS NULL AND NEW.expira_em <> '9999-12-31T23:59:59.999Z'
+        BEGIN UPDATE midias SET expira_em = '9999-12-31T23:59:59.999Z' WHERE id = NEW.id; END;
+      CREATE TRIGGER IF NOT EXISTS midias_sem_expiracao_update AFTER UPDATE OF expira_em, caminho, apagada_em ON midias
+        WHEN NEW.caminho IS NOT NULL AND NEW.apagada_em IS NULL AND NEW.expira_em <> '9999-12-31T23:59:59.999Z'
+        BEGIN UPDATE midias SET expira_em = '9999-12-31T23:59:59.999Z' WHERE id = NEW.id; END;`,
+  },
+  {
+    versao: 20,
+    descricao: 'Auditoria de mensagens: falhas e lacunas de recebimento, limpeza manual e bloqueio de reimportação',
+    sql: `
+      -- Falhas e lacunas do recebimento, consultáveis pela empresa. Nunca guarda conteúdo:
+      -- "chave" é o SHA-256 do identificador da mensagem (o identificador cita o telefone).
+      CREATE TABLE recebimento_ocorrencias (
+        id                    TEXT PRIMARY KEY,
+        empresa_id            TEXT REFERENCES empresas(id) ON DELETE CASCADE,
+        canal_id              TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+        conversa_whatsapp_id  TEXT REFERENCES conversas_whatsapp(id) ON DELETE SET NULL,
+        escopo                TEXT NOT NULL CHECK (escopo IN ('individual', 'grupo', 'canal')),
+        tipo                  TEXT NOT NULL CHECK (tipo IN ('falha_gravacao', 'lacuna', 'midia_nao_guardada', 'saida_nao_vinculada')),
+        motivo                TEXT NOT NULL,
+        detalhe               TEXT,
+        chave                 TEXT,
+        mensagem_em           TEXT,
+        periodo_de            TEXT,
+        periodo_ate           TEXT,
+        quantidade            INTEGER NOT NULL DEFAULT 1 CHECK (quantidade >= 1),
+        criada_em             TEXT NOT NULL,
+        atualizada_em         TEXT NOT NULL,
+        resolvida_em          TEXT,
+        resolucao             TEXT
+      );
+      CREATE UNIQUE INDEX idx_ocorrencias_abertas ON recebimento_ocorrencias (canal_id, tipo, chave)
+        WHERE chave IS NOT NULL AND resolvida_em IS NULL;
+      CREATE INDEX idx_ocorrencias_empresa ON recebimento_ocorrencias (empresa_id, criada_em DESC);
+      CREATE INDEX idx_ocorrencias_falhas ON recebimento_ocorrencias (canal_id, mensagem_em)
+        WHERE tipo = 'falha_gravacao' AND resolvida_em IS NULL;
+
+      -- Limpeza manual definitiva: a prévia fica registrada e só ela pode ser executada.
+      CREATE TABLE limpezas (
+        id                  TEXT PRIMARY KEY,
+        empresa_id          TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        usuario_id          TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        usuario_nome        TEXT,
+        plataforma          INTEGER NOT NULL DEFAULT 0 CHECK (plataforma IN (0, 1)),
+        escopo              TEXT NOT NULL CHECK (escopo IN ('individuais', 'grupos', 'tudo')),
+        grupo_id            TEXT,
+        de                  TEXT NOT NULL,
+        ate                 TEXT NOT NULL,
+        situacao            TEXT NOT NULL CHECK (situacao IN ('previa', 'executada', 'descartada')),
+        previa              TEXT NOT NULL,
+        resultado           TEXT,
+        criada_em           TEXT NOT NULL,
+        confirmar_ate       TEXT NOT NULL,
+        executada_em        TEXT,
+        ip                  TEXT
+      );
+      CREATE INDEX idx_limpezas_empresa ON limpezas (empresa_id, criada_em DESC);
+
+      -- Conteúdo apagado não volta pela recuperação: fica só o SHA-256 do identificador técnico.
+      CREATE TABLE mensagens_apagadas (
+        empresa_id  TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        chave       TEXT NOT NULL,
+        limpeza_id  TEXT NOT NULL REFERENCES limpezas(id) ON DELETE CASCADE,
+        PRIMARY KEY (empresa_id, chave)
+      );
+
+      -- Arquivos cuja linha já saiu do banco: apagados do disco depois da confirmação da transação.
+      CREATE TABLE midias_remover (
+        caminho      TEXT PRIMARY KEY,
+        limpeza_id   TEXT,
+        tentativas   INTEGER NOT NULL DEFAULT 0,
+        ultimo_erro  TEXT,
+        criada_em    TEXT NOT NULL
+      );
+
+      -- Por que um anexo não foi guardado, além do motivo curto do contrato (grande|recusado|falhou).
+      ALTER TABLE midias ADD COLUMN motivo_detalhe TEXT;`,
+  },
 ];

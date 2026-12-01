@@ -216,7 +216,7 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
     if (md && !pode && md.conversa_id && !gruposDaMidia.length) pode = atendimento.podeVer(req.acesso, repo.buscarConversa(db, req.acesso.empresaId, md.conversa_id));
     if (!pode) throw erro('nao_encontrado', 'Arquivo não encontrado.');
     const dados = armazem.ler(md);
-    if (!dados) throw erro('midia_expirada', md.motivo ? 'Este arquivo não foi guardado.' : 'Este arquivo passou do prazo de guarda e foi apagado.', { status: 410 });
+    if (!dados) throw erro('midia_expirada', md.motivo ? 'Este arquivo não foi guardado.' : 'Este arquivo não está disponível no armazenamento.', { status: 410 });
     const inline = ABRE_NO_NAVEGADOR.test(md.mime) && req.query.baixar !== '1';
     res.set({
       'Content-Type': md.mime, 'Content-Length': String(dados.length), 'X-Content-Type-Options': 'nosniff',

@@ -843,6 +843,24 @@
     `;
   }
 
+  // Jaade em tela própria (2026-12-01, pedido do usuário: "não fica dentro de outra coisa"). O mesmo
+  // arquivo é servido em /app/ia-service/jaade-primeiro-atendimento.html (index.js, mesmo padrão do
+  // /app/ia-service/chat → radar.html): nesse endereço a tela mostra só a Jaade; aqui, na Base
+  // Histórica, só Fontes e Importações. Mesma permissão (svc-base-historica) e mesmas APIs.
+  const MODO_JAADE = /\/jaade-primeiro-atendimento\.html$/.test(location.pathname);
+  function aplicarModoDaTela() {
+    const abaJade = document.querySelector('.tab-btn[data-tab="tab-jade-pa"]');
+    if (!MODO_JAADE) { abaJade?.remove(); return; }
+    const titulo = 'Jaade · Primeiro Atendimento';
+    document.title = `${titulo} - IA Service`;
+    const topo = document.querySelector('.topbar-title');
+    if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
+    document.querySelector('.head-title').textContent = titulo;
+    document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "Aguardar Retorno JAADE", com leituras, lotes e auditoria.';
+    document.querySelector('.tabs').style.display = 'none';
+    activateTab('tab-jade-pa');
+  }
+
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));
     document.getElementById('jade-relogio').hidden = id !== 'tab-jade-pa';
@@ -2397,8 +2415,10 @@
     } catch (err) { showError('Falha ao carregar a página: ' + err.message); }
   }
 
+  aplicarModoDaTela();
   window._iahubAuthReady?.then(carregarTudo) ?? carregarTudo();
-  setInterval(() => { carregarImportacoes(); }, 10000);
+  // Na tela da Jaade as importações não aparecem: não consulta a cada 10 s.
+  if (!MODO_JAADE) setInterval(() => { carregarImportacoes(); }, 10000);
 </script>
 </body>
 </html>

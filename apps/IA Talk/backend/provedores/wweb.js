@@ -41,6 +41,10 @@ const ESPERA_DOWNLOAD_MS = 60_000;
 const RECUPERAR_MAX_SEG = 24 * 60 * 60;     // P2: recupera no máximo as últimas 24 h
 const RECUPERAR_MAX_CONVERSAS = 200;
 const RECUPERAR_MAX_POR_CONVERSA = 50;
+// Margem antes do ponto de controle: o WhatsApp entrega mensagens represadas com o horário original,
+// então uma mais antiga pode chegar depois de uma mais nova. Repetições caem na persistência.
+const MARGEM_RECUPERACAO_SEG = 10 * 60;
+const RECUPERAR_MAX_GRUPO = 1000; // teto de mensagens pedidas por grupo numa reconexão
 const MAX_MIDIA_BYTES = 16 * 1024 * 1024;
 const GRUPO_REF = /^\d+(?:-\d+)?@g\.us$/;
 
@@ -53,19 +57,22 @@ function textoDescritivo(msg) {
 }
 
 // Baixa a mídia de uma mensagem (§10.6). Nunca derruba a mensagem: falha/limite vira `arquivo_falha`.
+// detalhe (contratos §10.2): acima_do_limite | download_falhou | tempo_esgotado — a tela diz por que não guardou.
 async function midiaDaMensagem(msg) {
   const voz = msg.type === 'ptt';
   const nomePadrao = { image: 'imagem', sticker: 'figurinha', audio: 'audio', ptt: 'audio', document: 'documento', video: 'video' }[msg.type] || 'arquivo';
   const declarado = Number(msg._data?.size || 0);
-  if (declarado > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', nome: msg._data?.filename || nomePadrao, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
+  const nomeDeclarado = msg._data?.filename || nomePadrao;
+  if (declarado > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', detalhe: 'acima_do_limite', nome: nomeDeclarado, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
+  let esgotou = false;
   try {
     let prazo;
-    const m = await Promise.race([msg.downloadMedia(), new Promise((_, rej) => { prazo = setTimeout(() => rej(new Error('tempo esgotado')), ESPERA_DOWNLOAD_MS); })]).finally(() => clearTimeout(prazo));
-    if (!m?.data) return { arquivo_falha: { motivo: 'falhou', nome: nomePadrao, mime: null, tamanho: 0, voz } };
-    if (Math.floor(m.data.length * 3 / 4) > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', nome: m.filename || nomePadrao, mime: m.mimetype || null, tamanho: Math.floor(m.data.length * 3 / 4), voz } };
+    const m = await Promise.race([msg.downloadMedia(), new Promise((_, rej) => { prazo = setTimeout(() => { esgotou = true; rej(new Error('tempo esgotado')); }, ESPERA_DOWNLOAD_MS); })]).finally(() => clearTimeout(prazo));
+    if (!m?.data) return { arquivo_falha: { motivo: 'falhou', detalhe: 'download_falhou', nome: nomeDeclarado, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
+    if (Math.floor(m.data.length * 3 / 4) > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', detalhe: 'acima_do_limite', nome: m.filename || nomePadrao, mime: m.mimetype || null, tamanho: Math.floor(m.data.length * 3 / 4), voz } };
     return { arquivo: { nome: m.filename || nomePadrao, base64: m.data, voz } };
   } catch (_) {
-    return { arquivo_falha: { motivo: 'falhou', nome: nomePadrao, mime: null, tamanho: 0, voz } };
+    return { arquivo_falha: { motivo: 'falhou', detalhe: esgotou ? 'tempo_esgotado' : 'download_falhou', nome: nomeDeclarado, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
   }
 }
 const ACK_ESTADO = { 1: 'enviada', 2: 'entregue', 3: 'lida', 4: 'lida' };
@@ -98,6 +105,8 @@ function resolverChrome() {
 }
 
 const digitos = (v) => String(v || '').split('@')[0].replace(/\D/g, '');
+// Para lacunas no log e nas ocorrências: nunca o número completo (AGENTS.md).
+const telefoneMascarado = (ref) => { const d = digitos(ref); return d ? `•••${d.slice(-4)}` : 'sem identificação'; };
 
 function normalizarGrupo(valor) {
   const bruto = String(valor || '').trim();
@@ -242,9 +251,15 @@ class ProvedorWweb extends ProvedorBase {
     c.on('ready', () => {
       // P2: com ponto de controle, aceita o que chegou depois dele (no máximo 24 h) e recupera as não
       // lidas; sem ponto (número novo), só o que chegar daqui em diante (não importa o histórico).
+      // recuperar_desde (supervisor): o ponto, ou a falha de gravação aberta mais antiga (contratos §16).
       const agoraSeg = Math.floor(Date.now() / 1000);
-      const desde = Date.parse(this.canal.recebido_ate || '');
-      const corteIndividual = Number.isFinite(desde) ? Math.max(Math.floor(desde / 1000) - 5, agoraSeg - RECUPERAR_MAX_SEG) : agoraSeg - 30;
+      const desde = Date.parse(this.canal.recuperar_desde || this.canal.recebido_ate || '');
+      const corteIndividual = Number.isFinite(desde) ? Math.max(Math.floor(desde / 1000) - MARGEM_RECUPERACAO_SEG, agoraSeg - RECUPERAR_MAX_SEG) : agoraSeg - 30;
+      if (Number.isFinite(desde) && desde / 1000 < agoraSeg - RECUPERAR_MAX_SEG) {
+        this.emit('lacuna', { escopo: 'canal', motivo: 'janela_excedida', periodo_de: new Date(desde).toISOString(),
+          periodo_ate: new Date((agoraSeg - RECUPERAR_MAX_SEG) * 1000).toISOString(),
+          detalhe: 'O canal ficou fora mais de 24 h: o que chegou antes das últimas 24 h não é recuperado pelo WhatsApp Web.' });
+      }
       // Grupos não dependem de unreadCount: alguém pode ler pelo celular enquanto o Talk está fora.
       // A persistência elimina repetições, então a recuperação conservadora revê no máximo 24 horas.
       // Uma gravação pode falhar antes de outra mais recente avançar o ponto. Reexaminar a janela
@@ -257,7 +272,11 @@ class ProvedorWweb extends ProvedorBase {
     });
     c.on('auth_failure', () => this._mudarEstado('erro', 'O WhatsApp recusou a sessão salva. Gere um novo QR Code.'));
     c.on('disconnected', (motivo) => this._mudarEstado('desconectado', `WhatsApp desconectado (${motivo || 'sem motivo informado'}).`));
-    c.on('message', (msg) => this._receber(msg).catch(err => this.log('error', `Falha ao ler mensagem recebida: ${err.message}`)));
+    // Uma de cada vez, na ordem de chegada: uma mídia lenta não deixa uma mensagem mais nova passar à
+    // frente (o ponto de controle avançaria por cima da mais antiga ainda não gravada).
+    c.on('message', (msg) => { this._filaIndividual = (this._filaIndividual || Promise.resolve()).then(() => this._receber(msg)).catch(err => this.log('error', `Falha ao ler mensagem recebida: ${err.message}`)); });
+    // Própria em conversa individual (celular ou outro aparelho; a da fila do Talk é descartada no supervisor).
+    c.on('message_create', (msg) => { if (msg?.fromMe) this._enfileirarSaida(msg, 'evento'); });
     this._ligarObservacaoGrupos(c);
     c.on('message_ack', (msg, ack) => {
       const estado = ack === -1 ? 'falhou' : ACK_ESTADO[ack];
@@ -267,52 +286,122 @@ class ProvedorWweb extends ProvedorBase {
     c.initialize().catch((err) => this._mudarEstado('erro', `Falha ao iniciar o WhatsApp: ${err.message}`));
   }
 
-  // P2: individuais usam as não lidas; grupos corporativos revêem a janela limitada mesmo com
-  // unreadCount zero. A persistência autoriza o grupo e elimina o que já foi gravado pela sessão.
+  // P2 (contratos §11 e §16): individuais usam as não lidas e, nas conversas com atendimento aberto
+  // no Talk, revêem também as já lidas no celular e as respostas feitas por lá. Grupos corporativos
+  // revêem a partir do próprio ponto (margem de 10 min), nunca antes da classificação, até
+  // RECUPERAR_MAX_GRUPO mensagens. O que o WhatsApp não devolve vira lacuna declarada, nunca promessa.
   async _recuperarNaoLidas() {
     const c = this.client;
     if (!c) return 0;
     const todos = await c.getChats();
-    const habilitados = Array.isArray(this.canal.grupos_recuperacao) ? new Map(this.canal.grupos_recuperacao.map(g => [g.grupoRef, Date.parse(g.desde)])) : null;
-    const chats = [
-      ...todos.filter(ch => ch.isGroup && this.observarGrupos && (!habilitados || habilitados.has(ch.id?._serialized))),
-      ...todos.filter(ch => !ch.isGroup && ch.unreadCount > 0).slice(0, RECUPERAR_MAX_CONVERSAS),
-    ];
+    const habilitados = Array.isArray(this.canal.grupos_recuperacao) ? new Map(this.canal.grupos_recuperacao.map(g => [g.grupoRef, g])) : null;
+    const abertas = new Set((this.canal.conversas_abertas || []).map(t => `${digitos(t)}@c.us`));
+    const serialDe = (ch) => (ch.id && typeof ch.id === 'object' ? ch.id._serialized : ch.id);
+    const naoLidas = todos.filter(ch => !ch.isGroup && ch.unreadCount > 0);
+    if (naoLidas.length > RECUPERAR_MAX_CONVERSAS) {
+      this.emit('lacuna', { escopo: 'canal', motivo: 'limite_conversas', quantidade: naoLidas.length - RECUPERAR_MAX_CONVERSAS,
+        detalhe: `${naoLidas.length} conversas com não lidas: só as ${RECUPERAR_MAX_CONVERSAS} primeiras foram recuperadas.` });
+    }
+    const individuais = naoLidas.slice(0, RECUPERAR_MAX_CONVERSAS);
+    for (const ch of todos) if (!ch.isGroup && abertas.has(serialDe(ch)) && !individuais.includes(ch)) individuais.push(ch);
+    const chats = [...todos.filter(ch => ch.isGroup && this.observarGrupos && (!habilitados || habilitados.has(serialDe(ch)))), ...individuais];
     let n = 0; let grupos = 0;
     for (const ch of chats) {
-      let limite = ch.isGroup ? 100 : Math.min(ch.unreadCount, RECUPERAR_MAX_POR_CONVERSA);
+      const ref = serialDe(ch);
+      const emAtendimento = !ch.isGroup && abertas.has(ref);
+      let inicioMs = null;
+      if (ch.isGroup) {
+        const g = habilitados?.get(ref);
+        const desde = Date.parse(g?.desde || '');
+        const ponto = Date.parse(g?.ponto || '');
+        // Histórico de grupo não depende de não lidas: vale além de 24 h, limitado a RECUPERAR_MAX_GRUPO.
+        inicioMs = Math.max(Number.isFinite(desde) ? desde - 1000 : -Infinity, Number.isFinite(ponto) ? ponto - MARGEM_RECUPERACAO_SEG * 1000 : -Infinity);
+      }
+      let limite = ch.isGroup ? 100 : emAtendimento ? RECUPERAR_MAX_POR_CONVERSA : Math.min(ch.unreadCount, RECUPERAR_MAX_POR_CONVERSA);
       let msgs;
       try {
         msgs = await ch.fetchMessages({ limit: limite });
         if (ch.isGroup) {
-          const desde = habilitados?.get(ch.id?._serialized);
-          while (msgs.length >= limite && !(Number.isFinite(desde) && msgs.some(m => Number(m.timestamp || 0) * 1000 < desde - 1000))) {
+          while (msgs.length >= limite && !msgs.some(m => Number(m.timestamp || 0) * 1000 < inicioMs)) {
+            if (limite >= RECUPERAR_MAX_GRUPO) {
+              this.emit('lacuna', { grupoRef: ref, motivo: 'limite_mensagens', periodo_ate: new Date(Number(msgs[0]?.timestamp || 0) * 1000).toISOString(),
+                detalhe: `Mais de ${RECUPERAR_MAX_GRUPO} mensagens no grupo desde o último recebimento: as mais antigas não foram conferidas.` });
+              break;
+            }
             const anterior = msgs.length;
-            limite *= 2;
-            const mais = await ch.fetchMessages({ limit: limite });
-            msgs = mais;
-            if (mais.length <= anterior) break;
+            limite = Math.min(limite * 2, RECUPERAR_MAX_GRUPO);
+            msgs = await ch.fetchMessages({ limit: limite });
+            if (msgs.length <= anterior) break;
           }
+        } else if (!emAtendimento && ch.unreadCount > RECUPERAR_MAX_POR_CONVERSA) {
+          this.emit('lacuna', { escopo: 'individual', motivo: 'limite_por_conversa', quantidade: ch.unreadCount - RECUPERAR_MAX_POR_CONVERSA,
+            detalhe: `Conversa ${telefoneMascarado(ref)} com ${ch.unreadCount} não lidas: só as ${RECUPERAR_MAX_POR_CONVERSA} mais recentes foram recuperadas.` });
         }
       } catch (err) {
+        this.emit('lacuna', ch.isGroup ? { grupoRef: ref, motivo: 'falha_recuperacao', detalhe: 'O WhatsApp não devolveu o histórico deste grupo na reconexão.' }
+          : { escopo: 'individual', motivo: 'falha_recuperacao', detalhe: `O WhatsApp não devolveu o histórico da conversa ${telefoneMascarado(ref)} na reconexão.` });
         this.log('warning', `Recuperação de histórico não concluída: ${err.message}`);
         continue;
       }
       for (const msg of msgs) {
-        if (ch.isGroup && habilitados && Number.isFinite(habilitados.get(ch.id?._serialized)) && Number(msg.timestamp || 0) * 1000 < habilitados.get(ch.id?._serialized) - 1000) continue;
-        if (!ch.isGroup && Number(msg.timestamp || 0) < this._aceitarApos) continue;
+        const ms = Number(msg.timestamp || 0) * 1000;
         if (ch.isGroup) {
+          if (ms < inicioMs) continue;
           await this._observarGrupo(msg, 'recuperacao');
           grupos++;
+        } else if (ms / 1000 < this._aceitarApos) {
+          continue;
         } else if (!msg.fromMe) {
           await this._receber(msg);
           n++;
+        } else if (emAtendimento) {
+          this._enfileirarSaida(msg, 'recuperacao');
         }
       }
     }
     if (n) this.log('info', `${n} mensagem(ns) recebida(s) enquanto o canal estava fora foram recuperadas.`);
     if (grupos) this.log('info', `${grupos} observação(ões) de grupo após reconexão foram conferidas.`);
     return n + grupos;
+  }
+
+  // Mensagem própria numa conversa individual: fila separada da entrada (a espera do envio não segura
+  // as recebidas). Grupos têm o próprio caminho (_ligarObservacaoGrupos).
+  _enfileirarSaida(msg, via) {
+    if (!this.canal?.capturar_saidas) return;
+    this._filaSaidas = (this._filaSaidas || Promise.resolve()).then(() => this._saidaPropria(msg, via))
+      .catch(err => this.log('error', `Falha ao ler mensagem própria: ${err.message}`));
+  }
+
+  async _saidaPropria(msg, via) {
+    if (!msg?.fromMe || msg.isStatus || TIPOS_IGNORADOS.has(msg.type)) return;
+    const destino = typeof msg.to === 'object' ? msg.to?._serialized : msg.to;
+    if (!destino || String(destino).endsWith('@g.us') || String(destino).endsWith('@broadcast')) return;
+    if (via !== 'recuperacao' && this._aceitarApos && Number(msg.timestamp || 0) < this._aceitarApos) return;
+    const idProvedor = msg.id?._serialized;
+    if (!idProvedor) return;
+    this._saidasVistas = this._saidasVistas || new Set();
+    if (this._saidasVistas.has(idProvedor) || this._enviadasPeloTalk?.has(idProvedor)) return;
+    this._saidasVistas.add(idProvedor);
+    if (this._saidasVistas.size > 5000) this._saidasVistas.delete(this._saidasVistas.values().next().value);
+    let para = String(destino).endsWith('@c.us') ? digitos(destino) : null;
+    if (!para && String(destino).endsWith('@lid')) {
+      try { para = digitos((await this.client?.getContactLidAndPhone?.([destino]))?.[0]?.pn) || null; } catch (_) { para = null; }
+    }
+    if (!para) return; // sem telefone não há como ligar a um atendimento
+    // Envio da fila do Talk com mídia: não baixa de novo o que acabou de sair (o supervisor descarta).
+    const meu = this._enviadasPeloTalk?.has(idProvedor);
+    const midia = !meu && msg.hasMedia && TIPO_MENSAGEM[msg.type] && TIPO_MENSAGEM[msg.type] !== 'texto' ? await midiaDaMensagem(msg) : {};
+    const descritivo = textoDescritivo(msg);
+    this.emit('saida_externa', {
+      ...midia,
+      id_provedor: idProvedor,
+      id_decisao: msg.id?.id ? String(msg.id.id) : null,
+      para,
+      tipo: descritivo ? 'texto' : (TIPO_MENSAGEM[msg.type] || 'outro'),
+      texto: descritivo || (msg.hasMedia && msg.type !== 'document' && msg.type !== 'image' && msg.type !== 'video' ? '' : msg.body || ''),
+      em: new Date(Number(msg.timestamp || Date.now() / 1000) * 1000).toISOString(),
+      via,
+    });
   }
 
   async _receber(msg) {
@@ -378,6 +467,19 @@ class ProvedorWweb extends ProvedorBase {
     }).filter(Boolean).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.grupoRef.localeCompare(b.grupoRef));
   }
 
+  async listarParticipantesGrupo(grupoRef) {
+    if (!this.client || this._estado !== 'conectado') throw new ErroProvedor('temporario', 'canal_desconectado', 'Canal não está conectado.');
+    const ref = normalizarGrupo(grupoRef);
+    const chat = await this.client.getChatById(ref);
+    if (!chat?.isGroup || !Array.isArray(chat.participants)) throw new ErroProvedor('temporario', 'participantes_indisponiveis', 'O WhatsApp não disponibilizou os participantes deste grupo.');
+    return chat.participants.map(p => {
+      const id = typeof p.id === 'string' ? p.id : p.id?._serialized;
+      const match = /^(\d+)@(c\.us|lid)$/.exec(String(id || ''));
+      return { identificacao: !match ? 'Identificação indisponível' : match[2] === 'c.us' ? `+${match[1]}` : `Código interno •••${match[1].slice(-4)}`,
+        forma: !match ? 'indisponivel' : match[2] === 'c.us' ? 'telefone' : 'codigo_interno', administrador: !!(p.isAdmin || p.isSuperAdmin) };
+    });
+  }
+
   async enviar(envelope) {
     validarEnvelope(envelope, CAPACIDADES);
     if (!this.client || this._estado !== 'conectado') throw new ErroProvedor('temporario', 'canal_desconectado', 'Canal não está conectado.');
@@ -395,7 +497,13 @@ class ProvedorWweb extends ProvedorBase {
         : new MessageMedia(envelope.arquivo.mime, envelope.arquivo.dados.toString('base64'), envelope.arquivo.nome);
       const opcoes = envelope.tipo !== 'texto' && envelope.legenda ? { caption: envelope.legenda } : undefined;
       const r = await this.client.sendMessage(destino, conteudo, opcoes);
-      return { id_provedor: r?.id?._serialized || null, aceito_em: new Date().toISOString() };
+      const idProvedor = r?.id?._serialized || null;
+      if (idProvedor) {
+        this._enviadasPeloTalk = this._enviadasPeloTalk || new Set();
+        this._enviadasPeloTalk.add(idProvedor);
+        if (this._enviadasPeloTalk.size > 2000) this._enviadasPeloTalk.delete(this._enviadasPeloTalk.values().next().value);
+      }
+      return { id_provedor: idProvedor, aceito_em: new Date().toISOString() };
     } catch (err) {
       // Pode ter saído ou não: não reenviar automaticamente.
       throw new ErroProvedor('desconhecido', 'resultado_desconhecido', `O envio não confirmou: ${err.message}`);
@@ -417,4 +525,4 @@ class ProvedorWweb extends ProvedorBase {
   }
 }
 
-module.exports = { nomeDoPerfil, normalizarGrupo, ProvedorWweb, RECUPERAR_MAX_SEG, CAPACIDADES_WWEB: CAPACIDADES, resolverChrome, resolverTelefoneLid };
+module.exports = { nomeDoPerfil, normalizarGrupo, ProvedorWweb, RECUPERAR_MAX_SEG, MARGEM_RECUPERACAO_SEG, RECUPERAR_MAX_GRUPO, CAPACIDADES_WWEB: CAPACIDADES, resolverChrome, resolverTelefoneLid };

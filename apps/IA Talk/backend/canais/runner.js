@@ -9,7 +9,7 @@
 //          { cmd: 'listar-grupos', id }
 //          (testes) { cmd: 'simular-leitura', dados?: { numero } } · { cmd: 'simular-mensagem', dados }
 //                   { cmd: 'simular-falha', dados: { tipo } }  (próximo envio falha: temporario|permanente|desconhecido)
-// Envia:   { evento: 'estado'|'qr'|'identidade'|'mensagem'|'status'|'log'|'enviado'|'parado'|'erro', dados }
+// Envia:   { evento: 'estado'|'qr'|'identidade'|'mensagem'|'status'|'saida_externa'|'lacuna'|'log'|'enviado'|'parado'|'erro', dados }
 
 const { ProvedorSimulado } = require('../provedores/simulado');
 
@@ -33,7 +33,8 @@ async function tratar(m) {
     if (m.cmd === 'iniciar') {
       const observarGrupos = m.observarGrupos === true;
       provedor = criarProvedor(m.canal, m.dirSessoes, observarGrupos);
-      for (const ev of ['estado', 'qr', 'identidade', 'mensagem', 'status']) provedor.on(ev, (dados) => enviar(ev, dados));
+      // saida_externa: mensagem própria em conversa individual (celular); lacuna: histórico que o WhatsApp não devolveu.
+      for (const ev of ['estado', 'qr', 'identidade', 'mensagem', 'status', 'saida_externa', 'lacuna']) provedor.on(ev, (dados) => enviar(ev, dados));
       if (observarGrupos) provedor.on('observacao_grupo', (dados) => enviar('observacao_grupo', dados));
       await provedor.iniciar();
     } else if (m.cmd === 'parar') {
@@ -66,6 +67,12 @@ async function tratar(m) {
         enviar('grupos-listados', { id: m.id, ok: true, grupos: await provedor.listarGrupos() });
       } catch (err) {
         enviar('grupos-listados', { id: m.id, ok: false, codigo: err.codigo || 'falha_listagem', mensagem: err.message });
+      }
+    } else if (m.cmd === 'listar-participantes-grupo') {
+      try {
+        enviar('grupos-listados', { id: m.id, ok: true, itens: await provedor.listarParticipantesGrupo(m.grupoRef) });
+      } catch (err) {
+        enviar('grupos-listados', { id: m.id, ok: false, codigo: err.codigo || 'participantes_indisponiveis' });
       }
     } else if (m.cmd === 'simular-falha' && provedor) {
       provedor.falhar = m.dados?.tipo || 'temporario';

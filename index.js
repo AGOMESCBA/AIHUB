@@ -344,6 +344,13 @@ app.get('/app/ia-service/chat', requireIaService, (req, res) => {
   res.sendFile(require('path').join(APPS.iaService.frontendDir, 'radar.html'));
 });
 
+// Jaade · Primeiro Atendimento em tela própria no menu (2026-12-01): mesmo arquivo da Base Histórica,
+// que detecta este path e mostra só a Jaade (ver aplicarModoDaTela em base-historica.html). As APIs
+// continuam em /api/ia-service/base-historica (rotina svc-base-historica).
+app.get('/app/ia-service/jaade-primeiro-atendimento.html', requireIaService, (req, res) => {
+  res.sendFile(require('path').join(APPS.iaService.frontendDir, 'base-historica.html'));
+});
+
 mountStaticDirs('/app/ia-recruit', requireRecrutamento, APPS.iaRecruit.legacyStaticDirs);
 mountStaticDirs('/app/recrutamento', requireRecrutamento, APPS.iaRecruit.legacyStaticDirs);
 mountStaticDirs('/app/ia-administracao', requireIaAdmin, APPS.iaAdministracao.legacyStaticDirs);

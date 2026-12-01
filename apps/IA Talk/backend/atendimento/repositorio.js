@@ -148,7 +148,7 @@ function atualizarConversa(db, id, campos) {
 // Mídia do item (§10): colunas md_* da tabela midias, montadas por paraMidia.
 const SELECT_ITEM = `SELECT i.*, i.rowid AS ordem, m.estado AS mensagem_estado, ct.nome AS contato_nome,
     md.nome AS md_nome, md.mime AS md_mime, md.tamanho AS md_tamanho, md.voz AS md_voz, md.caminho AS md_caminho,
-    md.motivo AS md_motivo, md.expira_em AS md_expira_em, md.apagada_em AS md_apagada_em FROM conversa_itens i
+    md.motivo AS md_motivo, md.motivo_detalhe AS md_motivo_detalhe, md.expira_em AS md_expira_em, md.apagada_em AS md_apagada_em FROM conversa_itens i
   LEFT JOIN mensagens m ON m.id = i.mensagem_id LEFT JOIN contatos ct ON i.autor_tipo = 'contato' AND ct.id = i.autor_id
   LEFT JOIN midias md ON md.id = i.midia_id`;
 
@@ -162,11 +162,14 @@ function adicionarItem(db, conversaId, { categoria, direcao = null, autor, tipo 
 }
 
 function paraItem(i) {
-  const estado = i.categoria !== 'mensagem' ? null : i.direcao === 'entrada' ? 'recebida' : (i.mensagem_estado || 'aceita');
+  // Saída sem fila do Talk e com identificador do WhatsApp = resposta feita pelo celular: o WhatsApp
+  // comprovou que ela saiu da conta ('enviada'); entrega e leitura não são acompanhadas.
+  const peloCelular = i.categoria === 'mensagem' && i.direcao === 'saida' && !i.mensagem_id && !!i.id_provedor;
+  const estado = i.categoria !== 'mensagem' ? null : i.direcao === 'entrada' ? 'recebida' : peloCelular ? 'enviada' : (i.mensagem_estado || 'aceita');
   return { id: i.id, categoria: i.categoria, direcao: i.direcao, autor: { tipo: i.autor_tipo, id: i.autor_id, nome: i.contato_nome || i.autor_nome },
-    tipo: i.tipo, texto: i.texto, estado, mensagem_id: i.mensagem_id, em: i.em,
+    tipo: i.tipo, texto: i.texto, estado, mensagem_id: i.mensagem_id, em: i.em, fora_da_central: peloCelular,
     midia: i.midia_id ? armazem.paraMidia({ id: i.midia_id, nome: i.md_nome, mime: i.md_mime, tamanho: i.md_tamanho, voz: i.md_voz,
-      caminho: i.md_caminho, motivo: i.md_motivo, expira_em: i.md_expira_em, apagada_em: i.md_apagada_em }) : null };
+      caminho: i.md_caminho, motivo: i.md_motivo, motivo_detalhe: i.md_motivo_detalhe, expira_em: i.md_expira_em, apagada_em: i.md_apagada_em }) : null };
 }
 
 function itemDaMensagem(db, mensagemId) {

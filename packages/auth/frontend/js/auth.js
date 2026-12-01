@@ -198,6 +198,7 @@ const _PAGINA_ROTINA = {
   '/app/ia-service/atendimento.html':       'svc-atendimentos',
   '/app/ia-service/consultores.html':       'svc-consultores',
   '/app/ia-service/base-historica.html':    'svc-base-historica',
+  '/app/ia-service/jaade-primeiro-atendimento.html': 'svc-base-historica',
   '/app/ia-service/radar.html':             'svc-radar',
   '/app/ia-service/homologacao.html':       'svc-homologacao',
   '/app/ia-service/monitor-acessos.html':   'svc-monitor-acessos',

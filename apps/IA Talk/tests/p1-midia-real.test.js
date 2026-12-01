@@ -137,7 +137,7 @@ test('recebimento: imagem guardada (cifrada no disco), executável recusado, gra
   assert.equal(resumo.ultima_mensagem.previa, '📎 Vídeo');
 });
 
-test('Central: anexo sai pelo canal; tipo pelo conteúdo; recusas; prazo vencido apaga o arquivo e responde 410', async () => {
+test('Central: anexo sai pelo canal e arquivo com prazo antigo permanece disponível sem limpeza automática', async () => {
   const cv = db.prepare('SELECT id FROM conversas').get();
   const it = await admin(`/conversas/${cv.id}/anexos?nome=resposta.pdf&legenda=Segue`, 'POST', undefined, { binario: PDF });
   assert.equal(it.status, 202);
@@ -149,12 +149,24 @@ test('Central: anexo sai pelo canal; tipo pelo conteúdo; recusas; prazo vencido
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM auditoria WHERE acao = 'conversa.assumida'").get().n, 0, 'anexar da fila assume pelo serviço (evento na conversa)');
 
   db.prepare('UPDATE midias SET expira_em = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), it.corpo.midia.id);
-  assert.equal((await admin(`/midias/${it.corpo.midia.id}`)).status, 410);
+  assert.equal(db.prepare('SELECT expira_em FROM midias WHERE id = ?').get(it.corpo.midia.id).expira_em, armazem.SEM_VENCIMENTO);
+  assert.equal((await admin(`/midias/${it.corpo.midia.id}`)).status, 200);
   const caminho = db.prepare('SELECT caminho FROM midias WHERE id = ?').get(it.corpo.midia.id).caminho;
-  assert.ok(armazem.apagarVencidas(db) >= 1);
-  assert.equal(fs.existsSync(path.join(pasta, 'midias', caminho)), false, 'arquivo apagado; a descrição fica');
+  assert.equal(armazem.apagarVencidas(db), 0);
+  assert.equal(fs.existsSync(path.join(pasta, 'midias', caminho)), true, 'arquivo preservado');
   const item = (await admin(`/conversas/${cv.id}/itens?limite=1`)).corpo.itens[0];
-  assert.deepEqual([item.midia.disponivel, item.midia.motivo], [false, 'expirado']);
+  assert.deepEqual([item.midia.disponivel, item.midia.motivo, item.midia.expira_em], [true, null, null]);
+});
+
+test('arquivo ausente no disco aparece indisponível e a rota não produz erro interno', async () => {
+  const cv = db.prepare('SELECT id FROM conversas').get();
+  const it = await admin(`/conversas/${cv.id}/anexos?nome=ausente.pdf`, 'POST', undefined, { binario: PDF });
+  assert.equal(it.status, 202);
+  const md = armazem.buscar(db, db.prepare('SELECT empresa_id FROM conversas WHERE id = ?').get(cv.id).empresa_id, it.corpo.midia.id);
+  fs.rmSync(path.join(pasta, 'midias', md.caminho));
+  assert.equal(armazem.paraMidia(md).disponivel, false);
+  assert.equal(armazem.paraMidia(md).motivo, 'ausente');
+  assert.equal((await admin(`/midias/${md.id}`)).status, 410);
 });
 
 test('provedor do WhatsApp: baixa a mídia, marca voz, figurinha vira imagem, localização vira texto, falha não derruba', async () => {

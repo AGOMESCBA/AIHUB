@@ -27,6 +27,7 @@ const regras = require('../canais/regras');
 const { aplicarSegurancaHttp, montarEstaticos } = require('../servidor');
 const { criarDados, mascararTelefone, BASE_SIMULADA } = require('./dados');
 const { criarGruposSimulado } = require('./grupos');
+const { criarAuditoriaMensagensSimulada } = require('./auditoria-mensagens');
 const { criarAtendimentoSimulado } = require('./atendimento');
 
 const CENARIOS_ERRO = {
@@ -138,6 +139,8 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     c.atendimento = { empresa: c.empresa_dona, setor_padrao: { id: 'set_suporte', nome: 'Suporte' }, menu: null };
   }
   const gruposSimulados = criarGruposSimulado({ dados, sessao, novo, agora, ajudas: atendimento.ajudas });
+  // §16: ocorrências de recebimento e limpeza manual (dados fictícios; nada é apagado de fato).
+  const auditoriaMensagens = criarAuditoriaMensagensSimulada({ sessao, novo, agora, ajudas: atendimento.ajudas, grupos: gruposSimulados.grupos, auditar });
   // Mesmo recorte do SQL_VISIVEIS real: canal da empresa dona ou vinculado à empresa da sessão.
   const canalVisivel = (c) => c.empresa_dona?.id === sessao.empresaId || (c.empresas_vinculadas || []).some(v => v.id === sessao.empresaId);
 
@@ -153,8 +156,9 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
 
   admin.get('/sessao', (req, res) => {
     // ?simular=atendente: sessão da atendente Carla (papel atendente, sem a administração), como na Central.
-    const atendente = req.cenarios.has('atendente');
-    const u = dados.usuarios.find(x => x.id === (atendente ? 'usr_carla' : sessao.usuarioId));
+    // ?simular=supervisor: sessão do Bruno (supervisor, sem administração da plataforma).
+    const atendente = req.cenarios.has('atendente') || req.cenarios.has('supervisor');
+    const u = dados.usuarios.find(x => x.id === atendimento.ajudas.usuarioId(req));
     const papel = dados.papeis.find(p => p.codigo === u.papel);
     const empresa = empresaAtual();
     res.json({
@@ -613,6 +617,7 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   atendimento.rotas(admin);
   // §15: grupos corporativos (cadastro em Canais e apoio da Central).
   gruposSimulados.rotas(admin);
+  auditoriaMensagens.rotas(admin);
 
   admin.use((req, _res, next) => next(erro('nao_encontrado', `Rota não encontrada: ${req.method} ${req.path}`)));
   admin.use(middlewareErros(log));
@@ -865,6 +870,6 @@ if (require.main === module) {
   const sim = criarServidorSimulado();
   sim.iniciar().then(({ address, port }) => {
     console.log(`[IA Talk · simulado] http://${address}:${port}${config.BASE_PATH}/`);
-    console.log('[IA Talk · simulado] Cenários: cabeçalho X-Talk-Simular ou ?simular=vazio,lento,atendente,400,401,403,404,409,422,429,500');
+    console.log('[IA Talk · simulado] Cenários: cabeçalho X-Talk-Simular ou ?simular=vazio,lento,atendente,supervisor,limpeza_desatualizada,limpeza_expirada,arquivos_pendentes,400,401,403,404,409,422,429,500');
   });
 }

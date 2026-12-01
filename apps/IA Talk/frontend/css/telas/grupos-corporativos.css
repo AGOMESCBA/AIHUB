@@ -18,6 +18,11 @@
 .tlk-grupo-motivo { font-size: 12px; color: var(--text-md); margin-top: 4px; }
 .tlk-grupo-acoes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .tlk-grupo-painel { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-base); }
+.tlk-grupo-cabecalho { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.tlk-grupo-cabecalho > div { min-width: 0; }
+.tlk-grupo-cabecalho > .btn { margin-left: auto; }
+.tlk-grupo-perigo { color: var(--error) !important; border-color: var(--error) !important; }
+.tlk-grupo-ativar { color: var(--success) !important; border-color: var(--success) !important; }
 .tlk-grupo-painel h3 { margin: 0 0 4px; font-size: 14px; font-weight: 800; color: var(--text-hi); }
 .tlk-grupo-painel h4 { margin: 14px 0 6px; font-size: 12.5px; font-weight: 800; color: var(--text-md); text-transform: uppercase; letter-spacing: .02em; }
 .tlk-grupo-form { display: flex; flex-direction: column; gap: 12px; }
@@ -35,3 +40,18 @@
   .tlk-grupo-acoes { justify-content: flex-start; }
   .tlk-grupo-acoes .btn, .tlk-grupo-rodape .btn { flex: 1 1 auto; }
 }
+
+/* Participantes do WhatsApp × usuários autorizados no Talk (contratos §16.6): aviso fixo. */
+.tlk-grupo-duas-listas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 18px 0 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius, 10px);
+  background: var(--tlk-info-bg);
+  color: var(--text-md);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.tlk-grupo-duas-listas strong { color: var(--tlk-info); }

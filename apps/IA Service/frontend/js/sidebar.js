@@ -40,6 +40,8 @@
       id: 'base-conhecimento', label: 'Base de Conhecimento', icon: '🧠', defaultOpen: false,
       items: [
         { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
+        // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
+        { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade · Primeiro Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
       ],
     },
     {

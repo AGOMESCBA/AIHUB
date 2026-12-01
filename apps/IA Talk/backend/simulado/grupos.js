@@ -167,6 +167,15 @@ function criarGruposSimulado({ dados, sessao, novo, agora, ajudas }) {
       res.json({ itens, empresas_responsaveis: [{ id: atual.id, nome: atual.nome, da_sessao: true }] });
     });
 
+    r.get('/canais/:id/grupos/:grupoId/participantes-atuais', (req, res) => {
+      admin(req);
+      const canal = canalDaEmpresa(empresa(), req.params.id);
+      const g = acharGrupo(req.params.grupoId);
+      if (!canal || !g.canais.some(c => c.canal_id === canal.id && c.participa)) throw erro('nao_encontrado', 'Grupo não encontrado neste canal.');
+      res.json({ itens: g.participantes.filter(p => !p.saiu_em).map(p => ({ identificacao: p.telefone ? `+${p.telefone}` : `Código interno •••${String(p.lid).slice(-4)}`, forma: p.telefone ? 'telefone' : 'codigo_interno', administrador: p.administrador })),
+        origem: 'whatsapp', observacao: 'Participantes do grupo no WhatsApp. Quem lê e envia pelo IA Talk é definido em Autorizações.' });
+    });
+
     r.get('/grupos', (req, res) => {
       admin(req);
       const itens = grupos.filter(g => g.empresa_id === empresa() && g.importacao === 'corporativa').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(resumo);

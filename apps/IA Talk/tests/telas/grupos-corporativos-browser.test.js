@@ -142,12 +142,17 @@ test('Canais: cadastrar, configurar setores/números/pessoas, erro por campo, de
   } finally { await t.fechar(); }
 });
 
-test('Canais: participantes mascarados e grupo desativado avisa que não grava nem envia', async () => {
+test('Canais: participantes atuais e grupo desativado avisa que não grava nem envia', async () => {
   const t = await abrir(CELULAR);
   try {
     await abrirAbaGrupos(t.page, t.base);
     await t.page.locator('#grupos-lista li', { hasText: 'Obra Centro' }).locator('[data-configurar]').click();
     await t.page.waitForSelector('#grupos-editor:not([hidden])');
+    await t.page.waitForSelector('#grupo-participantes-atuais .tlk-grupo-pessoa');
+    const atuais = await t.page.textContent('#grupo-participantes-atuais');
+    assert.match(atuais, /\+5565988887777/);
+    assert.match(atuais, /Código interno •••8901/);
+    assert.doesNotMatch(atuais, /5565977771111/, 'participante que saiu não é atual');
     await t.page.click('#grupo-ver-participantes');
     await t.page.waitForSelector('#grupo-participantes .tlk-grupo-pessoa');
     const txt = await t.page.textContent('#grupo-participantes');
