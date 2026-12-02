@@ -37,8 +37,8 @@ Import-Module WebAdministration
 function Ok($t)    { Write-Host "  OK      $t" -ForegroundColor Green }
 function Falta($t) { Write-Host "  FALTA   $t" -ForegroundColor Yellow }
 
-$site = Get-Website -Name $Site -ErrorAction SilentlyContinue
-if (!$site) {
+$siteObj = Get-Website -Name $Site -ErrorAction SilentlyContinue
+if (!$siteObj) {
     Write-Host "ERRO: site '$Site' nao encontrado no IIS. Sites: $((Get-Website).Name -join ', ')" -ForegroundColor Red
     exit 1
 }
@@ -92,7 +92,7 @@ if ($posTalk -lt 0) {
     $pendencias++
     Falta "Regra '$REGRA_TALK' (/app/ia-talk -> 127.0.0.1:3050)"
     if (!$SoConferir) {
-        $webConfig = Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) "web.config"
+        $webConfig = Join-Path ([Environment]::ExpandEnvironmentVariables($siteObj.physicalPath)) "web.config"
         if (Test-Path -LiteralPath $webConfig) {
             $copia = "$webConfig.antes-ia-talk-$(Get-Date -Format 'yyyyMMdd_HHmmss')"
             Copy-Item -LiteralPath $webConfig -Destination $copia
@@ -130,8 +130,8 @@ if ($posLicita -lt 0) {
 
 # 5) Recicla so o pool do site (nao reinicia o IIS inteiro)
 if (!$SoConferir -and $pendencias -gt 0) {
-    Restart-WebAppPool -Name $site.applicationPool
-    Ok "Pool '$($site.applicationPool)' reciclado"
+    Restart-WebAppPool -Name $siteObj.applicationPool
+    Ok "Pool '$($siteObj.applicationPool)' reciclado"
 }
 
 Write-Host ""
