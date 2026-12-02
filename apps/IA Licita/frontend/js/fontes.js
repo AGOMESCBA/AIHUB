@@ -4,6 +4,16 @@
 
 (() => {
   const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos } = window.LicitaUI;
+  const fontesColetando = new Set();
+
+  function atualizarBannerColeta({ tipo = 'ativo', mensagem, girando = false }) {
+    const banner = document.getElementById('bannerColetaAoVivo');
+    if (!banner) return;
+    banner.className = `lic-banner-coleta ${tipo}`;
+    const icone = girando ? '<span class="lic-spin" aria-hidden="true">⟳</span>' : (tipo === 'ok' ? '✔' : (tipo === 'erro' ? '⚠' : 'ℹ'));
+    banner.innerHTML = `<strong>${icone}</strong><span>${escaparHtml(mensagem)}</span>`;
+    banner.hidden = false;
+  }
 
   iniciarAjudaCampos({
     fEntidade: {
@@ -197,21 +207,30 @@
         {
           title: 'Ações',
           field: 'id',
-          width: 265,
+          width: 315,
           headerSort: false,
           groupable: false,
           formatter: (cell) => {
             const d = cell.getRow().getData();
+            const emColeta = fontesColetando.has(d.id);
+            const btnToggle = d.ativo
+              ? `<button class="btn lic-btn-desligar" style="height:28px;padding:0 9px;font-size:12px;" data-acao="toggle" title="Desligar: pausa esta fonte para não executar coletas">⏸ Desligar</button>`
+              : `<button class="btn lic-btn-ligar" style="height:28px;padding:0 9px;font-size:12px;" data-acao="toggle" title="Ligar: ativa esta fonte para permitir coletas manuais ou agendadas">▶ Ligar</button>`;
+
+            const btnColetar = emColeta
+              ? `<button class="btn btn-primary" style="height:28px;padding:0 9px;font-size:12px;" data-acao="coletar" disabled title="Coleta em andamento..."><span class="lic-spin">⟳</span> Coletando...</button>`
+              : `<button class="btn btn-primary" style="height:28px;padding:0 9px;font-size:12px;" data-acao="coletar" ${d.ativo ? '' : 'disabled'} title="${d.ativo ? 'Coletar agora: busca novos editais nesta fonte e aplica os perfis' : 'Ligue a fonte antes de coletar'}">⟳ Coletar</button>`;
+
             return `
-              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;" data-acao="editar">Editar</button>
-              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;" data-acao="toggle">${d.ativo ? 'Desligar' : 'Ligar'}</button>
-              <button class="btn btn-primary" style="height:28px;padding:0 8px;font-size:12px;" data-acao="coletar">Coletar</button>
-              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;color:var(--lic-erro);" data-acao="excluir">Excluir</button>
+              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;" data-acao="editar" title="Editar dados e URL da fonte">✎ Editar</button>
+              ${btnToggle}
+              ${btnColetar}
+              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;color:var(--lic-erro);" data-acao="excluir" title="Excluir esta fonte">✕</button>
             `;
           },
           cellClick: async (e, cell) => {
             const btn = e.target.closest('button[data-acao]');
-            if (!btn) return;
+            if (!btn || btn.disabled) return;
             const d = cell.getRow().getData();
             const acao = btn.dataset.acao;
             if (acao === 'editar') {
@@ -223,8 +242,16 @@
               });
               await carregar();
             } else if (acao === 'coletar') {
-              const res = await requisitar(`/fontes/${encodeURIComponent(d.id)}/executar`, { method: 'POST' });
-              window.alert(`Coleta enfileirada (${res.job.id}).`);
+              fontesColetando.add(d.id);
+              aplicarFiltros();
+              atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `Iniciando coleta em ${d.nome}...` });
+              try {
+                await requisitar(`/fontes/${encodeURIComponent(d.id)}/executar`, { method: 'POST' });
+              } catch (err) {
+                fontesColetando.delete(d.id);
+                aplicarFiltros();
+                atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
+              }
             } else if (acao === 'excluir') {
               if (!window.confirm(`Excluir a fonte "${d.nome}"?`)) return;
               await requisitar(`/fontes/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
@@ -284,4 +311,24 @@
   carregar().catch((err) => {
     document.getElementById('gradeFontes').innerHTML = `<div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div>`;
   });
+
+  if (typeof io === 'function') {
+    const socket = io('/licita', { path: '/app/ia-licita/socket.io' });
+    socket.on('conector:status', (ev) => {
+      if (!ev || !ev.source_id) return;
+      if (ev.fase === 'iniciando' || ev.fase === 'processando') {
+        fontesColetando.add(ev.source_id);
+        atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: ev.mensagem });
+        aplicarFiltros();
+      } else if (ev.fase === 'concluido') {
+        fontesColetando.delete(ev.source_id);
+        atualizarBannerColeta({ tipo: 'ok', girando: false, mensagem: ev.mensagem });
+        carregar();
+      } else if (ev.fase === 'erro') {
+        fontesColetando.delete(ev.source_id);
+        atualizarBannerColeta({ tipo: 'erro', girando: false, mensagem: ev.mensagem });
+        carregar();
+      }
+    });
+  }
 })();

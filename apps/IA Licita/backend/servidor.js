@@ -31,7 +31,7 @@ function opcoesEstaticas() {
   };
 }
 
-function criarAplicacao({ db = null } = {}) {
+function criarAplicacao({ db = null, onEnfileirar = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
@@ -72,7 +72,7 @@ function criarAplicacao({ db = null } = {}) {
 
   app.use(base, express.static(config.DIR_FRONTEND, opcoesEstaticas()));
 
-  app.use(config.API_BASE, carregarSessao, criarRotasApi({ db, versao: VERSAO }));
+  app.use(config.API_BASE, carregarSessao, criarRotasApi({ db, versao: VERSAO, onEnfileirar }));
   app.use(middlewareErros);
 
   return app;
@@ -80,7 +80,17 @@ function criarAplicacao({ db = null } = {}) {
 
 function iniciarServidor() {
   const db = abrirBanco();
-  const app = criarAplicacao({ db });
+  let processadorRef = null;
+  const app = criarAplicacao({
+    db,
+    onEnfileirar: () => {
+      if (processadorRef) {
+        processadorRef.processarProximoJob().catch((err) => {
+          console.error('[IA Licita][Worker] Erro na coleta imediata:', err.message);
+        });
+      }
+    },
+  });
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
     path: config.SOCKET_PATH,
@@ -98,7 +108,11 @@ function iniciarServidor() {
     emitirEvento: (empresaId, evento, dados) => {
       nsp.to(`empresa:${empresaId}`).emit(evento, dados);
     },
+    emitirGlobal: (evento, dados) => {
+      nsp.emit(evento, dados);
+    },
   });
+  processadorRef = processador;
   if (process.env.IA_LICITA_WORKER !== '0') {
     processador.iniciar(15000);
   }

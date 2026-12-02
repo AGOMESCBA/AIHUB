@@ -15,9 +15,10 @@ const { extrairTextoPdf } = require('../backend/lib/leitor-pdf');
 const { gerarPromptParecer, validarParecerJson, chamarLLMJson } = require('../backend/lib/ia-julgador');
 
 class ProcessadorLicita {
-  constructor({ db, emitirEvento = () => {} }) {
+  constructor({ db, emitirEvento = () => {}, emitirGlobal = () => {} }) {
     this.db = db;
     this.emitirEvento = emitirEvento;
+    this.emitirGlobal = emitirGlobal;
     this.conectorPncp = new ConectorPncp();
     this.conectorSistemaS = new ConectorSistemaS();
     this.conectorQueridoDiario = new ConectorQueridoDiario();
@@ -101,29 +102,60 @@ class ProcessadorLicita {
       .prepare("INSERT INTO source_execution_logs (id, source_id, status) VALUES (?, ?, 'executando')")
       .run(logId, fonte.id);
 
+    this.emitirGlobal('conector:status', {
+      source_id: fonte.id,
+      nome: fonte.nome,
+      fase: 'iniciando',
+      mensagem: `Conectando em ${fonte.nome}...`,
+    });
+
     const hoje = new Date();
     const ontem = new Date(hoje.getTime() - 24 * 60 * 60 * 1000);
     let itens = [];
-    if (fonte.codigo === 'pncp') {
-      const res = await this.conectorPncp.coletarIncremental({
-        dataInicial: checkpoint.ultima_data ? new Date(checkpoint.ultima_data) : ontem,
-        dataFinal: hoje,
-        tamanhoPagina: fonteConfig.tamanho_pagina || 50,
-        maxPaginas: fonteConfig.max_paginas_por_ciclo || 5,
+    try {
+      if (fonte.codigo === 'pncp') {
+        const res = await this.conectorPncp.coletarIncremental({
+          dataInicial: checkpoint.ultima_data ? new Date(checkpoint.ultima_data) : ontem,
+          dataFinal: hoje,
+          tamanhoPagina: fonteConfig.tamanho_pagina || 50,
+          maxPaginas: fonteConfig.max_paginas_por_ciclo || 5,
+        });
+        itens = res.itens;
+      } else if (fonte.codigo === 'querido_diario') {
+        const res = await this.conectorQueridoDiario.coletar({
+          baseUrl: fonteConfig.base_url || 'https://api.queridodiario.ok.org.br/api',
+        });
+        itens = res.itens;
+      } else if (fonte.tipo === 'scraper' || String(fonte.codigo).startsWith('sistema_s')) {
+        const res = await this.conectorSistemaS.coletarPortal({
+          url: fonteConfig.base_url || fonteConfig.url,
+          entidade: fonte.nome,
+        });
+        itens = res.itens;
+      }
+    } catch (err) {
+      this.db
+        .prepare("UPDATE sources SET ultimo_status = 'erro', ultima_execucao_em = datetime('now') WHERE id = ?")
+        .run(fonte.id);
+      this.db
+        .prepare("UPDATE source_execution_logs SET fim_em = datetime('now'), status = 'erro', erro_resumo = ? WHERE id = ?")
+        .run(err.message, logId);
+      this.emitirGlobal('conector:status', {
+        source_id: fonte.id,
+        nome: fonte.nome,
+        fase: 'erro',
+        mensagem: `Erro em ${fonte.nome}: ${err.message}`,
       });
-      itens = res.itens;
-    } else if (fonte.codigo === 'querido_diario') {
-      const res = await this.conectorQueridoDiario.coletar({
-        baseUrl: fonteConfig.base_url || 'https://api.queridodiario.ok.org.br/api',
-      });
-      itens = res.itens;
-    } else if (fonte.tipo === 'scraper' || String(fonte.codigo).startsWith('sistema_s')) {
-      const res = await this.conectorSistemaS.coletarPortal({
-        url: fonteConfig.base_url || fonteConfig.url,
-        entidade: fonte.nome,
-      });
-      itens = res.itens;
+      throw err;
     }
+
+    this.emitirGlobal('conector:status', {
+      source_id: fonte.id,
+      nome: fonte.nome,
+      fase: 'processando',
+      lidos: itens.length,
+      mensagem: `${itens.length} edital(is) lido(s) de ${fonte.nome}. Aplicando perfis...`,
+    });
 
     const perfis = this.db.prepare('SELECT * FROM capture_profiles WHERE ativo = 1').all().map((p) => ({
       ...p,
@@ -228,6 +260,16 @@ class ProcessadorLicita {
     this.db
       .prepare("UPDATE source_execution_logs SET fim_em = datetime('now'), status = 'ok', lidos = ?, novos = ?, retificados = ? WHERE id = ?")
       .run(itens.length, novos, retificados, logId);
+
+    this.emitirGlobal('conector:status', {
+      source_id: fonte.id,
+      nome: fonte.nome,
+      fase: 'concluido',
+      lidos: itens.length,
+      novos,
+      retificados,
+      mensagem: `Coleta concluída em ${fonte.nome}: ${itens.length} lido(s), ${novos} novo(s), ${retificados} retificado(s).`,
+    });
   }
 
   async _executarDownloadAnexo(payload) {

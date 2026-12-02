@@ -13,7 +13,7 @@ const { gerarPromptPerguntaEdital, validarRespostaQa, chamarLLMJson } = require(
 const { LicitaRepositorio } = require('../repositorios/licita-repo');
 const { verificarSaudeBanco } = require('../database');
 
-function criarRotasApi({ db, versao }) {
+function criarRotasApi({ db, versao, onEnfileirar = null }) {
   const router = express.Router();
   const repo = new LicitaRepositorio(db);
 
@@ -131,10 +131,16 @@ function criarRotasApi({ db, versao }) {
     } catch (e) { next(e); }
   });
 
-  router.post('/fontes/:id/executar', exigirPapel('admin', 'gestor'), (req, res, next) => {
+  router.post('/fontes/:id/executar', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), (req, res, next) => {
     try {
       const fonte = repo.obterFontePorId(req.params.id);
+      if (!fonte.ativo) {
+        throw erro('recurso_nao_suportado', 'Ligue a fonte antes de executar a coleta.');
+      }
       const job = repo.enfileirarJob('coleta', { source_id: fonte.id });
+      if (typeof onEnfileirar === 'function') {
+        setImmediate(() => onEnfileirar());
+      }
       res.status(202).json({ job });
     } catch (e) { next(e); }
   });
