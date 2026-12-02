@@ -20,6 +20,9 @@ $JOBS_SERVICE_NAME = "IAHub-Jobs"
 # IA Talk (servico proprio, porta 3050): backup antes, para e sobe junto, confere a versao no fim.
 $TALK_SERVICE_NAME = "IAHub-Talk"
 $TALK_SAUDE_URL    = "http://127.0.0.1:3050/app/ia-talk/api/saude"
+# IA Licita (servico proprio, porta 3060, 9-instalar-servico-licita.ps1): para, copia o banco, sobe junto e confere no fim.
+$LICITA_SERVICE_NAME = "IAHub-Licita"
+$LICITA_SAUDE_URL    = "http://127.0.0.1:3060/app/ia-licita/api/saude"
 $PARENT_PATH  = "C:\Web"
 $BACKUP_ROOT  = "C:\Web\backups"
 $STOPPED_SERVICES = @()
@@ -209,6 +212,7 @@ function Stop-IaHubServices {
         $_.Name -eq $SERVICE_NAME -or
         $_.Name -eq $JOBS_SERVICE_NAME -or
         $_.Name -eq $TALK_SERVICE_NAME -or
+        $_.Name -eq $LICITA_SERVICE_NAME -or
         $_.Name -like "IACommand-*" -or
         $_.Name -like "IACommand_*" -or
         $_.Name -like "IAHub-IACommand-*" -or
@@ -355,6 +359,45 @@ function Confirm-IaTalkVersao {
     Write-Host "             e confira $TALK_SAUDE_URL" -ForegroundColor Yellow
 }
 
+# Backup do banco do IA Licita (servico ja parado: copia consistente do SQLite e dos arquivos -wal/-shm).
+function Backup-IaLicita {
+    $pastaDados = Join-Path $PROJECT_PATH "apps\IA Licita\data"
+    $bancos = @(Get-ChildItem -LiteralPath $pastaDados -File -Filter "ia-licita.db*" -ErrorAction SilentlyContinue)
+    if ($bancos.Count -eq 0) {
+        Write-Host "      IA Licita sem banco neste servidor; backup ignorado." -ForegroundColor Gray
+        return
+    }
+    $destino = Join-Path $BACKUP_ROOT ("ia-licita-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+    New-Item -ItemType Directory -Path $destino -Force | Out-Null
+    foreach ($arq in $bancos) { Copy-Item -LiteralPath $arq.FullName -Destination $destino -Force }
+    if (!(Test-Path -LiteralPath (Join-Path $destino "ia-licita.db"))) { throw "Backup do IA Licita falhou. Atualizacao interrompida antes de extrair o pacote." }
+    Write-Host "      Backup do IA Licita: $destino" -ForegroundColor Green
+}
+
+# Depois de subir: o IA Licita precisa responder com a versao do pacote e banco ok.
+function Confirm-IaLicitaVersao {
+    $svc = Get-Service -Name $LICITA_SERVICE_NAME -ErrorAction SilentlyContinue
+    $arquivoVersao = Join-Path $PROJECT_PATH "apps\IA Licita\package-versao.json"
+    if (!(Test-Path -LiteralPath $arquivoVersao)) { return }
+    if (!$svc) {
+        Write-Host "      IA Licita: servico $LICITA_SERVICE_NAME nao instalado. Para ativar, rode uma vez: $PROJECT_PATH\deploy\9-instalar-servico-licita.ps1" -ForegroundColor Yellow
+        return
+    }
+    $esperada = (Get-Content -LiteralPath $arquivoVersao -Raw | ConvertFrom-Json).versao
+    for ($i = 0; $i -lt 15; $i++) {
+        try {
+            $saude = Invoke-RestMethod -Uri $LICITA_SAUDE_URL -TimeoutSec 5 -ErrorAction Stop
+            if ($saude.versao -eq $esperada -and $saude.banco -eq "ok") {
+                Write-Host "      IA Licita no ar: versao $($saude.versao), banco ok." -ForegroundColor Green
+                return
+            }
+        } catch {}
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "      AVISO: o IA Licita nao respondeu com a versao $esperada. Rode: Restart-Service $LICITA_SERVICE_NAME" -ForegroundColor Yellow
+    Write-Host "             e confira $LICITA_SAUDE_URL" -ForegroundColor Yellow
+}
+
 function Ensure-MasterCryptoFirewallRule {
     Write-Host "[6/7] Garantindo Firewall do Master Crypto (porta 8000)..." -ForegroundColor Yellow
 
@@ -398,6 +441,8 @@ $hadEnv  = Test-Path -LiteralPath $envPath
 $hadDb   = Test-Path -LiteralPath $dbPath
 $talkDbPath = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
 $hadTalkDb  = Test-Path -LiteralPath $talkDbPath
+$licitaDbPath = Join-Path $PROJECT_PATH "apps\IA Licita\data\ia-licita.db"
+$hadLicitaDb  = Test-Path -LiteralPath $licitaDbPath
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Cyan
@@ -414,6 +459,7 @@ Backup-IaTalk
 
 # ── 1. Parar o servico ────────────────────────────────────────
 Stop-IaHubServices
+Backup-IaLicita
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
 Write-Host "[2/5] Gerando backup dos fontes atuais..." -ForegroundColor Yellow
@@ -476,6 +522,9 @@ if ($hadDb -and !(Test-Path -LiteralPath $dbPath)) {
 }
 if ($hadTalkDb -and !(Test-Path -LiteralPath $talkDbPath)) {
     throw "ERRO CRITICO: banco do IA Talk existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-talk-* antes de iniciar."
+}
+if ($hadLicitaDb -and !(Test-Path -LiteralPath $licitaDbPath)) {
+    throw "ERRO CRITICO: banco do IA Licita existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-licita-* antes de iniciar."
 }
 
 # Contrato de escrita no SoftExpert (Jaade no Primeiro Atendimento).
@@ -549,6 +598,7 @@ Ensure-MasterCryptoFirewallRule
 Write-Host "[7/7] Reiniciando servicos IAHub..." -ForegroundColor Yellow
 Start-IaHubServices
 Confirm-IaTalkVersao
+Confirm-IaLicitaVersao
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Green

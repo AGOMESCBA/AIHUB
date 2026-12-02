@@ -77,8 +77,20 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     await page.click('#btn-previa');
     await page.waitForSelector('#previa:not([hidden])');
     const previa = await page.textContent('#previa-texto');
-    assert.match(previa, /\*Chamado:\* 777/);
+    assert.match(previa, /Chamado: 777/);
+    assert.match(await page.innerHTML('#previa-texto'), /<strong>Chamado:<\/strong> 777/, 'prévia mostra o negrito do WhatsApp');
     assert.match(previa, /Empresa Exemplo/, 'exemplo do catálogo preenche o que ficou em branco');
+    // JSON pronto para a API com os mesmos valores; troca de destino para grupo.
+    await page.waitForSelector('#json-api:not([hidden])');
+    const json = JSON.parse(await page.textContent('#json-texto'));
+    assert.equal(json.mensagens[0].modelo, 'msg_se_chamado');
+    assert.equal(json.mensagens[0].variaveis.chamado, '777');
+    assert.equal(json.mensagens[0].variaveis.cliente, 'Empresa Exemplo');
+    assert.equal(json.mensagens[0].destino.tipo, 'telefone');
+    await page.selectOption('#j-tipo', 'grupo');
+    await page.fill('#j-destino', 'suporte_alfa');
+    const jsonGrupo = JSON.parse(await page.textContent('#json-texto'));
+    assert.deepEqual(jsonGrupo.mensagens[0].destino, { tipo: 'grupo', codigo: 'suporte_alfa' });
 
     // Editar o texto gera versão 2; inativar fica registrado.
     await page.click('#aba-dados');

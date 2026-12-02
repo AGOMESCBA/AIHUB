@@ -423,6 +423,47 @@ const dados = await resp.json();
 <strong>Retorno:</strong> Acesso restabelecido.</code></pre></div>
       <p>Os valores entram como texto. Asteriscos ou sublinhados vindos do chamado continuam formatando no WhatsApp (o WhatsApp não tem como desligar isso).</p>
 
+      <p id="api-modelo-formatacao"><strong>Deixar a mensagem mais caprichada (formatação do WhatsApp):</strong></p>
+      <p>O texto do modelo aceita a formatação do próprio WhatsApp, emojis e várias variáveis na mesma linha. Edite em <strong>Modelos de mensagem → modelo → aba Texto e variáveis</strong> (a ajuda <em>Como formatar</em> fica logo abaixo do campo) e confira na aba <strong>Prévia</strong>, que mostra a mensagem como chega no celular. Mudar o texto gera uma nova versão do modelo; o sistema de origem continua mandando o mesmo JSON.</p>
+      <div class="guia-tabela-wrap">
+        <table class="guia-tabela">
+          <thead><tr><th>Escreva no texto</th><th>Sai no WhatsApp</th></tr></thead>
+          <tbody>
+            <tr><td><code>*texto*</code></td><td><strong>negrito</strong></td></tr>
+            <tr><td><code>_texto_</code></td><td><em>itálico</em></td></tr>
+            <tr><td><code>~texto~</code></td><td><s>tachado</s></td></tr>
+            <tr><td><code>```texto```</code></td><td>fonte de máquina (monoespaçada)</td></tr>
+            <tr><td><code>&gt; texto</code> no início da linha</td><td>citação, com barra ao lado</td></tr>
+            <tr><td><code>- item</code> ou <code>1. item</code></td><td>lista</td></tr>
+            <tr><td>Emojis e linhas em branco</td><td>como digitados</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>Os sinais ficam <strong>colados ao texto</strong>: <code>*Chamado:*</code> funciona, <code>* Chamado: *</code> não.</li>
+        <li><strong>Juntar variáveis:</strong> <code>*Chamado:* {{chamado}} - {{descricao}}</code> sai como <strong>Chamado:</strong> 000003 - Teste 123.</li>
+        <li><strong>Cuidado com opcionais:</strong> só junte variáveis <strong>obrigatórias</strong> na mesma linha. Uma opcional com <em>Remover a linha</em> que vier vazia apaga a linha inteira, com tudo o que estiver nela. Deixe cada opcional na sua própria linha, com o rótulo junto (ex.: <code>✅ *Retorno:* {{retorno}}</code>).</li>
+      </ul>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Exemplo de texto caprichado (msg_se_chamado)</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-formatado" title="Copiar texto de exemplo" aria-label="Copiar texto de exemplo"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-formatado">🔔 *Atualização do seu chamado*
+
+📌 *Chamado {{chamado}}* - {{descricao}}
+🏢 *Cliente:* {{cliente}}
+👤 *Usuário:* {{usuario}}
+
+&gt; Acesse o portal para ver os detalhes.
+
+✅ *Retorno:* {{retorno}}</code></pre></div>
+      <p><strong>Como chega no WhatsApp:</strong></p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Prévia</span></div><pre><code>🔔 <strong>Atualização do seu chamado</strong>
+
+📌 <strong>Chamado 000003</strong> - Teste 123
+🏢 <strong>Cliente:</strong> Empresa Exemplo
+👤 <strong>Usuário:</strong> Maria Silva
+
+│ Acesse o portal para ver os detalhes.
+
+✅ <strong>Retorno:</strong> Acesso restabelecido.</code></pre></div>
+
       <p><strong>Passo 2 — no SoftExpert (o analista configura):</strong> a chamada é um <strong>REST</strong>. No SoftExpert isso é feito por uma <strong>fonte de dados do tipo Web Service REST</strong>, acionada no ponto do workflow em que o envio deve acontecer. Os nomes exatos das telas e a forma de ligar os campos do formulário variam conforme a versão do SoftExpert Suite: confira-os na instalação e use o <strong>teste de consumo</strong> do cadastro antes de ligar no processo.</p>
       <div class="guia-tabela-wrap">
         <table class="guia-tabela">

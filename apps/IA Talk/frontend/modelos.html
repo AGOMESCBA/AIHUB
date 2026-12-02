@@ -115,6 +115,41 @@
               <label for="c-texto">Texto da mensagem</label>
               <textarea class="form-control tlk-modelo-texto" id="c-texto" name="texto" rows="7" required placeholder="*Chamado:* {{chamado}}&#10;*Retorno:* {{retorno}}"></textarea>
               <span class="form-hint"><span id="conta-texto">0</span> de <span id="max-texto">4096</span> caracteres. Use <code>{{nome_da_variavel}}</code> onde o valor entra. Formatação do WhatsApp: <code>*negrito*</code>, <code>_itálico_</code>.</span>
+              <details class="tlk-ajuda-formato" id="ajuda-formato">
+                <summary>Como formatar: negrito, emojis e variáveis juntas</summary>
+                <div class="tlk-ajuda-formato-corpo">
+                  <div class="tlk-tabela-wrap">
+                    <table class="tlk-tabela-simples">
+                      <thead><tr><th>Escreva</th><th>Sai no WhatsApp</th></tr></thead>
+                      <tbody>
+                        <tr><td><code>*texto*</code></td><td><strong>negrito</strong></td></tr>
+                        <tr><td><code>_texto_</code></td><td><em>itálico</em></td></tr>
+                        <tr><td><code>~texto~</code></td><td><s>tachado</s></td></tr>
+                        <tr><td><code>```texto```</code></td><td><code>fonte de máquina</code></td></tr>
+                        <tr><td><code>&gt; texto</code> no início da linha</td><td>citação, com barra ao lado</td></tr>
+                        <tr><td><code>- item</code> ou <code>1. item</code></td><td>lista</td></tr>
+                        <tr><td>Emojis (🔔 📌 ✅) e linha em branco</td><td>como digitados</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <p class="form-hint">Os sinais ficam colados ao texto: <code>*Chamado:*</code> funciona, <code>* Chamado: *</code> não.</p>
+                  <p class="form-hint"><strong>Juntar variáveis:</strong> escreva várias na mesma linha, com o texto que quiser entre elas. Ex.: <code>*Chamado:* {{chamado}} - {{descricao}}</code> sai como <strong>Chamado:</strong> 000003 - Teste 123.</p>
+                  <p class="form-hint"><strong>Cuidado:</strong> só junte variáveis <strong>obrigatórias</strong>. Uma opcional com <em>Remover a linha</em> que vier vazia apaga a linha inteira, com o que estiver junto. Deixe cada opcional na sua própria linha, com o rótulo na mesma linha (ex.: <code>✅ *Retorno:* {{retorno}}</code>).</p>
+                  <div class="tlk-json-cab">
+                    <div class="tlk-previa-rotulo">Exemplo (modelo de chamado)</div>
+                    <button class="btn btn-ghost btn-sm" type="button" id="btn-copiar-exemplo" title="Copiar exemplo: copia o texto de exemplo para colar no campo acima" aria-label="Copiar exemplo: copia o texto de exemplo para colar no campo acima"><span data-ico="copiar"></span> Copiar exemplo</button>
+                  </div>
+                  <pre class="tlk-previa-texto tlk-json-texto" id="exemplo-formato">🔔 *Atualização do seu chamado*
+
+📌 *Chamado {{chamado}}* - {{descricao}}
+🏢 *Cliente:* {{cliente}}
+👤 *Usuário:* {{usuario}}
+
+&gt; Acesse o portal para ver os detalhes.
+
+✅ *Retorno:* {{retorno}}</pre>
+                </div>
+              </details>
             </div>
             <div class="tlk-campo tlk-largo">
               <div class="tlk-secao-cab tlk-secao-cab--compacta">
@@ -134,7 +169,21 @@
           <button class="btn btn-primary" type="button" id="btn-previa" title="Gerar prévia: monta o texto sem enviar" aria-label="Gerar prévia: monta o texto sem enviar"><span data-ico="olho"></span> Gerar prévia</button></div>
         <div class="tlk-alerta tlk-alerta--erro" id="alerta-previa" role="alert" hidden></div>
         <form class="tlk-form" id="form-previa" novalidate></form>
-        <div class="tlk-previa" id="previa" aria-live="polite" hidden><div class="tlk-previa-rotulo">Como vai sair</div><pre class="tlk-previa-texto" id="previa-texto"></pre></div>
+        <div class="tlk-previa" id="previa" aria-live="polite" hidden><div class="tlk-previa-rotulo">Como vai sair no WhatsApp</div><pre class="tlk-previa-texto" id="previa-texto"></pre></div>
+        <div class="tlk-previa" id="json-api" hidden>
+          <div class="tlk-json-cab">
+            <div class="tlk-previa-rotulo">JSON para a API (POST /v1/lotes)</div>
+            <button class="btn btn-ghost btn-sm" type="button" id="btn-copiar-json" title="Copiar JSON: copia o corpo pronto para enviar pela API" aria-label="Copiar JSON: copia o corpo pronto para enviar pela API"><span data-ico="copiar"></span> Copiar JSON</button>
+          </div>
+          <div class="tlk-json-destino">
+            <div class="tlk-campo"><label for="j-tipo">Destino</label>
+              <select class="form-control" id="j-tipo"><option value="telefone">Pessoa (telefone)</option><option value="grupo">Grupo (código do grupo)</option></select></div>
+            <div class="tlk-campo"><label for="j-destino" id="j-destino-rotulo">Número com DDI e DDD</label>
+              <input class="form-control" id="j-destino" maxlength="128" placeholder="+5565999990000"></div>
+          </div>
+          <pre class="tlk-previa-texto tlk-json-texto" id="json-texto"></pre>
+          <p class="form-hint">Mesmos valores da prévia. Envie com <code>Authorization: Bearer</code> + o token do modelo e uma <code>Idempotency-Key</code> nova a cada envio. Os campos <code>desc_lote</code> e <code>id_mensagem</code> são opcionais: troque pelo identificador do seu sistema.</p>
+        </div>
       </div>
 
       <!-- Aba 3: tokens do modelo (exibição única) -->
@@ -312,6 +361,7 @@
     $('alerta-form').hidden = true;
     $('alerta-previa').hidden = true;
     $('previa').hidden = true;
+    $('json-api').hidden = true;
     TalkUI.limparErros($('form-dados'));
     atual = null; tokens = [];
     if (id) {
@@ -398,15 +448,64 @@
     document.querySelectorAll('[data-previa-var]').forEach((i) => { if (i.value !== '') valores[i.dataset.previaVar] = i.value; });
     try {
       const r = await TalkApi.post('/modelos/previa', { texto: $('c-texto').value, variaveis: lerVariaveis(), valores });
-      $('previa-texto').textContent = r.texto;
+      $('previa-texto').innerHTML = formatoWhatsApp(r.texto);
       $('previa').hidden = false;
+      montarJson();
+      $('json-api').hidden = false;
     } catch (err) {
       const extras = err.campos ? Object.entries(err.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
       $('alerta-previa').textContent = extras ? `${err.message} ${extras}` : err.message;
       $('alerta-previa').hidden = false;
       $('previa').hidden = true;
+      $('json-api').hidden = true;
     }
   });
+
+  // Aproximação da formatação do WhatsApp só para a prévia (o envio vai com o texto cru).
+  // Escapa primeiro; os marcadores precisam estar colados ao texto, como no WhatsApp.
+  function formatoWhatsApp(texto) {
+    const antes = '(^|[\\s([{"\'.,;:!?-])';
+    const depois = '(?=$|[\\s)\\]}"\'.,;:!?-])';
+    const marca = (s, m, tag) => s.replace(new RegExp(`${antes}\\${m}([^\\s${m}](?:[^${m}\\n]*?[^\\s${m}])?)\\${m}${depois}`, 'gm'), `$1<${tag}>$2</${tag}>`);
+    let h = esc(texto).replace(/```([\s\S]+?)```/g, '<code>$1</code>');
+    h = marca(h, '*', 'strong');
+    h = marca(h, '_', 'em');
+    h = marca(h, '~', 's');
+    return h.split('\n').map((l) => (l.startsWith('&gt; ') ? `<span class="tlk-wa-citacao">${l.slice(5)}</span>` : l)).join('\n');
+  }
+  $('btn-copiar-exemplo').addEventListener('click', () => copiarTexto($('exemplo-formato').textContent, 'Exemplo'));
+
+  // JSON pronto para POST /v1/lotes (contratos §17) com os mesmos valores da prévia:
+  // campo em branco usa o exemplo; opcional sem valor nem exemplo fica de fora.
+  function montarJson() {
+    const exemplos = Object.fromEntries(lerVariaveis().map((v) => [v.nome, v.exemplo || '']));
+    const variaveis = {};
+    document.querySelectorAll('[data-previa-var]').forEach((i) => {
+      const valor = i.value !== '' ? i.value : exemplos[i.dataset.previaVar];
+      if (valor) variaveis[i.dataset.previaVar] = valor;
+    });
+    const tipo = $('j-tipo').value;
+    const alvo = $('j-destino').value.trim() || (tipo === 'grupo' ? 'CODIGO_DO_GRUPO' : '+5565999990000');
+    const ref = 'REF-0001';
+    const corpo = {
+      desc_lote: ref,
+      mensagens: [{
+        id_mensagem: ref,
+        modelo: atual?.codigo || $('form-dados').codigo.value.trim() || 'codigo_do_modelo',
+        destino: tipo === 'grupo' ? { tipo: 'grupo', codigo: alvo } : { tipo: 'telefone', numero: alvo },
+        variaveis,
+      }],
+    };
+    $('json-texto').textContent = JSON.stringify(corpo, null, 2);
+  }
+  $('j-tipo').addEventListener('change', () => {
+    const grupo = $('j-tipo').value === 'grupo';
+    $('j-destino-rotulo').textContent = grupo ? 'Código do grupo (Canais → Grupos corporativos)' : 'Número com DDI e DDD';
+    $('j-destino').placeholder = grupo ? 'suporte_cliente_alfa' : '+5565999990000';
+    montarJson();
+  });
+  $('j-destino').addEventListener('input', montarJson);
+  $('btn-copiar-json').addEventListener('click', () => copiarTexto($('json-texto').textContent, 'JSON'));
 
   // ── Tokens do modelo ────────────────────────────────────────────────
   async function carregarTokens() {

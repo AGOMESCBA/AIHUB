@@ -291,4 +291,34 @@ O IA Talk roda no serviço **IAHub-Talk** (127.0.0.1:3050). O proxy padrão dos 
 
 **Restaurar:** pare o IAHub-Talk e copie o conteúdo da pasta do backup para `C:\Web\iahub\apps\IA Talk\data\`. A `.chave-mestra` é obrigatória: sem ela, mídias e segredos não abrem. Guarde os backups como se fossem senhas.
 
-**Alertas:** um canal fora do ar há mais de 5 min gera um alerta para a empresa, pela reserva dela (e-mail ou Telegram em IA Gestão › Parâmetros › Alertas). A volta do canal também é avisada.
+**Alertas (IA Talk):** um canal fora do ar há mais de 5 min gera um alerta para a empresa, pela reserva dela (e-mail ou Telegram em IA Gestão › Parâmetros › Alertas). A volta do canal também é avisada.
+
+## IA Licita (serviço próprio, atrás do IIS)
+
+O IA Licita roda no serviço **IAHub-Licita** (127.0.0.1:3060) e vai **no mesmo pacote** do IAHub: não existe pacote separado.
+
+**Servidor novo (uma vez, como Administrador):**
+1. `.\9-instalar-servico-licita.ps1`: instala e inicia o serviço. Se ele já existir, não mexe; para refazer, use `-Reinstalar`.
+2. `.\8-configurar-iis.ps1`: cria também a regra "Proxy IA Licita" (`/app/ia-licita`) antes da regra geral.
+3. Confira `https://<endereço>/app/ia-licita/api/saude`: `banco` deve vir `ok`.
+
+**Atualização (`3-atualizar.ps1`), que também cuida do IA Licita:**
+1. para o IAHub-Licita junto com os demais serviços;
+2. com ele parado, copia o banco (`ia-licita.db` e os arquivos `-wal`/`-shm`) para `C:\Web\backups\ia-licita-AAAAMMDD_HHMMSS\`. Se a cópia falhar, para antes de extrair o pacote;
+3. extrai o pacote e confere se o banco continua lá;
+4. sobe o serviço de novo (as migrações do IA Licita rodam sozinhas ao iniciar);
+5. no fim, confere se a versão no ar é a do pacote. Se o serviço não estiver instalado, avisa para rodar o `9-instalar-servico-licita.ps1`.
+
+**Restaurar:** pare o IAHub-Licita e copie os arquivos da pasta do backup para `C:\Web\iahub\apps\IA Licita\data\`.
+
+## Regra única de publicação (vale para todos os agentes e apps)
+
+- **Um pacote só:** `deploy\0-gerar-pacote.ps1` gera o pacote do IAHub inteiro (todos os apps). No servidor, **um comando só**: `deploy\3-atualizar.ps1`. Não crie script de pacote ou de atualização por app.
+- **App novo com serviço próprio:** crie um `N-instalar-servico-<app>.ps1`, rodado uma vez por servidor, e ligue o app no `3-atualizar.ps1`:
+  1. incluir o serviço na lista de parar e subir;
+  2. fazer backup do banco dele antes de extrair;
+  3. conferir que o banco continua lá depois de extrair;
+  4. conferir a saúde e a versão no fim;
+  5. documentar numa seção deste guia, como as do IA Talk e do IA Licita.
+- **Dados nunca vão no pacote:** `data/`, `.env`, bancos, sessões e logs ficam no servidor. Testes (`tests/`) também não vão.
+- **Exceção existente:** `deploy\ia-talk\` é só o kit de **primeira instalação** do IA Talk em servidor de homologação. Ele não substitui o pacote único nas atualizações.

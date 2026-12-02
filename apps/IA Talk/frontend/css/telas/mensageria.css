@@ -16,6 +16,27 @@
 }
 .tlk-previa-texto--pequeno { font-size: 12px; max-height: 160px; overflow: auto; }
 
+/* Prévia com a formatação do WhatsApp */
+.tlk-previa-texto strong { font-weight: 700; }
+.tlk-previa-texto code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.tlk-wa-citacao { display: inline-block; border-left: 3px solid var(--border); padding-left: 8px; color: var(--text-md); }
+
+/* Ajuda de formatação abaixo do texto do modelo */
+.tlk-ajuda-formato { margin-top: 6px; }
+.tlk-ajuda-formato summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--text-md); }
+.tlk-ajuda-formato-corpo { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-base); max-width: 720px; }
+.tlk-tabela-wrap { overflow-x: auto; }
+.tlk-tabela-simples { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.tlk-tabela-simples th, .tlk-tabela-simples td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text-hi); }
+.tlk-tabela-simples th { color: var(--text-lo); font-weight: 700; }
+
+/* JSON pronto para a API, abaixo da prévia */
+.tlk-json-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tlk-json-cab .tlk-previa-rotulo { margin-bottom: 0; }
+.tlk-json-destino { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px 12px; margin-top: 10px; }
+.tlk-json-texto { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+@media (max-width: 600px) { .tlk-json-destino { grid-template-columns: minmax(0, 1fr); } }
+
 /* Editor de variáveis: uma linha por variável; empilha no celular */
 .tlk-variaveis { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .tlk-variavel {

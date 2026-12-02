@@ -264,6 +264,14 @@ Velocidade < Segurança
 
 ---
 
+## 📦 Publicação — Pacote Único (OBRIGATÓRIO, vale para todos os agentes)
+- Um pacote só para o IAHub inteiro: `deploy\0-gerar-pacote.ps1`. No servidor, um comando só: `deploy\3-atualizar.ps1`. Nunca criar script de pacote/atualização por app.
+- App novo com serviço próprio: `N-instalar-servico-<app>.ps1` (uma vez por servidor) + ligar no `3-atualizar.ps1` (parar/subir junto, backup do banco antes de extrair, conferir o banco depois, saúde/versão no fim), como IA Talk e IA Licita.
+- Documentar o app em `deploy/INSTRUCOES.md` ("Regra única de publicação").
+- Commit, push, pacote e publicação só com pedido explícito na mensagem atual.
+
+---
+
 ## 🚫 IA Command — Spec vs Inteligência da IA (OBRIGATÓRIO)
 
 ### Princípio
