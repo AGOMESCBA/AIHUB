@@ -183,6 +183,16 @@ test('Segmentos CRUD + seed padrão + fonte com segmento + isolamento 404', asyn
       headers: headersA,
     });
     assert.equal(rDelA.status, 200);
+
+    db.prepare("INSERT INTO source_execution_logs (id, source_id, status, lidos, novos, erro_resumo) VALUES ('log_t1', ?, 'ok', 12, 5, NULL)").run(jFonte.item.id);
+    db.prepare("INSERT INTO source_execution_logs (id, source_id, status, lidos, novos, erro_resumo) VALUES ('log_t2', ?, 'erro', 0, 0, 'Timeout teste')").run(jFonte.item.id);
+    const rLogs = await fetch(`${base}/app/ia-licita/api/fontes/logs`, { headers: headersA });
+    assert.equal(rLogs.status, 200);
+    const jLogs = await rLogs.json();
+    assert.equal(jLogs.resumo.total, 2);
+    assert.equal(jLogs.resumo.ok, 1);
+    assert.equal(jLogs.resumo.erro, 1);
+    assert.equal(jLogs.resumo.taxa_sucesso, 50);
   } finally {
     if (devAnterior === undefined) delete process.env.IA_LICITA_DEV_AUTH;
     else process.env.IA_LICITA_DEV_AUTH = devAnterior;

@@ -131,6 +131,68 @@ class LicitaRepositorio {
     return { ok: true };
   }
 
+  listarLogsExecucao({ sourceId = null, status = null, limit = 200 } = {}) {
+    const db = this.conn();
+    const conds = [];
+    const params = [];
+    if (sourceId) {
+      conds.push('l.source_id = ?');
+      params.push(sourceId);
+    }
+    if (status) {
+      conds.push('l.status = ?');
+      params.push(status);
+    }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const limite = Math.max(1, Math.min(500, Number(limit) || 200));
+
+    const itens = db
+      .prepare(
+        `SELECT l.id, l.source_id, s.codigo AS fonte_codigo, s.nome AS fonte_nome,
+                s.tipo AS fonte_tipo, s.segmento AS fonte_segmento,
+                l.inicio_em, l.fim_em, l.status, l.lidos, l.novos, l.retificados, l.erro_resumo
+         FROM source_execution_logs l
+         JOIN sources s ON s.id = l.source_id
+         ${where}
+         ORDER BY l.inicio_em DESC, l.rowid DESC
+         LIMIT ?`
+      )
+      .all(...params, limite);
+
+    const resumoRow = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN l.status = 'ok' THEN 1 ELSE 0 END) AS ok,
+           SUM(CASE WHEN l.status = 'erro' THEN 1 ELSE 0 END) AS erro,
+           SUM(CASE WHEN l.status = 'executando' THEN 1 ELSE 0 END) AS executando,
+           COALESCE(SUM(l.lidos), 0) AS total_lidos,
+           COALESCE(SUM(l.novos), 0) AS total_novos
+         FROM source_execution_logs l
+         ${where}`
+      )
+      .get(...params);
+
+    const total = Number(resumoRow?.total || 0);
+    const ok = Number(resumoRow?.ok || 0);
+    const erro = Number(resumoRow?.erro || 0);
+    const finalizadas = ok + erro;
+    const taxa_sucesso = finalizadas > 0 ? Math.round((ok / finalizadas) * 100) : 0;
+
+    return {
+      itens,
+      resumo: {
+        total,
+        ok,
+        erro,
+        executando: Number(resumoRow?.executando || 0),
+        taxa_sucesso,
+        total_lidos: Number(resumoRow?.total_lidos || 0),
+        total_novos: Number(resumoRow?.total_novos || 0),
+      },
+    };
+  }
+
   // --- Perfis de Captação ---
   garantirPerfisPadrao(ctx) {
     const emp = escopo(ctx);

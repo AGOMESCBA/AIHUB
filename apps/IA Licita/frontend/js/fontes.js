@@ -122,7 +122,10 @@
 
   const vistaPrincipal = document.getElementById('vista-principal');
   const vistaFormulario = document.getElementById('vista-formulario');
+  const vistaHistorico = document.getElementById('vista-historico');
   const form = document.getElementById('formFonte');
+  let tabelaLogs = null;
+  let todosLogs = [];
 
   function abrirFormulario(fonte = null) {
     form.reset();
@@ -146,12 +149,14 @@
       document.getElementById('fUf').value = 'BR';
     }
     vistaPrincipal.hidden = true;
+    vistaHistorico.hidden = true;
     vistaFormulario.hidden = false;
     window.scrollTo(0, 0);
   }
 
   function voltarParaLista() {
     vistaFormulario.hidden = true;
+    vistaHistorico.hidden = true;
     vistaPrincipal.hidden = false;
   }
 
@@ -252,7 +257,7 @@
         {
           title: 'Ações',
           field: 'id',
-          width: 315,
+          width: 350,
           headerSort: false,
           groupable: false,
           formatter: (cell) => {
@@ -270,6 +275,7 @@
               <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;" data-acao="editar" title="Editar dados e URL da fonte">✎ Editar</button>
               ${btnToggle}
               ${btnColetar}
+              <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;" data-acao="historico" title="Ver histórico de tentativas desta fonte">◷</button>
               <button class="btn btn-ghost" style="height:28px;padding:0 8px;font-size:12px;color:var(--lic-erro);" data-acao="excluir" title="Excluir esta fonte">✕</button>
             `;
           },
@@ -320,6 +326,8 @@
                 aplicarFiltros();
                 atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
               }
+            } else if (acao === 'historico') {
+              abrirHistorico(d.id);
             } else if (acao === 'excluir') {
               if (!window.confirm(`Excluir a fonte "${d.nome}"?`)) return;
               await requisitar(`/fontes/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
@@ -369,6 +377,174 @@
     await carregar();
   });
 
+  function parseDataUtc(iso) {
+    if (!iso) return null;
+    const norm = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? `${iso.replace(' ', 'T')}Z` : iso;
+    const d = new Date(norm);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function formatarDataHoraSegundos(iso) {
+    const d = parseDataUtc(iso);
+    return d ? d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }) : '—';
+  }
+
+  function formatarDuracao(inicioIso, fimIso) {
+    const ini = parseDataUtc(inicioIso)?.getTime();
+    const fim = parseDataUtc(fimIso)?.getTime();
+    if (!Number.isFinite(ini) || !Number.isFinite(fim) || fim < ini) return '—';
+    const seg = (fim - ini) / 1000;
+    return seg < 60 ? `${seg.toFixed(1)}s` : `${Math.floor(seg / 60)}m ${Math.round(seg % 60)}s`;
+  }
+
+  function renderizarResumoHistorico(lista) {
+    const el = document.getElementById('resumoHistoricoColetas');
+    if (!el) return;
+    const total = lista.length;
+    const ok = lista.filter((l) => l.status === 'ok').length;
+    const erro = lista.filter((l) => l.status === 'erro').length;
+    const finalizadas = ok + erro;
+    const taxa = finalizadas > 0 ? Math.round((ok / finalizadas) * 100) : 0;
+    const lidos = lista.reduce((acc, l) => acc + Number(l.lidos || 0), 0);
+    const novos = lista.reduce((acc, l) => acc + Number(l.novos || 0), 0);
+    el.innerHTML = `
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Tentativas</small><div style="font-size:20px;font-weight:700;">${total}</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Com sucesso</small><div style="font-size:20px;font-weight:700;color:var(--lic-ok);">${ok}</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Com erro</small><div style="font-size:20px;font-weight:700;color:var(--lic-erro);">${erro}</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Taxa de sucesso</small><div style="font-size:20px;font-weight:700;">${taxa}%</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Lidos / Novos</small><div style="font-size:20px;font-weight:700;">${lidos} / ${novos}</div></div>
+    `;
+  }
+
+  function aplicarFiltrosHistorico() {
+    const busca = document.getElementById('filtroBuscaLog').value.trim().toLowerCase();
+    const sourceId = document.getElementById('filtroFonteLog').value;
+    const status = document.getElementById('filtroStatusLog').value;
+
+    const filtrados = todosLogs.filter((l) => {
+      if (sourceId && l.source_id !== sourceId) return false;
+      if (status && l.status !== status) return false;
+      if (busca) {
+        const alvo = `${l.fonte_nome || ''} ${l.fonte_codigo || ''} ${l.fonte_segmento || ''} ${l.erro_resumo || ''}`.toLowerCase();
+        if (!alvo.includes(busca)) return false;
+      }
+      return true;
+    });
+
+    document.getElementById('totalLogsColeta').textContent = `(${filtrados.length})`;
+    renderizarResumoHistorico(filtrados);
+
+    if (tabelaLogs) {
+      tabelaLogs.replaceData(filtrados);
+      return;
+    }
+
+    tabelaLogs = new Tabulator('#gradeHistoricoColetas', {
+      data: filtrados,
+      layout: 'fitColumns',
+      height: '60vh',
+      placeholder: 'Nenhuma tentativa de coleta registrada ainda.',
+      columns: [
+        {
+          title: 'Início',
+          field: 'inicio_em',
+          width: 155,
+          formatter: (cell) => escaparHtml(formatarDataHoraSegundos(cell.getValue())),
+        },
+        {
+          title: 'Término',
+          field: 'fim_em',
+          width: 155,
+          formatter: (cell) => escaparHtml(formatarDataHoraSegundos(cell.getValue())),
+        },
+        {
+          title: 'Tempo Total',
+          field: 'fim_em',
+          width: 100,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return escaparHtml(formatarDuracao(d.inicio_em, d.fim_em));
+          },
+        },
+        {
+          title: 'Segmento',
+          field: 'fonte_segmento',
+          width: 130,
+          headerFilter: true,
+        },
+        {
+          title: 'Fonte / API',
+          field: 'fonte_nome',
+          widthGrow: 1.5,
+          headerFilter: true,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `<strong style="color:var(--text-hi)">${escaparHtml(d.fonte_nome)}</strong><div><small style="color:var(--text-lo)">${escaparHtml(d.fonte_codigo)} · ${escaparHtml(d.fonte_tipo)}</small></div>`;
+          },
+        },
+        {
+          title: 'Resultado',
+          field: 'status',
+          width: 115,
+          formatter: (cell) => {
+            const s = cell.getValue();
+            if (s === 'ok') return '<span class="lic-pill lic-pill--ok">Sucesso</span>';
+            if (s === 'erro') return '<span class="lic-pill lic-pill--erro">Erro</span>';
+            return '<span class="lic-pill lic-pill--neutro">Executando</span>';
+          },
+        },
+        {
+          title: 'Lidos / Novos / Retif.',
+          field: 'lidos',
+          width: 145,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `${Number(d.lidos || 0)} / ${Number(d.novos || 0)} / ${Number(d.retificados || 0)}`;
+          },
+        },
+        {
+          title: 'Detalhes / Motivo',
+          field: 'erro_resumo',
+          widthGrow: 2,
+          formatter: (cell) => {
+            const val = cell.getValue();
+            if (!val) return '<span style="color:var(--text-lo);">Concluída sem ocorrências</span>';
+            return `<span style="color:var(--lic-erro);font-size:12px;white-space:normal;">${escaparHtml(val)}</span>`;
+          },
+        },
+      ],
+    });
+  }
+
+  async function carregarHistorico(sourceIdForcado = null) {
+    const selFonte = document.getElementById('filtroFonteLog');
+    const atual = sourceIdForcado !== null ? sourceIdForcado : selFonte.value;
+    selFonte.innerHTML = '<option value="">Todas as fontes</option>'
+      + todasFontes.map((f) => `<option value="${escaparHtml(f.id)}">${escaparHtml(f.nome)}</option>`).join('');
+    selFonte.value = atual || '';
+
+    const { itens } = await requisitar('/fontes/logs?limit=300');
+    todosLogs = itens || [];
+    aplicarFiltrosHistorico();
+  }
+
+  function abrirHistorico(sourceId = '') {
+    vistaPrincipal.hidden = true;
+    vistaFormulario.hidden = true;
+    vistaHistorico.hidden = false;
+    window.scrollTo(0, 0);
+    carregarHistorico(sourceId).catch((err) => {
+      document.getElementById('gradeHistoricoColetas').innerHTML = `<div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div>`;
+    });
+  }
+
+  document.getElementById('btnHistoricoColetas').addEventListener('click', () => abrirHistorico(''));
+  document.getElementById('btnVoltarHistorico').addEventListener('click', voltarParaLista);
+  document.getElementById('btnAtualizarHistorico').addEventListener('click', () => carregarHistorico(null));
+  document.getElementById('filtroBuscaLog').addEventListener('input', aplicarFiltrosHistorico);
+  document.getElementById('filtroFonteLog').addEventListener('change', aplicarFiltrosHistorico);
+  document.getElementById('filtroStatusLog').addEventListener('change', aplicarFiltrosHistorico);
+
   document.getElementById('btnIncluirFonte').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarFonte').addEventListener('click', voltarParaLista);
   document.getElementById('btnCancelarFonte').addEventListener('click', voltarParaLista);
@@ -395,6 +571,7 @@
         fontesColetando.delete(ev.source_id);
         atualizarBannerColeta({ tipo: 'ok', girando: false, mensagem: ev.mensagem });
         carregar();
+        if (!vistaHistorico.hidden) carregarHistorico();
       } else if (ev.fase === 'erro') {
         fontesColetando.delete(ev.source_id);
         atualizarBannerColeta({
@@ -405,6 +582,7 @@
           detalheTecnico: ev.detalhe_tecnico || '',
         });
         carregar();
+        if (!vistaHistorico.hidden) carregarHistorico();
       }
     });
   }

@@ -18,6 +18,7 @@
           <h1 class="head-title">Fontes de Editais &amp; APIs <span class="head-count" id="totalFontes"></span></h1>
         </div>
         <div class="head-actions">
+          <button class="btn btn-ghost" id="btnHistoricoColetas" type="button">Histórico de Coletas</button>
           <button class="btn btn-ghost" id="btnAtualizarFontes" type="button">Atualizar</button>
           <button class="btn btn-primary" id="btnIncluirFonte" type="button">+ Incluir Fonte</button>
         </div>
@@ -166,6 +167,50 @@
             <input class="form-control" id="fToken" type="password" placeholder="Deixe em branco se for portal/API pública gratuita ou para manter a chave atual" />
           </div>
         </form>
+      </div>
+    </section>
+
+    <!-- Vista 3: Histórico de tentativas de coleta (sucesso e erro) -->
+    <section id="vista-historico" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Conectores e Integrações</div>
+          <h1 class="head-title">Histórico de Coletas <span class="head-count" id="totalLogsColeta"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarHistorico">← Voltar</button>
+          <button class="btn btn-primary" type="button" id="btnAtualizarHistorico">Atualizar</button>
+        </div>
+      </div>
+      <p class="head-sub">Acompanhe todas as tentativas de coleta (sucesso, erro ou em andamento), duração, volume de editais lidos e motivos técnicos para avaliar cada fonte.</p>
+
+      <div class="lic-cards-resumo" id="resumoHistoricoColetas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+
+      <div class="lic-bloco" id="blocoPesquisaHistorico">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Pesquisa e Filtros</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="filter-bar" style="margin-bottom:0;">
+            <div class="filter-bar-row">
+              <input class="form-control lic-busca" id="filtroBuscaLog" type="search" placeholder="Buscar por fonte, código ou mensagem de erro..." />
+              <select class="form-control" id="filtroFonteLog">
+                <option value="">Todas as fontes</option>
+              </select>
+              <select class="form-control" id="filtroStatusLog">
+                <option value="">Todos os resultados</option>
+                <option value="ok">Com sucesso</option>
+                <option value="erro">Com erro</option>
+                <option value="executando">Em andamento</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grade">
+        <div id="gradeHistoricoColetas"></div>
       </div>
     </section>
   </main>

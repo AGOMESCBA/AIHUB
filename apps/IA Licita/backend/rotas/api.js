@@ -112,6 +112,18 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
+  router.get('/fontes/logs', exigirRotina('licita-fontes'), (req, res, next) => {
+    try {
+      const { source_id, status, limit } = req.query || {};
+      const dados = repo.listarLogsExecucao({
+        sourceId: source_id || null,
+        status: status || null,
+        limit: limit ? Number(limit) : 200,
+      });
+      res.json(dados);
+    } catch (e) { next(e); }
+  });
+
   router.patch('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
     try {
       const item = repo.atualizarFonte(req.params.id, req.body || {});
