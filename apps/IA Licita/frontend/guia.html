@@ -43,6 +43,8 @@
       <a href="#passo-3">3. Fontes e Coleta Manual</a>
       <a href="#passo-4">4. Triagem e Checagem</a>
       <a href="#infra">5. Serviço e Ambiente</a>
+      <a href="#arquivos">6. Fontes de Código</a>
+      <a href="#banco">7. Banco de Dados</a>
     </aside>
 
   <main>
@@ -171,6 +173,112 @@
           <tr><td><code>IA_LICITA_URL</code></td><td>No <code>.env</code> do IAHub em dev local: <code>http://127.0.0.1:3060/app/ia-licita</code></td></tr>
           <tr><td><code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code></td><td>Chaves de IA para análise de Termos de Referência e Pergunte ao Edital</td></tr>
           <tr><td><code>apps/IA Licita/data/ia-licita.db</code></td><td>Banco SQLite próprio em modo WAL</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="arquivos">
+      <h2>6. Referência Técnica — Fontes de Código (<code>apps/IA Licita/</code>)</h2>
+      <p>Mapa dos principais arquivos do sistema e suas responsabilidades:</p>
+      <table class="guia-tabela">
+        <thead><tr><th>Arquivo</th><th>Responsabilidade</th></tr></thead>
+        <tbody>
+          <tr><td><code>backend/servidor.js</code></td><td>Processo principal Express 4 + Socket.IO 4 (<code>IAHub-Licita</code>, porta 3060); protege telas HTML sem sessão.</td></tr>
+          <tr><td><code>backend/config.js</code></td><td>Parâmetros de processo (porta, pastas de dados, anexos e caminho do banco SQLite).</td></tr>
+          <tr><td><code>backend/erros.js</code></td><td>Padronização de erros HTTP (<code>ErroAplicacao</code> e <code>middlewareErros</code>).</td></tr>
+          <tr><td><code>backend/contratos/index.js</code></td><td>Enums congelados (<code>STATUS_MATCH</code>, <code>ESTAGIOS_KANBAN</code>, <code>PAPEIS</code>) e gerador de IDs com prefixo.</td></tr>
+          <tr><td><code>backend/acesso/ticket-hub.js</code></td><td>Valida ticket Ed25519 emitido pelo IAHub e assina o cookie <code>licita.sid</code> (HMAC-SHA256).</td></tr>
+          <tr><td><code>backend/acesso/middleware.js</code></td><td>Middlewares <code>carregarSessao</code>, <code>exigirAutenticacao</code>, <code>exigirPapel</code> e <code>exigirRotina</code>.</td></tr>
+          <tr><td><code>backend/database/index.js</code></td><td>Abre SQLite em modo WAL (<code>foreign_keys = ON</code>) e aplica migrations pendentes.</td></tr>
+          <tr><td><code>backend/database/migrations.js</code></td><td>Migrations versionadas (v1–v5): tabelas, índices, seeds de fontes nacionais/Norte e controle multiempresa.</td></tr>
+          <tr><td><code>backend/repositorios/base.js</code></td><td>Helper <code>escopo(ctx)</code> que extrai <code>empresa_id</code> da sessão para isolamento estrito.</td></tr>
+          <tr><td><code>backend/repositorios/licita-repo.js</code></td><td>Repositório principal: fontes, perfis (com <code>garantirPerfisPadrao</code>), matches, anexos, Q&amp;A e fila.</td></tr>
+          <tr><td><code>backend/rotas/api.js</code></td><td>API REST sob <code>/app/ia-licita/api/*</code> (saúde, handoff Hub, fontes, perfis, matches, anexos, Q&amp;A).</td></tr>
+          <tr><td><code>backend/lib/http-ipv4.js</code></td><td>Cliente HTTP/HTTPS com IPv4 forçado (<code>family: 4</code>) e suporte a redirects.</td></tr>
+          <tr><td><code>backend/lib/motor-lexico/index.js</code></td><td>Filtro léxico custo zero: normalização sem acentos, <code>AND/OR</code>, pesos, exclusões, UF, valor e prazo.</td></tr>
+          <tr><td><code>backend/lib/pncp/index.js</code></td><td>Conector oficial PNCP, hash SHA-256 canônico e detecção de retificações.</td></tr>
+          <tr><td><code>backend/lib/sistema-s/index.js</code></td><td>Conector Portal da Indústria (API JSON oficial) e fallback Playwright para portais do Sistema S.</td></tr>
+          <tr><td><code>backend/lib/querido-diario/index.js</code></td><td>Conector da API aberta Querido Diário (Open Knowledge Brasil).</td></tr>
+          <tr><td><code>backend/lib/seguranca-download/index.js</code></td><td>Download seguro anti-SSRF (bloqueia IPs privados/loopback), valida MIME, limite 50 MB e SHA-256.</td></tr>
+          <tr><td><code>backend/lib/leitor-pdf/index.js</code></td><td>Extração de texto paginada via <code>pdf-parse</code> com detecção de necessidade de OCR.</td></tr>
+          <tr><td><code>backend/lib/ia-julgador/index.js</code></td><td>Camada LLM (Gemini/Groq) com <code>&lt;document_content&gt;</code> anti-prompt injection, parecer JSON e Q&amp;A citado.</td></tr>
+          <tr><td><code>workers/processador.js</code></td><td>Worker de fila (<code>job_queue</code>) para coleta, download de anexos e análise IA com eventos Socket.IO.</td></tr>
+          <tr><td><code>frontend/shell.html</code></td><td>Shell no padrão IAHub/IA Talk (sidebar recolhível, abas MDI, Início com Cards, tema e troca de empresa).</td></tr>
+          <tr><td><code>frontend/triagem.html</code> / <code>js/triagem.js</code></td><td>Caixa de Entrada Split-View (KPIs, pesquisa/agrupamento Tabulator + painel Raio-X).</td></tr>
+          <tr><td><code>frontend/edital.html</code> / <code>js/edital.js</code></td><td>Checagem Lado a Lado: visualizador de anexos + parecer IA + Pergunte ao Edital com citações.</td></tr>
+          <tr><td><code>frontend/perfis.html</code> / <code>js/perfis.js</code></td><td>CRUD em tela inteira de Perfis de Captação com agrupamento e teste de regras.</td></tr>
+          <tr><td><code>frontend/fontes.html</code> / <code>js/fontes.js</code></td><td>CRUD didático em tela inteira de Fontes e APIs (Região, Pilar/Entidade, UF, disparo manual).</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="banco">
+      <h2>7. Referência Técnica — Banco de Dados SQLite (<code>ia-licita.db</code>)</h2>
+      <p>Schema completo das tabelas, chaves (<strong>PK</strong> = Chave Primária, <strong>FK</strong> = Chave Estrangeira, <strong>UQ</strong> = Único) e finalidade dos campos:</p>
+
+      <table class="guia-tabela">
+        <thead><tr><th>Tabela</th><th>Chaves</th><th>Campos e Descrição</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>sources</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>UQ:</strong> <code>codigo</code></td>
+            <td><code>codigo</code> (identificador único), <code>nome</code> (nome visível), <code>tipo</code> (<code>api</code> ou <code>scraper</code>), <code>ativo</code> (0/1), <code>entidade</code> (pilar Indústria/Comércio/Serviços/Governo), <code>regiao</code> (Nacional/Norte/etc.), <code>uf</code>, <code>descricao_didatica</code> (explicação ao usuário), <code>config_json</code> (URL base, paginação, token), <code>checkpoint_json</code> (última data coletada), <code>ultimo_status</code>, <code>ultima_execucao_em</code>.</td>
+          </tr>
+          <tr>
+            <td><code>source_execution_logs</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>source_id</code> → <code>sources(id)</code></td>
+            <td><code>inicio_em</code>, <code>fim_em</code>, <code>status</code> (executando/ok/erro), <code>lidos</code> (total lido), <code>novos</code> (inseridos), <code>retificados</code> (alterados), <code>erro_resumo</code> (mensagem de falha).</td>
+          </tr>
+          <tr>
+            <td><code>tenders</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>source_id</code> → <code>sources(id)</code><br><strong>UQ:</strong> <code>canonical_hash</code></td>
+            <td><code>canonical_hash</code> (SHA-256 para deduplicação entre fontes), <code>cnpj_orgao</code>, <code>razao_social_orgao</code>, <code>esfera</code>, <code>poder</code>, <code>uf</code>, <code>municipio_ibge</code>, <code>municipio_nome</code>, <code>numero_processo</code>, <code>ano</code>, <code>modalidade</code>, <code>objeto</code>, <code>objeto_normalizado</code> (sem acentos para busca), <code>valor_estimado</code>, <code>valor_sigiloso</code> (0/1), <code>data_publicacao</code>, <code>data_abertura</code>, <code>url_oficial</code>, <code>is_retificado</code> (0/1), <code>versao_edital</code>, <code>raw_payload_json</code> (JSON original).</td>
+          </tr>
+          <tr>
+            <td><code>tender_attachments</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code> → <code>tenders(id)</code></td>
+            <td><code>nome_arquivo</code>, <code>tipo_documento</code> (edital/tr/minuta/planilha/outro), <code>url_origem</code>, <code>storage_path</code> (caminho local após download), <code>sha256</code> (integridade), <code>tamanho_bytes</code>, <code>texto_extraido</code> (texto paginado do PDF), <code>total_paginas</code>, <code>ocr_aplicado</code> (0/1), <code>status_download</code> (pendente/baixado/erro).</td>
+          </tr>
+          <tr>
+            <td><code>capture_profiles</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>empresa_id</code></td>
+            <td><code>empresa_id</code> (isolamento multiempresa), <code>nome</code>, <code>descricao</code>, <code>ativo</code> (0/1), <code>prioridade</code>, <code>abrangencia_nacional</code> (0/1), <code>ufs_json</code>, <code>municipios_ibge_json</code>, <code>modalidades_json</code>, <code>valor_minimo</code>, <code>valor_maximo</code>, <code>aceitar_valor_sigiloso</code>, <code>prazo_minimo_horas</code>, <code>regras_lexicas_json</code> (obrigatórios/desejáveis/exclusões/score mínimo), <code>criterio_ia_json</code> (escopo/atestados/eliminatórias/nota de corte), <code>notificacoes_json</code>, <code>versao</code> (controle de concorrência).</td>
+          </tr>
+          <tr>
+            <td><code>profile_matches</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code>, <code>profile_id</code><br><strong>UQ:</strong> <code>(tender_id, profile_id)</code></td>
+            <td><code>empresa_id</code>, <code>lexical_score</code> (pontos do filtro léxico), <code>matched_terms_json</code> (termos encontrados), <code>ai_score</code> (nota 0–100 da IA), <code>ai_analysis_json</code> (parecer estruturado), <code>status</code> (pendente_ia/descartado_regras/qualificado/aprovado_kanban/descartado_usuario/favorito), <code>motivo_descarte</code>, <code>usuario_decisao_id</code>, <code>decisao_em</code>.</td>
+          </tr>
+          <tr>
+            <td><code>tender_qa_history</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code> → <code>tenders(id)</code></td>
+            <td><code>empresa_id</code>, <code>usuario_id</code>, <code>pergunta</code> (texto do analista), <code>resposta</code> (resposta da IA), <code>citacoes_json</code> (array com arquivo, página e trecho literal).</td>
+          </tr>
+          <tr>
+            <td><code>crm_opportunities</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>match_id</code>, <code>tender_id</code><br><strong>UQ:</strong> <code>(empresa_id, tender_id)</code></td>
+            <td><code>empresa_id</code>, <code>estagio</code> (nova/analise/esclarecimento/proposta/disputa/ganho/perdido), <code>responsavel_id</code>, <code>valor_proposto</code>, <code>valor_vencedor</code>, <code>concorrente_vencedor</code>, <code>motivo_perda</code>, <code>checklist_json</code>, <code>notas_json</code>.</td>
+          </tr>
+          <tr>
+            <td><code>notification_logs</code></td>
+            <td><strong>PK:</strong> <code>id</code></td>
+            <td><code>empresa_id</code>, <code>profile_id</code>, <code>match_id</code>, <code>canal</code> (whatsapp/email/webhook), <code>destino</code>, <code>status</code> (enviado/erro), <code>detalhe_erro</code>.</td>
+          </tr>
+          <tr>
+            <td><code>audit_logs</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>empresa_id</code></td>
+            <td><code>empresa_id</code>, <code>usuario_id</code>, <code>acao</code>, <code>entidade</code>, <code>entidade_id</code>, <code>dados_json</code> (trilha de auditoria).</td>
+          </tr>
+          <tr>
+            <td><code>job_queue</code></td>
+            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>(status, executar_apos)</code></td>
+            <td><code>tipo</code> (coleta/download_anexo/analise_ia/notificacao), <code>payload_json</code> (parâmetros da tarefa), <code>status</code> (pendente/processando/concluido/erro), <code>tentativas</code>, <code>executar_apos</code> (agendamento/backoff), <code>erro_ultimo</code>.</td>
+          </tr>
+          <tr>
+            <td><code>licita_empresas_inicializadas</code></td>
+            <td><strong>PK:</strong> <code>empresa_id</code></td>
+            <td><code>inicializado_em</code> — registra que a empresa já recebeu os perfis padrão iniciais (<code>TOTVS Protheus</code> e <code>SoftExpert</code>), evitando recriação após exclusão.</td>
+          </tr>
         </tbody>
       </table>
     </section>

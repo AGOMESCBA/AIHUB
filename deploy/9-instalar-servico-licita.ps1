@@ -45,18 +45,26 @@ if ($existente -and $Reinstalar) {
 }
 
 $nodePath = (Get-Command node).Source
-$logDir = Join-Path $PROJECT_PATH "apps\IA Licita\logs"
+$logDir = Join-Path $PROJECT_PATH "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
-nssm install $LICITA_SERVICE_NAME $nodePath "`"$LICITA_SERVIDOR`""
+nssm install $LICITA_SERVICE_NAME $nodePath
+nssm set $LICITA_SERVICE_NAME AppParameters "`"$LICITA_SERVIDOR`""
 nssm set $LICITA_SERVICE_NAME AppDirectory $PROJECT_PATH
 nssm set $LICITA_SERVICE_NAME DisplayName "IAHub - IA Licita (Captacao de Editais)"
+nssm set $LICITA_SERVICE_NAME Description "IA Licita: captacao e triagem de editais (porta 3060, atras do IIS)"
 nssm set $LICITA_SERVICE_NAME Start SERVICE_AUTO_START
 nssm set $LICITA_SERVICE_NAME AppStdout (Join-Path $logDir "licita-out.log")
 nssm set $LICITA_SERVICE_NAME AppStderr (Join-Path $logDir "licita-err.log")
 nssm set $LICITA_SERVICE_NAME AppRotateFiles 1
-nssm set $LICITA_SERVICE_NAME AppRotateBytes 5242880
+nssm set $LICITA_SERVICE_NAME AppRotateOnline 1
+nssm set $LICITA_SERVICE_NAME AppRotateBytes 10485760
+nssm set $LICITA_SERVICE_NAME AppExit Default Restart
+nssm set $LICITA_SERVICE_NAME AppRestartDelay 5000
+nssm set $LICITA_SERVICE_NAME AppThrottle 10000
+nssm set $LICITA_SERVICE_NAME AppKillProcessTree 1
+nssm set $LICITA_SERVICE_NAME AppEnvironmentExtra NODE_OPTIONS=--use-system-ca
 
-Start-Service -Name $LICITA_SERVICE_NAME
-Start-Sleep -Seconds 2
+nssm start $LICITA_SERVICE_NAME
+Start-Sleep -Seconds 3
 Write-Host "Servico $LICITA_SERVICE_NAME instalado e iniciado. Healthcheck: $LICITA_SAUDE_URL" -ForegroundColor Green
