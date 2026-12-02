@@ -441,4 +441,11 @@ module.exports = [
       WHERE codigo = 'querido_diario';
     `,
   },
+  {
+    versao: 8,
+    descricao: 'Promove SEBRAE SCF e SEST/SENAT para tipo api (conectores JSON diretos)',
+    sql: `
+      UPDATE sources SET tipo = 'api' WHERE codigo IN ('sebrae_scf', 'sest_senat_nacional');
+    `,
+  },
 ];

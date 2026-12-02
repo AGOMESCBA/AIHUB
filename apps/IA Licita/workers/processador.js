@@ -8,6 +8,7 @@ const { criarId } = require('../backend/contratos');
 const { parseJsonSeguro } = require('../backend/repositorios/base');
 const { avaliarPerfil } = require('../backend/lib/motor-lexico');
 const { ConectorPncp, detectarRetificacao } = require('../backend/lib/pncp');
+const { ConectorComprasGov } = require('../backend/lib/compras-gov');
 const { ConectorSistemaS } = require('../backend/lib/sistema-s');
 const { ConectorQueridoDiario } = require('../backend/lib/querido-diario');
 const { baixarAnexoSeguro } = require('../backend/lib/seguranca-download');
@@ -21,6 +22,7 @@ class ProcessadorLicita {
     this.emitirEvento = emitirEvento;
     this.emitirGlobal = emitirGlobal;
     this.conectorPncp = new ConectorPncp();
+    this.conectorComprasGov = new ConectorComprasGov();
     this.conectorSistemaS = new ConectorSistemaS();
     this.conectorQueridoDiario = new ConectorQueridoDiario();
     this._timer = null;
@@ -122,12 +124,25 @@ class ProcessadorLicita {
           maxPaginas: fonteConfig.max_paginas_por_ciclo || 5,
         });
         itens = res.itens;
+      } else if (fonte.codigo === 'compras_gov') {
+        const res = await this.conectorComprasGov.coletarIncremental({
+          dataInicial: checkpoint.ultima_data ? new Date(checkpoint.ultima_data) : ontem,
+          dataFinal: hoje,
+          tamanhoPagina: fonteConfig.tamanho_pagina || 50,
+          maxPaginas: fonteConfig.max_paginas_por_ciclo || 2,
+        });
+        itens = res.itens;
       } else if (fonte.codigo === 'querido_diario') {
         const res = await this.conectorQueridoDiario.coletar({
           baseUrl: fonteConfig.base_url || 'https://queridodiario.ok.org.br/api',
         });
         itens = res.itens;
-      } else if (fonte.tipo === 'scraper' || String(fonte.codigo).startsWith('sistema_s')) {
+      } else if (
+        fonte.tipo === 'scraper'
+        || String(fonte.codigo).startsWith('sistema_s')
+        || fonte.codigo === 'sebrae_scf'
+        || fonte.codigo === 'sest_senat_nacional'
+      ) {
         const res = await this.conectorSistemaS.coletarPortal({
           url: fonteConfig.base_url || fonteConfig.url,
           entidade: fonte.nome,

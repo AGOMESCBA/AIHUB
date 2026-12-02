@@ -4,7 +4,106 @@
 
 const { gerarHashCanonico } = require('../pncp');
 const { normalizarTexto } = require('../motor-lexico');
-const { getJsonIpv4 } = require('../http-ipv4');
+const { getJsonIpv4, postJsonIpv4 } = require('../http-ipv4');
+
+function parseDotNetDate(valor) {
+  if (!valor) return null;
+  const m = String(valor).match(/\/Date\((-?\d+)\)\//);
+  if (!m) return null;
+  const ms = Number(m[1]);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  return new Date(ms).toISOString();
+}
+
+function extrairUrlDoLocal(texto) {
+  const m = String(texto || '').match(/https?:\/\/[^\s"'<>]+/i);
+  return m ? m[0] : null;
+}
+
+function normalizarItemSebraeScf(bruto) {
+  const sebrae = bruto.ZSebrae || {};
+  const orgaoNome = String(sebrae.Descricao || 'SEBRAE').trim();
+  const cnpj = sebrae.Cnpj ? String(sebrae.Cnpj).replace(/\D/g, '') : null;
+  const numero = String(bruto.Numero || bruto.NumeroProcesso || bruto.Id || 'S/N');
+  const dataPub = parseDotNetDate(bruto.DataPublicacao) || parseDotNetDate(bruto.DataCriacao) || new Date().toISOString();
+  const dataAbertura = parseDotNetDate(bruto.DataAbertura);
+  const ano = Number(new Date(dataPub).getUTCFullYear()) || new Date().getUTCFullYear();
+  const modalidade = String(bruto.LicitacaoModalidade?.Descricao || bruto.TipoDescricao || 'Licitação SEBRAE');
+  const objeto = String(bruto.Objeto || `Processo ${numero} — ${orgaoNome}`).trim();
+  const objetoNormalizado = normalizarTexto(objeto);
+  const urlOficial = extrairUrlDoLocal(bruto.Local)
+    || (bruto.Id ? `https://scf3.sebrae.com.br/PortalCf/Licitacao/Visualizar/${bruto.Id}` : 'https://scf3.sebrae.com.br/portalcf');
+
+  return {
+    canonical_hash: gerarHashCanonico({
+      cnpj_orgao: cnpj || orgaoNome,
+      numero_processo: numero,
+      ano,
+      modalidade,
+      objeto_normalizado: objetoNormalizado,
+    }),
+    cnpj_orgao: cnpj,
+    razao_social_orgao: orgaoNome,
+    esfera: 'Sistema S',
+    poder: 'Paraestatal',
+    uf: sebrae.Uf ? String(sebrae.Uf).toUpperCase() : null,
+    municipio_ibge: null,
+    municipio_nome: sebrae.Cidade || null,
+    numero_processo: numero,
+    ano,
+    modalidade,
+    objeto,
+    objeto_normalizado: objetoNormalizado,
+    valor_estimado: null,
+    valor_sigiloso: true,
+    data_publicacao: dataPub,
+    data_abertura: dataAbertura,
+    url_oficial: urlOficial,
+    anexos: [],
+    raw_payload: bruto,
+  };
+}
+
+function normalizarItemSestSenat(bruto) {
+  const orgaoNome = String(bruto.sNmEmpresa || 'SEST / SENAT').trim();
+  const numero = String(bruto.sNrEdital || bruto.sNrProcessoDisplay || bruto.nCdProcesso || 'S/N');
+  const dataPub = parseDotNetDate(bruto.tDtInicial) || new Date().toISOString();
+  const dataAbertura = parseDotNetDate(bruto.tDtFinal);
+  const ano = Number(new Date(dataPub).getUTCFullYear()) || new Date().getUTCFullYear();
+  const modalidade = [bruto.sNmModalidade, bruto.sNmModalidadeTipo].filter(Boolean).join(' — ') || 'Licitação SEST / SENAT';
+  const objeto = String(bruto.sDsObjeto || `Processo ${numero}`).trim();
+  const objetoNormalizado = normalizarTexto(objeto);
+  const valor = Number(bruto.dVlEstimado) > 0 ? Number(bruto.dVlEstimado) : null;
+
+  return {
+    canonical_hash: gerarHashCanonico({
+      cnpj_orgao: orgaoNome,
+      numero_processo: numero,
+      ano,
+      modalidade,
+      objeto_normalizado: objetoNormalizado,
+    }),
+    cnpj_orgao: null,
+    razao_social_orgao: orgaoNome,
+    esfera: 'Sistema S',
+    poder: 'Paraestatal',
+    uf: null,
+    municipio_ibge: null,
+    municipio_nome: null,
+    numero_processo: numero,
+    ano,
+    modalidade,
+    objeto,
+    objeto_normalizado: objetoNormalizado,
+    valor_estimado: valor,
+    valor_sigiloso: !valor,
+    data_publicacao: dataPub,
+    data_abertura: dataAbertura,
+    url_oficial: 'https://compras.sestsenat.org.br',
+    anexos: [],
+    raw_payload: bruto,
+  };
+}
 
 function normalizarItemSistemaS(bruto, { entidade = 'Sistema S', urlBase = '' } = {}) {
   const empresasLista = Array.isArray(bruto.empresas) ? bruto.empresas.map((e) => e.nome).filter(Boolean) : [];
@@ -84,12 +183,67 @@ class ConectorSistemaS {
     return { itens };
   }
 
+  async coletarSebraeScfApi({ baseUrl = 'https://scf3.sebrae.com.br/PortalCf/Home/GetLicitacoesGrid' } = {}) {
+    const endpoint = String(baseUrl).includes('GetLicitacoesGrid')
+      ? baseUrl
+      : 'https://scf3.sebrae.com.br/PortalCf/Home/GetLicitacoesGrid';
+    const { status, data } = await getJsonIpv4(endpoint, { timeoutMs: 30000 });
+    if (status < 200 || status >= 300 || !data || !Array.isArray(data.aaData)) {
+      throw new Error(`SEBRAE SCF retornou HTTP ${status}`);
+    }
+    return { itens: data.aaData.map(normalizarItemSebraeScf) };
+  }
+
+  async coletarSestSenatApi({ baseUrl = 'https://compras.sestsenat.org.br/Portal/WebService/Servicos.asmx/PesquisarProcessos' } = {}) {
+    const endpoint = String(baseUrl).includes('PesquisarProcessos')
+      ? baseUrl
+      : 'https://compras.sestsenat.org.br/Portal/WebService/Servicos.asmx/PesquisarProcessos';
+    const consultas = [
+      { tmpTipoMuralProcesso: 0, tmpTipoMuralVisao: 999, nCdModulo: 2319180 },
+      { tmpTipoMuralProcesso: 0, tmpTipoMuralVisao: 997, nCdModulo: 2319181 },
+    ];
+    const itens = [];
+    const vistos = new Set();
+    for (const c of consultas) {
+      const { status, data } = await postJsonIpv4(
+        endpoint,
+        {
+          dtoProcesso: {
+            ...c,
+            nCdTipoProcesso: 0,
+            dtoPaginacao: { nPaginaDe: 1, nPaginaAte: 20 },
+            dtoIdioma: {},
+          },
+        },
+        { timeoutMs: 30000 }
+      );
+      if (status < 200 || status >= 300 || !data || !Array.isArray(data.d)) {
+        throw new Error(`SEST / SENAT retornou HTTP ${status}`);
+      }
+      for (const bruto of data.d) {
+        const norm = normalizarItemSestSenat(bruto);
+        if (!vistos.has(norm.canonical_hash)) {
+          vistos.add(norm.canonical_hash);
+          itens.push(norm);
+        }
+      }
+    }
+    return { itens };
+  }
+
   /**
-   * Roteia para API JSON oficial quando disponível (Portal da Indústria) ou scraper Playwright.
+   * Roteia para API JSON oficial quando disponível ou scraper Playwright.
    */
   async coletarPortal({ url, entidade = 'Sistema S', maxItens = 50 }) {
-    if (String(url).includes('portaldaindustria.com.br')) {
+    const alvo = String(url || '');
+    if (alvo.includes('portaldaindustria.com.br')) {
       return this.coletarPortalIndustriaApi({ pageSize: Math.min(50, maxItens), maxPaginas: 2 });
+    }
+    if (alvo.includes('scf3.sebrae.com.br')) {
+      return this.coletarSebraeScfApi();
+    }
+    if (alvo.includes('compras.sestsenat.org.br')) {
+      return this.coletarSestSenatApi();
     }
 
     const { chromium } = require('playwright');
@@ -128,4 +282,10 @@ class ConectorSistemaS {
   }
 }
 
-module.exports = { normalizarItemSistemaS, ConectorSistemaS };
+module.exports = {
+  normalizarItemSistemaS,
+  normalizarItemSebraeScf,
+  normalizarItemSestSenat,
+  parseDotNetDate,
+  ConectorSistemaS,
+};
