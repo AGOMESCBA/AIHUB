@@ -432,4 +432,13 @@ module.exports = [
       UPDATE sources SET segmento = 'Governo / Público' WHERE entidade LIKE 'Governo%';
     `,
   },
+  {
+    versao: 7,
+    descricao: 'Corrige URL da API do Querido Diário (evita erro SSL handshake em api.queridodiario)',
+    sql: `
+      UPDATE sources
+      SET config_json = '{"base_url":"https://queridodiario.ok.org.br/api"}'
+      WHERE codigo = 'querido_diario';
+    `,
+  },
 ];

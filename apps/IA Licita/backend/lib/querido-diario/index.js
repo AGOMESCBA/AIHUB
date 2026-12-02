@@ -7,7 +7,7 @@ const { normalizarTexto } = require('../motor-lexico');
 const { getJsonIpv4 } = require('../http-ipv4');
 
 class ConectorQueridoDiario {
-  async coletar({ baseUrl = 'https://api.queridodiario.ok.org.br/api', querystring = 'licitação', size = 20 } = {}) {
+  async coletar({ baseUrl = 'https://queridodiario.ok.org.br/api', querystring = 'licitação', size = 20 } = {}) {
     const url = `${baseUrl.replace(/\/+$/, '')}/gazettes?querystring=${encodeURIComponent(querystring)}&size=${size}`;
     const { status, data } = await getJsonIpv4(url, { timeoutMs: 25000 });
     if (status < 200 || status >= 300 || !data) {

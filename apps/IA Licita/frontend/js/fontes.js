@@ -277,11 +277,34 @@
             if (acao === 'editar') {
               abrirFormulario(d);
             } else if (acao === 'toggle') {
-              await requisitar(`/fontes/${encodeURIComponent(d.id)}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ ativo: !d.ativo }),
-              });
-              await carregar();
+              btn.disabled = true;
+              btn.innerHTML = d.ativo
+                ? '<span class="lic-spin">⟳</span> Desligando...'
+                : '<span class="lic-spin">⟳</span> Ligando...';
+              try {
+                const { item } = await requisitar(`/fontes/${encodeURIComponent(d.id)}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ ativo: !d.ativo }),
+                });
+                const idx = todasFontes.findIndex((f) => f.id === d.id);
+                if (idx >= 0 && item) todasFontes[idx] = item;
+                if (item) {
+                  await cell.getRow().update(item);
+                  cell.getRow().reformat();
+                }
+                const filtroAtivo = document.getElementById('filtroAtivoFonte').value;
+                const agrupadoPorAtivo = gp && gp.getActiveFields().includes('ativo');
+                if (filtroAtivo !== '' || agrupadoPorAtivo) {
+                  aplicarFiltros();
+                }
+                atualizarBannerColeta({
+                  tipo: 'ok',
+                  mensagem: `Fonte "${item?.nome || d.nome}" ${item?.ativo ? 'ligada' : 'desligada'} com sucesso.`,
+                });
+              } catch (err) {
+                cell.getRow().reformat();
+                atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
+              }
             } else if (acao === 'coletar') {
               fontesColetando.add(d.id);
               aplicarFiltros();
