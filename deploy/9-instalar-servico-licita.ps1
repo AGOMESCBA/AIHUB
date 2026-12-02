@@ -49,8 +49,8 @@ $logDir = Join-Path $PROJECT_PATH "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 nssm install $LICITA_SERVICE_NAME $nodePath
-nssm set $LICITA_SERVICE_NAME AppParameters "`"$LICITA_SERVIDOR`""
 nssm set $LICITA_SERVICE_NAME AppDirectory $PROJECT_PATH
+Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$LICITA_SERVICE_NAME\Parameters" -Name "AppParameters" -Value "`"$LICITA_SERVIDOR`""
 nssm set $LICITA_SERVICE_NAME DisplayName "IAHub - IA Licita (Captacao de Editais)"
 nssm set $LICITA_SERVICE_NAME Description "IA Licita: captacao e triagem de editais (porta 3060, atras do IIS)"
 nssm set $LICITA_SERVICE_NAME Start SERVICE_AUTO_START
