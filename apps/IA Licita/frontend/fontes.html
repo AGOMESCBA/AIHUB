@@ -96,7 +96,7 @@
           <input type="hidden" id="fId" />
 
           <div class="form-group">
-            <label for="fEntidade">1. Pilar / Entidade (Quem publica)</label>
+            <div class="lic-label-row"><label for="fEntidade">1. Pilar / Entidade (Quem publica)</label><button class="lic-help-btn" type="button" data-ajuda="fEntidade" title="Ajuda sobre este campo">?</button></div>
             <select class="form-control" id="fEntidade">
               <option value="Sistema S — Indústria">Sistema S — Indústria (SESI / SENAI / IEL / Federação)</option>
               <option value="Sistema S — Comércio">Sistema S — Comércio (SESC / SENAC / Fecomércio)</option>
@@ -107,7 +107,7 @@
           </div>
 
           <div class="form-group">
-            <label for="fTipo">2. Forma de Coleta (Conector)</label>
+            <div class="lic-label-row"><label for="fTipo">2. Forma de Coleta (Conector)</label><button class="lic-help-btn" type="button" data-ajuda="fTipo" title="Ajuda sobre este campo">?</button></div>
             <select class="form-control" id="fTipo">
               <option value="api">API Oficial / JSON (Mais rápido e estável)</option>
               <option value="scraper">Portal Web / Scraper (Leitura direta do site)</option>
@@ -115,7 +115,7 @@
           </div>
 
           <div class="form-group">
-            <label for="fRegiao">3. Região de Abrangência</label>
+            <div class="lic-label-row"><label for="fRegiao">3. Região de Abrangência</label><button class="lic-help-btn" type="button" data-ajuda="fRegiao" title="Ajuda sobre este campo">?</button></div>
             <select class="form-control" id="fRegiao">
               <option value="Nacional">Nacional (Todo o Brasil)</option>
               <option value="Norte">Região Norte</option>
@@ -127,32 +127,32 @@
           </div>
 
           <div class="form-group">
-            <label for="fUf">4. Estado (UF) — use BR se for Nacional</label>
+            <div class="lic-label-row"><label for="fUf">4. Estado (UF) — use BR se for Nacional</label><button class="lic-help-btn" type="button" data-ajuda="fUf" title="Ajuda sobre este campo">?</button></div>
             <input class="form-control" id="fUf" maxlength="2" value="BR" required placeholder="BR, AC, AM, PA, RO, RR, TO..." />
           </div>
 
           <div class="form-group">
-            <label for="fCodigo">5. Código Identificador (sem espaços)</label>
+            <div class="lic-label-row"><label for="fCodigo">5. Código Identificador (sem espaços)</label><button class="lic-help-btn" type="button" data-ajuda="fCodigo" title="Ajuda sobre este campo">?</button></div>
             <input class="form-control" id="fCodigo" required placeholder="ex.: sistema_s_fiero_ro" />
           </div>
 
           <div class="form-group">
-            <label for="fNome">6. Nome Visível da Instituição / Fonte</label>
+            <div class="lic-label-row"><label for="fNome">6. Nome Visível da Instituição / Fonte</label><button class="lic-help-btn" type="button" data-ajuda="fNome" title="Ajuda sobre este campo">?</button></div>
             <input class="form-control" id="fNome" required placeholder="Ex.: FIERO — SESI / SENAI Rondônia" />
           </div>
 
           <div class="form-group lic-form-full">
-            <label for="fUrl">7. URL Base ou Endpoint da API</label>
+            <div class="lic-label-row"><label for="fUrl">7. URL Base ou Endpoint da API</label><button class="lic-help-btn" type="button" data-ajuda="fUrl" title="Ajuda sobre este campo">?</button></div>
             <input class="form-control" id="fUrl" required placeholder="https://..." />
           </div>
 
           <div class="form-group lic-form-full">
-            <label for="fDescricao">8. Descrição Didática (O que esta fonte busca e observações para o usuário)</label>
+            <div class="lic-label-row"><label for="fDescricao">8. Descrição Didática (O que esta fonte busca e observações para o usuário)</label><button class="lic-help-btn" type="button" data-ajuda="fDescricao" title="Ajuda sobre este campo">?</button></div>
             <textarea class="form-control" id="fDescricao" rows="2" placeholder="Ex.: Coleta chamamentos públicos e pregões publicados diretamente no portal do SESI/SENAI deste estado."></textarea>
           </div>
 
           <div class="form-group lic-form-full">
-            <label for="fToken">9. Chave / Token de API (opcional — apenas para APIs pagas ou credenciadas)</label>
+            <div class="lic-label-row"><label for="fToken">9. Chave / Token de API (opcional — apenas para APIs pagas ou credenciadas)</label><button class="lic-help-btn" type="button" data-ajuda="fToken" title="Ajuda sobre este campo">?</button></div>
             <input class="form-control" id="fToken" type="password" placeholder="Deixe em branco se for portal/API pública gratuita ou para manter a chave atual" />
           </div>
         </form>

@@ -3,7 +3,64 @@
 // J2A Consultoria — CRUD em tela inteira (Vista Principal Grid ↔ Vista Formulário) de Perfis de Captação.
 
 (() => {
-  const { escaparHtml, requisitar } = window.LicitaUI;
+  const { escaparHtml, requisitar, iniciarAjudaCampos, abrirCaixaInfo } = window.LicitaUI;
+
+  iniciarAjudaCampos({
+    pNome: {
+      titulo: 'Nome do Perfil',
+      objetivo: 'Identifica a linha de serviço ou produto que este perfil monitora. Aparece na Caixa de Entrada para separar oportunidades por área.',
+      como: 'Use um nome curto e claro por linha de negócio (ex.: um perfil para Protheus e outro para SoftExpert).',
+      exemplo: 'TOTVS Protheus  |  SoftExpert (SE Suite / BPMS / ECM)',
+    },
+    pNacional: {
+      titulo: 'Abrangência: Brasil Todo',
+      objetivo: 'Define se o perfil aceita editais de qualquer estado do país ou apenas das UFs informadas.',
+      como: 'Deixe marcado para atuar nacionalmente. Desmarque se quiser restringir apenas aos estados listados no campo UFs.',
+      exemplo: 'Marcado = Brasil inteiro | Desmarcado = só UFs da lista',
+    },
+    pUfs: {
+      titulo: 'UFs (Estados)',
+      objetivo: 'Lista de siglas de estados permitidos quando "Brasil Todo" estiver desmarcado.',
+      como: 'Informe as siglas em maiúsculas separadas por vírgula. Se "Brasil Todo" estiver marcado, este campo é ignorado.',
+      exemplo: 'AC, AM, AP, PA, RO, RR, TO',
+    },
+    pObrigatorios: {
+      titulo: 'Termos Obrigatórios (Estágio 1)',
+      objetivo: 'Filtro principal de custo zero. O edital só passa para a próxima etapa se atender a TODAS as linhas informadas.',
+      como: 'Coloque 1 regra por linha (funciona como E). Dentro da mesma linha, use | (barra vertical) para indicar OU.',
+      exemplo: 'protheus|totvs|advpl|tlpp|fluig',
+    },
+    pDesejaveis: {
+      titulo: 'Termos Desejáveis',
+      objetivo: 'Palavras que aumentam a pontuação (Score Léxico) do edital quando encontradas no objeto, ajudando a priorizar os mais aderentes.',
+      como: 'Informe 1 termo por linha. Cada termo encontrado soma +5 pontos ao score inicial.',
+      exemplo: 'sustentacao (linha 1) | horas tecnicas (linha 2) | consultoria (linha 3)',
+    },
+    pExclusoes: {
+      titulo: 'Exclusões Negativas',
+      objetivo: 'Elimina imediatamente editais com palavras fora do seu negócio, evitando ruído e gasto desnecessário de IA.',
+      como: 'Coloque 1 termo por linha. Se qualquer um aparecer no objeto do edital, ele é descartado na hora.',
+      exemplo: 'impressora | aquisicao de computadores | erp hospitalar',
+    },
+    pScoreMin: {
+      titulo: 'Score Mínimo Léxico',
+      objetivo: 'Pontuação mínima no filtro de palavras-chave exigida para o sistema baixar os PDFs e enviar o edital para análise da IA.',
+      como: 'Cada linha obrigatória vale 10 pts e cada desejável vale +5 pts. Deixe 10 para enviar tudo que passar nos obrigatórios, ou 15+ para exigir pelo menos 1 desejável.',
+      exemplo: '10 (padrão) ou 15 (mais restritivo)',
+    },
+    pCorteIa: {
+      titulo: 'Nota de Corte da IA (0–100)',
+      objetivo: 'Nota mínima (de 0 a 100) que a Inteligência Artificial precisa dar ao edital após ler o Termo de Referência para classificá-lo como Qualificado.',
+      como: 'Use 60 como equilíbrio padrão, 70+ para ver apenas oportunidades muito aderentes, ou 40 para ser mais abrangente.',
+      exemplo: '60',
+    },
+    pEscopoIa: {
+      titulo: 'Escopo Técnico e Regras Eliminatórias para a IA',
+      objetivo: 'É a instrução que a IA usa para julgar os anexos (Termo de Referência) e dizer se a sua empresa realmente atende ao edital.',
+      como: 'Descreva em texto claro os serviços que vocês entregam, tecnologias dominadas e o que elimina a participação.',
+      exemplo: 'Consultoria, implantação, sustentação e horas técnicas ADVPL/TLPP para ERP TOTVS Protheus. Eliminar compra exclusiva de hardware.',
+    },
+  });
   let tabela = null;
   let todosItens = [];
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
@@ -145,8 +202,42 @@
               });
               await carregarPerfis();
             } else if (acao === 'testar') {
-              const res = await requisitar(`/perfis/${encodeURIComponent(d.id)}/testar`, { method: 'POST' });
-              window.alert(`Testados ${res.total_testados} editais recentes: ${res.total_aprovados} aprovados pelo filtro léxico.`);
+              btn.disabled = true;
+              btn.textContent = 'Testando...';
+              try {
+                const res = await requisitar(`/perfis/${encodeURIComponent(d.id)}/testar`, { method: 'POST' });
+                if (res.total_testados === 0) {
+                  abrirCaixaInfo({
+                    titulo: `Teste do perfil: ${d.nome}`,
+                    html: `
+                      <div class="lic-help-secao">
+                        <b>Nenhum edital coletado ainda no banco local</b>
+                        <p>O botão <strong>Testar</strong> avalia as regras do perfil contra os editais já coletados para este servidor (<code>0</code> encontrados agora).</p>
+                      </div>
+                      <div class="lic-help-secao">
+                        <b>Como coletar editais agora</b>
+                        <p>1. Abra <strong>Configuração › Fontes e Conectores</strong>.<br>2. Clique em <strong>Ligar</strong> na fonte desejada (ex.: <em>Sistema S — Portal da Indústria</em>).<br>3. Clique em <strong>Coletar</strong> e aguarde alguns segundos.<br>4. Volte aqui e clique em <strong>Testar</strong> novamente.</p>
+                      </div>
+                    `,
+                  });
+                } else {
+                  const listaHtml = (res.itens || []).slice(0, 10).map((r) => `
+                    <li style="margin-bottom:6px;">
+                      <strong>[${escaparHtml(r.avaliacao.lexical_score)} pts]</strong> ${escaparHtml(r.edital.razao_social_orgao)} — ${escaparHtml(String(r.edital.objeto || '').slice(0, 130))}...
+                    </li>
+                  `).join('');
+                  abrirCaixaInfo({
+                    titulo: `Resultado do teste: ${d.nome}`,
+                    html: `
+                      <p style="margin-top:0;">Foram avaliados <strong>${res.total_testados}</strong> editais do banco local: <strong>${res.total_aprovados}</strong> aprovaram no filtro léxico.</p>
+                      ${listaHtml ? `<ul style="padding-left:18px;font-size:13px;color:var(--text-md);">${listaHtml}</ul>` : '<p><em>Nenhum edital recente atingiu os critérios deste perfil.</em></p>'}
+                    `,
+                  });
+                }
+              } finally {
+                btn.disabled = false;
+                btn.textContent = 'Testar';
+              }
             } else if (acao === 'excluir') {
               if (!window.confirm(`Excluir o perfil "${d.nome}"?`)) return;
               await requisitar(`/perfis/${encodeURIComponent(d.id)}`, { method: 'DELETE' });

@@ -3,7 +3,64 @@
 // J2A Consultoria — CRUD didático em tela inteira de Fontes e APIs (Região, Pilar/Entidade, UF).
 
 (() => {
-  const { escaparHtml, formatarData, requisitar } = window.LicitaUI;
+  const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos } = window.LicitaUI;
+
+  iniciarAjudaCampos({
+    fEntidade: {
+      titulo: 'Pilar / Entidade',
+      objetivo: 'Classifica a fonte para facilitar filtros e agrupamentos na grade (Indústria, Comércio, Serviços, Governo ou Agregador Pago).',
+      como: 'Escolha o grupo ao qual a instituição pertence.',
+      exemplo: 'Sistema S — Indústria',
+    },
+    fTipo: {
+      titulo: 'Forma de Coleta (Conector)',
+      objetivo: 'Define se o sistema consome uma API JSON estruturada ou lê o portal web via navegador automatizado (Scraper).',
+      como: 'Sempre prefira API Oficial/JSON quando disponível; use Scraper para portais sem API.',
+      exemplo: 'API Oficial / JSON',
+    },
+    fRegiao: {
+      titulo: 'Região de Abrangência',
+      objetivo: 'Agrupa as fontes por região geográfica do Brasil (Nacional, Norte, Centro-Oeste, Nordeste, Sudeste, Sul).',
+      como: 'Selecione Nacional para portais federais/nacionais ou a região correspondente ao estado.',
+      exemplo: 'Norte',
+    },
+    fUf: {
+      titulo: 'Estado (UF)',
+      objetivo: 'Identifica a UF específica da fonte regional.',
+      como: 'Informe 2 letras maiúsculas (ex.: MT, PA, RO) ou BR quando a fonte cobrir todo o país.',
+      exemplo: 'PA  |  BR',
+    },
+    fCodigo: {
+      titulo: 'Código Identificador',
+      objetivo: 'Chave técnica única usada pelo worker para saber qual conector executar.',
+      como: 'Use letras minúsculas e underscore, sem espaços ou acentos. Não pode ser alterado após criar.',
+      exemplo: 'sistema_s_fiero_ro',
+    },
+    fNome: {
+      titulo: 'Nome Visível da Instituição',
+      objetivo: 'Nome amigável exibido na grade de Fontes e nos relatórios.',
+      como: 'Escreva o nome da federação, entidade ou portal.',
+      exemplo: 'FIERO — SESI / SENAI Rondônia',
+    },
+    fUrl: {
+      titulo: 'URL Base ou Endpoint da API',
+      objetivo: 'Endereço exato onde o conector busca os editais.',
+      como: 'Cole a URL completa começando com https:// ou http://.',
+      exemplo: 'https://www.portaldaindustria.com.br/api/licitacoes/',
+    },
+    fDescricao: {
+      titulo: 'Descrição Didática',
+      objetivo: 'Explica para qualquer usuário da equipe o que aquela fonte coleta e eventuais observações.',
+      como: 'Escreva uma frase curta e objetiva.',
+      exemplo: 'Editais e chamamentos públicos abertos do SESI/SENAI nacional.',
+    },
+    fToken: {
+      titulo: 'Chave / Token de API',
+      objetivo: 'Credencial de autenticação para APIs privadas ou pagas (ex.: ConLicitação, Effecti).',
+      como: 'Preencha apenas se a API exigir chave/Bearer token. Em portais públicos gratuitos, deixe em branco.',
+      exemplo: 'sk_live_xxxxxxxxxxxx (opcional)',
+    },
+  });
   let tabela = null;
   let todasFontes = [];
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({

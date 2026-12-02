@@ -108,7 +108,54 @@ window.LicitaUI = (() => {
     });
   }
 
+  function abrirCaixaInfo({ titulo, html }) {
+    let bd = document.getElementById('licInfoBackdrop');
+    if (!bd) {
+      bd = document.createElement('div');
+      bd.id = 'licInfoBackdrop';
+      bd.className = 'lic-modal-backdrop';
+      bd.innerHTML = `
+        <div class="lic-modal" style="max-width:560px;" role="dialog" aria-modal="true">
+          <div class="lic-modal-hdr">
+            <h2 id="licInfoTitulo"></h2>
+            <button class="btn btn-ghost" type="button" id="licInfoFechar">✕</button>
+          </div>
+          <div class="lic-modal-body" id="licInfoCorpo"></div>
+          <div class="lic-modal-ftr">
+            <button class="btn btn-primary" type="button" id="licInfoOk">Entendi</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(bd);
+      const fechar = () => { bd.hidden = true; };
+      bd.querySelector('#licInfoFechar').addEventListener('click', fechar);
+      bd.querySelector('#licInfoOk').addEventListener('click', fechar);
+      bd.addEventListener('click', (e) => { if (e.target === bd) fechar(); });
+    }
+    bd.querySelector('#licInfoTitulo').textContent = titulo;
+    bd.querySelector('#licInfoCorpo').innerHTML = html;
+    bd.hidden = false;
+  }
+
+  function iniciarAjudaCampos(mapaAjuda) {
+    document.querySelectorAll('.lic-help-btn[data-ajuda]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const info = mapaAjuda[btn.dataset.ajuda];
+        if (!info) return;
+        abrirCaixaInfo({
+          titulo: info.titulo,
+          html: `
+            <div class="lic-help-secao"><b>Para que serve (Objetivo)</b><p>${escaparHtml(info.objetivo)}</p></div>
+            <div class="lic-help-secao"><b>Como configurar</b><p>${escaparHtml(info.como)}</p></div>
+            <div class="lic-help-secao"><b>Exemplos</b><p><code>${escaparHtml(info.exemplo)}</code></p></div>
+          `,
+        });
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', iniciarColapsaveis);
 
-  return { API, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarAgrupamentoGrid };
+  return { API, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarAgrupamentoGrid, iniciarAjudaCampos, abrirCaixaInfo };
 })();

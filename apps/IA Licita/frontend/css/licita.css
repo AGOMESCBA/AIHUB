@@ -129,3 +129,13 @@ body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidd
 .lic-modal-body { padding: 18px; overflow-y: auto; }
 .lic-modal-ftr { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--bg-base); }
 
+/* ── Botão (?) de ajuda por campo + Caixa de ajuda ───────────────────── */
+.lic-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.lic-label-row label { margin-bottom: 0 !important; }
+.lic-help-btn { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg-base); color: var(--accent); font-size: 11px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1; }
+.lic-help-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.lic-help-secao { margin-bottom: 12px; }
+.lic-help-secao b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin-bottom: 4px; }
+.lic-help-secao p, .lic-help-secao code { font-size: 13px; color: var(--text-md); line-height: 1.55; margin: 0; }
+.lic-help-secao code { background: var(--bg-hover); padding: 2px 6px; border-radius: 4px; color: var(--text-hi); }
+
