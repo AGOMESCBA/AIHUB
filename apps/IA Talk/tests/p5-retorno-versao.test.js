@@ -52,9 +52,11 @@ test('banco restaurado de antes da 19: nenhum anexo fica vencível, nem o gravad
     db.prepare(`INSERT INTO midias (id, empresa_id, direcao, nome, tamanho, caminho, criada_em, expira_em)
       VALUES ('md_legado', 'emp_a', 'entrada', 'b.pdf', 1, 'emp_a/2026-12/md_legado.bin', ?, '2026-12-02T00:00:00.000Z')`).run(new Date().toISOString());
     assert.equal(db.prepare("SELECT expira_em FROM midias WHERE id = 'md_legado'").get().expira_em, SEM_VENCIMENTO);
-    // Atualizar de novo: 19 (IF NOT EXISTS) e 20 entram sem conflito com os gatilhos já criados.
+    // Atualizar de novo: 19 (IF NOT EXISTS), 20 e as posteriores entram sem conflito com os gatilhos já criados.
     db.pragma('foreign_keys = ON');
-    assert.deepEqual(aplicarMigracoes(db), [19, 20]);
+    const aplicadas = aplicarMigracoes(db);
+    assert.deepEqual(aplicadas.slice(0, 2), [19, 20]);
+    assert.ok(aplicadas.slice(2).every((v, i) => v === 21 + i), `posteriores em sequência: ${aplicadas}`);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'midias_sem_expiracao_%'").get().n, 2);
     db.close();
     assert.deepEqual(preservar(arquivo, Database), { tabela: true, protegidas: 0 }, 'idempotente');

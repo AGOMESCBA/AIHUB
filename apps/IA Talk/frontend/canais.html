@@ -2095,6 +2095,14 @@
         ativar: (id) => TalkApi.post(grupoUrl(id, '/ativar'), {}),
         desativar: (id) => TalkApi.post(grupoUrl(id, '/desativar'), {}),
         removerClassificacao: (id) => TalkApi.del(grupoUrl(id, '/classificacao')),
+        // §17.4: liberação para a API e aplicações/modelos autorizados (mesma rotina talk-canais).
+        api: {
+          grupo: (id) => TalkApi.get(`/grupos-integracao/${encodeURIComponent(id)}`),
+          opcoes: () => TalkApi.get('/grupos-integracao/opcoes'),
+          salvar: (id, corpo) => TalkApi.put(`/grupos-integracao/${encodeURIComponent(id)}`, corpo),
+          autorizar: (id, corpo) => TalkApi.post(`/grupos-integracao/${encodeURIComponent(id)}/autorizacoes`, corpo),
+          revogar: (id, autId) => TalkApi.del(`/grupos-integracao/${encodeURIComponent(id)}/autorizacoes/${encodeURIComponent(autId)}`),
+        },
       });
       // Carrega ao abrir a aba (clique ou teclado: observa a seleção, não o clique).
       observadorAbaGrupos?.disconnect();

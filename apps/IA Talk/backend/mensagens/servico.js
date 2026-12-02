@@ -17,7 +17,7 @@ const METADADOS_MAXIMO_BYTES = 4096;
 // Mídia (§10): tipo imagem/documento/audio com midiaId de um arquivo já guardado (midias/armazem.js);
 // o texto, quando vem, é a legenda.
 function aceitarEnvio(db, { empresaId, canalId, para, tipo = 'texto', texto, origem, aplicacaoId = null, usuarioId = null,
-  correlacaoId = null, metadados = {}, exigirConectado = false, midiaId = null, grupoRef = null }) {
+  correlacaoId = null, metadados = {}, exigirConectado = false, midiaId = null, grupoRef = null, loteItemId = null, parte = null }) {
   const canal = db.prepare('SELECT * FROM canais WHERE id = ?').get(String(canalId || ''));
   if (!canal) throw erro('nao_encontrado', 'Canal não encontrado.');
   const usaCanal = canal.empresa_dona_id === empresaId
@@ -53,11 +53,15 @@ function aceitarEnvio(db, { empresaId, canalId, para, tipo = 'texto', texto, ori
   if (!destinoGrupo && !regras.podeEnviarPara(canal, destino)) {
     throw erro('sem_permissao', 'Este canal envia só para os números de teste da lista.', { campos: { para: 'Fora da lista de teste.' } });
   }
+  // Grupo em canal de teste (§17.4): a API não envia; a resposta do atendente no grupo segue como antes.
+  if (destinoGrupo && origem === 'api' && !regras.podeEnviarParaGrupoPelaApi(canal)) {
+    throw erro('sem_permissao', regras.TEXTOS.grupoEmTeste, { campos: { destino: 'Canal em modo de teste: grupo não recebe pela API.' } });
+  }
 
   return repo.criar(db, {
     empresaId, canalId: canal.id, aplicacaoId, usuarioId, origem, destino, tipo, conteudo: corpo || null, midiaId,
     correlacaoId: correlacaoId === null ? null : String(correlacaoId), metadados: metadados || {},
-    detalhe: origem === 'teste_tela' ? 'Envio de teste pela tela.' : null,
+    detalhe: origem === 'teste_tela' ? 'Envio de teste pela tela.' : null, loteItemId, parte,
   });
 }
 

@@ -157,7 +157,8 @@ test('migration 17 em banco fictício na versão 16: aditiva, preserva tudo, nã
   assert.equal(preenchidas, tabelas, 'toda tabela da versão 16 tem dado no ensaio');
   const d = abrirBanco({ arquivo });
   try {
-    assert.equal(d.prepare('SELECT MAX(versao) AS v FROM talk_migracoes').get().v, 20);
+    // Até a última migração existente: as posteriores à 17 também têm de preservar os dados.
+    assert.equal(d.prepare('SELECT MAX(versao) AS v FROM talk_migracoes').get().v, Math.max(...MIGRACOES.map(m => m.versao)));
     for (const [tabela, antes] of Object.entries(retrato)) {
       const cols = JSON.parse(antes)[0] ? Object.keys(JSON.parse(antes)[0]) : [];
       const depois = d.prepare(`SELECT ${cols.map(c => `"${c}"`).join(',') || '*'} FROM "${tabela}" ORDER BY rowid`).all();

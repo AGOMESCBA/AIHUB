@@ -93,10 +93,16 @@ test('G12 guia.html: Regras do canal e seção API para integradores (curl/JS, e
     assert.match(txtApi, /X-RateLimit-Limit/);
     assert.match(txtApi, /X-RateLimit-Remaining/);
     assert.match(txtApi, /X-RateLimit-Reset/);
-    assert.match(txtApi, /C3b/);
-    const txtTabelaErros = await page.textContent('#api table.guia-tabela');
+    // Mensageria (contratos §17): rota de lotes citada; o aviso antigo "só texto até a C3b" não vale mais.
+    assert.match(txtApi, /\/app\/ia-talk\/api\/v1\/lotes/);
+    assert.doesNotMatch(txtApi, /antes da etapa C3b/);
+    // A tabela de erros é a que vem logo depois do título "5. Tabela de erros" (a seção tem outras tabelas).
+    const txtTabelaErros = await page.textContent('#api-erros ~ .guia-tabela-wrap table.guia-tabela');
     assert.match(txtTabelaErros, /\/app\/ia-talk\/api\/v1\/canais\/\{id\}\/estado/);
     assert.equal(/\bGET \/api\/v1\/canais\/\{id\}\/estado/.test(txtTabelaErros), false);
+    for (const codigo of ['token_nao_autorizado', 'fila_cheia', 'lote_recusado', 'tentar_depois', 'nao_repetir']) {
+      assert.match(txtTabelaErros, new RegExp(codigo), `tabela de erros deveria citar ${codigo}`);
+    }
     for (const codigo of ['envio_desligado', 'canal_desconectado', 'sem_permissao', 'canal_nao_autorizado', 'recurso_nao_suportado']) {
       assert.match(txtApi, new RegExp(codigo), `tabela de erros deveria citar ${codigo}`);
     }

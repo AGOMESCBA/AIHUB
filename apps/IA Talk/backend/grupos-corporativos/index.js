@@ -179,6 +179,34 @@ function canaisDeEnvio(db, ctx) {
      ORDER BY c.nome`).all({ conversa: ctx.conversaId, empresa: ctx.empresaId, usuario: ctx.usuarioId }).map(canalCurto);
 }
 
+/**
+ * O grupo pode receber envios da API (mensageria, contratos §17.4) por este número e desta
+ * credencial? Exige, na mesma empresa: grupo corporativo ativo e liberado para a API (chave geral
+ * do grupo); a aplicação (token geral) ou o modelo (token do modelo) autorizado no grupo e não
+ * revogado; número institucional da empresa, no grupo (participa) e habilitado (observa).
+ * Conferida no aceite e de novo na hora de sair (o cadastro ou a autorização podem ter mudado).
+ * @param {{empresaId:string, conversaId:string, canalId:string, aplicacaoId?:string|null, modeloId?:string|null}} p
+ *   exatamente um entre aplicacaoId e modeloId; sem nenhum dos dois a resposta é sempre false
+ * @returns {boolean}
+ */
+function grupoLiberadoParaApi(db, { empresaId, conversaId, canalId, aplicacaoId = null, modeloId = null }) {
+  if (![empresaId, conversaId, canalId].every(v => typeof v === 'string' && v)) return false;
+  const credencial = [aplicacaoId, modeloId].filter(v => typeof v === 'string' && v);
+  if (credencial.length !== 1) return false;
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'grupo_api_autorizacoes'").get()) return false;
+  const autorizada = db.prepare(`SELECT 1 FROM grupo_api_autorizacoes WHERE conversa_whatsapp_id = ? AND empresa_id = ?
+      AND ${aplicacaoId ? 'aplicacao_id' : 'modelo_id'} = ? AND revogada_em IS NULL`).get(conversaId, empresaId, credencial[0]);
+  if (!autorizada) return false;
+  return !!db.prepare(`SELECT 1 FROM conversas_whatsapp cw
+      JOIN empresas e ON e.id = cw.empresa_id AND e.situacao = 'ativa'
+      JOIN conversa_canais cc ON cc.conversa_whatsapp_id = cw.id AND cc.canal_id = @canal
+      JOIN canais c ON c.id = cc.canal_id
+     WHERE cw.id = @conversa AND cw.empresa_id = @empresa AND cw.tipo = 'grupo' AND cw.importacao = 'corporativa'
+       AND cw.situacao = 'ativa' AND cw.api_liberado = 1
+       AND cc.participa = 1 AND cc.observa = 1 AND COALESCE(c.tipo_numero, 'institucional') = 'institucional'
+       AND ${SQL_CANAL_DA_EMPRESA}`).get({ conversa: conversaId, empresa: empresaId, canal: canalId });
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // Administração (rotas /canais/:id/grupos e /grupos, rotina talk-canais)
 // ════════════════════════════════════════════════════════════════════════════
@@ -569,7 +597,7 @@ module.exports = {
   // processamento
   destinoDoGrupo, registrarDetectados, registrarParticipante, pontoDeRecuperacao, avancarPonto,
   // permissões
-  permissoes, canaisDeEnvio,
+  permissoes, canaisDeEnvio, grupoLiberadoParaApi,
   // administração
   listarDetectados, listarDaEmpresa, detalhe, cadastrar, alterar, autorizar, revogar, definirSituacao,
   removerClassificacao, participantes, canalDaEmpresa,

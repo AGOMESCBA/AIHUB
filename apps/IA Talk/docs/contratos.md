@@ -1174,3 +1174,167 @@ Migração 20 (só acrescenta), módulos `backend/recebimento` e `backend/limpez
   - `limpeza_desatualizada` e `limpeza_expirada`: a execução responde o 409 correspondente;
   - `arquivos_pendentes`: o resultado informa 2 arquivos pendentes;
   - `vazio`.
+
+## 17. Mensageria: modelos de mensagem e lotes da API v1
+
+Envio genérico de mensagens por sistemas de origem (ex.: SoftExpert), por telefone ou grupo
+corporativo, com conteúdo pronto ou montado por modelo. Servidor: `backend/mensageria/lotes.js`,
+`backend/lib/modelos-mensagem/`, `backend/rotas/mensageria.js` (telas), `backend/rotas/v1.js`
+(API). Migrações 21 e 22. Telas: `modelos.html` (rotina `talk-modelos`), `envios-api.html`
+(rotina `talk-envios-api`) e a seção "Envio pela API" do grupo em Canais (rotina `talk-canais`).
+Especificação de máquina: `docs/openapi-v1.yaml` (`/lotes`).
+
+**Responsabilidade.** O sistema de origem decide o conteúdo, os destinatários e o motivo do envio.
+O IA Talk valida, monta (modelo), enfileira, envia e registra o que consegue comprovar. Ele não
+consulta o sistema de origem e não interpreta `referencia_externa` nem `referencia_lote`.
+
+### 17.1 Autenticação e tipos de token
+
+Sempre `Authorization: Bearer <token>`. A empresa vem do token, nunca do corpo ou da URL.
+
+| Token | Onde é gerado | Pode |
+|---|---|---|
+| **Geral** da aplicação (`tk_live_…`) | Aplicações e tokens → aplicação → Tokens de API | Toda a API v1 dentro dos escopos e canais da aplicação. Em `/v1/lotes`: texto pronto ou qualquer modelo **ativo** da empresa. `POST /v1/lotes` exige o escopo `mensagens:enviar`; `GET /v1/lotes…` exige `mensagens:ler`. |
+| **Do modelo** (`tk_live_…`) | Modelos de mensagem → modelo → aba Tokens (um por sistema, com apelido) | Só `/v1/lotes`, e só o próprio modelo (item com outro modelo ou com texto pronto = `token_nao_autorizado`). Usa o canal do modelo. Qualquer outra rota = 403 `token_nao_autorizado`. Modelo inativo = 403. |
+
+O token completo aparece uma única vez, na geração; o banco guarda só o hash. Revogado = 401.
+Cada token só consulta os lotes que ele mesmo enviou (o geral vê os da aplicação).
+
+### 17.2 Modelos de mensagem
+
+- Código `^[a-z][a-z0-9_]{1,59}$`, único por empresa, **imutável** (os sistemas de origem dependem dele).
+- Texto até 4096 caracteres, com `{{variavel}}` (nome `^[a-z][a-z0-9_]{0,39}$`). Toda variável usada no
+  texto precisa estar declarada, e toda declarada precisa aparecer no texto (senão 400 `requisicao_invalida`).
+- Até 30 variáveis: `{ nome, obrigatoria, se_vazia: remover_linha | deixar_em_branco, descricao?, exemplo? }`.
+  Valor até 1024 caracteres. Obrigatória ausente ou vazia recusa o item (`campos["variaveis.<nome>"]`).
+  Opcional vazia: `remover_linha` tira a linha inteira; `deixar_em_branco` mantém o resto da linha.
+- Canal: um número **institucional** da empresa (individual nunca).
+- Mudar texto, variáveis ou canal gera uma **versão nova e imutável**. Cada item do lote guarda o código e a
+  versão usados; editar o modelo depois não muda o que já foi aceito.
+- Situação `ativo | inativo`. Inativo: a API recusa itens desse modelo.
+- Modelos prontos do catálogo (`backend/mensageria/modelos-prontos.js`, hoje `msg_se_chamado`): a empresa
+  cria com um clique, escolhendo o canal. Nada é gravado sozinho.
+
+Rotas da tela (prefixo `/api/admin`, rotina `talk-modelos`): `GET /modelos/opcoes`, `GET /modelos`,
+`GET /modelos/:id` (com `versoes`), `POST /modelos` (`{ codigo, nome, descricao?, canal_id, texto, variaveis }`
+ou `{ pronto, canal_id }`), `PUT /modelos/:id` (sem `codigo`; aceita `situacao`), `POST /modelos/previa`
+(`{ texto, variaveis, valores }` → `{ texto }`, sem salvar nem enviar), `GET|POST /modelos/:id/tokens`
+(`{ apelido }`, único entre os tokens ativos do modelo), `DELETE /modelos/:id/tokens/:tokenId`.
+Rotas da tela Envios por API (rotina `talk-envios-api`): `GET /lotes` (filtros `referencia`,
+`referencia_lote`, `de`, `ate`, cursor) e `GET /lotes/:id` (com `conteudo` e `arquivos` de cada item).
+
+### 17.3 Destinos
+
+- `{ "tipo": "telefone", "numero": "+5565999990000" }`: com DDI e DDD.
+- `{ "tipo": "grupo", "codigo": "suporte_cliente_alfa" }` ou `{ "tipo": "grupo", "id": "<id do grupo>" }`
+  (exatamente um dos dois). Grupo de outra empresa ou inexistente = `nao_encontrado`.
+
+### 17.4 Grupos na API: liberação e autorização por credencial
+
+Um item para grupo só é aceito (e, de novo, só sai do despachante) com **todas** as condições:
+
+1. Grupo corporativo **ativo** da empresa do token.
+2. **Chave geral** do grupo: "Liberado para envio pela API" + código (`^[a-z0-9][a-z0-9_-]{1,59}$`, único por empresa).
+3. **Credencial autorizada no grupo** (migração 22, tabela `grupo_api_autorizacoes`):
+   - token geral → a **aplicação** precisa estar autorizada (vale para todos os tokens gerais dela, mesmo enviando por modelo);
+   - token do modelo → o **modelo** precisa estar autorizado (vale para todos os tokens daquele modelo).
+   Autorizar a aplicação não autoriza o modelo, e vice-versa. Nada é autorizado automaticamente.
+4. O número institucional do canal participa do grupo e observa o grupo.
+5. O canal está com envio **"qualquer número"**. Em modo de teste (`envio_modo = teste`) **grupos não
+   recebem pela API**, porque a lista de teste só tem pessoas. Recusa no aceite: 403 `sem_permissao` com
+   `campos.destino`. Se o canal voltar a teste depois do aceite, o envio fica `falhou` com o motivo.
+   A resposta de um atendente no grupo pela Central **não muda** (segue as regras de §15).
+
+Faltou 1–4 no aceite: 403 `sem_permissao` (`campos["destino.codigo"]` ou `campos["destino.id"]`), `repetir: nao_repetir`.
+Revogar a autorização, retirar a liberação ou desativar o grupo vale também para envios já aceitos que
+ainda não saíram: no despacho eles ficam `falhou` ("A autorização de envio neste grupo ou número não
+está mais disponível."), e as partes seguintes do item não saem.
+
+Rotas da tela (rotina `talk-canais`, empresa da sessão; outra empresa = 404), todas auditadas
+(`grupo.api_alterado`, `grupo.api_autorizado`, `grupo.api_revogado`):
+
+| Rota | Detalhe |
+|---|---|
+| `GET /grupos-integracao` · `GET /grupos-integracao/:id` | `{ id, nome, situacao, api_liberado, codigo_integracao, autorizacoes: [{ id, tipo: aplicacao\|modelo, alvo_id, nome, situacao, concedida_em, concedida_por }] }` (só as ativas) |
+| `GET /grupos-integracao/opcoes` | `{ aplicacoes: [{ id, nome, situacao }], modelos: [{ id, codigo, nome, situacao }] }` da empresa (sem token) |
+| `PUT /grupos-integracao/:id` | `{ api_liberado?, codigo? }`. Liberar exige grupo ativo (409) e código (400). Código repetido na empresa = 409 |
+| `POST /grupos-integracao/:id/autorizacoes` | `{ aplicacao_id }` **ou** `{ modelo_id }` da mesma empresa → 201 com o grupo. Os dois ou nenhum = 400; de outra empresa = 404; já autorizado = 409. O banco recusa credencial de outra empresa (gatilho `credencial_fora_da_empresa`) |
+| `DELETE /grupos-integracao/:id/autorizacoes/:autorizacaoId` | Revoga (a linha fica, com quem e quando) → 200 com o grupo |
+
+Estado em grupo: o que o WhatsApp informar. "Entregue" e "lida" podem não vir, ou vir de só parte dos participantes.
+
+### 17.5 `POST /v1/lotes`
+
+Cabeçalho obrigatório `Idempotency-Key`, com registro próprio desta rota. Corpo:
+
+```json
+{
+  "referencia_lote": "SE-RODADA-0930",
+  "mensagens": [
+    { "referencia_externa": "SE-36901-1", "modelo": "msg_se_chamado",
+      "destino": { "tipo": "telefone", "numero": "+5565999990000" },
+      "variaveis": { "chamado": "36901", "cliente": "Empresa Exemplo", "usuario": "Maria Silva", "descricao": "Erro ao acessar o sistema" } },
+    { "referencia_externa": "ERP-77", "canal": "cn_suporte", "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
+      "texto": "Pedido 77 faturado.", "arquivos": [{ "nome": "nota.pdf", "base64": "<conteúdo em base64>" }] }
+  ]
+}
+```
+
+- Item: `modelo` **ou** `texto` (nunca os dois). Com `modelo`, o canal é o do modelo (não informe `canal`) e
+  `variaveis` é um objeto. Com `texto` (até 4096), `canal` é obrigatório e precisa estar autorizado na aplicação.
+  Campo fora do contrato = 400. Item sem texto, sem modelo e sem arquivo = recusado.
+- `referencia_externa` e `referencia_lote`: texto livre de 1 a 128 caracteres, opcionais, só para correlação e busca.
+- **Arquivos:** até 5 por item, cada um com **exatamente um** entre `base64` e `url` (HTTPS público, com a
+  proteção contra rede interna de §10.5); `nome` opcional; `midia_id` ainda não (422 `recurso_nao_suportado`).
+  Até 16 MB por arquivo. O tipo vem do conteúdo real: PNG, JPEG, WebP, PDF, XLSX, DOCX, CSV, TXT, OGG e MP3.
+  Vídeo = 422 `tipo_nao_suportado`. No lote inteiro, até 10 arquivos por `url`.
+- **Limites:** de 1 a 50 itens; até 150 envios (partes) no lote; até 500 mensagens esperando por canal
+  (acima disso o item é recusado com 429 `fila_cheia`, `tentar_depois`).
+- **Partes e ordem:** o texto vira legenda do primeiro anexo quando cabe (até 1024) e o anexo não é áudio;
+  senão o texto sai antes, sozinho. Cada parte é uma mensagem da fila. Uma parte só sai depois que o WhatsApp
+  aceitou a anterior; se uma parte falhar ou ficar `desconhecida`, as seguintes do item não saem.
+- **Aceite parcial:** cada item é aceito ou recusado sozinho. Com pelo menos um aceito → **202**. Nenhum aceito →
+  **422** `lote_recusado` com `erro.detalhe.itens`, e nada fica gravado (pode corrigir e repetir com a mesma chave).
+  Erro de estrutura (chave ausente, lista vazia ou grande demais, campo fora do contrato) → 400 para o lote inteiro.
+- **Idempotência:** a chave vale 24 h por credencial (token geral = aplicação; token do modelo = o próprio token).
+  Mesma chave e mesmo corpo → a mesma resposta, com `Idempotent-Replayed: true`, sem novo envio e sem baixar
+  arquivos de novo. Mesma chave e corpo diferente → 409 `idempotencia_conflito`. Vencidas as 24 h, a chave é liberada.
+
+Resposta 202 (resumida):
+
+```json
+{ "lote_id": "lt_…", "referencia_lote": "SE-RODADA-0930", "criado_em": "…",
+  "resumo": { "itens": 2, "aceitos": 1, "recusados": 1 },
+  "itens": [
+    { "indice": 0, "referencia_externa": "SE-36901-1", "situacao": "aceito", "item_id": "lti_…", "mensagem": "…",
+      "envios": [{ "id": "msg_…", "parte": 1, "tipo": "texto", "estado": "aceita" }] },
+    { "indice": 1, "referencia_externa": "ERP-77", "situacao": "recusado", "mensagem": "Recusado: …",
+      "erro": { "codigo": "sem_permissao", "mensagem": "…", "campos": { "destino.codigo": "…" }, "repetir": "nao_repetir" } }
+  ] }
+```
+
+### 17.6 Consulta e estados
+
+- `GET /v1/lotes/:id` → o lote com cada item: `resultado` (`em_andamento | enviado | parcial | falhou | incerto |
+  recusado | removido`), `mensagem`, `destino` (telefone mascarado ou grupo `{ id, codigo, nome }`),
+  `modelo { codigo, versao }`, `partes` e `envios` com `estado`, `ultimo_erro` e `historico_estados`.
+  A API **não** devolve o conteúdo; a tela Envios por API devolve (`conteudo`, `arquivos`).
+- `GET /v1/lotes?referencia_lote=…` → até 50 lotes do token com essa referência, mais recentes primeiro
+  (para achar o lote quando a resposta do POST se perdeu).
+- Estados de cada envio: os de §2 (`aceita → aguardando → encaminhada → enviada → entregue → lida`, `falhou`,
+  `desconhecida`). "Enviado" só com prova do WhatsApp; `desconhecida` nunca é reenviada sozinha: confira com o
+  destinatário antes de mandar de novo. Envio que não sai em 24 h (canal parado ou envio desligado) vira `falhou`.
+
+### 17.7 Validação
+
+Limites e fluxos validados com testes automatizados e o provedor simulado (`tests/m1-*`, `tests/m2-*`,
+`tests/telas/m3-*`). Ainda **sem envio real ao WhatsApp**.
+
+### 17.8 Erros e o campo `repetir`
+
+Todo erro da API v1 traz `repetir`:
+- `corrigir`: dado errado; repetir igual não adianta.
+- `tentar_depois`: passageiro (`canal_desconectado`, `fila_cheia`, `limite_excedido`, `indisponivel`, `erro_interno`,
+  `falha_download`); repetir com a mesma chave e o mesmo corpo.
+- `nao_repetir`: `nao_autenticado`, `sem_permissao`, `canal_nao_autorizado`, `token_nao_autorizado`, `envio_desligado`;
+  precisa de ação de uma pessoa no IA Talk.

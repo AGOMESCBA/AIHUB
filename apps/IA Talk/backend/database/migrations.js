@@ -937,4 +937,157 @@ module.exports = [
       -- Por que um anexo não foi guardado, além do motivo curto do contrato (grande|recusado|falhou).
       ALTER TABLE midias ADD COLUMN motivo_detalhe TEXT;`,
   },
+  {
+    versao: 21,
+    descricao: 'Mensageria: modelos de mensagem com versões e tokens próprios, lotes da API v1, grupo liberado para a API com código de integração',
+    sql: `
+      -- Modelo de mensagem da empresa. O texto e as variáveis atuais ficam aqui; cada edição gera
+      -- uma linha imutável em modelo_versoes, que é o que o item do lote referencia.
+      CREATE TABLE modelos_mensagem (
+        id             TEXT PRIMARY KEY,
+        empresa_id     TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        codigo         TEXT NOT NULL,
+        nome           TEXT NOT NULL,
+        descricao      TEXT,
+        situacao       TEXT NOT NULL DEFAULT 'ativo' CHECK (situacao IN ('ativo', 'inativo')),
+        canal_id       TEXT NOT NULL REFERENCES canais(id) ON DELETE CASCADE,
+        texto          TEXT NOT NULL,
+        variaveis      TEXT NOT NULL DEFAULT '[]',
+        versao         INTEGER NOT NULL DEFAULT 1 CHECK (versao >= 1),
+        criado_por     TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        criado_em      TEXT NOT NULL,
+        atualizado_por TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        atualizado_em  TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_modelos_codigo ON modelos_mensagem (empresa_id, codigo);
+
+      CREATE TABLE modelo_versoes (
+        modelo_id   TEXT NOT NULL REFERENCES modelos_mensagem(id) ON DELETE CASCADE,
+        versao      INTEGER NOT NULL,
+        canal_id    TEXT NOT NULL,
+        texto       TEXT NOT NULL,
+        variaveis   TEXT NOT NULL,
+        criado_por  TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        criado_em   TEXT NOT NULL,
+        PRIMARY KEY (modelo_id, versao)
+      );
+
+      -- Tokens próprios de um modelo: cada sistema que usa o modelo recebe o seu, com apelido
+      -- (ex.: "SoftExpert"). Só envia aquele modelo. Token completo aparece uma vez; aqui só o hash.
+      CREATE TABLE modelo_tokens (
+        id             TEXT PRIMARY KEY,
+        modelo_id      TEXT NOT NULL REFERENCES modelos_mensagem(id) ON DELETE CASCADE,
+        empresa_id     TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        apelido        TEXT NOT NULL,
+        prefixo        TEXT NOT NULL,
+        token_hash     TEXT NOT NULL UNIQUE,
+        criado_por     TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        criado_em      TEXT NOT NULL,
+        ultimo_uso_em  TEXT,
+        revogado_por   TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        revogado_em    TEXT
+      );
+      CREATE UNIQUE INDEX idx_modelo_tokens_apelido ON modelo_tokens (modelo_id, apelido) WHERE revogado_em IS NULL;
+
+      -- Lote recebido pela API v1 (POST /v1/lotes). Quem enviou: token geral da aplicação
+      -- (aplicacao_id) ou token do modelo (modelo_token_id). chave = Idempotency-Key, única por
+      -- quem enviou; vencidas as 24 h, a chave é liberada (fica NULL) e o lote continua para auditoria.
+      -- referencia_lote: texto livre do sistema de origem, nunca interpretado.
+      CREATE TABLE lotes (
+        id               TEXT PRIMARY KEY,
+        empresa_id       TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        aplicacao_id     TEXT REFERENCES aplicacoes(id) ON DELETE SET NULL,
+        modelo_token_id  TEXT REFERENCES modelo_tokens(id) ON DELETE SET NULL,
+        chave            TEXT,
+        impressao        TEXT NOT NULL,
+        referencia_lote  TEXT,
+        itens_total      INTEGER NOT NULL,
+        itens_aceitos    INTEGER NOT NULL,
+        itens_recusados  INTEGER NOT NULL,
+        criado_em        TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_lotes_chave ON lotes (COALESCE(aplicacao_id, modelo_token_id), chave) WHERE chave IS NOT NULL;
+      CREATE INDEX idx_lotes_referencia ON lotes (empresa_id, referencia_lote) WHERE referencia_lote IS NOT NULL;
+      CREATE INDEX idx_lotes_empresa ON lotes (empresa_id, criado_em DESC, id DESC);
+
+      -- Item do lote: aceito (com o conteúdo efetivamente montado) ou recusado (com o erro).
+      -- destino completo só aqui e em mensagens (para enviar); nas respostas sai mascarado.
+      CREATE TABLE lote_itens (
+        id                    TEXT PRIMARY KEY,
+        lote_id               TEXT NOT NULL REFERENCES lotes(id) ON DELETE CASCADE,
+        empresa_id            TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        indice                INTEGER NOT NULL,
+        referencia_externa    TEXT,
+        situacao              TEXT NOT NULL CHECK (situacao IN ('aceito', 'recusado')),
+        erro                  TEXT,
+        canal_id              TEXT REFERENCES canais(id) ON DELETE SET NULL,
+        destino_tipo          TEXT CHECK (destino_tipo IS NULL OR destino_tipo IN ('telefone', 'grupo')),
+        destino               TEXT,
+        conversa_whatsapp_id  TEXT REFERENCES conversas_whatsapp(id) ON DELETE SET NULL,
+        modelo_id             TEXT REFERENCES modelos_mensagem(id) ON DELETE SET NULL,
+        modelo_codigo         TEXT,
+        modelo_versao         INTEGER,
+        conteudo              TEXT,
+        arquivos              TEXT NOT NULL DEFAULT '[]',
+        partes                INTEGER NOT NULL DEFAULT 0,
+        limpo_em              TEXT,
+        criado_em             TEXT NOT NULL,
+        UNIQUE (lote_id, indice)
+      );
+      CREATE INDEX idx_lote_itens_referencia ON lote_itens (empresa_id, referencia_externa) WHERE referencia_externa IS NOT NULL;
+
+      -- Cada envio de um item é uma mensagem comum da fila; parte = ordem dentro do item.
+      ALTER TABLE mensagens ADD COLUMN lote_item_id TEXT REFERENCES lote_itens(id) ON DELETE SET NULL;
+      ALTER TABLE mensagens ADD COLUMN parte INTEGER;
+      CREATE INDEX idx_mensagens_lote_item ON mensagens (lote_item_id, parte) WHERE lote_item_id IS NOT NULL;
+
+      -- Limpeza manual (§16.4) apagou um envio do item: o item também perde o conteúdo e os nomes de arquivo.
+      CREATE TRIGGER trg_mensagens_lote_limpeza AFTER DELETE ON mensagens
+        WHEN OLD.lote_item_id IS NOT NULL
+        BEGIN
+          UPDATE lote_itens SET conteudo = NULL,
+            arquivos = (SELECT COALESCE(json_group_array(json_remove(value, '$.nome')), '[]') FROM json_each(lote_itens.arquivos)),
+            limpo_em = COALESCE(limpo_em, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+          WHERE id = OLD.lote_item_id;
+        END;
+
+      -- Grupo liberado para envio pela API (qualquer token válido da empresa; publicado desligado)
+      -- e código estável escolhido pela empresa (o nome pode mudar ou repetir).
+      ALTER TABLE conversas_whatsapp ADD COLUMN api_liberado INTEGER NOT NULL DEFAULT 0 CHECK (api_liberado IN (0, 1));
+      ALTER TABLE conversas_whatsapp ADD COLUMN codigo_integracao TEXT;
+      CREATE UNIQUE INDEX idx_cw_codigo_integracao ON conversas_whatsapp (empresa_id, codigo_integracao) WHERE codigo_integracao IS NOT NULL;
+    `,
+  },
+  {
+    versao: 22,
+    descricao: 'Mensageria: grupo liberado para a API só para as aplicações e modelos autorizados nele (contratos §17.4)',
+    sql: `
+      -- Quem pode enviar pela API a um grupo: uma aplicação (todos os tokens gerais dela) OU um
+      -- modelo (todos os tokens desse modelo). Vale junto com conversas_whatsapp.api_liberado, que
+      -- continua como chave geral do grupo. Nada é concedido sozinho; revogar mantém a linha (auditoria).
+      CREATE TABLE grupo_api_autorizacoes (
+        id                    TEXT PRIMARY KEY,
+        conversa_whatsapp_id  TEXT NOT NULL,
+        empresa_id            TEXT NOT NULL,
+        aplicacao_id          TEXT REFERENCES aplicacoes(id) ON DELETE CASCADE,
+        modelo_id             TEXT REFERENCES modelos_mensagem(id) ON DELETE CASCADE,
+        concedida_por         TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        concedida_em          TEXT NOT NULL,
+        revogada_por          TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        revogada_em           TEXT,
+        CHECK ((aplicacao_id IS NULL) <> (modelo_id IS NULL)),
+        FOREIGN KEY (conversa_whatsapp_id, empresa_id) REFERENCES conversas_whatsapp (id, empresa_id) ON DELETE CASCADE
+      );
+      CREATE UNIQUE INDEX idx_gaa_aplicacao ON grupo_api_autorizacoes (conversa_whatsapp_id, aplicacao_id) WHERE aplicacao_id IS NOT NULL AND revogada_em IS NULL;
+      CREATE UNIQUE INDEX idx_gaa_modelo ON grupo_api_autorizacoes (conversa_whatsapp_id, modelo_id) WHERE modelo_id IS NOT NULL AND revogada_em IS NULL;
+
+      -- Aplicação ou modelo de outra empresa nunca entra (mesma garantia de canal_fora_da_empresa).
+      CREATE TRIGGER trg_gaa_empresa_ins BEFORE INSERT ON grupo_api_autorizacoes
+        WHEN (NEW.aplicacao_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aplicacoes a WHERE a.id = NEW.aplicacao_id AND a.empresa_id = NEW.empresa_id))
+          OR (NEW.modelo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM modelos_mensagem m WHERE m.id = NEW.modelo_id AND m.empresa_id = NEW.empresa_id))
+        BEGIN SELECT RAISE(ABORT, 'credencial_fora_da_empresa'); END;
+      CREATE TRIGGER trg_gaa_empresa_upd BEFORE UPDATE OF aplicacao_id, modelo_id, empresa_id, conversa_whatsapp_id ON grupo_api_autorizacoes
+        BEGIN SELECT RAISE(ABORT, 'autorizacao_imutavel'); END;
+    `,
+  },
 ];

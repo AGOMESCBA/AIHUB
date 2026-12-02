@@ -21,6 +21,8 @@
       id: 'integracoes', label: 'Integrações', icon: '🔌', defaultOpen: false,
       items: [
         { id: 'talk-aplicacoes', label: 'Aplicações e tokens', href: `${B}/aplicacoes.html`, icon: '🔑', etapa: null },
+        { id: 'talk-modelos', label: 'Modelos de mensagem', href: `${B}/modelos.html`, icon: '📝', etapa: null },
+        { id: 'talk-envios-api', label: 'Envios por API', href: `${B}/envios-api.html`, icon: '📤', etapa: null },
       ],
     },
     {

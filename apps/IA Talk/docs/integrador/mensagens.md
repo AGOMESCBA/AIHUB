@@ -181,3 +181,18 @@ curl -s "http://127.0.0.1:3051/app/ia-talk/api/v1/canais/cn_suporte/estado" \
   }
 }
 ```
+
+## 6. Lotes por modelo ou texto pronto (`POST /api/v1/lotes`)
+
+Para vários destinatários de uma vez, por **modelo** cadastrado no IA Talk ou por texto pronto,
+para telefone ou **grupo corporativo**. Contrato completo: `docs/contratos.md` §17; esquema e
+exemplos: `docs/openapi-v1.yaml` (`/lotes`, exemplos conferidos por teste contra a API real).
+
+- **Tokens:** o geral da aplicação (texto pronto ou qualquer modelo ativo) ou o **token do modelo**
+  (só aquele modelo, só `/lotes`). Gere o token do modelo em *Integrações › Modelos de mensagem › Tokens*.
+- **De 1 a 50 itens**, cada um aceito ou recusado sozinho (202 com pelo menos um aceito; 422 `lote_recusado`
+  se nenhum). Todo erro traz `repetir`: `corrigir`, `tentar_depois` ou `nao_repetir`.
+- **Grupo:** precisa estar liberado para a API e ter a **aplicação** (token geral) ou o **modelo** (token do
+  modelo) autorizado no próprio grupo. Em canal de teste, grupos não recebem pela API.
+- `Idempotency-Key` obrigatório (24 h, por credencial). Consulte com `GET /api/v1/lotes/:id` ou
+  `GET /api/v1/lotes?referencia_lote=…`; acompanhe pela tela *Envios por API*.

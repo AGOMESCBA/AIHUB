@@ -69,6 +69,12 @@ class Despachante {
   _mudar(m, estado, opcoes = {}) {
     const nova = repo.mudarEstado(this.db, m.id, estado, opcoes);
     if (nova) this.avisar(nova);
+    // Item de lote (§17.5): parte que falhou ou ficou sem confirmação segura as seguintes.
+    if (nova && (estado === 'falhou' || estado === 'desconhecida')) {
+      for (const p of repo.partesSeguintesPendentes(this.db, nova)) {
+        this._mudar(p, 'falhou', { detalhe: `Não enviada: a parte ${nova.parte} deste item não foi confirmada. Envie o item de novo se ainda fizer sentido.` });
+      }
+    }
     return nova;
   }
 
@@ -115,6 +121,21 @@ class Despachante {
     for (const m of velhas) this._mudar(m, 'falhou', { detalhe: 'Não foi enviada em 24 h (canal desconectado ou envio desligado). Envie de novo se ainda fizer sentido.' });
   }
 
+  /**
+   * Credencial que aceitou um envio da API: o modelo, quando veio por token de modelo (lote gravado
+   * com modelo_token_id); senão a aplicação. Envio sem lote nem aplicação → {} (nunca autorizado em grupo).
+   */
+  _credencialDoEnvio(m) {
+    if (m.lote_item_id) {
+      const l = this.db.prepare(`SELECT l.aplicacao_id, mt.modelo_id FROM lote_itens li JOIN lotes l ON l.id = li.lote_id
+          LEFT JOIN modelo_tokens mt ON mt.id = l.modelo_token_id WHERE li.id = ?`).get(m.lote_item_id);
+      if (l?.modelo_id) return { modeloId: l.modelo_id };
+      if (l?.aplicacao_id) return { aplicacaoId: l.aplicacao_id };
+      return {};
+    }
+    return m.aplicacao_id ? { aplicacaoId: m.aplicacao_id } : {};
+  }
+
   async _enviar(canalId, m) {
     // Regra de envio conferida de novo na hora de sair (regra ou lista podem ter mudado).
     const canal = this.db.prepare('SELECT envio_modo, numeros_teste FROM canais WHERE id = ?').get(canalId);
@@ -126,7 +147,17 @@ class Despachante {
     if (paraGrupo) {
       const cw = this.db.prepare("SELECT id FROM conversas_whatsapp WHERE empresa_id = ? AND tipo = 'grupo' AND grupo_ref = ?").get(m.empresa_id, m.destino);
       const ctx = { empresaId: m.empresa_id, usuarioId: m.usuario_id, conversaId: cw?.id };
-      if (!cw || !gruposCorporativos.canaisDeEnvio(this.db, ctx).some(c => c.id === canalId)) {
+      const pelaApi = m.origem === 'api' && !m.usuario_id;
+      // Canal passou a modo de teste depois do aceite: grupo não recebe pela API (§17.4).
+      if (pelaApi && !regras.podeEnviarParaGrupoPelaApi(canal)) {
+        this._mudar(m, 'falhou', { detalhe: 'O canal está em modo de teste: grupos não recebem pela API.' });
+        return;
+      }
+      // Envio pela API (sem pessoa): grupo liberado e a mesma credencial do aceite ainda autorizada (§17.4).
+      const autorizado = cw && (pelaApi
+        ? gruposCorporativos.grupoLiberadoParaApi(this.db, { empresaId: m.empresa_id, conversaId: cw.id, canalId, ...this._credencialDoEnvio(m) })
+        : gruposCorporativos.canaisDeEnvio(this.db, ctx).some(c => c.id === canalId));
+      if (!autorizado) {
         this._mudar(m, 'falhou', { detalhe: 'A autorização de envio neste grupo ou número não está mais disponível.' });
         return;
       }

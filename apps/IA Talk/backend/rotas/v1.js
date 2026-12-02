@@ -10,6 +10,7 @@ const rateLimit = require('express-rate-limit');
 const { erro, middlewareErros } = require('../erros');
 const { agora } = require('../ids');
 const tokensAplicacao = require('../acesso/tokens-aplicacao');
+const tokensModelo = require('../acesso/tokens-modelo');
 const idempotencia = require('../lib/idempotencia');
 const repo = require('../mensagens/repositorio');
 const { aceitarEnvio } = require('../mensagens/servico');
@@ -19,6 +20,7 @@ const armazem = require('../midias/armazem');
 const { lerPaginacao, montarPagina } = require('../paginacao');
 const repoAtd = require('../atendimento/repositorio');
 const telefone = require('../seguranca/telefone');
+const lotes = require('../mensageria/lotes');
 
 const LIMITE_POR_MINUTO = 120;
 // Sem "webhook" até a C4 entregar os avisos: hoje o estado se acompanha por GET /mensagens/:id.
@@ -65,21 +67,28 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   r.use((req, _res, next) => {
     const cabecalho = String(req.get('authorization') || '');
     const token = cabecalho.startsWith('Bearer ') ? cabecalho.slice(7).trim() : '';
-    const app = token ? tokensAplicacao.validar(db, token) : null;
-    if (!app) return next(erro('nao_autenticado', 'Token de aplicação ausente, inválido ou revogado.'));
-    req.aplicacao = app;
+    // Token geral da aplicação; se não for, token próprio de um modelo (§17.1). Nenhum dos dois = 401.
+    const app = token ? (tokensAplicacao.validar(db, token) || tokensModelo.validar(db, token)) : null;
+    if (!app) return next(erro('nao_autenticado', 'Token ausente, inválido ou revogado.'));
+    req.aplicacao = { ...app, quem: app.aplicacaoId || app.modeloTokenId };
+    // Token de modelo só envia e consulta lotes (do próprio modelo; conferido item a item).
+    if (app.modeloInativo) return next(erro('token_nao_autorizado', `O modelo ${app.modeloCodigo} está inativo no IA Talk. Peça para reativá-lo.`));
+    if (app.modeloTokenId && !/^\/lotes(\/|$)/.test(req.path)) {
+      return next(erro('token_nao_autorizado', `Este token é do modelo ${app.modeloCodigo} e só pode ser usado em /v1/lotes.`));
+    }
     next();
   });
 
-  // Limite por aplicação (não por IP): cabeçalhos X-RateLimit-* e Retry-After no 429.
+  // Limite por quem envia (token geral da aplicação ou token do modelo), não por IP:
+  // cabeçalhos X-RateLimit-* e Retry-After no 429.
   r.use(rateLimit({
     windowMs: 60 * 1000,
     limit: LIMITE_POR_MINUTO,
     standardHeaders: false,
     legacyHeaders: true,
-    keyGenerator: (req) => req.aplicacao.aplicacaoId,
+    keyGenerator: (req) => req.aplicacao.quem,
     validate: false,
-    handler: (_req, res) => res.status(429).json({ erro: { codigo: 'limite_excedido', mensagem: `Limite de ${LIMITE_POR_MINUTO} pedidos por minuto. Aguarde o tempo indicado em Retry-After.` } }),
+    handler: (_req, res) => res.status(429).json({ erro: { codigo: 'limite_excedido', mensagem: `Limite de ${LIMITE_POR_MINUTO} pedidos por minuto. Aguarde o tempo indicado em Retry-After.`, repetir: 'tentar_depois' } }),
   }));
 
   const exigirEscopo = (escopo) => (req, _res, next) => (req.aplicacao.escopos.includes(escopo)
@@ -140,6 +149,35 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     else setImmediate(() => despachante?.acordar());
     res.status(202).json(respostaAceita(saida.m));
   }
+
+  // ── Mensageria (contratos §17): lote de 1 a 50 mensagens, por modelo ou texto pronto ──
+  // A mesma Idempotency-Key vale por rota: /mensagens e /lotes têm registros separados.
+  r.post('/lotes', exigirEscopo('mensagens:enviar'), (req, res, next) => (async () => {
+    const chave = chaveDoPedido(req);
+    const r2 = await lotes.receberLote(db, req.aplicacao, { corpo: req.body, chave });
+    if (r2.repetido) res.set('Idempotent-Replayed', 'true');
+    else setImmediate(() => despachante?.acordar());
+    res.status(r2.status).json(r2.corpo);
+  })().catch(next));
+
+  // Cada token só vê os lotes que ele mesmo enviou (token geral = os da aplicação).
+  const SQL_DO_TOKEN = 'empresa_id = @empresa AND COALESCE(aplicacao_id, modelo_token_id) = @quem';
+  const doToken = (req) => ({ empresa: req.aplicacao.empresaId, quem: req.aplicacao.quem });
+
+  r.get('/lotes/:id', exigirEscopo('mensagens:ler'), (req, res) => {
+    const lote = db.prepare(`SELECT * FROM lotes WHERE id = @id AND ${SQL_DO_TOKEN}`).get({ id: String(req.params.id), ...doToken(req) });
+    if (!lote) throw erro('nao_encontrado', 'Lote não encontrado.');
+    res.json(lotes.detalheDoLote(db, lote));
+  });
+
+  // Achar o lote pela referencia_lote (ex.: a resposta do POST se perdeu). Mais recentes primeiro, até 50.
+  r.get('/lotes', exigirEscopo('mensagens:ler'), (req, res) => {
+    const ref = String(req.query.referencia_lote || '');
+    if (!ref) throw erro('requisicao_invalida', 'Informe referencia_lote.', { campos: { referencia_lote: 'Obrigatório.' } });
+    const itens = db.prepare(`SELECT * FROM lotes WHERE ${SQL_DO_TOKEN} AND referencia_lote = @ref ORDER BY criado_em DESC, id DESC LIMIT 50`)
+      .all({ ...doToken(req), ref }).map(l => lotes.resumoDoLote(l));
+    res.json({ itens });
+  });
 
   r.get('/mensagens/:id', exigirEscopo('mensagens:ler'), (req, res) => {
     const m = repo.buscar(db, req.params.id);
@@ -234,7 +272,7 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   }
 
   r.use((req, _res, next) => next(erro('nao_encontrado', `Rota não encontrada: ${req.method} ${req.path}`)));
-  r.use(middlewareErros(log));
+  r.use(middlewareErros(log, { comRepetir: () => true }));
   return r;
 }
 

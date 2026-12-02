@@ -87,6 +87,10 @@
     .jade-param-rodape code { word-break:break-all; }
     .jade-grade-topo { display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--border); }
     .jade-grade-titulo { font-size:14px; font-weight:800; color:var(--text-hi); margin-bottom:3px; }
+    .jade-grade-cabecalho { display:flex; align-items:center; gap:6px; }
+    .jade-grade-seta { transition:transform .15s; }
+    #jade-grade-toggle[aria-expanded="false"] .jade-grade-seta { transform:rotate(-90deg); }
+    #jade-grade-conteudo[hidden] { display:none; }
     .jade-grade-dica { font-size:12px; color:var(--text-lo); }
     .jade-grade-dica #jade-atualizado { margin-right:8px; transition:color .3s; }
     .jade-grade-dica #jade-atualizado.flash { color:var(--accent); font-weight:700; }
@@ -486,9 +490,15 @@
         </section>
 
         <div class="table-card">
+          <div class="jade-grade-cabecalho" style="padding:8px 16px 0">
+            <button type="button" class="jade-params-seta" id="jade-grade-toggle" onclick="alternarGradeJade()" aria-expanded="true" aria-controls="jade-grade-conteudo" title="Ocultar chamados tratados" aria-label="Ocultar chamados tratados">
+              <svg class="jade-grade-seta" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="jade-grade-titulo">Chamados tratados pela Jaade</div>
+          </div>
+          <div id="jade-grade-conteudo">
           <div class="jade-grade-topo">
             <div>
-              <div class="jade-grade-titulo">Chamados tratados pela Jaade</div>
               <div id="jade-ciclo" class="jade-ciclo"></div>
             </div>
             <div class="jade-grade-dica"><span id="jade-atualizado"></span> Clique num chamado para ver a auditoria</div>
@@ -508,6 +518,7 @@
               </thead>
               <tbody id="jade-tbody"><tr><td colspan="7"><div class="empty-state">Selecione a fonte.</div></td></tr></tbody>
             </table>
+          </div>
           </div>
         </div>
 
@@ -1378,6 +1389,19 @@
     try { localStorage.setItem('jade-pa-parametros-recolhidos', recolhido ? '1' : '0'); } catch (_) { /* só conveniência */ }
   }
   try { if (localStorage.getItem('jade-pa-parametros-recolhidos') === '1') alternarParametrosJade(true); } catch (_) { /* só conveniência */ }
+
+  function alternarGradeJade(recolher) {
+    const conteudo = document.getElementById('jade-grade-conteudo');
+    const recolhido = typeof recolher === 'boolean' ? recolher : !conteudo.hidden;
+    conteudo.hidden = recolhido;
+    const botao = document.getElementById('jade-grade-toggle');
+    botao.setAttribute('aria-expanded', String(!recolhido));
+    const dica = recolhido ? 'Mostrar chamados tratados' : 'Ocultar chamados tratados';
+    botao.title = dica;
+    botao.setAttribute('aria-label', dica);
+    try { localStorage.setItem('jade-pa-grade-recolhida', recolhido ? '1' : '0'); } catch (_) { /* só conveniência */ }
+  }
+  try { if (localStorage.getItem('jade-pa-grade-recolhida') === '1') alternarGradeJade(true); } catch (_) { /* só conveniência */ }
 
   // ── Auditoria: fluxo do chamado (padrão workflow) ──────────────────────────
   const JADE_ETAPAS = [

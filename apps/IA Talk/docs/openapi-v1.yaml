@@ -9,13 +9,17 @@ info:
     **Regras fundamentais do contrato:**
     - Aceitar uma mensagem (`HTTP 202`, estado `aceita`) **não** confirma entrega ao destinatário;
       acompanhe a evolução por webhook ou por `GET /mensagens/{id}`.
-    - `Idempotency-Key` é obrigatório em `POST /mensagens` (validade de 24 h).
+    - `Idempotency-Key` é obrigatório em `POST /mensagens` e `POST /lotes` (validade de 24 h).
     - Números de telefone entram completos no envio (`+5565999990000`) e sempre retornam
       mascarados (`+55 65 9••••-0000`) nas consultas.
     - Recursos não suportados pelo canal retornam `HTTP 422` (`recurso_nao_suportado`), sem
       conversão silenciosa nem troca automática de canal.
 
-    Documentação completa em pt-BR: `apps/IA Talk/docs/integrador/README.md`.
+    - **Dois tipos de token** (Bearer): o **geral** da aplicação e o **do modelo** de mensagem
+      (só `/lotes` e só o próprio modelo). A empresa vem sempre do token.
+    - Todo erro traz `repetir`: `corrigir`, `tentar_depois` ou `nao_repetir`.
+
+    Documentação completa em pt-BR: `apps/IA Talk/docs/integrador/README.md` e `docs/contratos.md` §17 (mensageria).
 servers:
   - url: https://app.c3isystems.com.br/app/ia-talk/api/v1
     description: Produção (ajustar domínio conforme ambiente instalado)
@@ -30,6 +34,8 @@ tags:
     description: Consulta de conectividade e capacidades reais de cada canal autorizado
   - name: Eventos
     description: Recuperação de eventos por cursor opaco (complemento aos webhooks)
+  - name: Lotes
+    description: Mensageria — lotes por modelo ou texto pronto, para telefone ou grupo (contratos §17)
 paths:
   /mensagens:
     post:
@@ -303,6 +309,97 @@ paths:
         '401': { $ref: '#/components/responses/Erro' }
         '403': { $ref: '#/components/responses/Erro' }
         '429': { $ref: '#/components/responses/Limite' }
+  /lotes:
+    post:
+      tags: [Lotes]
+      summary: Enviar lote de mensagens (modelo ou texto pronto)
+      description: |
+        Mensageria (contratos.md §17). De 1 a 50 mensagens, cada uma por **modelo** (`modelo` + `variaveis`,
+        canal do modelo) ou por **texto pronto** (`texto` + `canal`), para telefone ou grupo corporativo.
+        Aceita o token **geral** da aplicação (escopo `mensagens:enviar`) e o token **do modelo**
+        (só o próprio modelo). Cada item é aceito ou recusado sozinho: com pelo menos um aceito → 202;
+        nenhum aceito → 422 `lote_recusado`, nada gravado.
+
+        **Grupo:** exige grupo corporativo ativo, liberado para a API, com a aplicação (token geral) ou o
+        modelo (token do modelo) autorizado no grupo, número do canal no grupo e canal com envio
+        "qualquer número". Em canal de teste, grupo não recebe pela API.
+      operationId: enviarLote
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovoLote' }
+            examples:
+              modeloParaPessoa:
+                summary: Modelo para uma pessoa (token do modelo ou geral)
+                # exemplo-lote: modeloParaPessoa (JSON numa linha; tests/m2 envia este corpo à API real)
+                value: {"referencia_lote":"SE-RODADA-0930","mensagens":[{"referencia_externa":"SE-36901-1","modelo":"msg_se_chamado","destino":{"tipo":"telefone","numero":"+5565999990000"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema"}}]}
+              modeloParaGrupo:
+                summary: Modelo para um grupo corporativo autorizado
+                # exemplo-lote: modeloParaGrupo (JSON numa linha; tests/m2 envia este corpo à API real)
+                value: {"mensagens":[{"referencia_externa":"SE-36901-2","modelo":"msg_se_chamado","destino":{"tipo":"grupo","codigo":"suporte_cliente_alfa"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema","retorno":"Acesso restabelecido."}}]}
+              textoComArquivo:
+                summary: Texto pronto com PDF (só token geral)
+                # exemplo-lote: textoComArquivo (JSON numa linha; tests/m2 envia este corpo à API real)
+                value: {"mensagens":[{"referencia_externa":"ERP-77","canal":"cn_suporte","destino":{"tipo":"telefone","numero":"+5565999990000"},"texto":"Pedido 77 faturado. Segue a nota.","arquivos":[{"nome":"nota.pdf","base64":"CONTEUDO_BASE64_DO_ARQUIVO"}]}]}
+      responses:
+        '202':
+          description: Lote aceito (total ou parcialmente). Aceitar não é entregar; consulte o estado depois.
+          headers:
+            Idempotent-Replayed: { schema: { type: string, enum: ['true'] }, description: Presente quando é a repetição de um pedido já atendido. }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteAceito' }
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
+        '422': { $ref: '#/components/responses/Erro' }
+        '429': { $ref: '#/components/responses/Limite' }
+    get:
+      tags: [Lotes]
+      summary: Achar lotes pela referência do lote
+      description: Até 50 lotes deste token com a `referencia_lote`, mais recentes primeiro. Exige `mensagens:ler` (token geral).
+      operationId: buscarLotes
+      parameters:
+        - { name: referencia_lote, in: query, required: true, schema: { type: string, maxLength: 128 } }
+      responses:
+        '200':
+          description: Lotes encontrados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itens:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lote_id: { type: string }
+                        referencia_lote: { type: [string, 'null'] }
+                        criado_em: { type: string, format: date-time }
+                        resumo: { $ref: '#/components/schemas/ResumoLote' }
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+  /lotes/{id}:
+    get:
+      tags: [Lotes]
+      summary: Consultar lote, itens e estados de cada envio
+      description: Cada token só vê os lotes que ele enviou. O conteúdo da mensagem não é devolvido.
+      operationId: consultarLote
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Lote com o resultado de cada item
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteDetalhe' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
 webhooks:
   evento:
     post:
@@ -377,7 +474,8 @@ components:
       type: http
       scheme: bearer
       description: |
-        Token da aplicação gerado em **Integrações › Aplicações e tokens** (exibido uma única vez).
+        Token geral da aplicação (**Integrações › Aplicações e tokens**) ou token do modelo
+        (**Integrações › Modelos de mensagem › Tokens**, só para `/lotes`). Exibido uma única vez.
         Envie como `Authorization: Bearer <token>`.
   headers:
     RateLimitLimit:
@@ -455,7 +553,17 @@ components:
                 - limite_excedido
                 - erro_interno
                 - indisponivel
+                - token_nao_autorizado
+                - envio_desligado
+                - lote_recusado
+                - fila_cheia
+                - arquivo_grande
+                - tipo_nao_suportado
+                - url_invalida
+                - destino_bloqueado
+                - falha_download
             mensagem: { type: string }
+            repetir: { type: string, enum: [corrigir, tentar_depois, nao_repetir] }
             campos: { type: object, additionalProperties: { type: string } }
             detalhe: {}
     EstadoSaida:
@@ -566,3 +674,126 @@ components:
           enum: [mensagem.recebida, mensagem.estado_alterado, canal.estado_alterado, conversa.responsavel_alterado]
         em: { type: string, format: date-time }
         dados: { type: object }
+    Destino:
+      oneOf:
+        - type: object
+          required: [tipo, numero]
+          additionalProperties: false
+          properties:
+            tipo: { const: telefone }
+            numero: { type: string, description: 'Com DDI e DDD (ex.: +5565999990000).' }
+        - type: object
+          required: [tipo]
+          additionalProperties: false
+          description: Exatamente um entre `codigo` e `id`.
+          properties:
+            tipo: { const: grupo }
+            codigo: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{1,59}$' }
+            id: { type: string }
+    ArquivoLote:
+      type: object
+      additionalProperties: false
+      description: 'Exatamente um entre `base64` e `url` (HTTPS público). Até 16 MB. PNG, JPEG, WebP, PDF, XLSX, DOCX, CSV, TXT, OGG, MP3; vídeo = 422.'
+      properties:
+        nome: { type: string }
+        base64: { type: string }
+        url: { type: string, format: uri }
+    ItemLote:
+      type: object
+      required: [destino]
+      additionalProperties: false
+      description: '`modelo` (com `variaveis`, sem `canal`) OU `texto` (com `canal`). Pelo menos texto, modelo ou um arquivo.'
+      properties:
+        referencia_externa: { type: string, minLength: 1, maxLength: 128 }
+        modelo: { type: string, description: Código do modelo ativo da empresa. }
+        variaveis: { type: object, additionalProperties: { type: string, maxLength: 1024 } }
+        texto: { type: string, maxLength: 4096 }
+        canal: { type: string, description: Canal institucional autorizado na aplicação (só com texto). }
+        destino: { $ref: '#/components/schemas/Destino' }
+        arquivos: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/ArquivoLote' } }
+    NovoLote:
+      type: object
+      required: [mensagens]
+      additionalProperties: false
+      properties:
+        referencia_lote: { type: string, minLength: 1, maxLength: 128 }
+        mensagens: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/ItemLote' } }
+    ResumoLote:
+      type: object
+      properties:
+        itens: { type: integer }
+        aceitos: { type: integer }
+        recusados: { type: integer }
+    ErroItem:
+      type: object
+      properties:
+        codigo: { type: string }
+        mensagem: { type: string }
+        campos: { type: object, additionalProperties: { type: string } }
+        repetir: { type: string, enum: [corrigir, tentar_depois, nao_repetir] }
+    LoteAceito:
+      type: object
+      properties:
+        lote_id: { type: string }
+        referencia_lote: { type: [string, 'null'] }
+        criado_em: { type: string, format: date-time }
+        resumo: { $ref: '#/components/schemas/ResumoLote' }
+        itens:
+          type: array
+          items:
+            type: object
+            properties:
+              indice: { type: integer }
+              referencia_externa: { type: [string, 'null'] }
+              situacao: { type: string, enum: [aceito, recusado] }
+              item_id: { type: string }
+              mensagem: { type: string }
+              envios:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    parte: { type: integer }
+                    tipo: { type: string, enum: [texto, imagem, documento, audio] }
+                    estado: { $ref: '#/components/schemas/EstadoSaida' }
+              erro: { $ref: '#/components/schemas/ErroItem' }
+    LoteDetalhe:
+      type: object
+      properties:
+        id: { type: string }
+        referencia_lote: { type: [string, 'null'] }
+        criado_em: { type: string, format: date-time }
+        resumo:
+          allOf:
+            - $ref: '#/components/schemas/ResumoLote'
+            - type: object
+              properties:
+                por_resultado: { type: object, additionalProperties: { type: integer } }
+        itens:
+          type: array
+          items:
+            type: object
+            properties:
+              indice: { type: integer }
+              referencia_externa: { type: [string, 'null'] }
+              situacao: { type: string, enum: [aceito, recusado] }
+              resultado: { type: string, enum: [em_andamento, enviado, parcial, falhou, incerto, recusado, removido] }
+              mensagem: { type: string }
+              canal: { type: string }
+              destino: { type: object, description: 'Telefone mascarado `{ tipo, numero_mascarado }` ou grupo `{ tipo, id, codigo, nome }`.' }
+              modelo: { type: [object, 'null'], properties: { codigo: { type: string }, versao: { type: integer } } }
+              partes: { type: integer }
+              erro: { $ref: '#/components/schemas/ErroItem' }
+              envios:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    parte: { type: integer }
+                    tipo: { type: string }
+                    estado: { $ref: '#/components/schemas/EstadoSaida' }
+                    atualizada_em: { type: string, format: date-time }
+                    ultimo_erro: { type: [string, 'null'] }
+                    historico_estados: { type: array, items: { type: object, properties: { estado: { type: string }, em: { type: string }, detalhe: { type: [string, 'null'] } } } }

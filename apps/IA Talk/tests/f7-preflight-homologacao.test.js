@@ -70,7 +70,7 @@ test('migration 16 preserva canal existente e o gate aprova a base institucional
     base(db);
     const antes = db.prepare('SELECT id, numero, estado, ligado, uso, atendimento_empresa_id, setor_padrao_id FROM canais').get();
     // Mesmo caminho da instalação real a partir da 15: a 16 e a 17 (grupos corporativos).
-    assert.deepEqual(aplicarMigracoes(db), [16, 17, 18, 19, 20]);
+    assert.deepEqual(aplicarMigracoes(db), MIGRACOES.map(m => m.versao).filter(v => v >= 16).sort((a, b) => a - b));
     const depois = db.prepare('SELECT id, numero, estado, ligado, uso, atendimento_empresa_id, setor_padrao_id, tipo_numero, titular_usuario_id FROM canais').get();
     const { tipo_numero, titular_usuario_id, ...preservado } = depois;
     assert.deepEqual(preservado, antes);
@@ -78,7 +78,7 @@ test('migration 16 preserva canal existente e o gate aprova a base institucional
     assert.equal(depois.titular_usuario_id, null);
     const r = preflight.avaliar(db);
     assert.equal(r.pronto, true);
-    assert.equal(r.versao, 20, 'banco atualizado até a migration 20');
+    assert.equal(r.versao, Math.max(...MIGRACOES.map(m => m.versao)), 'banco atualizado até a última migration');
     assert.deepEqual(r.resumo, { canais_institucionais: 1, canais_individuais: 0, aplicacoes_com_canal: 0, conversas_abertas: 0 });
   } finally { db.close(); }
 });

@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modelos de mensagem · IA Talk</title>
+  <!-- Mensageria (contratos.md §17.1, §17.2 e §17.4) — J2A Consultoria.
+       Cadastro dos modelos de mensagem da empresa: canal, texto com {{variáveis}}, variáveis
+       obrigatórias e opcionais, situação, prévia sem envio, versões e tokens próprios do modelo
+       (exibidos uma única vez). Rotina talk-modelos; empresa sempre da sessão.
+       Padrão de tela copiado de aplicacoes.html (lista + detalhe com abas). -->
+  <script src="/app/ia-talk/js/talk-ui.js"></script>
+  <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/g1.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/mensageria.css">
+</head>
+<body class="tlk-pagina">
+<main class="tlk-conteudo">
+
+  <!-- ── Lista ──────────────────────────────────────────────────────── -->
+  <section id="vista-lista" aria-labelledby="titulo-lista">
+    <div class="head-row">
+      <div>
+        <div class="page-kicker">Integrações</div>
+        <h1 class="head-title" id="titulo-lista">Modelos de mensagem <span class="head-count" id="contador" aria-live="polite"></span></h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-ghost" type="button" id="btn-atualizar" title="Atualizar: recarrega a lista de modelos" aria-label="Atualizar: recarrega a lista de modelos"><span data-ico="atualizar" data-giro="1"></span> Atualizar</button>
+        <button class="btn btn-ghost" type="button" id="btn-prontos" aria-expanded="false" aria-controls="painel-prontos" title="Criar a partir de modelo pronto: escolhe um modelo do catálogo e o canal que vai enviar" aria-label="Criar a partir de modelo pronto: escolhe um modelo do catálogo e o canal que vai enviar"><span data-ico="copiar"></span> Criar a partir de modelo pronto</button>
+        <button class="btn btn-primary tlk-btn-novo" type="button" id="btn-novo" title="Novo modelo: cadastra um texto com variáveis para os sistemas integrados" aria-label="Novo modelo: cadastra um texto com variáveis para os sistemas integrados"><span data-ico="mais"></span> Novo modelo</button>
+      </div>
+    </div>
+    <p class="head-sub">Textos com variáveis que os sistemas integrados enviam pela rota <code>/v1/lotes</code>. O sistema de origem manda só o código do modelo e os valores; o IA Talk monta a mensagem e envia pelo canal do modelo.</p>
+
+    <div class="tlk-cartao tlk-prontos" id="painel-prontos" hidden>
+      <div class="tlk-secao-cab"><div><h2>Modelos prontos</h2><p>Escolha o número institucional que vai enviar e crie. Depois de criado, é um modelo comum: pode ser ajustado (cada ajuste gera uma nova versão).</p></div></div>
+      <div class="tlk-alerta tlk-alerta--erro" id="alerta-prontos" role="alert" hidden></div>
+      <div class="tlk-lista-bloco" id="lista-prontos"></div>
+    </div>
+
+    <div class="filter-bar">
+      <form class="filter-bar-row" id="filtros" role="search">
+        <label class="sr-only" for="f-busca">Buscar</label>
+        <input class="form-control tlk-busca" id="f-busca" name="busca" type="search" placeholder="Buscar por código, nome ou descrição" autocomplete="off">
+        <label class="sr-only" for="f-situacao">Situação</label>
+        <select class="form-control" id="f-situacao" name="situacao">
+          <option value="">Todas as situações</option>
+          <option value="ativo">Ativos</option>
+          <option value="inativo">Inativos</option>
+        </select>
+      </form>
+    </div>
+
+    <div class="grade">
+      <div id="estado-lista" hidden></div>
+      <div id="tabela"></div>
+    </div>
+  </section>
+
+  <!-- ── Detalhe / formulário ──────────────────────────────────────── -->
+  <section id="vista-detalhe" hidden aria-labelledby="titulo-detalhe">
+    <div class="editor-bar">
+      <div class="editor-title"><strong id="titulo-detalhe">Novo modelo</strong><span id="sub-detalhe"></span></div>
+      <div class="editor-acoes">
+        <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar" title="Voltar à lista: fecha o modelo e oculta um token recém-gerado" aria-label="Voltar à lista: fecha o modelo e oculta um token recém-gerado"><span data-ico="voltar"></span> Voltar à lista</button>
+        <span class="editor-acoes-sep" id="sep-acoes" aria-hidden="true"></span>
+        <div class="editor-acoes-grupo" id="acoes-aba-dados">
+          <button class="btn btn-ghost tlk-btn-cancelar" type="button" id="btn-cancelar" title="Cancelar: descarta as alterações e volta à lista" aria-label="Cancelar: descarta as alterações e volta à lista"><span data-ico="cancelar"></span> Cancelar</button>
+          <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-dados" id="btn-salvar" title="Salvar: grava o modelo; mudar texto, variáveis ou canal gera nova versão" aria-label="Salvar: grava o modelo; mudar texto, variáveis ou canal gera nova versão"><span data-ico="salvar"></span> Salvar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tlk-cartao">
+      <div class="tlk-abas" role="tablist" aria-label="Seções do modelo">
+        <button class="tlk-aba" type="button" role="tab" id="aba-dados" aria-controls="painel-dados" aria-selected="true">Texto e variáveis</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-previa" aria-controls="painel-previa" aria-selected="false">Prévia</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-tokens" aria-controls="painel-tokens" aria-selected="false">Tokens</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-versoes" aria-controls="painel-versoes" aria-selected="false">Versões</button>
+      </div>
+
+      <!-- Aba 1: dados, texto e variáveis -->
+      <div class="tlk-painel-aba" id="painel-dados" role="tabpanel" aria-labelledby="aba-dados">
+        <div class="tlk-alerta tlk-alerta--erro" id="alerta-form" role="alert" hidden></div>
+        <form id="form-dados" novalidate>
+          <div class="tlk-form">
+            <div class="tlk-campo">
+              <label for="c-codigo">Código</label>
+              <input class="form-control" id="c-codigo" name="codigo" type="text" maxlength="60" required placeholder="Ex.: aviso_chamado" autocomplete="off" spellcheck="false">
+              <span class="form-hint" id="dica-codigo">É o que o sistema de origem envia. Letras minúsculas, números e _. Não muda depois de criado.</span>
+            </div>
+            <div class="tlk-campo">
+              <label for="c-nome">Nome</label>
+              <input class="form-control" id="c-nome" name="nome" type="text" maxlength="120" required placeholder="Ex.: Aviso de chamado">
+            </div>
+            <div class="tlk-campo">
+              <label for="c-canal">Canal que envia</label>
+              <select class="form-control" id="c-canal" name="canal_id" required></select>
+              <span class="form-hint">Só números institucionais desta empresa.</span>
+            </div>
+            <div class="tlk-campo" id="campo-situacao">
+              <label for="c-situacao">Situação</label>
+              <select class="form-control" id="c-situacao" name="situacao">
+                <option value="ativo">Ativo</option>
+                <option value="inativo">Inativo (a API recusa envios deste modelo)</option>
+              </select>
+            </div>
+            <div class="tlk-campo tlk-largo">
+              <label for="c-descricao">Descrição</label>
+              <input class="form-control" id="c-descricao" name="descricao" type="text" maxlength="500" placeholder="Quando este modelo é usado">
+            </div>
+            <div class="tlk-campo tlk-largo">
+              <label for="c-texto">Texto da mensagem</label>
+              <textarea class="form-control tlk-modelo-texto" id="c-texto" name="texto" rows="7" required placeholder="*Chamado:* {{chamado}}&#10;*Retorno:* {{retorno}}"></textarea>
+              <span class="form-hint"><span id="conta-texto">0</span> de <span id="max-texto">4096</span> caracteres. Use <code>{{nome_da_variavel}}</code> onde o valor entra. Formatação do WhatsApp: <code>*negrito*</code>, <code>_itálico_</code>.</span>
+            </div>
+            <div class="tlk-campo tlk-largo">
+              <div class="tlk-secao-cab tlk-secao-cab--compacta">
+                <div><h2>Variáveis</h2><p>Cada <code>{{variável}}</code> do texto precisa estar aqui. Obrigatória vazia recusa o item; opcional vazia remove a linha ou deixa em branco.</p></div>
+                <button class="btn btn-ghost" type="button" id="btn-detectar" title="Buscar variáveis no texto: acrescenta as que ainda não estão na lista" aria-label="Buscar variáveis no texto: acrescenta as que ainda não estão na lista"><span data-ico="atualizar"></span> Buscar no texto</button>
+              </div>
+              <div class="tlk-variaveis" id="lista-variaveis" aria-live="polite"></div>
+              <button class="btn btn-ghost" type="button" id="btn-nova-variavel" title="Acrescentar variável: nova linha em branco" aria-label="Acrescentar variável: nova linha em branco"><span data-ico="mais"></span> Acrescentar variável</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Aba 2: prévia sem envio -->
+      <div class="tlk-painel-aba" id="painel-previa" role="tabpanel" aria-labelledby="aba-previa" hidden>
+        <div class="tlk-secao-cab"><div><h2>Prévia sem envio</h2><p>Monta a mensagem com o texto e as variáveis da aba anterior (mesmo antes de salvar). Campo em branco usa o exemplo da variável. Nada é enviado nem gravado.</p></div>
+          <button class="btn btn-primary" type="button" id="btn-previa" title="Gerar prévia: monta o texto sem enviar" aria-label="Gerar prévia: monta o texto sem enviar"><span data-ico="olho"></span> Gerar prévia</button></div>
+        <div class="tlk-alerta tlk-alerta--erro" id="alerta-previa" role="alert" hidden></div>
+        <form class="tlk-form" id="form-previa" novalidate></form>
+        <div class="tlk-previa" id="previa" aria-live="polite" hidden><div class="tlk-previa-rotulo">Como vai sair</div><pre class="tlk-previa-texto" id="previa-texto"></pre></div>
+      </div>
+
+      <!-- Aba 3: tokens do modelo (exibição única) -->
+      <div class="tlk-painel-aba" id="painel-tokens" role="tabpanel" aria-labelledby="aba-tokens" hidden>
+        <div class="tlk-secao-cab">
+          <div>
+            <h2>Tokens do modelo</h2>
+            <p>Um token por sistema que usa este modelo, identificado pelo apelido (ex.: <em>SoftExpert</em>). O token <strong>só envia este modelo</strong> e só pela rota <code>/v1/lotes</code>. Para enviar a um grupo, o modelo também precisa estar autorizado no grupo (Canais → Grupos corporativos).</p>
+          </div>
+        </div>
+        <form class="tlk-input-linha" id="form-token" novalidate>
+          <div class="tlk-campo">
+            <label for="c-apelido">Apelido do sistema</label>
+            <input class="form-control" id="c-apelido" name="apelido" type="text" maxlength="60" placeholder="Ex.: SoftExpert" autocomplete="off">
+          </div>
+          <button class="btn btn-primary" type="submit" id="btn-gerar-token" title="Gerar token: cria um token deste modelo exibido uma única vez" aria-label="Gerar token: cria um token deste modelo exibido uma única vez"><span data-ico="chave"></span> Gerar token</button>
+        </form>
+
+        <div class="tlk-segredo-unico" id="quadro-token-novo" role="alert" hidden>
+          <div class="tlk-segredo-unico-titulo">Novo token gerado — exibição única</div>
+          <div class="tlk-segredo-unico-aviso" id="aviso-token-novo">Copie o token agora. Ele não será mostrado de novo.</div>
+          <div class="tlk-segredo-linha">
+            <code class="tlk-segredo-valor" id="valor-token-novo"></code>
+            <button class="btn btn-primary" type="button" id="btn-copiar-token" title="Copiar token: copia o novo token para a área de transferência" aria-label="Copiar token: copia o novo token para a área de transferência"><span data-ico="copiar"></span> Copiar token</button>
+            <button class="btn btn-ghost" type="button" id="btn-ocultar-token" title="Ocultar token: remove o valor da tela após copiar" aria-label="Ocultar token: remove o valor da tela após copiar"><span data-ico="olho_fechado"></span> Já copiei, ocultar</button>
+          </div>
+        </div>
+        <div class="tlk-lista-bloco" id="lista-tokens"></div>
+      </div>
+
+      <!-- Aba 4: versões (imutáveis) -->
+      <div class="tlk-painel-aba" id="painel-versoes" role="tabpanel" aria-labelledby="aba-versoes" hidden>
+        <div class="tlk-secao-cab"><div><h2>Versões</h2><p>Cada mudança de texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada.</p></div></div>
+        <div class="tlk-lista-bloco" id="lista-versoes"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script src="vendor/tabulator/tabulator.min.js"></script>
+<script src="/app/ia-talk/js/talk-api.js"></script>
+<script src="/app/ia-talk/js/talk-icones.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const { esc, pill, dataHora, relativo } = TalkUI;
+  const SE_VAZIA = { remover_linha: 'Remover a linha', deixar_em_branco: 'Deixar em branco' };
+  const MARCADOR = /\{\{\s*([^{}]*?)\s*\}\}/g;
+
+  let tabela = null;
+  let opcoes = { canais: [], prontos: [], limites: { texto: 4096 } };
+  let atual = null;   // modelo aberto (com versoes) ou null = novo
+  let tokens = [];
+
+  async function copiarTexto(texto, rotulo) {
+    try { await navigator.clipboard.writeText(texto); TalkUI.toast(`${rotulo} copiado.`, 'ok'); }
+    catch (_) { TalkUI.toast('Selecione o texto no quadro para copiar.', 'info'); }
+  }
+  function ocultarToken() { $('quadro-token-novo').hidden = true; $('valor-token-novo').textContent = ''; }
+  const nomeCanal = (c) => `${c.nome} · ${c.numero_mascarado || 'sem número'}${c.envio_modo === 'teste' ? ' · só números de teste' : c.envio_modo === 'desligado' ? ' · envio desligado' : ''}`;
+
+  // ── Opções (canais institucionais, limites e catálogo de prontos) ─────
+  async function carregarOpcoes() {
+    opcoes = await TalkApi.get('/modelos/opcoes');
+    $('max-texto').textContent = opcoes.limites?.texto || 4096;
+    renderizarProntos();
+  }
+  function opcoesCanal(selecionado) {
+    if (!opcoes.canais.length) return '<option value="">Nenhum número institucional disponível</option>';
+    return '<option value="">Selecione o número</option>' + opcoes.canais.map((c) => `<option value="${esc(c.id)}"${c.id === selecionado ? ' selected' : ''}>${esc(nomeCanal(c))}</option>`).join('');
+  }
+  function renderizarProntos() {
+    $('lista-prontos').innerHTML = (opcoes.prontos || []).map((p) => `
+      <div class="tlk-lista-item" data-pronto="${esc(p.codigo)}">
+        <div class="tlk-lista-item-info">
+          <div class="tlk-lista-item-titulo"><strong>${esc(p.nome)}</strong> <code>${esc(p.codigo)}</code> ${p.ja_criado ? '<span class="tlk-pill tlk-pill--neutro">Já criado nesta empresa</span>' : ''}</div>
+          <div class="tlk-lista-item-sub">${esc(p.descricao || '')} · ${p.variaveis.length} variável(is)</div>
+        </div>
+        <div class="tlk-lista-item-acoes">
+          ${p.ja_criado ? '' : `<label class="sr-only" for="canal-pronto-${esc(p.codigo)}">Canal que envia</label>
+          <select class="form-control" id="canal-pronto-${esc(p.codigo)}">${opcoesCanal('')}</select>
+          <button class="btn btn-primary" type="button" data-criar-pronto="${esc(p.codigo)}" title="Criar este modelo com o canal escolhido" aria-label="Criar o modelo ${esc(p.nome)} com o canal escolhido">${TalkIcones.svg('mais')} Criar</button>`}
+        </div>
+      </div>`).join('') || '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Nenhum modelo pronto nesta versão.</div></div>';
+  }
+
+  // ── Lista ───────────────────────────────────────────────────────────
+  function criarTabela() {
+    tabela = new Tabulator('#tabela', {
+      layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
+      responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
+      placeholder: 'Nenhum modelo com estes filtros.',
+      rowFormatter: (row) => row.getElement().classList.add('clicavel'),
+      columns: [
+        { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
+        { title: 'Nome', field: 'nome', minWidth: 190, cssClass: 'tlk-forte', responsive: 0 },
+        { title: 'Código', field: 'codigo', minWidth: 150, formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 0 },
+        { title: 'Situação', field: 'situacao', formatter: (c) => pill(c.getValue()), responsive: 1 },
+        { title: 'Canal', field: 'canal', minWidth: 150, formatter: (c) => esc(c.getValue()?.nome || '—'), sorter: (a, b) => String(a?.nome).localeCompare(String(b?.nome)), responsive: 1 },
+        { title: 'Variáveis', field: 'variaveis', minWidth: 110, formatter: (c) => { const v = c.getValue() || []; return `${v.filter((x) => x.obrigatoria).length} obrig. · ${v.filter((x) => !x.obrigatoria).length} opc.`; }, headerSort: false, responsive: 2 },
+        { title: 'Versão', field: 'versao', hozAlign: 'right', responsive: 2 },
+        { title: 'Atualizado', field: 'atualizado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), responsive: 3 },
+      ],
+    });
+    tabela.on('rowClick', (_e, row) => abrirDetalhe(row.getData().id));
+  }
+
+  async function carregar() {
+    const estado = $('estado-lista');
+    $('tabela').hidden = true;
+    TalkUI.estado(estado, 'carregando', { titulo: 'Carregando modelos…' });
+    try {
+      const pagina = await TalkApi.get('/modelos', { busca: $('f-busca').value.trim(), situacao: $('f-situacao').value });
+      if (!pagina.itens.length) {
+        const comFiltro = $('f-busca').value.trim() || $('f-situacao').value;
+        TalkUI.estado(estado, 'vazio', comFiltro
+          ? { titulo: 'Nenhum modelo encontrado', texto: 'Mude a busca ou a situação para ver outros modelos.' }
+          : { titulo: 'Nenhum modelo cadastrado', texto: 'Crie um modelo do zero ou a partir de um modelo pronto. Os sistemas integrados enviam só o código e os valores.', acao: { rotulo: 'Novo modelo', aoClicar: () => abrirDetalhe(null) } });
+        $('contador').textContent = '';
+        return;
+      }
+      estado.hidden = true;
+      $('tabela').hidden = false;
+      await tabela.replaceData(pagina.itens);
+      tabela.redraw();
+      $('contador').textContent = String(pagina.itens.length);
+    } catch (err) {
+      TalkUI.estadoDoErro(estado, err, () => carregar());
+      $('contador').textContent = '';
+    }
+  }
+
+  // ── Variáveis (editor em linhas) ───────────────────────────────────
+  function linhaVariavel(v = {}) {
+    const n = Math.random().toString(36).slice(2, 8);
+    return `<fieldset class="tlk-variavel" data-variavel>
+      <legend class="sr-only">Variável ${esc(v.nome || 'nova')}</legend>
+      <div class="tlk-campo"><label for="v-nome-${n}">Nome</label><input class="form-control" id="v-nome-${n}" data-v="nome" maxlength="40" value="${esc(v.nome || '')}" placeholder="ex.: chamado" spellcheck="false"></div>
+      <div class="tlk-campo"><label for="v-desc-${n}">Descrição</label><input class="form-control" id="v-desc-${n}" data-v="descricao" maxlength="200" value="${esc(v.descricao || '')}" placeholder="O que vai aqui"></div>
+      <div class="tlk-campo"><label for="v-ex-${n}">Exemplo</label><input class="form-control" id="v-ex-${n}" data-v="exemplo" maxlength="1024" value="${esc(v.exemplo || '')}" placeholder="Usado na prévia"></div>
+      <div class="tlk-campo"><label for="v-vazia-${n}">Se vier vazia</label><select class="form-control" id="v-vazia-${n}" data-v="se_vazia">${Object.entries(SE_VAZIA).map(([k, t]) => `<option value="${k}"${(v.se_vazia || 'remover_linha') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+      <label class="tlk-variavel-obrig"><input type="checkbox" data-v="obrigatoria"${v.obrigatoria ? ' checked' : ''}> Obrigatória</label>
+      <button class="btn btn-ghost tlk-variavel-remover" type="button" data-remover-variavel title="Remover variável" aria-label="Remover a variável ${esc(v.nome || 'nova')}">${TalkIcones.svg('lixeira')}</button>
+    </fieldset>`;
+  }
+  function renderizarVariaveis(lista) {
+    $('lista-variaveis').innerHTML = lista.length ? lista.map(linhaVariavel).join('') : '<p class="form-hint" data-sem-variaveis>Sem variáveis: o texto sai sempre igual.</p>';
+  }
+  function lerVariaveis() {
+    return [...document.querySelectorAll('[data-variavel]')].map((f) => {
+      const val = (k) => f.querySelector(`[data-v="${k}"]`);
+      return {
+        nome: val('nome').value.trim(), obrigatoria: val('obrigatoria').checked, se_vazia: val('se_vazia').value,
+        descricao: val('descricao').value.trim() || null, exemplo: val('exemplo').value || null,
+      };
+    }).filter((v) => v.nome);
+  }
+  function detectarVariaveis() {
+    const atuais = lerVariaveis();
+    const nomes = new Set(atuais.map((v) => v.nome));
+    const novas = [...$('c-texto').value.matchAll(MARCADOR)].map((m) => m[1]).filter((n) => n && !nomes.has(n) && nomes.add(n));
+    renderizarVariaveis([...atuais, ...novas.map((nome) => ({ nome, obrigatoria: true }))]);
+    TalkUI.toast(novas.length ? `${novas.length} variável(is) acrescentada(s).` : 'Todas as variáveis do texto já estão na lista.', 'info');
+  }
+
+  // ── Detalhe ─────────────────────────────────────────────────────────
+  function mostrar(vista) {
+    $('vista-lista').hidden = vista !== 'lista';
+    $('vista-detalhe').hidden = vista !== 'detalhe';
+    window.scrollTo(0, 0);
+  }
+  async function abrirDetalhe(id) {
+    ocultarToken();
+    $('alerta-form').hidden = true;
+    $('alerta-previa').hidden = true;
+    $('previa').hidden = true;
+    TalkUI.limparErros($('form-dados'));
+    atual = null; tokens = [];
+    if (id) {
+      try { atual = await TalkApi.get(`/modelos/${encodeURIComponent(id)}`); } catch (err) { TalkUI.toast(err.message, 'erro'); return; }
+    }
+    const f = $('form-dados');
+    f.reset();
+    f.codigo.value = atual?.codigo || '';
+    f.codigo.readOnly = !!atual;
+    $('dica-codigo').textContent = atual ? 'O código não muda: os sistemas de origem dependem dele. Para outro código, crie outro modelo.' : 'É o que o sistema de origem envia. Letras minúsculas, números e _. Não muda depois de criado.';
+    f.nome.value = atual?.nome || '';
+    f.descricao.value = atual?.descricao || '';
+    f.texto.value = atual?.texto || '';
+    f.situacao.value = atual?.situacao || 'ativo';
+    $('c-canal').innerHTML = opcoesCanal(atual?.canal?.id || '');
+    if (atual && !opcoes.canais.some((c) => c.id === atual.canal.id)) {
+      $('c-canal').insertAdjacentHTML('afterbegin', `<option value="${esc(atual.canal.id)}" selected>${esc(atual.canal.nome || 'Canal indisponível')} (não é mais um número institucional desta empresa)</option>`);
+    }
+    $('campo-situacao').hidden = !atual;
+    ['aba-tokens', 'aba-versoes'].forEach((a) => { $(a).hidden = !atual; });
+    renderizarVariaveis(atual?.variaveis || []);
+    contarTexto();
+    $('titulo-detalhe').textContent = atual ? atual.nome : 'Novo modelo';
+    $('sub-detalhe').textContent = atual
+      ? `Código ${atual.codigo} · versão ${atual.versao} · atualizado ${dataHora(atual.atualizado_em)}${atual.atualizado_por ? ` por ${atual.atualizado_por}` : ''}`
+      : 'Defina o canal, o texto e as variáveis. Depois de salvar, gere os tokens na aba Tokens.';
+    renderizarVersoes();
+    if (atual) carregarTokens();
+    $('aba-dados').click();
+    mostrar('detalhe');
+    (atual ? f.nome : f.codigo).focus();
+  }
+  function contarTexto() { $('conta-texto').textContent = $('c-texto').value.length; }
+
+  function renderizarVersoes() {
+    const v = atual?.versoes || [];
+    $('lista-versoes').innerHTML = v.map((x) => `<div class="tlk-lista-item">
+      <div class="tlk-lista-item-info">
+        <div class="tlk-lista-item-titulo"><strong>Versão ${x.versao}</strong>${x.versao === atual.versao ? ' <span class="tlk-pill tlk-pill--ok">Atual</span>' : ''}</div>
+        <div class="tlk-lista-item-sub">${esc(dataHora(x.criado_em))}${x.criado_por ? ` · ${esc(x.criado_por)}` : ''} · ${x.variaveis.length} variável(is)</div>
+        <pre class="tlk-previa-texto tlk-previa-texto--pequeno">${esc(x.texto)}</pre>
+      </div></div>`).join('') || '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Sem versões.</div></div>';
+  }
+
+  $('form-dados').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    TalkUI.limparErros(f);
+    $('alerta-form').hidden = true;
+    const corpo = { nome: f.nome.value.trim(), descricao: f.descricao.value.trim() || null, canal_id: f.canal_id.value, texto: f.texto.value, variaveis: lerVariaveis() };
+    if (atual) corpo.situacao = f.situacao.value; else corpo.codigo = f.codigo.value.trim();
+    const botao = $('btn-salvar');
+    botao.disabled = true;
+    TalkIcones.definirBotao(botao, { icone: 'salvar', texto: 'Salvando…' });
+    try {
+      const salvo = atual ? await TalkApi.put(`/modelos/${encodeURIComponent(atual.id)}`, corpo) : await TalkApi.post('/modelos', corpo);
+      const eraNovo = !atual;
+      const subiu = atual && salvo.versao !== atual.versao;
+      TalkUI.toast(eraNovo ? 'Modelo criado. Gere o token do sistema na aba Tokens.' : subiu ? `Modelo salvo: versão ${salvo.versao}.` : 'Modelo salvo.', 'ok');
+      await Promise.all([carregar(), carregarOpcoes()]);
+      await abrirDetalhe(salvo.id);
+      if (eraNovo) $('aba-tokens').click();
+    } catch (err) {
+      if (!TalkUI.errosNoFormulario(f, err)) { $('alerta-form').textContent = err.message; $('alerta-form').hidden = false; }
+      else if (err.campos?.variaveis) { $('alerta-form').textContent = err.campos.variaveis; $('alerta-form').hidden = false; }
+    } finally {
+      botao.disabled = false;
+      TalkIcones.definirBotao(botao, { icone: 'salvar', texto: 'Salvar' });
+    }
+  });
+
+  // ── Prévia ──────────────────────────────────────────────────────────
+  function renderizarCamposPrevia() {
+    const vars = lerVariaveis();
+    $('form-previa').innerHTML = vars.length ? vars.map((v, i) => `<div class="tlk-campo">
+      <label for="p-${i}">${esc(v.nome)}${v.obrigatoria ? ' <span class="text-muted">(obrigatória)</span>' : ' <span class="text-muted">(opcional)</span>'}</label>
+      <input class="form-control" id="p-${i}" data-previa-var="${esc(v.nome)}" maxlength="1024" placeholder="${esc(v.exemplo || 'Em branco')}">
+    </div>`).join('') : '<p class="form-hint">Este texto não tem variáveis.</p>';
+  }
+  $('aba-previa').addEventListener('click', renderizarCamposPrevia);
+  $('btn-previa').addEventListener('click', async () => {
+    $('alerta-previa').hidden = true;
+    const valores = {};
+    document.querySelectorAll('[data-previa-var]').forEach((i) => { if (i.value !== '') valores[i.dataset.previaVar] = i.value; });
+    try {
+      const r = await TalkApi.post('/modelos/previa', { texto: $('c-texto').value, variaveis: lerVariaveis(), valores });
+      $('previa-texto').textContent = r.texto;
+      $('previa').hidden = false;
+    } catch (err) {
+      const extras = err.campos ? Object.entries(err.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
+      $('alerta-previa').textContent = extras ? `${err.message} ${extras}` : err.message;
+      $('alerta-previa').hidden = false;
+      $('previa').hidden = true;
+    }
+  });
+
+  // ── Tokens do modelo ────────────────────────────────────────────────
+  async function carregarTokens() {
+    $('lista-tokens').innerHTML = '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Carregando tokens…</div></div>';
+    try { tokens = (await TalkApi.get(`/modelos/${encodeURIComponent(atual.id)}/tokens`)).itens; renderizarTokens(); }
+    catch (err) { $('lista-tokens').innerHTML = `<div class="tlk-alerta tlk-alerta--erro" role="alert">${esc(err.message)}</div>`; }
+  }
+  function renderizarTokens() {
+    if (!tokens.length) {
+      $('lista-tokens').innerHTML = '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Nenhum token ainda. Informe o apelido do sistema e clique em <strong>Gerar token</strong>.</div></div>';
+      return;
+    }
+    $('lista-tokens').innerHTML = tokens.map((t) => {
+      const revogado = !!t.revogado_em;
+      return `<div class="tlk-lista-item" data-token-id="${esc(t.id)}">
+        <div class="tlk-lista-item-info">
+          <div class="tlk-lista-item-titulo"><strong>${esc(t.apelido)}</strong> <code>${esc(t.prefixo)}••••••••</code>
+            ${revogado ? `<span class="tlk-pill tlk-pill--neutro">Revogado em ${esc(dataHora(t.revogado_em))}</span>` : '<span class="tlk-pill tlk-pill--ok">Ativo</span>'}</div>
+          <div class="tlk-lista-item-sub">Criado em ${esc(dataHora(t.criado_em))}${t.criado_por ? ` por ${esc(t.criado_por)}` : ''} · último uso ${t.ultimo_uso_em ? esc(relativo(t.ultimo_uso_em)) : 'nunca usado'}</div>
+        </div>
+        <div class="tlk-lista-item-acoes">
+          ${revogado ? '' : `<button class="btn btn-ghost tlk-btn-revogar" type="button" data-pedir-revogar="${esc(t.id)}" title="Revogar token: o sistema ${esc(t.apelido)} perde o acesso após confirmação" aria-label="Revogar o token ${esc(t.apelido)}">${TalkIcones.svg('ban')} Revogar</button>`}
+        </div>
+        ${revogado ? '' : `<div class="tlk-confirm-inline" id="conf-tok-${esc(t.id)}" hidden>
+          <span><strong>Confirmar revogação?</strong> O sistema ${esc(t.apelido)} deixa de enviar este modelo na hora. Envios já aceitos continuam na fila.</span>
+          <div class="tlk-confirm-inline-acoes">
+            <button class="btn btn-ghost" type="button" data-cancelar-revogar="${esc(t.id)}">${TalkIcones.svg('cancelar')} Cancelar</button>
+            <button class="btn btn-perigo" type="button" data-confirmar-revogar="${esc(t.id)}">${TalkIcones.svg('ban')} Revogar token</button>
+          </div>
+        </div>`}
+      </div>`;
+    }).join('');
+  }
+  $('form-token').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    TalkUI.limparErros(f);
+    if (!f.apelido.value.trim()) { TalkUI.errosNoFormulario(f, { campos: { apelido: 'Informe o apelido do sistema.' } }); return; }
+    const btn = $('btn-gerar-token');
+    btn.disabled = true;
+    try {
+      const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/tokens`, { apelido: f.apelido.value.trim() });
+      $('aviso-token-novo').textContent = r.aviso || 'Copie o token agora. Ele não será mostrado de novo.';
+      $('valor-token-novo').textContent = r.token;
+      $('quadro-token-novo').hidden = false;
+      f.reset();
+      await carregarTokens();
+      TalkUI.toast('Token gerado. Copie-o agora.', 'ok');
+    } catch (err) {
+      if (!TalkUI.errosNoFormulario(f, err)) TalkUI.toast(err.message, 'erro');
+    } finally { btn.disabled = false; }
+  });
+  $('btn-copiar-token').addEventListener('click', () => copiarTexto($('valor-token-novo').textContent, 'Token'));
+  $('btn-ocultar-token').addEventListener('click', ocultarToken);
+  $('lista-tokens').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.pedirRevogar) { $(`conf-tok-${b.dataset.pedirRevogar}`).hidden = false; return; }
+    if (b.dataset.cancelarRevogar) { $(`conf-tok-${b.dataset.cancelarRevogar}`).hidden = true; return; }
+    if (b.dataset.confirmarRevogar) {
+      b.disabled = true;
+      try { await TalkApi.del(`/modelos/${encodeURIComponent(atual.id)}/tokens/${encodeURIComponent(b.dataset.confirmarRevogar)}`); await carregarTokens(); TalkUI.toast('Token revogado.', 'ok'); }
+      catch (err) { TalkUI.toast(err.message, 'erro'); b.disabled = false; }
+    }
+  });
+
+  // ── Modelos prontos ─────────────────────────────────────────────────
+  $('btn-prontos').addEventListener('click', () => {
+    const p = $('painel-prontos');
+    p.hidden = !p.hidden;
+    $('btn-prontos').setAttribute('aria-expanded', String(!p.hidden));
+  });
+  $('lista-prontos').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-criar-pronto]');
+    if (!b) return;
+    const codigo = b.dataset.criarPronto;
+    const canal = $(`canal-pronto-${codigo}`).value;
+    $('alerta-prontos').hidden = true;
+    if (!canal) { $('alerta-prontos').textContent = 'Escolha o número que vai enviar.'; $('alerta-prontos').hidden = false; return; }
+    b.disabled = true;
+    try {
+      const m = await TalkApi.post('/modelos', { pronto: codigo, canal_id: canal });
+      TalkUI.toast('Modelo criado. Gere o token do sistema na aba Tokens.', 'ok');
+      $('painel-prontos').hidden = true;
+      $('btn-prontos').setAttribute('aria-expanded', 'false');
+      await Promise.all([carregar(), carregarOpcoes()]);
+      await abrirDetalhe(m.id);
+      $('aba-tokens').click();
+    } catch (err) {
+      $('alerta-prontos').textContent = err.message; $('alerta-prontos').hidden = false; b.disabled = false;
+    }
+  });
+
+  // ── Ligações ────────────────────────────────────────────────────────
+  let espera = null;
+  $('f-busca').addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 350); });
+  $('f-situacao').addEventListener('change', carregar);
+  $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
+  $('btn-atualizar').addEventListener('click', () => { carregarOpcoes().catch(() => {}); carregar(); });
+  $('btn-novo').addEventListener('click', () => abrirDetalhe(null));
+  $('btn-voltar').addEventListener('click', () => { ocultarToken(); atual = null; mostrar('lista'); });
+  $('btn-cancelar').addEventListener('click', () => { ocultarToken(); atual = null; mostrar('lista'); });
+  $('btn-detectar').addEventListener('click', detectarVariaveis);
+  $('btn-nova-variavel').addEventListener('click', () => {
+    document.querySelector('[data-sem-variaveis]')?.remove();
+    $('lista-variaveis').insertAdjacentHTML('beforeend', linhaVariavel({ obrigatoria: true }));
+    $('lista-variaveis').lastElementChild.querySelector('[data-v="nome"]').focus();
+  });
+  $('lista-variaveis').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-remover-variavel]')) return;
+    e.target.closest('[data-variavel]').remove();
+    if (!document.querySelector('[data-variavel]')) renderizarVariaveis([]);
+  });
+  $('c-texto').addEventListener('input', contarTexto);
+
+  function sincronizarAcoes() {
+    const dados = $('aba-dados').getAttribute('aria-selected') === 'true';
+    $('acoes-aba-dados').hidden = !dados;
+    $('sep-acoes').hidden = !dados;
+  }
+  TalkUI.abas(document.querySelector('.tlk-abas'));
+  document.querySelectorAll('.tlk-aba[role="tab"]').forEach((aba) => {
+    aba.addEventListener('click', sincronizarAcoes);
+    aba.addEventListener('keydown', () => setTimeout(sincronizarAcoes, 0));
+  });
+  sincronizarAcoes();
+  criarTabela();
+  carregarOpcoes()
+    .catch((err) => { $('lista-prontos').innerHTML = `<div class="tlk-alerta tlk-alerta--erro" role="alert">${esc(err.message)}</div>`; })
+    .then(carregar)
+    .then(async () => { const id = new URLSearchParams(location.search).get('id'); if (id) await abrirDetalhe(id); });
+})();
+</script>
+</body>
+</html>

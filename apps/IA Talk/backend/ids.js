@@ -29,6 +29,11 @@ const PREFIXOS = Object.freeze({
   participante: 'gpt',
   ocorrencia: 'oco',
   limpeza: 'lmp',
+  // Mensageria (contratos §17).
+  lote: 'lt',
+  lote_item: 'lti',
+  modelo: 'mdl',
+  grupo_api_aut: 'gaa',
 });
 
 function novoId(tipo) {

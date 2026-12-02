@@ -26,13 +26,17 @@ function podeIr(atual, novo, { nova_tentativa = false } = {}) {
 
 const previaDe = (texto) => String(texto || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
-function criar(db, { empresaId, canalId, aplicacaoId = null, usuarioId = null, origem, destino, tipo = 'texto', conteudo, correlacaoId = null, metadados = {}, detalhe = null, midiaId = null }) {
+// loteItemId/parte (mensageria, §17): envio que faz parte de um item de lote, na ordem da parte.
+function criar(db, { empresaId, canalId, aplicacaoId = null, usuarioId = null, origem, destino, tipo = 'texto', conteudo, correlacaoId = null, metadados = {}, detalhe = null, midiaId = null,
+  loteItemId = null, parte = null }) {
   const id = novoId('mensagem');
   const t = agora();
   const previa = conteudo ? previaDe(conteudo) : tipo !== 'texto' ? previaDaMidia(tipo) : previaDe(conteudo);
   db.prepare(`INSERT INTO mensagens (id, empresa_id, canal_id, aplicacao_id, usuario_id, origem, destino, tipo, conteudo, previa, estado,
-      correlacao_id, metadados, midia_id, criada_em, atualizada_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aceita', ?, ?, ?, ?, ?)`)
-    .run(id, empresaId, canalId, aplicacaoId, usuarioId, origem, destino, tipo, conteudo, previa, correlacaoId, JSON.stringify(metadados || {}), midiaId, t, t);
+      correlacao_id, metadados, midia_id, criada_em, atualizada_em${loteItemId ? ', lote_item_id, parte' : ''})
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aceita', ?, ?, ?, ?, ?${loteItemId ? ', ?, ?' : ''})`)
+    .run(id, empresaId, canalId, aplicacaoId, usuarioId, origem, destino, tipo, conteudo, previa, correlacaoId, JSON.stringify(metadados || {}), midiaId, t, t,
+      ...(loteItemId ? [loteItemId, parte] : []));
   db.prepare('INSERT INTO mensagem_estados (mensagem_id, estado, em, detalhe) VALUES (?, ?, ?, ?)').run(id, 'aceita', t, detalhe);
   return buscar(db, id);
 }
@@ -76,9 +80,24 @@ function historico(db, id) {
 }
 
 // Próxima da fila do canal: a mais antiga ainda não encaminhada cuja hora de tentar chegou.
+// Parte de um item de lote (§17.5) só sai depois que o WhatsApp aceitou as anteriores (o envio
+// devolveu o identificador): nenhuma anterior na fila, esperando nova tentativa ou em envio agora.
+// Não espera o recibo "enviada" — se ele se perder, o item não fica preso; a ordem já está garantida
+// porque o canal envia uma mensagem por vez.
 function proximaDaFila(db, canalId, agoraIso = agora()) {
-  return db.prepare(`SELECT * FROM mensagens WHERE canal_id = ? AND estado IN ('aceita', 'aguardando')
-      AND (proxima_tentativa_em IS NULL OR proxima_tentativa_em <= ?) ORDER BY criada_em, id LIMIT 1`).get(canalId, agoraIso) || null;
+  return db.prepare(`SELECT * FROM mensagens m WHERE m.canal_id = ? AND m.estado IN ('aceita', 'aguardando')
+      AND (m.proxima_tentativa_em IS NULL OR m.proxima_tentativa_em <= ?)
+      AND (m.lote_item_id IS NULL OR NOT EXISTS (SELECT 1 FROM mensagens a WHERE a.lote_item_id = m.lote_item_id
+        AND a.parte < m.parte AND (a.estado IN ('aceita', 'aguardando') OR (a.estado = 'encaminhada' AND a.id_provedor IS NULL))))
+    ORDER BY m.criada_em, m.lote_item_id, m.parte, m.id LIMIT 1`).get(canalId, agoraIso) || null;
+}
+
+// Partes seguintes de um item que ainda não saíram, quando a parte anterior falhou ou ficou sem
+// confirmação: não seguem sozinhas (a ordem e o sentido do item já não são garantidos).
+function partesSeguintesPendentes(db, m) {
+  if (!m?.lote_item_id) return [];
+  return db.prepare(`SELECT * FROM mensagens WHERE lote_item_id = ? AND parte > ? AND estado IN ('aceita', 'aguardando')
+    ORDER BY parte`).all(m.lote_item_id, m.parte);
 }
 
 function contarFila(db, canalId) {
@@ -114,6 +133,6 @@ function paraV1(db, m) {
 }
 
 module.exports = {
-  ORDEM, podeIr, criar, mudarEstado, reabrir, buscar, porIdProvedor, historico, proximaDaFila, contarFila,
+  ORDEM, podeIr, criar, mudarEstado, reabrir, buscar, porIdProvedor, historico, proximaDaFila, partesSeguintesPendentes, contarFila,
   paraResumo, paraDetalhe, paraV1,
 };

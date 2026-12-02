@@ -16,6 +16,9 @@ const naListaDeTeste = (canal, numero) => listaDeTeste(canal).some(n => telefone
 
 // Destino aceito pela regra de envio (não olha se o envio está ligado).
 const podeEnviarPara = (canal, numero) => canal.envio_modo === 'qualquer' || naListaDeTeste(canal, numero);
+// Grupo pela API (§17.4): a lista de teste só tem pessoas, então em modo de teste nenhum grupo
+// recebe pela API. A resposta do atendente em grupo corporativo não passa por aqui (segue como antes).
+const podeEnviarParaGrupoPelaApi = (canal) => canal.envio_modo === 'qualquer';
 const aceitaRecebidaDe = (canal, numero) => canal.recebimento_modo === 'todos' || naListaDeTeste(canal, numero);
 
 // Campos antigos (envio_habilitado, modo_teste) ainda aceitos na entrada, traduzidos.
@@ -33,6 +36,7 @@ function traduzirLegado(atual, { envio_habilitado: envio, modo_teste: modo } = {
 const TEXTOS = Object.freeze({
   envio: { desligado: 'desligado', teste: 'só números de teste', qualquer: 'qualquer número' },
   recebimento: { teste: 'só números de teste', todos: 'todos os números' },
+  grupoEmTeste: 'Este canal está em modo de teste: só os números da lista de teste recebem, e grupos não recebem pela API. Peça para o envio do canal passar a "qualquer número".',
 });
 
-module.exports = { ENVIO_MODOS, RECEBIMENTO_MODOS, listaDeTeste, naListaDeTeste, podeEnviarPara, aceitaRecebidaDe, traduzirLegado, TEXTOS };
+module.exports = { ENVIO_MODOS, RECEBIMENTO_MODOS, listaDeTeste, naListaDeTeste, podeEnviarPara, podeEnviarParaGrupoPelaApi, aceitaRecebidaDe, traduzirLegado, TEXTOS };

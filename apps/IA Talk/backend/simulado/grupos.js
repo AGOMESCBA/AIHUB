@@ -264,6 +264,52 @@ function criarGruposSimulado({ dados, sessao, novo, agora, ajudas }) {
       res.json(detalhe(g));
     });
 
+    // §17.4 — grupo na API (mesmas regras de rotas/mensageria.js): chave geral + aplicações/modelos autorizados.
+    // O simulado não tem modelos de mensagem, então a lista de modelos vem vazia.
+    const grupoApi = (g) => ({ id: g.id, nome: g.nome, situacao: g.situacao, api_liberado: !!g.api_liberado, codigo_integracao: g.codigo_integracao || null,
+      autorizacoes: (g.api_autorizacoes || []).filter(a => !a.revogada_em).map(a => {
+        const app = dados.aplicacoes.find(x => x.id === a.aplicacao_id);
+        return { id: a.id, tipo: 'aplicacao', alvo_id: a.aplicacao_id, nome: app?.nome || null, situacao: app?.situacao || null, concedida_em: a.concedida_em, concedida_por: a.concedida_por };
+      }) });
+    r.get('/grupos-integracao/opcoes', (req, res) => {
+      admin(req);
+      res.json({ aplicacoes: dados.aplicacoes.map(a => ({ id: a.id, nome: a.nome, situacao: a.situacao })), modelos: [] });
+    });
+    r.get('/grupos-integracao', (req, res) => { admin(req); res.json({ itens: grupos.filter(g => g.empresa_id === empresa()).map(grupoApi) }); });
+    r.get('/grupos-integracao/:id', (req, res) => { admin(req); res.json(grupoApi(acharGrupo(req.params.id))); });
+    r.put('/grupos-integracao/:id', (req, res) => {
+      admin(req);
+      const g = acharGrupo(req.params.id);
+      const b = req.body || {};
+      const codigo = b.codigo === undefined ? (g.codigo_integracao || null) : (b.codigo || null);
+      if (codigo && !/^[a-z0-9][a-z0-9_-]{1,59}$/.test(codigo)) throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { codigo: 'Use de 2 a 60 caracteres: letras minúsculas, números, _ e -.' } });
+      const liberado = b.api_liberado ?? !!g.api_liberado;
+      if (liberado && !g.api_liberado && g.situacao !== 'ativa') throw erro('conflito', 'Ative o grupo antes de liberá-lo para a API.');
+      if (liberado && !codigo) throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { codigo: 'Informe o código do grupo para liberá-lo na API.' } });
+      g.codigo_integracao = codigo; g.api_liberado = liberado;
+      auditar(req, 'grupo.api_alterado', g.id, `Grupo "${g.nome}": ${liberado ? 'liberado para a API' : 'fora da API'}, código ${codigo || 'nenhum'}`);
+      res.json(grupoApi(g));
+    });
+    r.post('/grupos-integracao/:id/autorizacoes', (req, res) => {
+      admin(req);
+      const g = acharGrupo(req.params.id);
+      const app = dados.aplicacoes.find(a => a.id === req.body?.aplicacao_id);
+      if (!app) throw erro('nao_encontrado', 'Aplicação não encontrada.', { campos: { aplicacao_id: 'Não encontrado nesta empresa.' } });
+      g.api_autorizacoes = g.api_autorizacoes || [];
+      if (g.api_autorizacoes.some(a => a.aplicacao_id === app.id && !a.revogada_em)) throw erro('conflito', 'Já autorizado neste grupo.');
+      g.api_autorizacoes.push({ id: novo('gaa'), aplicacao_id: app.id, concedida_em: agora(), concedida_por: usuario(usuarioId(req)).nome, revogada_em: null });
+      auditar(req, 'grupo.api_autorizado', g.id, `Grupo "${g.nome}": aplicação ${app.nome} autorizada a enviar pela API`);
+      res.status(201).json(grupoApi(g));
+    });
+    r.delete('/grupos-integracao/:id/autorizacoes/:autId', (req, res) => {
+      admin(req);
+      const g = acharGrupo(req.params.id);
+      const a = (g.api_autorizacoes || []).find(x => x.id === req.params.autId);
+      if (!a) throw erro('nao_encontrado', 'Autorização não encontrada.');
+      if (!a.revogada_em) { a.revogada_em = agora(); auditar(req, 'grupo.api_revogado', g.id, `Grupo "${g.nome}": aplicação deixou de enviar pela API`); }
+      res.json(grupoApi(g));
+    });
+
     for (const [rota, situacao, acao] of [['ativar', 'ativa', 'grupo.ativado'], ['desativar', 'inativa', 'grupo.desativado']]) {
       r.post(`/grupos/:id/${rota}`, (req, res) => {
         admin(req);

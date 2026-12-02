@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Envios por API · IA Talk</title>
+  <!-- Mensageria (contratos.md §17.5 e §17.6) — J2A Consultoria.
+       Acompanhamento dos lotes recebidos pela API v1 (POST /v1/lotes): quem enviou, itens
+       aceitos e recusados, conteúdo montado, arquivos e o estado comprovado de cada envio, com
+       falhas parciais. Só leitura. Rotina talk-envios-api; empresa sempre da sessão.
+       Padrão de tela copiado de aplicacoes.html (lista + detalhe). -->
+  <script src="/app/ia-talk/js/talk-ui.js"></script>
+  <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/g1.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/mensageria.css">
+</head>
+<body class="tlk-pagina">
+<main class="tlk-conteudo">
+
+  <!-- ── Lista de lotes ─────────────────────────────────────────────── -->
+  <section id="vista-lista" aria-labelledby="titulo-lista">
+    <div class="head-row">
+      <div>
+        <div class="page-kicker">Integrações</div>
+        <h1 class="head-title" id="titulo-lista">Envios por API <span class="head-count" id="contador" aria-live="polite"></span></h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-ghost" type="button" id="btn-atualizar" title="Atualizar: busca os lotes e estados mais recentes" aria-label="Atualizar: busca os lotes e estados mais recentes"><span data-ico="atualizar" data-giro="1"></span> Atualizar</button>
+      </div>
+    </div>
+    <p class="head-sub">Lotes recebidos pela rota <code>/v1/lotes</code>. Quem decide conteúdo e destinatários é o sistema de origem; aqui aparece o que o IA Talk aceitou, recusou e conseguiu comprovar com o WhatsApp.</p>
+
+    <div class="filter-bar">
+      <form class="filter-bar-row" id="filtros" role="search">
+        <label class="sr-only" for="f-referencia">Referência do item</label>
+        <input class="form-control tlk-busca" id="f-referencia" name="referencia" type="search" placeholder="Referência do item (ex.: SE-36901-1)" autocomplete="off" spellcheck="false">
+        <label class="sr-only" for="f-referencia-lote">Referência do lote</label>
+        <input class="form-control" id="f-referencia-lote" name="referencia_lote" type="search" placeholder="Referência do lote" autocomplete="off" spellcheck="false">
+        <label class="sr-only" for="f-de">De</label>
+        <input class="form-control" id="f-de" name="de" type="date" title="Recebidos a partir de">
+        <label class="sr-only" for="f-ate">Até</label>
+        <input class="form-control" id="f-ate" name="ate" type="date" title="Recebidos até">
+        <button class="btn btn-ghost" type="submit" title="Filtrar: aplica as referências e o período" aria-label="Filtrar: aplica as referências e o período"><span data-ico="filtro"></span> Filtrar</button>
+      </form>
+    </div>
+
+    <div class="grade">
+      <div id="estado-lista" hidden></div>
+      <div id="tabela"></div>
+      <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de lotes" aria-label="Carregar mais: busca a próxima página de lotes"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
+    </div>
+  </section>
+
+  <!-- ── Detalhe do lote ────────────────────────────────────────────── -->
+  <section id="vista-detalhe" hidden aria-labelledby="titulo-detalhe">
+    <div class="editor-bar">
+      <div class="editor-title"><strong id="titulo-detalhe">Lote</strong><span id="sub-detalhe"></span></div>
+      <div class="editor-acoes">
+        <button class="btn btn-ghost" type="button" id="btn-recarregar" title="Atualizar estados: busca de novo os estados deste lote" aria-label="Atualizar estados: busca de novo os estados deste lote"><span data-ico="atualizar"></span> Atualizar estados</button>
+        <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar" title="Voltar à lista de lotes" aria-label="Voltar à lista de lotes"><span data-ico="voltar"></span> Voltar à lista</button>
+      </div>
+    </div>
+    <div id="estado-detalhe" hidden></div>
+    <div id="conteudo-detalhe" hidden>
+      <div class="meta-grid tlk-lote-resumo" id="resumo-lote"></div>
+      <div class="tlk-alerta tlk-alerta--info" id="aviso-grupo" hidden>Em grupos, o estado é o que o WhatsApp informar: "entregue" e "lida" podem não vir, ou vir de só uma parte dos participantes.</div>
+      <ol class="tlk-itens-lote" id="itens-lote" aria-label="Itens do lote"></ol>
+    </div>
+  </section>
+
+</main>
+
+<script src="vendor/tabulator/tabulator.min.js"></script>
+<script src="/app/ia-talk/js/talk-api.js"></script>
+<script src="/app/ia-talk/js/talk-icones.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const { esc, pill, dataHora } = TalkUI;
+  // Resultado do item (contratos §17.6): nunca "enviado" sem prova do WhatsApp.
+  const RESULTADOS = {
+    em_andamento: ['Em andamento', 'info'], enviado: ['Enviado', 'ok'], parcial: ['Parcial', 'aviso'],
+    falhou: ['Falhou', 'erro'], incerto: ['Sem confirmação', 'erro'], recusado: ['Recusado', 'erro'], removido: ['Removido', 'neutro'],
+  };
+  const pillResultado = (r) => { const [t, c] = RESULTADOS[r] || [r, 'neutro']; return `<span class="tlk-pill tlk-pill--${c}" data-resultado="${esc(r)}">${esc(t)}</span>`; };
+  const quem = (e) => (!e ? '—' : e.tipo === 'aplicacao' ? `Aplicação ${e.nome || ''}` : `Token do modelo ${e.nome || ''}`);
+  const destinoTexto = (d) => (!d ? '—' : d.tipo === 'grupo' ? `Grupo ${d.nome || d.codigo || d.id || ''}${d.codigo ? ` (${d.codigo})` : ''}` : `Pessoa ${d.numero_mascarado}`);
+  const tamanho = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+  let tabela = null;
+  let cursor = null;
+  let loteAberto = null;
+
+  function filtros() {
+    const f = $('filtros');
+    const p = { limite: 50 };
+    if (f.referencia.value.trim()) p.referencia = f.referencia.value.trim();
+    if (f.referencia_lote.value.trim()) p.referencia_lote = f.referencia_lote.value.trim();
+    if (f.de.value) p.de = new Date(`${f.de.value}T00:00:00`).toISOString();
+    if (f.ate.value) p.ate = new Date(`${f.ate.value}T23:59:59.999`).toISOString();
+    return p;
+  }
+
+  function criarTabela() {
+    tabela = new Tabulator('#tabela', {
+      layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
+      responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
+      placeholder: 'Nenhum lote com estes filtros.',
+      rowFormatter: (row) => row.getElement().classList.add('clicavel'),
+      columns: [
+        { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
+        { title: 'Recebido em', field: 'criado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
+        { title: 'Enviado por', field: 'enviado_por', minWidth: 180, formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
+        { title: 'Referência do lote', field: 'referencia_lote', minWidth: 150, formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
+        { title: 'Itens', field: 'resumo', minWidth: 160, headerSort: false, responsive: 1,
+          formatter: (c) => { const r = c.getValue(); return `${r.aceitos} aceito(s)${r.recusados ? ` · <span class="tlk-texto-erro">${r.recusados} recusado(s)</span>` : ''}`; } },
+        { title: 'Envios', field: 'envios', minWidth: 200, headerSort: false, responsive: 2,
+          formatter: (c) => { const e = c.getValue(); const p = []; if (e.pendentes) p.push(`${e.pendentes} na fila`); if (e.com_problema) p.push(`<span class="tlk-texto-erro">${e.com_problema} com problema</span>`); return `${e.total} envio(s)${p.length ? ` · ${p.join(' · ')}` : ''}`; } },
+      ],
+    });
+    tabela.on('rowClick', (_e, row) => abrirLote(row.getData().id));
+  }
+
+  async function carregar({ continuar = false } = {}) {
+    const estado = $('estado-lista');
+    if (!continuar) { $('tabela').hidden = true; $('mais').hidden = true; TalkUI.estado(estado, 'carregando', { titulo: 'Carregando lotes…' }); }
+    try {
+      const pagina = await TalkApi.get('/lotes', { ...filtros(), cursor: continuar ? cursor : undefined });
+      cursor = pagina.proximo_cursor;
+      if (!continuar && !pagina.itens.length) {
+        const comFiltro = Object.keys(filtros()).length > 1;
+        TalkUI.estado(estado, 'vazio', comFiltro
+          ? { titulo: 'Nenhum lote encontrado', texto: 'Mude as referências ou o período.' }
+          : { titulo: 'Nenhum lote recebido ainda', texto: 'Os lotes aparecem aqui quando um sistema integrado chama POST /v1/lotes com um token desta empresa.' });
+        $('contador').textContent = '';
+        return;
+      }
+      estado.hidden = true;
+      $('tabela').hidden = false;
+      if (continuar) await tabela.addData(pagina.itens); else await tabela.replaceData(pagina.itens);
+      tabela.redraw();
+      $('mais').hidden = !cursor;
+      $('contador').textContent = String(tabela.getDataCount());
+    } catch (err) {
+      if (continuar) return TalkUI.toast(err.message, 'erro');
+      TalkUI.estadoDoErro(estado, err, () => carregar());
+      $('contador').textContent = '';
+    }
+  }
+
+  // ── Detalhe ─────────────────────────────────────────────────────────
+  function mostrar(vista) {
+    $('vista-lista').hidden = vista !== 'lista';
+    $('vista-detalhe').hidden = vista !== 'detalhe';
+    window.scrollTo(0, 0);
+  }
+  function envioHtml(e) {
+    const hist = (e.historico_estados || []).map((h) => `<li>${esc(dataHora(h.em))} · ${pill(h.estado)}${h.detalhe ? ` <span class="text-muted">${esc(h.detalhe)}</span>` : ''}</li>`).join('');
+    return `<li class="tlk-envio" data-envio="${esc(e.id)}">
+      <div class="tlk-envio-linha"><strong>Parte ${e.parte}</strong> · ${esc(e.tipo)} · ${pill(e.estado)} <span class="text-muted">${esc(dataHora(e.atualizada_em))}</span></div>
+      ${e.ultimo_erro ? `<div class="tlk-texto-erro">${esc(e.ultimo_erro)}</div>` : ''}
+      ${hist ? `<details><summary>Histórico de estados</summary><ol class="tlk-historico">${hist}</ol></details>` : ''}
+    </li>`;
+  }
+  function itemHtml(it) {
+    const cab = `<div class="tlk-item-cab"><strong>Item ${it.indice + 1}</strong>${it.referencia_externa ? ` · <code>${esc(it.referencia_externa)}</code>` : ''} ${pillResultado(it.resultado || it.situacao)}</div>`;
+    if (it.situacao === 'recusado') {
+      const campos = it.erro?.campos ? Object.entries(it.erro.campos).map(([k, v]) => `<li><code>${esc(k)}</code>: ${esc(v)}</li>`).join('') : '';
+      return `<li class="tlk-item-lote tlk-item-lote--recusado" data-item="${it.indice}">${cab}
+        <p class="tlk-texto-erro">${esc(it.erro?.mensagem || it.mensagem)}</p>
+        <div class="tlk-item-meta">Código <code>${esc(it.erro?.codigo || '—')}</code>${it.erro?.repetir ? ` · repetir: <code>${esc(it.erro.repetir)}</code>` : ''}</div>
+        ${campos ? `<ul class="tlk-item-campos">${campos}</ul>` : ''}
+      </li>`;
+    }
+    const arquivos = (it.arquivos || []).map((a) => `<li>${esc(a.nome || 'arquivo')} · ${esc(a.mime || '')}${a.tamanho ? ` · ${tamanho(a.tamanho)}` : ''}</li>`).join('');
+    return `<li class="tlk-item-lote" data-item="${it.indice}">${cab}
+      <div class="tlk-item-meta">${esc(destinoTexto(it.destino))} · canal <code>${esc(it.canal || '—')}</code>${it.modelo ? ` · modelo <code>${esc(it.modelo.codigo)}</code> v${it.modelo.versao}` : ' · texto pronto'} · ${it.partes} parte(s)</div>
+      <p class="tlk-item-mensagem">${esc(it.mensagem || '')}</p>
+      ${it.removido_em ? `<div class="tlk-alerta tlk-alerta--info">Conteúdo apagado pela limpeza manual em ${esc(dataHora(it.removido_em))}.</div>`
+        : it.conteudo ? `<pre class="tlk-previa-texto">${esc(it.conteudo)}</pre>` : ''}
+      ${arquivos ? `<ul class="tlk-item-arquivos" aria-label="Arquivos">${arquivos}</ul>` : ''}
+      <ol class="tlk-envios" aria-label="Envios do item">${(it.envios || []).map(envioHtml).join('')}</ol>
+    </li>`;
+  }
+  async function abrirLote(id) {
+    loteAberto = id;
+    mostrar('detalhe');
+    $('conteudo-detalhe').hidden = true;
+    TalkUI.estado($('estado-detalhe'), 'carregando', { titulo: 'Carregando lote…' });
+    try {
+      const l = await TalkApi.get(`/lotes/${encodeURIComponent(id)}`);
+      $('titulo-detalhe').textContent = l.referencia_lote ? `Lote ${l.referencia_lote}` : 'Lote';
+      $('sub-detalhe').textContent = `Recebido em ${dataHora(l.criado_em)} · ${quem(l.enviado_por)} · ${l.id}`;
+      const por = l.resumo.por_resultado || {};
+      $('resumo-lote').innerHTML = [
+        ['Itens', l.resumo.itens], ['Aceitos', l.resumo.aceitos], ['Recusados', l.resumo.recusados],
+        ...Object.entries(por).filter(([k]) => k !== 'recusado').map(([k, n]) => [(RESULTADOS[k] || [k])[0], n]),
+      ].map(([t, n]) => `<div class="meta-item"><span>${esc(t)}</span><strong>${esc(n)}</strong></div>`).join('');
+      $('aviso-grupo').hidden = !l.itens.some((i) => i.destino?.tipo === 'grupo');
+      $('itens-lote').innerHTML = l.itens.map(itemHtml).join('');
+      $('estado-detalhe').hidden = true;
+      $('conteudo-detalhe').hidden = false;
+    } catch (err) {
+      TalkUI.estadoDoErro($('estado-detalhe'), err, () => abrirLote(id));
+    }
+  }
+
+  $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
+  $('btn-atualizar').addEventListener('click', () => carregar());
+  $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));
+  $('btn-voltar').addEventListener('click', () => { loteAberto = null; mostrar('lista'); });
+  $('btn-recarregar').addEventListener('click', () => loteAberto && abrirLote(loteAberto));
+
+  criarTabela();
+  carregar().then(() => { const id = new URLSearchParams(location.search).get('id'); if (id) abrirLote(id); });
+})();
+</script>
+</body>
+</html>

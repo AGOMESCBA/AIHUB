@@ -15,7 +15,8 @@
    * @param {HTMLElement} raiz
    * @param {{canal:{id:string,nome:string,estado:string}, listarDetectados:Function, detalhe:Function, participantes:Function,
    *   cadastrar:Function, alterar:Function, autorizar:Function, revogar:Function, ativar:Function, desativar:Function,
-   *   removerClassificacao:Function}} ad
+   *   removerClassificacao:Function, api?:{grupo:Function, opcoes:Function, salvar:Function, autorizar:Function, revogar:Function}}} ad
+   *   api (opcional): seção "Envio pela API" do editor (§17.4); sem ela, a seção não aparece.
    */
   function montar(raiz, ad) {
     if (!raiz || !ad || typeof ad.listarDetectados !== 'function') throw new TypeError('Informe a tela e o adaptador de grupos.');
@@ -228,6 +229,7 @@
         <button class="btn btn-ghost btn-sm" type="button" id="grupo-atualizar-participantes">${ico('atualizar')} Atualizar participantes</button>
         <h4>Participantes conhecidos por mensagens</h4>
         <div id="grupo-participantes"><button class="btn btn-ghost btn-sm" type="button" id="grupo-ver-participantes">Ver participantes</button></div>
+        ${ad.api ? '<section class="tlk-grupo-api" id="grupo-api" aria-labelledby="grupo-api-titulo"><h4 id="grupo-api-titulo">Envio pela API</h4><p class="tlk-grupo-meta">Carregando…</p></section>' : ''}
 
         <div class="tlk-grupo-rodape">
           <button class="btn btn-ghost" type="button" data-voltar>${ico('voltar')} Voltar para a lista</button>
@@ -246,6 +248,72 @@
           </div>
         </div>`;
       carregarParticipantesAtuais(g.id);
+      carregarApi(g.id);
+    }
+
+    // ── Envio pela API (§17.4) ───────────────────────────────────────────
+    // Chave geral (liberado + código) e a lista de aplicações e modelos autorizados. Sem item na
+    // lista, nenhum sistema envia, mesmo com o grupo liberado. Só aparece se o adaptador tiver `api`.
+    async function carregarApi(id) {
+      const box = $('#grupo-api');
+      if (!box || !ad.api) return;
+      try {
+        const [g, op] = await Promise.all([ad.api.grupo(id), ad.api.opcoes()]);
+        if (box !== $('#grupo-api') || atual?.id !== id) return;
+        renderizarApi(g, op);
+      } catch (err) {
+        if (box === $('#grupo-api')) box.innerHTML = `<h4 id="grupo-api-titulo">Envio pela API</h4><div class="tlk-alerta tlk-alerta--erro" role="alert">${esc(err.message || 'Não foi possível carregar.')}</div>`;
+      }
+    }
+    function renderizarApi(g, op) {
+      const ja = new Set(g.autorizacoes.map(a => `${a.tipo}:${a.alvo_id}`));
+      const opc = (lista, tipo, rotulo) => lista.filter(x => !ja.has(`${tipo}:${x.id}`))
+        .map(x => `<option value="${tipo}:${esc(x.id)}">${esc(rotulo(x))}${x.situacao.startsWith('inativ') ? ' (inativo)' : ''}</option>`).join('');
+      const apps = opc(op.aplicacoes, 'aplicacao', x => x.nome);
+      const mods = opc(op.modelos, 'modelo', x => `${x.codigo} · ${x.nome}`);
+      $('#grupo-api').innerHTML = `
+        <h4 id="grupo-api-titulo">Envio pela API</h4>
+        <p class="form-hint">Sistemas integrados só enviam a este grupo com as duas condições: <b>grupo liberado</b> (abaixo) e a <b>aplicação ou o modelo autorizado</b> na lista. O número também precisa estar no grupo. Em canal com envio "só números de teste", a API não envia para grupo.</p>
+        <form class="tlk-grupo-api-form" id="grupo-api-form" novalidate>
+          <div class="tlk-campo">
+            <label for="grupo-api-codigo">Código do grupo na API</label>
+            <input class="form-control" id="grupo-api-codigo" name="codigo" maxlength="60" value="${esc(g.codigo_integracao || '')}" placeholder="ex.: suporte_cliente_alfa" spellcheck="false" autocomplete="off">
+            <span class="form-hint">O sistema de origem usa este código no destino. Letras minúsculas, números, _ e -.</span>
+          </div>
+          <label class="tlk-grupo-api-liberar"><input type="checkbox" name="api_liberado" id="grupo-api-liberado"${g.api_liberado ? ' checked' : ''}> Liberado para envio pela API</label>
+          <button class="btn btn-primary btn-sm" type="submit" id="grupo-api-salvar">${ico('salvar')} Salvar liberação</button>
+        </form>
+        <h4 style="margin-top:14px;">Aplicações e modelos autorizados</h4>
+        <ul class="tlk-grupo-api-autorizados" id="grupo-api-autorizados">
+          ${g.autorizacoes.map(a => `<li class="tlk-grupo-pessoa" data-api-autorizacao="${esc(a.id)}">
+              <span><strong>${a.tipo === 'aplicacao' ? 'Aplicação' : 'Modelo'} ${esc(a.nome)}</strong>${a.situacao && a.situacao.startsWith('inativ') ? ' <span class="tlk-pill tlk-pill--neutro">Inativo</span>' : ''}
+                <span class="tlk-grupo-meta"> · autorizado em ${esc(window.TalkUI.dataHora(a.concedida_em))}${a.concedida_por ? ` por ${esc(a.concedida_por)}` : ''}</span></span>
+              <button class="btn btn-ghost btn-sm" type="button" data-api-revogar="${esc(a.id)}" title="Revogar: este sistema deixa de enviar ao grupo; o que já está na fila não sai">Revogar</button>
+            </li>`).join('') || '<li class="tlk-grupo-meta">Nenhuma aplicação ou modelo autorizado: nenhum sistema envia a este grupo.</li>'}
+        </ul>
+        <form class="tlk-grupo-api-nova" id="grupo-api-form-autorizar" novalidate>
+          <div class="tlk-campo">
+            <label for="grupo-api-alvo">Autorizar</label>
+            <select class="form-control" id="grupo-api-alvo" name="alvo">
+              <option value="">Selecione a aplicação ou o modelo</option>
+              ${apps ? `<optgroup label="Aplicações (token geral)">${apps}</optgroup>` : ''}
+              ${mods ? `<optgroup label="Modelos (todos os tokens do modelo)">${mods}</optgroup>` : ''}
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" type="submit" id="grupo-api-autorizar">${ico('chave')} Autorizar</button>
+        </form>`;
+    }
+    async function acaoApi(fn, sucesso, form = null) {
+      if (ocupado || !atual) return;
+      ocupado = true; mostrarErro(null); status('Salvando…');
+      try {
+        const g = await fn();
+        renderizarApi(g, await ad.api.opcoes());
+        status(sucesso);
+      } catch (err) {
+        status('');
+        if (!form || !window.TalkUI.errosNoFormulario(form, err)) mostrarErro(err);
+      } finally { ocupado = false; }
     }
     async function carregarParticipantesAtuais(id) {
       const box = $('#grupo-participantes-atuais');
@@ -285,6 +353,7 @@
       if (alvo.hasAttribute('data-voltar')) { atual = null; vista('lista'); mostrarErro(null); status(''); return; }
       if (!atual) return;
       if (alvo.dataset.revogar) { await acao(() => ad.revogar(atual.id, alvo.dataset.revogar), 'Permissão revogada.'); return; }
+      if (alvo.dataset.apiRevogar) { await acaoApi(() => ad.api.revogar(atual.id, alvo.dataset.apiRevogar), 'Autorização revogada. Envios ainda na fila para este sistema não saem.'); return; }
       if (alvo.id === 'grupo-desativar') { await acao(() => ad.desativar(atual.id), 'Grupo desativado. Nenhuma mensagem nova será gravada.'); return; }
       if (alvo.id === 'grupo-ativar') { await acao(() => ad.ativar(atual.id), 'Grupo ativado.'); return; }
       if (alvo.id === 'grupo-remover') { $('#grupo-confirmar-remocao').hidden = false; $('#grupo-remover-confirmar').focus(); return; }
@@ -318,6 +387,16 @@
       if (form.id === 'grupos-form-config') {
         const marcados = (nome) => [...form.querySelectorAll(`input[name="${nome}"]:checked`)].map(i => i.value);
         await acao(() => ad.alterar(atual.id, { nome: form.nome.value, setor_ids: marcados('setor_ids'), canal_ids: marcados('canal_ids') }), 'Cadastro salvo.', form);
+        return;
+      }
+      if (form.id === 'grupo-api-form') {
+        await acaoApi(() => ad.api.salvar(atual.id, { codigo: form.codigo.value.trim() || null, api_liberado: form.api_liberado.checked }), 'Liberação salva.', form);
+        return;
+      }
+      if (form.id === 'grupo-api-form-autorizar') {
+        const [tipo, id] = form.alvo.value.split(':');
+        if (!id) { window.TalkUI.errosNoFormulario(form, { campos: { alvo: 'Selecione a aplicação ou o modelo.' } }); return; }
+        await acaoApi(() => ad.api.autorizar(atual.id, tipo === 'modelo' ? { modelo_id: id } : { aplicacao_id: id }), 'Autorizado a enviar pela API.', form);
         return;
       }
       if (form.id === 'grupos-form-pessoa') {

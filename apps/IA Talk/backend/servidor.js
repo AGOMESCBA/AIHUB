@@ -28,6 +28,8 @@ const { Despachante } = require('./mensagens/despachante');
 const { RegistroGrupos } = require('./grupos/registro-grupo');
 const { criarRotasMensagens } = require('./rotas/mensagens');
 const { criarRotasAuditoriaMensagens } = require('./rotas/auditoria-mensagens');
+const { criarRotasMensageria } = require('./rotas/mensageria');
+const { jsonLatino, exigirUtf8 } = require('./corpo-json');
 const { criarRotasV1 } = require('./rotas/v1');
 const { criarRotasAtendimento } = require('./rotas/atendimento');
 const { Atendimento } = require('./atendimento/servico');
@@ -148,7 +150,13 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     validate: { ip: false },
     handler: (_req, res) => res.status(429).json({ erro: { codigo: 'limite_excedido', mensagem: 'Muitas requisições. Tente de novo em instantes.' } }),
   }));
-  app.use(express.json({ limit: '20mb' }));
+  // API v1: corpo em ISO-8859-1 declarado é decodificado; sem declaração, só UTF-8 válido (corpo-json.js).
+  app.use(jsonLatino({ prefixo: config.API_V1, limite: '20mb' }));
+  app.use(express.json({ limit: '20mb', verify: exigirUtf8({ prefixo: config.API_V1 }) }));
+  // Erro na leitura do corpo (JSON malformado, grande demais, codificação) acontece antes das rotas:
+  // sem isto a API devolvia a página HTML de erro do Express em vez do formato do contrato.
+  const errosDoCorpo = middlewareErros(log, { comRepetir: (req) => String(req.originalUrl || '').startsWith(config.API_V1) });
+  app.use((err, req, res, next) => (String(req.originalUrl || '').startsWith(`${config.BASE_PATH}/api`) ? errosDoCorpo(err, req, res, next) : next(err)));
   if (db) {
     app.use(carregarSessao(db));
     app.use(frameAncestorsPorEmpresa(db));
@@ -166,6 +174,7 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log }));
     app.use(config.API_ADMIN, criarRotasMensagens({ db, despachante, log }));
     app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, log }));
+    app.use(config.API_ADMIN, criarRotasMensageria({ db, log }));
     app.use(config.API_ADMIN, criarRotasAtendimento({ db, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasAdmin({ db, log, ...(testarEmail ? { testarEmail } : {}) }));
   }

@@ -289,7 +289,7 @@ C:\Web\iahub\deploy\7-instalar-servico-talk.ps1</code></pre></div>
       <p>Use a <strong>API v1</strong> (<code>/app/ia-talk/api/v1</code>) para integrar ERPs, robôs, sistemas internos e serviços externos ao IA Talk. A empresa dona da requisição vem sempre do token da aplicação — nunca envie <code>empresa_id</code> na URL nem no corpo.</p>
 
       <div class="aviso">
-        <strong>O que já está disponível hoje:</strong> envio de <strong>texto</strong> (até <strong>4096 caracteres</strong>), idempotência, consulta de mensagem e consulta de estado do canal. Envio de mídia (imagem, documento e áudio) entra na etapa <strong>C3b</strong> (hoje responde HTTP 422 <code>recurso_nao_suportado</code>); webhooks e <code>GET /app/ia-talk/api/v1/eventos</code> entram na etapa <strong>C4</strong> — por enquanto, acompanhe o andamento via <code>GET /app/ia-talk/api/v1/mensagens/{id}</code>.
+        <strong>Na versão atual do código:</strong> a API aceita texto, imagem, documento e áudio, para pessoas (<code>POST /app/ia-talk/api/v1/mensagens</code>, uma mensagem por pedido) ou, por <strong>lote</strong>, para pessoas e grupos, com modelos de mensagem e vários anexos (<code>POST /app/ia-talk/api/v1/lotes</code>, ver <a href="#api-softexpert-modelo">SoftExpert com modelo</a>). Nem todos os formatos de arquivo são aceitos e vídeo ainda não é suportado. Confirme a versão instalada e homologue os formatos necessários antes de integrar. Acompanhe o envio por <code>GET /app/ia-talk/api/v1/mensagens/{id}</code> ou <code>GET /app/ia-talk/api/v1/lotes/{id}</code>.
       </div>
 
       <h3 id="api-auth">1. Como gerar o token e escolher os escopos</h3>
@@ -305,6 +305,7 @@ C:\Web\iahub\deploy\7-instalar-servico-talk.ps1</code></pre></div>
         </li>
         <li>Na aba <strong>Tokens de API</strong>, clique em <strong>Gerar novo token</strong> e copie o valor (<code>tk_live_…</code>) imediatamente — ele não volta a ser exibido.</li>
       </ol>
+      <p><strong>Dois tipos de token.</strong> O token da aplicação (acima) é o <strong>token geral</strong>: usa os canais e escopos da aplicação. Para um sistema que só precisa enviar um tipo de mensagem, prefira o <strong>token do modelo</strong>, gerado em <strong>Modelos de mensagem → modelo → aba Tokens</strong>, com um apelido para identificar o sistema (ex.: <em>SoftExpert</em>). Ele só envia aquele modelo, só pela rota <code>/v1/lotes</code>, e cada sistema que usa o modelo recebe o seu. A empresa vem sempre do token, nos dois casos.</p>
       <p>Envie o token em todas as chamadas pelo cabeçalho:</p>
       <div class="guia-codigo">
         <div class="guia-codigo-topo">
@@ -369,6 +370,238 @@ const dados = await resp.json();
         </div>
       </div>
 
+      <h3 id="api-softexpert">Exemplo de integração com o SoftExpert</h3>
+      <p class="dica">Esta é a forma por mensagem avulsa, com o texto montado pelo SoftExpert. Para enviar a pessoas e grupos com o texto mantido no IA Talk e um token restrito, use a forma recomendada: <a href="#api-softexpert-modelo">SoftExpert com modelo de mensagem</a>.</p>
+      <p>Cadastre o SoftExpert em <strong>Aplicações</strong>, autorize um canal institucional da empresa e conceda os escopos de envio e consulta. Em cada retorno do atendente, envie um POST para <code>https://SEU-DOMINIO/app/ia-talk/api/v1/mensagens</code>, com <code>Authorization: Bearer TOKEN</code>, <code>Content-Type: application/json</code> e <code>Idempotency-Key</code> nos cabeçalhos. O token pertence à empresa e deve ficar em local seguro.</p>
+      <p>O SoftExpert deve montar o conteúdo com o <strong>nome do cliente</strong>, o <strong>nome do usuário</strong> e a <strong>descrição resumida do chamado</strong>. Acrescente o <strong>retorno do chamado</strong> quando estiver disponível; caso contrário, omita essa linha. Esses dados devem ser incluídos no campo <code>texto</code> ou, para um envio com anexo, em <code>legenda</code>: a API não possui campos específicos para eles.</p>
+      <p><strong>Resposta sem anexo — corpo JSON:</strong></p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · texto</span></div><pre><code>{
+  "canal": "cn_suporte",
+  "para": "+5565999990000",
+  "tipo": "texto",
+  "texto": "Chamado: 36901\nCliente: Empresa Exemplo\nUsuário: Maria Silva\nDescrição resumida: Erro ao acessar o sistema\nRetorno: Acesso restabelecido.",
+  "metadados": { "origem": "softexpert", "chamado": "36901" }
+}</code></pre></div>
+      <p><strong>Resposta com um PDF — corpo JSON:</strong> substitua o valor de <code>base64</code> pelo conteúdo completo do arquivo codificado em Base64, sem prefixo. A legenda é opcional e limitada a 1.024 caracteres.</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · documento</span></div><pre><code>{
+  "canal": "cn_suporte",
+  "para": "+5565999990000",
+  "tipo": "documento",
+  "legenda": "Chamado: 36901\nCliente: Empresa Exemplo\nUsuário: Maria Silva\nDescrição resumida: Erro ao acessar o sistema\nRetorno: Acesso restabelecido.",
+  "arquivo": { "nome": "retorno.pdf", "base64": "CONTEUDO_BASE64_DO_ARQUIVO" },
+  "metadados": { "origem": "softexpert", "chamado": "36901" }
+}</code></pre></div>
+      <ul>
+        <li><code>canal</code> é o identificador real do canal autorizado; <code>para</code> recebe um único telefone com DDI e DDD. Para vários números, faça uma requisição por destinatário, com chave de idempotência distinta para cada envio. Para vários anexos, faça uma requisição por arquivo.</li>
+        <li>Para mídia, use <code>tipo</code> igual a <code>imagem</code>, <code>documento</code> ou <code>audio</code>, conforme o conteúdo real. Informe em <code>arquivo</code> exatamente um entre <code>base64</code> e <code>url</code>; URLs passam por validações de segurança e endereços internos são bloqueados.</li>
+        <li>O limite do arquivo é 16 MiB, mas o corpo JSON tem limite de 20 MiB e a codificação Base64 aumenta seu tamanho; arquivos próximos do limite podem exigir uma URL acessível e permitida. Tipos não reconhecidos ou não permitidos são recusados; consulte as capacidades do canal e homologue os arquivos usados.</li>
+        <li>Texto sem anexo aceita até 4.096 caracteres. Se a resposta com anexo exceder o limite da legenda, envie o texto em outra mensagem. Use uma chave diferente por mensagem e reutilize a mesma chave e o mesmo corpo somente ao repetir a mesma solicitação, dentro da janela de 24 horas.</li>
+        <li>Guarde o <code>id</code> retornado e consulte seu estado. HTTP 202 e <code>aceita</code> indicam entrada na fila, não entrega. Não reenvie automaticamente uma mensagem com estado <code>desconhecida</code>.</li>
+      </ul>
+
+      <h3 id="api-softexpert-modelo">SoftExpert com modelo de mensagem (recomendado)</h3>
+      <p>Nesta forma, o <strong>texto da mensagem fica cadastrado no IA Talk</strong> (modelo <code>msg_se_chamado</code>) e o SoftExpert envia apenas os <strong>dados do chamado</strong>. Mudar a redação não exige alterar o SoftExpert. A mesma chamada serve para enviar a uma <strong>pessoa</strong> ou a um <strong>grupo</strong> do WhatsApp. O SoftExpert continua responsável por decidir quando enviar, para quem e com quais dados; o IA Talk só confere, monta, envia e registra.</p>
+
+      <p><strong>Passo 1 — no IA Talk (uma vez por empresa):</strong></p>
+      <ol>
+        <li><strong>Modelos de mensagem → Criar a partir de modelo pronto → Chamado do SoftExpert.</strong> Escolha o canal institucional que vai enviar e salve. O modelo já vem com o código <code>msg_se_chamado</code>, o texto e as variáveis abaixo; depois de criado, a redação pode ser ajustada (cada ajuste gera uma nova versão e não muda o que já foi enviado).</li>
+        <li><strong>No modelo, aba Tokens → Gerar token</strong>, com o apelido <em>SoftExpert</em>. Copie o token (ele aparece uma única vez) e entregue-o ao analista por um canal seguro. Esse token <strong>só envia o modelo <code>msg_se_chamado</code></strong>: se vazar, não serve para mandar outro texto. Não entregue ao SoftExpert o token geral de uma aplicação. Se outro sistema também usar o modelo, gere outro token com outro apelido.</li>
+        <li><strong>Envio para grupo (se for usar):</strong> o número do canal precisa estar no grupo do WhatsApp e o grupo precisa estar cadastrado como corporativo. Em <strong>Canais → Grupos corporativos</strong>, na configuração do grupo, informe o <strong>código</strong> (ex.: <code>suporte_cliente_alfa</code>) e marque <strong>Liberado para envio pela API</strong> (chave geral do grupo). Depois, na mesma tela, em <strong>Aplicações e modelos autorizados → Autorizar</strong>, escolha o <strong>modelo</strong> <code>msg_se_chamado</code> (vale para todos os tokens do modelo). Sem essa autorização o grupo recusa o envio, mesmo liberado. Um token geral de aplicação só envia ao grupo se a <strong>aplicação</strong> estiver autorizada ali; autorizar uma não autoriza a outra. Revogar vale também para o que ainda está na fila.</li>
+        <li><strong>Regras do canal:</strong> o envio precisa estar ligado. Em modo de teste, só os números da lista de teste recebem e <strong>grupos não recebem pela API</strong> (o item é recusado com <code>sem_permissao</code>; se o canal voltar a teste depois do aceite, o envio fica <code>falhou</code>). Para grupo, o envio do canal precisa estar em <em>qualquer número</em>. A resposta de um atendente no grupo pela Central não muda.</li>
+        <li><strong>Acompanhar:</strong> em <strong>Integrações → Envios por API</strong> aparecem os lotes recebidos, quem enviou, o conteúdo montado, os itens recusados com o motivo e o estado de cada envio. Contrato completo: <code>docs/contratos.md</code> §17 e <code>docs/openapi-v1.yaml</code> (<code>/lotes</code>).</li>
+      </ol>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Texto do modelo msg_se_chamado</span></div><pre><code>*Chamado:* {{chamado}}
+*Cliente:* {{cliente}}
+*Usuário:* {{usuario}}
+*Descrição:* {{descricao}}
+*Retorno:* {{retorno}}</code></pre></div>
+      <p><code>chamado</code>, <code>cliente</code>, <code>usuario</code> e <code>descricao</code> são obrigatórias; <code>retorno</code> é opcional e, quando vem vazia ou não é enviada, a linha inteira some. <strong>Como chega no WhatsApp</strong> (com o retorno preenchido):</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Prévia</span></div><pre><code><strong>Chamado:</strong> 36901
+<strong>Cliente:</strong> Empresa Exemplo
+<strong>Usuário:</strong> Maria Silva
+<strong>Descrição:</strong> Erro ao acessar o sistema
+<strong>Retorno:</strong> Acesso restabelecido.</code></pre></div>
+      <p>Os valores entram como texto. Asteriscos ou sublinhados vindos do chamado continuam formatando no WhatsApp (o WhatsApp não tem como desligar isso).</p>
+
+      <p><strong>Passo 2 — no SoftExpert (o analista configura):</strong> a chamada é um <strong>REST</strong>. No SoftExpert isso é feito por uma <strong>fonte de dados do tipo Web Service REST</strong>, acionada no ponto do workflow em que o envio deve acontecer. Os nomes exatos das telas e a forma de ligar os campos do formulário variam conforme a versão do SoftExpert Suite: confira-os na instalação e use o <strong>teste de consumo</strong> do cadastro antes de ligar no processo.</p>
+      <div class="guia-tabela-wrap">
+        <table class="guia-tabela">
+          <thead><tr><th>Item</th><th>Como configurar</th></tr></thead>
+          <tbody>
+            <tr><td>Método</td><td><code>POST</code></td></tr>
+            <tr><td>URL</td><td><code>https://SEU-DOMINIO/app/ia-talk/api/v1/lotes</code></td></tr>
+            <tr><td><code>Authorization</code></td><td><code>Bearer tk_live_EXEMPLO</code>: a palavra <code>Bearer</code>, um espaço e o token do modelo gerado no Passo 1.</td></tr>
+            <tr><td><code>Content-Type</code></td><td><code>application/json; charset=ISO-8859-1</code> quando o SoftExpert enviar em ISO-8859-1 (o usual nele); <code>application/json</code> quando enviar em UTF-8. Sem a declaração, um corpo em ISO-8859-1 é recusado (HTTP 400), para não chegar ao WhatsApp com acentos trocados. Confira os acentos no teste de consumo.</td></tr>
+            <tr><td><code>Idempotency-Key</code></td><td>Obrigatório e <strong>único por envio</strong>, de 8 a 128 caracteres (<code>A-Z a-z 0-9 - _</code>). Monte com o número do chamado e a sequência do envio, ex.: <code>se-36901-ret-0003</code>. Numa nova tentativa (queda de conexão), repita a <strong>mesma</strong> chave com o <strong>mesmo</strong> corpo: o IA Talk devolve a resposta original e não envia de novo.</td></tr>
+            <tr><td>Corpo</td><td>JSON dos exemplos abaixo. Os valores vêm dos campos do chamado. Não informe <code>canal</code>: ele vem do modelo.</td></tr>
+            <tr><td><code>referencia_lote</code></td><td>Opcional, texto livre de até 128 caracteres (ex.: data e hora do envio). Gere <strong>uma vez</strong> e reaproveite nas novas tentativas: se mudar, o corpo muda e a mesma chave é recusada (HTTP 409).</td></tr>
+            <tr><td>Telefone</td><td>Com <strong>DDI 55 + DDD + número</strong>: <code>+5565999990000</code> ou <code>5565999990000</code> (espaços, parênteses e traços são ignorados). Sem o 55, é recusado.</td></tr>
+            <tr><td>Tempo limite</td><td>Pelo menos <strong>30 segundos</strong> (um anexo por <code>url</code> pode levar até 15 s para ser baixado).</td></tr>
+            <tr><td>Resposta</td><td>Só <strong>HTTP 202</strong> é sucesso, e ainda assim confira cada item: <code>situacao</code> <code>aceito</code> ou <code>recusado</code>. Guarde no chamado o <code>lote_id</code> e a <code>mensagem</code> de cada item. Em erro, registre <code>erro.mensagem</code> e siga <code>erro.repetir</code> (tabela abaixo).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>Para a pessoa:</strong></p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · pessoa</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-pessoa" title="Copiar JSON de envio para pessoa" aria-label="Copiar JSON de envio para pessoa"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-pessoa" data-exemplo-lote="pessoa">{
+  "referencia_lote": "2026-12-02 14:30:15",
+  "mensagens": [
+    {
+      "referencia_externa": "SE-36901-3",
+      "modelo": "msg_se_chamado",
+      "destino": { "tipo": "telefone", "numero": "+5565999990000" },
+      "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema",
+        "retorno": "Acesso restabelecido."
+      }
+    }
+  ]
+}</code></pre></div>
+
+      <p><strong>Para o grupo do cliente</strong> (muda só o <code>destino</code>; sem <code>retorno</code>, a linha some):</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · grupo</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-grupo" title="Copiar JSON de envio para grupo" aria-label="Copiar JSON de envio para grupo"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-grupo" data-exemplo-lote="grupo">{
+  "referencia_lote": "2026-12-02 14:35:02",
+  "mensagens": [
+    {
+      "referencia_externa": "SE-36901-4",
+      "modelo": "msg_se_chamado",
+      "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
+      "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema"
+      }
+    }
+  ]
+}</code></pre></div>
+
+      <p><strong>Pessoa e grupo na mesma chamada, com um PDF para a pessoa.</strong> Cada item é conferido separadamente: um item recusado não impede os outros. Troque <code>CONTEUDO_BASE64_DO_ARQUIVO</code> pelo arquivo em Base64, sem prefixo (até 16 MB por arquivo e 5 arquivos por item). Como o texto cabe na legenda, ele vai junto com o PDF; com mais de um arquivo, o texto vai no primeiro e os demais seguem em ordem:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · pessoa + grupo + anexo</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-lote" title="Copiar JSON de lote" aria-label="Copiar JSON de lote"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-lote" data-exemplo-lote="lote">{
+  "referencia_lote": "2026-12-02 14:40:47",
+  "mensagens": [
+    {
+      "referencia_externa": "SE-36901-5",
+      "modelo": "msg_se_chamado",
+      "destino": { "tipo": "telefone", "numero": "+5565999990000" },
+      "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema",
+        "retorno": "Segue o relatório em anexo."
+      },
+      "arquivos": [
+        { "nome": "relatorio-36901.pdf", "base64": "CONTEUDO_BASE64_DO_ARQUIVO" }
+      ]
+    },
+    {
+      "referencia_externa": "SE-36901-6",
+      "modelo": "msg_se_chamado",
+      "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
+      "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema",
+        "retorno": "Relatório enviado ao solicitante."
+      }
+    }
+  ]
+}</code></pre></div>
+
+      <p><strong>Resposta de sucesso (HTTP 202).</strong> <code>aceito</code> quer dizer que entrou na fila, <strong>não</strong> que foi entregue:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Resposta 202</span></div><pre><code>{
+  "lote_id": "lt_EXEMPLO",
+  "referencia_lote": "2026-12-02 14:40:47",
+  "criado_em": "2026-12-02T18:40:47.512Z",
+  "resumo": { "itens": 2, "aceitos": 2, "recusados": 0 },
+  "itens": [
+    {
+      "indice": 0,
+      "referencia_externa": "SE-36901-5",
+      "situacao": "aceito",
+      "item_id": "lti_EXEMPLO1",
+      "mensagem": "Aceito para envio: 1 envio na fila.",
+      "envios": [ { "id": "msg_EXEMPLO1", "parte": 1, "tipo": "documento", "estado": "aceita" } ]
+    },
+    {
+      "indice": 1,
+      "referencia_externa": "SE-36901-6",
+      "situacao": "aceito",
+      "item_id": "lti_EXEMPLO2",
+      "mensagem": "Aceito para envio: 1 envio na fila.",
+      "envios": [ { "id": "msg_EXEMPLO2", "parte": 1, "tipo": "texto", "estado": "aceita" } ]
+    }
+  ],
+  "aviso": "Aceito para envio. Isto não confirma a entrega: acompanhe em GET /v1/lotes/{lote_id}."
+}</code></pre></div>
+      <p><strong>Item recusado dentro de um 202</strong> (os demais itens seguem normalmente). Exemplo de dado obrigatório faltando:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Item recusado</span></div><pre><code>{
+  "indice": 0,
+  "referencia_externa": "SE-36901-7",
+  "situacao": "recusado",
+  "mensagem": "Recusado: Confira os campos destacados.",
+  "erro": {
+    "codigo": "requisicao_invalida",
+    "mensagem": "Confira os campos destacados.",
+    "campos": { "variaveis.cliente": "Obrigatória." },
+    "repetir": "corrigir"
+  }
+}</code></pre></div>
+      <p><strong>Nenhum item aceito (HTTP 422):</strong> nada é gravado e a mesma <code>Idempotency-Key</code> pode ser usada depois de corrigir. Os itens vêm em <code>erro.detalhe.itens</code>, no mesmo formato acima:</p>
+      <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Resposta 422</span></div><pre><code>{
+  "erro": {
+    "codigo": "lote_recusado",
+    "mensagem": "Nenhuma mensagem do lote foi aceita. Corrija os itens e envie de novo (a mesma Idempotency-Key pode ser usada).",
+    "detalhe": {
+      "referencia_lote": "2026-12-02 14:30:15",
+      "itens": [
+        {
+          "indice": 0,
+          "referencia_externa": "SE-36901-3",
+          "situacao": "recusado",
+          "mensagem": "Recusado: O canal está parado. Conecte-o antes de enviar.",
+          "erro": { "codigo": "canal_desconectado", "mensagem": "O canal está parado. Conecte-o antes de enviar.", "repetir": "tentar_depois" }
+        }
+      ]
+    },
+    "repetir": "tentar_depois"
+  }
+}</code></pre></div>
+      <p><strong>O que fazer com <code>erro.repetir</code></strong> (vale para o pedido inteiro e para cada item):</p>
+      <div class="guia-tabela-wrap">
+        <table class="guia-tabela">
+          <thead><tr><th><code>repetir</code></th><th>Significa</th><th>O SoftExpert deve</th></tr></thead>
+          <tbody>
+            <tr><td><code>corrigir</code></td><td>Dado do pedido errado ou faltando (ver <code>erro.campos</code>).</td><td>Registrar a mensagem no chamado. Repetir igual não adianta: corrigir o dado e enviar de novo.</td></tr>
+            <tr><td><code>tentar_depois</code></td><td>Situação passageira: canal desconectado, fila cheia, limite por minuto ou falha temporária.</td><td>Tentar de novo mais tarde com a <strong>mesma</strong> <code>Idempotency-Key</code> e o <strong>mesmo</strong> corpo. Em <code>limite_excedido</code>, esperar o cabeçalho <code>Retry-After</code>.</td></tr>
+            <tr><td><code>nao_repetir</code></td><td>Falta permissão ou configuração no IA Talk: token errado ou revogado, modelo inativo, grupo não liberado, envio desligado.</td><td>Não repetir. Avisar o responsável pelo IA Talk.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>Consultar depois (opcional):</strong> <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes/lt_EXEMPLO</code> com o mesmo cabeçalho <code>Authorization</code>. Se a resposta do envio se perdeu, ache o lote por <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes?referencia_lote=2026-12-02%2014%3A30%3A15</code>. Cada token só enxerga os lotes que ele mesmo enviou.</p>
+      <p>Na consulta, cada item traz <code>resultado</code> e uma <code>mensagem</code> pronta para registrar:</p>
+      <div class="guia-tabela-wrap">
+        <table class="guia-tabela">
+          <thead><tr><th><code>resultado</code></th><th>Significa</th></tr></thead>
+          <tbody>
+            <tr><td><code>em_andamento</code></td><td>Na fila ou sendo enviada.</td></tr>
+            <tr><td><code>enviado</code></td><td>O WhatsApp confirmou a saída de todas as partes (texto e anexos).</td></tr>
+            <tr><td><code>parcial</code></td><td>Parte saiu e parte não: veja o estado de cada envio.</td></tr>
+            <tr><td><code>falhou</code></td><td>Nada saiu: veja o motivo em cada envio.</td></tr>
+            <tr><td><code>incerto</code></td><td>O WhatsApp não confirmou: pode ou não ter saído. O IA Talk <strong>nunca repete sozinho</strong>; confira com o destinatário antes de enviar de novo.</td></tr>
+            <tr><td><code>recusado</code></td><td>O item não passou na conferência (o motivo está em <code>erro</code>).</td></tr>
+            <tr><td><code>removido</code></td><td>Os envios foram apagados pela limpeza manual do IA Talk.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Cada envio segue os estados <code>aceita</code> → <code>aguardando</code> → <code>encaminhada</code> → <code>enviada</code> → <code>entregue</code> → <code>lida</code>, ou termina em <code>falhou</code>/<code>desconhecida</code>. Com texto e anexos, as partes saem <strong>na ordem</strong>; se uma parte falhar ou ficar sem confirmação, as seguintes não são enviadas. Em <strong>grupo</strong>, <code>entregue</code> e <code>lida</code> são o que o WhatsApp informar para a mensagem do grupo: isso <strong>não garante</strong> que todos os participantes leram.</p>
+
       <p><strong>Consultar estado da mensagem — <code>GET /app/ia-talk/api/v1/mensagens/{id}</code></strong></p>
       <p>Devolve <code>{ id, estado, canal, para_mascarado, tipo, correlacao_id, criada_em, atualizada_em, historico_estados }</code>. O destinatário retorna sempre mascarado.</p>
       <div class="guia-codigo" data-grupo-cod="get-msg">
@@ -393,7 +626,7 @@ const msg = await resp.json();
       </div>
 
       <p><strong>Consultar estado do canal — <code>GET /app/ia-talk/api/v1/canais/{id}/estado</code></strong></p>
-      <p>Devolve <code>{ id, estado, estado_desde, envio_habilitado, envio_modo, capacidades }</code>. As <code>capacidades</code> refletem os recursos reais de envio disponíveis hoje (imagem, documento e áudio retornam <code>false</code> até a etapa C3b).</p>
+      <p>Devolve <code>{ id, estado, estado_desde, envio_habilitado, envio_modo, capacidades }</code>. Consulte <code>capacidades</code> para verificar os tipos de envio anunciados pelo canal.</p>
       <div class="guia-codigo" data-grupo-cod="get-canal">
         <div class="guia-codigo-topo">
           <div class="guia-abas-cod" role="tablist" aria-label="Linguagem do exemplo de estado do canal">
@@ -447,71 +680,144 @@ const canal = await resp.json();
       <p>Acima do limite, a API devolve <strong>HTTP 429</strong> (<code>limite_excedido</code>) com o cabeçalho <code>Retry-After</code> em segundos. Aguarde o tempo informado em <code>Retry-After</code> antes de tentar novamente.</p>
 
       <h3 id="api-erros">5. Tabela de erros</h3>
-      <p>Todo erro segue o formato <code>{ "erro": { "codigo": "...", "mensagem": "...", "campos": { ... } } }</code>. No seu código, compare sempre <code>erro.codigo</code> — nunca o texto de <code>erro.mensagem</code>.</p>
+      <p>Todo erro segue o formato <code>{ "erro": { "codigo": "...", "mensagem": "...", "campos": { ... }, "repetir": "..." } }</code>. No seu código, compare sempre <code>erro.codigo</code> — nunca o texto de <code>erro.mensagem</code>. O campo <code>repetir</code> diz o que fazer: <code>corrigir</code> (o dado está errado), <code>tentar_depois</code> (situação passageira: repita com a mesma <code>Idempotency-Key</code> e o mesmo corpo) ou <code>nao_repetir</code> (falta permissão ou configuração no IA Talk). Em <code>/v1/lotes</code>, os mesmos códigos aparecem também em cada item recusado.</p>
       <div class="guia-tabela-wrap">
         <table class="guia-tabela">
           <thead>
             <tr>
               <th>Código (<code>erro.codigo</code>)</th>
               <th>HTTP</th>
+              <th><code>repetir</code></th>
               <th>Quando acontece</th>
               <th>O que fazer</th>
             </tr>
           </thead>
           <tbody>
             <tr>
+              <td><code>requisicao_invalida</code></td>
+              <td>400</td>
+              <td><code>corrigir</code></td>
+              <td>Campo obrigatório faltando ou inválido (texto vazio ou acima de 4096 caracteres, telefone sem DDI, variável do modelo faltando ou inexistente, JSON malformado, corpo em ISO-8859-1 sem declarar), ou <code>Idempotency-Key</code> ausente/inválida (8 a 128 caracteres: <code>A-Z</code>, <code>a-z</code>, <code>0-9</code>, <code>-</code> e <code>_</code>).</td>
+              <td>Corrija os campos indicados em <code>erro.campos</code> antes de enviar novamente.</td>
+            </tr>
+            <tr>
+              <td><code>nao_autenticado</code></td>
+              <td>401</td>
+              <td><code>nao_repetir</code></td>
+              <td>Cabeçalho <code>Authorization</code> ausente, token inválido ou token revogado.</td>
+              <td>Confira o formato <code>Bearer tk_live_…</code> ou gere um novo token em <strong>Aplicações</strong> ou no modelo.</td>
+            </tr>
+            <tr>
+              <td><code>token_nao_autorizado</code></td>
+              <td>403</td>
+              <td><code>nao_repetir</code></td>
+              <td>Token de modelo usado para outro modelo, para texto livre ou fora de <code>/v1/lotes</code>; ou o modelo do token está inativo.</td>
+              <td>Use o modelo do token (o código vem na mensagem) ou peça a reativação do modelo.</td>
+            </tr>
+            <tr>
+              <td><code>sem_permissao</code></td>
+              <td>403</td>
+              <td><code>nao_repetir</code></td>
+              <td>Token sem o escopo necessário; grupo não liberado para a API ou sem o número do canal; ou canal em envio de teste com destinatário fora da lista (<code>campos.para</code>).</td>
+              <td>Confira os escopos em <strong>Aplicações</strong>, a liberação do grupo em <strong>Canais → Grupos corporativos</strong> ou a lista de teste do canal.</td>
+            </tr>
+            <tr>
+              <td><code>canal_nao_autorizado</code></td>
+              <td>403</td>
+              <td><code>nao_repetir</code></td>
+              <td>O canal não está em <code>canais_autorizados</code> da aplicação, é um número individual ou a empresa não usa esse canal.</td>
+              <td>Autorize o canal no cadastro da aplicação e confira se a empresa está vinculada ao canal na aba <strong>Empresas</strong>.</td>
+            </tr>
+            <tr>
+              <td><code>nao_encontrado</code></td>
+              <td>404</td>
+              <td><code>corrigir</code></td>
+              <td>Modelo, grupo, lote ou mensagem inexistente nesta empresa (ou modelo inativo, num envio pelo token geral).</td>
+              <td>Confira o código do modelo, o código do grupo ou o identificador consultado.</td>
+            </tr>
+            <tr>
+              <td><code>idempotencia_conflito</code></td>
+              <td>409</td>
+              <td><code>corrigir</code></td>
+              <td>A mesma <code>Idempotency-Key</code> foi reutilizada em até 24 h com um corpo JSON diferente (inclui <code>referencia_lote</code> gerada de novo).</td>
+              <td>Use uma nova chave para um envio diferente, ou repita exatamente o mesmo corpo ao reenviar por falha de rede.</td>
+            </tr>
+            <tr>
+              <td><code>arquivo_grande</code></td>
+              <td>413</td>
+              <td><code>corrigir</code></td>
+              <td>Arquivo acima de 16 MB. (Corpo da requisição acima de 20 MB volta como <code>requisicao_invalida</code> com HTTP 413.)</td>
+              <td>Reduza o arquivo ou envie por <code>url</code>.</td>
+            </tr>
+            <tr>
+              <td><code>tipo_nao_suportado</code></td>
+              <td>422</td>
+              <td><code>corrigir</code></td>
+              <td>Tipo de arquivo não aceito (o tipo é conferido pelo conteúdo). Aceitos: PNG, JPEG, WEBP, PDF, DOCX, XLSX, CSV, TXT, OGG e MP3. Vídeo ainda não.</td>
+              <td>Converta para um formato aceito.</td>
+            </tr>
+            <tr>
+              <td><code>url_invalida</code>, <code>destino_bloqueado</code></td>
+              <td>422</td>
+              <td><code>corrigir</code></td>
+              <td>A <code>url</code> do arquivo não é HTTPS público ou aponta para a rede interna.</td>
+              <td>Use um endereço HTTPS público ou envie em <code>base64</code>.</td>
+            </tr>
+            <tr>
+              <td><code>falha_download</code></td>
+              <td>422</td>
+              <td><code>tentar_depois</code></td>
+              <td>O IA Talk não conseguiu baixar o arquivo da <code>url</code> (fora do ar ou mais de 15 s).</td>
+              <td>Tente de novo mais tarde ou envie em <code>base64</code>.</td>
+            </tr>
+            <tr>
+              <td><code>recurso_nao_suportado</code></td>
+              <td>422</td>
+              <td><code>corrigir</code></td>
+              <td>Pedido usa recurso que o IA Talk ainda não envia (ex.: <code>midia_id</code> ou vídeo).</td>
+              <td>Consulte <code>capacidades</code> em <code>GET /app/ia-talk/api/v1/canais/{id}/estado</code>.</td>
+            </tr>
+            <tr>
               <td><code>envio_desligado</code></td>
               <td>422</td>
+              <td><code>nao_repetir</code></td>
               <td>A regra de envio do canal está em <code>desligado</code>.</td>
               <td>Não repita em loop. Peça à administração da plataforma para liberar o envio nas <strong>Regras do canal</strong>.</td>
             </tr>
             <tr>
               <td><code>canal_desconectado</code></td>
               <td>422</td>
+              <td><code>tentar_depois</code></td>
               <td>O canal está <code>parado</code> (ou desconectado sem sessão ativa).</td>
               <td>Verifique o canal em <strong>Canais</strong> (conectar/ler QR) e consulte <code>GET /app/ia-talk/api/v1/canais/{id}/estado</code> antes de reenviar.</td>
             </tr>
             <tr>
-              <td><code>sem_permissao</code></td>
-              <td>403</td>
-              <td>Token sem o escopo necessário <em>ou</em> canal em envio de teste (<code>envio_modo = teste</code>) com destinatário fora da lista (<code>campos.para</code>).</td>
-              <td>Confirme os escopos da aplicação em <strong>Aplicações</strong>; se vier <code>campos.para</code>, cadastre o número na lista de teste do canal ou libere o envio para qualquer número.</td>
-            </tr>
-            <tr>
-              <td><code>canal_nao_autorizado</code></td>
-              <td>403</td>
-              <td>O canal não está marcado em <code>canais_autorizados</code> da aplicação ou a empresa da aplicação não usa esse canal.</td>
-              <td>Autorize o canal no cadastro da aplicação e confira se a empresa está vinculada ao canal na aba <strong>Empresas</strong>.</td>
-            </tr>
-            <tr>
-              <td><code>recurso_nao_suportado</code></td>
+              <td><code>lote_recusado</code></td>
               <td>422</td>
-              <td>Pedido usa recurso que o canal não suporta hoje (ex.: <code>tipo</code> diferente de <code>"texto"</code> antes da etapa C3b).</td>
-              <td>Envie somente <code>tipo: "texto"</code> por enquanto e consulte <code>capacidades</code> em <code>GET /app/ia-talk/api/v1/canais/{id}/estado</code>.</td>
-            </tr>
-            <tr>
-              <td><code>requisicao_invalida</code></td>
-              <td>400</td>
-              <td>Campo obrigatório faltando, texto vazio ou acima de 4096 caracteres, ou <code>Idempotency-Key</code> ausente/inválida (8 a 128 caracteres: <code>A-Z</code>, <code>a-z</code>, <code>0-9</code>, <code>-</code> e <code>_</code>).</td>
-              <td>Corrija os campos indicados em <code>erro.campos</code> antes de enviar novamente.</td>
-            </tr>
-            <tr>
-              <td><code>nao_autenticado</code></td>
-              <td>401</td>
-              <td>Cabeçalho <code>Authorization</code> ausente, token inválido ou token revogado.</td>
-              <td>Confira o formato <code>Bearer tk_live_…</code> ou gere um novo token em <strong>Aplicações</strong>.</td>
-            </tr>
-            <tr>
-              <td><code>idempotencia_conflito</code></td>
-              <td>409</td>
-              <td>A mesma <code>Idempotency-Key</code> foi reutilizada em até 24 h com um corpo JSON diferente.</td>
-              <td>Use uma nova chave de idempotência para uma mensagem diferente, ou mantenha exatamente o mesmo corpo ao reenviar por falha de rede.</td>
+              <td>o dos itens</td>
+              <td>Nenhum item do lote foi aceito; os motivos estão em <code>erro.detalhe.itens</code>. Nada foi gravado.</td>
+              <td>Siga o <code>repetir</code> de cada item. A mesma <code>Idempotency-Key</code> pode ser usada depois de corrigir.</td>
             </tr>
             <tr>
               <td><code>limite_excedido</code></td>
               <td>429</td>
-              <td>A aplicação ultrapassou 120 pedidos por minuto.</td>
+              <td><code>tentar_depois</code></td>
+              <td>Mais de 120 pedidos por minuto pelo mesmo token.</td>
               <td>Aguarde os segundos indicados no cabeçalho <code>Retry-After</code> e reduza o ritmo das chamadas.</td>
+            </tr>
+            <tr>
+              <td><code>fila_cheia</code></td>
+              <td>429</td>
+              <td><code>tentar_depois</code></td>
+              <td>O canal já tem 500 mensagens esperando para sair.</td>
+              <td>Tente de novo mais tarde.</td>
+            </tr>
+            <tr>
+              <td><code>erro_interno</code></td>
+              <td>500</td>
+              <td><code>tentar_depois</code></td>
+              <td>Falha inesperada no IA Talk.</td>
+              <td>Tente de novo com a mesma chave e o mesmo corpo; se persistir, avise o suporte.</td>
             </tr>
           </tbody>
         </table>

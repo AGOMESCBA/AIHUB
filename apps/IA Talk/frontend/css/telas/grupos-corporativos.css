@@ -55,3 +55,13 @@
   line-height: 1.5;
 }
 .tlk-grupo-duas-listas strong { color: var(--tlk-info); }
+
+/* Envio pela API (mensageria §17.4): chave geral do grupo + aplicações e modelos autorizados. */
+.tlk-grupo-api { margin-top: 6px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+.tlk-grupo-api h4 { margin-top: 0; }
+.tlk-grupo-api-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.tlk-grupo-api-form .tlk-campo { margin: 0; min-width: 220px; flex: 1 1 220px; }
+.tlk-grupo-api-liberar { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-hi); padding-bottom: 8px; }
+.tlk-grupo-api-autorizados { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.tlk-grupo-api-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 10px; }
+.tlk-grupo-api-nova .tlk-campo { margin: 0; min-width: 240px; flex: 1 1 240px; }
