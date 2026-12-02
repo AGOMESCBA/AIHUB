@@ -152,6 +152,23 @@
         .map((a) => `<div class="alerta-vermelho">${escaparHtml(a)}</div>`)
         .join('');
 
+      const anexosHtml = (item.anexos || []).length
+        ? (item.anexos || []).map((a) => {
+          const href = a.status_download === 'baixado'
+            ? `/app/ia-licita/api/anexos/${encodeURIComponent(a.id)}/download`
+            : a.url_origem;
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;background:var(--bg-base);">
+              <div style="min-width:0;">
+                <div style="font-size:12.5px;font-weight:600;color:var(--text-hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escaparHtml(a.nome_arquivo)}</div>
+                <small style="color:var(--text-lo);">${escaparHtml(a.tipo_documento || 'documento')}${a.total_paginas ? ` · ${a.total_paginas} pág.` : ''}</small>
+              </div>
+              ${href ? `<a class="btn btn-ghost" style="height:28px;padding:0 10px;font-size:12px;flex-shrink:0;" href="${escaparHtml(href)}" target="_blank" rel="noopener">⬇ Baixar</a>` : ''}
+            </div>
+          `;
+        }).join('')
+        : `<p style="font-size:12.5px;color:var(--text-lo);margin:0;">Nenhum anexo armazenado diretamente.${item.url_oficial ? ' Use o botão <strong>Abrir no Portal</strong> acima para baixar o edital na origem.' : ''}</p>`;
+
       painel.innerHTML = `
         <div class="lic-card-title">
           <span>${escaparHtml(item.razao_social_orgao)}</span>
@@ -162,6 +179,8 @@
           <div><span>Localidade</span><strong>${escaparHtml(item.municipio_nome || '—')} / ${escaparHtml(item.uf || '—')}</strong></div>
           <div><span>Valor Estimado</span><strong>${escaparHtml(formatarMoeda(item.valor_estimado, item.valor_sigiloso))}</strong></div>
           <div><span>Abertura</span><strong>${escaparHtml(formatarData(item.data_abertura))}</strong></div>
+          <div><span>Perfil Avaliado</span><strong>${escaparHtml(item.perfil_nome || '—')}</strong></div>
+          <div><span>CNPJ / Publicação</span><strong>${escaparHtml(item.cnpj_orgao || 'N/I')} · ${escaparHtml(formatarData(item.data_publicacao))}</strong></div>
         </div>
 
         <div class="lic-acoes-row">
@@ -169,15 +188,23 @@
           <button class="btn btn-ghost" type="button" data-decisao="favoritar">Favoritar</button>
           <button class="btn btn-ghost" type="button" data-decisao="descartar">Descartar</button>
           <button class="btn btn-ghost" type="button" id="btnLadoALado">Checagem Lado a Lado</button>
+          ${item.url_oficial ? `<a class="btn btn-ghost" href="${escaparHtml(item.url_oficial)}" target="_blank" rel="noopener">Abrir no Portal ↗</a>` : ''}
         </div>
 
-        <h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Termos Encontrados (Score Léxico: ${escaparHtml(item.lexical_score)})</h4>
+        ${item.motivo_descarte ? `<div class="alerta-vermelho" style="margin-top:10px;"><strong>Motivo da classificação:</strong> ${escaparHtml(item.motivo_descarte)}</div>` : ''}
+
+        <h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Objeto Completo</h4>
+        <p style="font-size:13px;line-height:1.55;color:var(--text-hi);margin:0;">${escaparHtml(item.objeto)}</p>
+
+        <h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Anexos / Edital (${(item.anexos || []).length})</h4>
+        <div>${anexosHtml}</div>
+
+        <h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Termos Encontrados (Score Léxico: ${escaparHtml(item.lexical_score)})</h4>
         <div>${termos || '<em style="color:var(--text-lo)">Nenhum termo registrado</em>'}</div>
 
         ${alertas ? `<h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Alertas Críticos</h4>${alertas}` : ''}
 
-        <h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Resumo Executivo (IA: ${escaparHtml(item.ai_score ?? 'Pendente')})</h4>
-        <p style="font-size:13px;line-height:1.55;color:var(--text-md);">${escaparHtml(item.ai_analysis?.parecer_executivo || item.objeto)}</p>
+        ${item.ai_analysis?.parecer_executivo ? `<h4 style="margin:14px 0 6px;font-size:12.5px;color:var(--text-lo);text-transform:uppercase;">Parecer Executivo (IA: ${escaparHtml(item.ai_score ?? 'Pendente')})</h4><p style="font-size:13px;line-height:1.55;color:var(--text-md);">${escaparHtml(item.ai_analysis.parecer_executivo)}</p>` : ''}
       `;
 
       painel.querySelectorAll('button[data-decisao]').forEach((btn) => {
