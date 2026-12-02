@@ -131,7 +131,8 @@ class LicitaRepositorio {
     return { ok: true };
   }
 
-  listarLogsExecucao({ sourceId = null, status = null, limit = 200 } = {}) {
+  listarLogsExecucao(ctx, { sourceId = null, status = null, limit = 200 } = {}) {
+    const emp = escopo(ctx);
     const db = this.conn();
     const conds = [];
     const params = [];
@@ -150,14 +151,39 @@ class LicitaRepositorio {
       .prepare(
         `SELECT l.id, l.source_id, s.codigo AS fonte_codigo, s.nome AS fonte_nome,
                 s.tipo AS fonte_tipo, s.segmento AS fonte_segmento,
-                l.inicio_em, l.fim_em, l.status, l.lidos, l.novos, l.retificados, l.erro_resumo
+                l.inicio_em, l.fim_em, l.status, l.lidos, l.novos, l.retificados, l.erro_resumo,
+                (
+                  SELECT COUNT(DISTINCT t.id)
+                  FROM tenders t
+                  WHERE t.source_id = l.source_id
+                    AND t.criado_em >= l.inicio_em
+                    AND t.criado_em <= COALESCE(l.fim_em, datetime('now'))
+                ) AS editais_gravados,
+                (
+                  SELECT COUNT(DISTINCT m.tender_id)
+                  FROM tenders t
+                  JOIN profile_matches m ON m.tender_id = t.id AND m.empresa_id = ?
+                  WHERE t.source_id = l.source_id
+                    AND t.criado_em >= l.inicio_em
+                    AND t.criado_em <= COALESCE(l.fim_em, datetime('now'))
+                    AND m.status != 'descartado_regras'
+                ) AS classif_aprovados,
+                (
+                  SELECT COUNT(DISTINCT m.tender_id)
+                  FROM tenders t
+                  JOIN profile_matches m ON m.tender_id = t.id AND m.empresa_id = ?
+                  WHERE t.source_id = l.source_id
+                    AND t.criado_em >= l.inicio_em
+                    AND t.criado_em <= COALESCE(l.fim_em, datetime('now'))
+                    AND m.status = 'descartado_regras'
+                ) AS classif_descartados
          FROM source_execution_logs l
          JOIN sources s ON s.id = l.source_id
          ${where}
          ORDER BY l.inicio_em DESC, l.rowid DESC
          LIMIT ?`
       )
-      .all(...params, limite);
+      .all(emp, emp, ...params, limite);
 
     const resumoRow = db
       .prepare(
@@ -191,6 +217,45 @@ class LicitaRepositorio {
         total_novos: Number(resumoRow?.total_novos || 0),
       },
     };
+  }
+
+  listarEditaisDoLog(ctx, logId, { limit = 500 } = {}) {
+    const emp = escopo(ctx);
+    const db = this.conn();
+    const log = db
+      .prepare(
+        `SELECT l.*, s.nome AS fonte_nome, s.codigo AS fonte_codigo
+         FROM source_execution_logs l
+         JOIN sources s ON s.id = l.source_id
+         WHERE l.id = ?`
+      )
+      .get(logId);
+    if (!log) throw erro('nao_encontrado', 'Registro de execução não encontrado.');
+
+    const limite = Math.max(1, Math.min(1000, Number(limit) || 500));
+    const linhas = db
+      .prepare(
+        `SELECT t.id AS tender_id, t.uf, t.municipio_nome, t.razao_social_orgao,
+                t.numero_processo, t.ano, t.modalidade, t.objeto, t.valor_estimado,
+                t.valor_sigiloso, t.data_publicacao, t.data_abertura, t.url_oficial,
+                t.criado_em,
+                m.id AS match_id, m.status AS match_status, m.lexical_score AS score_lexico,
+                m.motivo_descarte, p.nome AS perfil_nome
+         FROM tenders t
+         LEFT JOIN profile_matches m ON m.tender_id = t.id AND m.empresa_id = ?
+         LEFT JOIN capture_profiles p ON p.id = m.profile_id
+         WHERE t.source_id = ?
+           AND t.criado_em >= ?
+           AND t.criado_em <= COALESCE(?, datetime('now'))
+         ORDER BY
+           CASE WHEN m.status IS NOT NULL AND m.status != 'descartado_regras' THEN 0 ELSE 1 END,
+           COALESCE(m.lexical_score, 0) DESC,
+           t.criado_em DESC
+         LIMIT ?`
+      )
+      .all(emp, log.source_id, log.inicio_em, log.fim_em, limite);
+
+    return { log, itens: linhas };
   }
 
   // --- Perfis de Captação ---

@@ -123,9 +123,12 @@
   const vistaPrincipal = document.getElementById('vista-principal');
   const vistaFormulario = document.getElementById('vista-formulario');
   const vistaHistorico = document.getElementById('vista-historico');
+  const vistaEditaisLog = document.getElementById('vista-editais-log');
   const form = document.getElementById('formFonte');
   let tabelaLogs = null;
   let todosLogs = [];
+  let tabelaEditaisLog = null;
+  let todosEditaisLog = [];
 
   function abrirFormulario(fonte = null) {
     form.reset();
@@ -150,6 +153,7 @@
     }
     vistaPrincipal.hidden = true;
     vistaHistorico.hidden = true;
+    vistaEditaisLog.hidden = true;
     vistaFormulario.hidden = false;
     window.scrollTo(0, 0);
   }
@@ -157,6 +161,7 @@
   function voltarParaLista() {
     vistaFormulario.hidden = true;
     vistaHistorico.hidden = true;
+    vistaEditaisLog.hidden = true;
     vistaPrincipal.hidden = false;
   }
 
@@ -503,6 +508,19 @@
           },
         },
         {
+          title: 'Classificação',
+          field: 'classif_aprovados',
+          width: 170,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const gravados = Number(d.editais_gravados || 0);
+            const aprov = Number(d.classif_aprovados || 0);
+            const desc = Number(d.classif_descartados || 0);
+            if (!gravados && !aprov && !desc) return '<span style="color:var(--text-lo);">—</span>';
+            return `<span class="lic-pill lic-pill--ok" title="Aprovados no filtro / Em análise IA">${aprov} aprov.</span> <span class="lic-pill lic-pill--neutro" title="Descartados pelas regras">${desc} desc.</span>`;
+          },
+        },
+        {
           title: 'Detalhes / Motivo',
           field: 'erro_resumo',
           widthGrow: 2,
@@ -512,8 +530,129 @@
             return `<span style="color:var(--lic-erro);font-size:12px;white-space:normal;">${escaparHtml(val)}</span>`;
           },
         },
+        {
+          title: 'Editais',
+          field: 'id',
+          width: 115,
+          headerSort: false,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const qtd = Number(d.editais_gravados || 0);
+            return `<button class="btn btn-ghost" style="height:28px;padding:0 9px;font-size:12px;" data-acao="ver-editais" ${qtd > 0 ? '' : 'disabled'} title="${qtd > 0 ? 'Ver quais editais foram gravados e como foram classificados' : 'Nenhum edital novo gravado nesta coleta'}">Ver (${qtd})</button>`;
+          },
+          cellClick: (e, cell) => {
+            const btn = e.target.closest('button[data-acao="ver-editais"]');
+            if (!btn || btn.disabled) return;
+            abrirEditaisDoLog(cell.getRow().getData());
+          },
+        },
       ],
     });
+  }
+
+  function pillClassificacao(status) {
+    const mapa = {
+      qualificado: ['lic-pill--ok', 'Qualificado (IA)'],
+      aprovado_kanban: ['lic-pill--info', 'No Kanban'],
+      favorito: ['lic-pill--aviso', 'Favorito'],
+      pendente_ia: ['lic-pill--info', 'Aprovado (Aguard. IA)'],
+      descartado_regras: ['lic-pill--erro', 'Descartado (Regras)'],
+      descartado_usuario: ['lic-pill--erro', 'Descartado (Usuário)'],
+    };
+    const [cls, label] = mapa[status] || ['lic-pill--neutro', status || 'Sem perfil'];
+    return `<span class="lic-pill ${cls}">${escaparHtml(label)}</span>`;
+  }
+
+  function aplicarFiltrosEditaisLog() {
+    const busca = document.getElementById('filtroBuscaEditalLog').value.trim().toLowerCase();
+    const classif = document.getElementById('filtroClassifEditalLog').value;
+
+    const filtrados = todosEditaisLog.filter((it) => {
+      if (classif === 'aprovados' && (!it.match_status || it.match_status === 'descartado_regras' || it.match_status === 'descartado_usuario')) return false;
+      if (classif === 'descartado_regras' && it.match_status !== 'descartado_regras') return false;
+      if (classif === 'sem_perfil' && it.match_status) return false;
+      if (busca) {
+        const alvo = `${it.razao_social_orgao || ''} ${it.objeto || ''} ${it.uf || ''} ${it.perfil_nome || ''} ${it.motivo_descarte || ''}`.toLowerCase();
+        if (!alvo.includes(busca)) return false;
+      }
+      return true;
+    });
+
+    document.getElementById('totalEditaisLog').textContent = `(${filtrados.length})`;
+    if (tabelaEditaisLog) {
+      tabelaEditaisLog.replaceData(filtrados);
+      return;
+    }
+
+    tabelaEditaisLog = new Tabulator('#gradeEditaisLog', {
+      data: filtrados,
+      layout: 'fitColumns',
+      height: '58vh',
+      placeholder: 'Nenhum edital encontrado nesta coleta.',
+      columns: [
+        { title: 'UF', field: 'uf', width: 60, headerFilter: true },
+        {
+          title: 'Órgão / Processo',
+          field: 'razao_social_orgao',
+          widthGrow: 1.2,
+          headerFilter: true,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `<strong style="color:var(--text-hi)">${escaparHtml(d.razao_social_orgao)}</strong><div><small style="color:var(--text-lo)">${escaparHtml(d.numero_processo)} · ${escaparHtml(d.modalidade || '')}</small></div>`;
+          },
+        },
+        {
+          title: 'Objeto do Edital',
+          field: 'objeto',
+          widthGrow: 2,
+          headerFilter: true,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const link = d.url_oficial
+              ? ` <a href="${escaparHtml(d.url_oficial)}" target="_blank" rel="noopener" style="font-size:11.5px;">Abrir portal ↗</a>`
+              : '';
+            return `<div style="white-space:normal;font-size:12.5px;">${escaparHtml(d.objeto)}${link}</div>`;
+          },
+        },
+        { title: 'Perfil', field: 'perfil_nome', width: 145, formatter: (cell) => escaparHtml(cell.getValue() || '—') },
+        { title: 'Classificação', field: 'match_status', width: 155, formatter: (cell) => pillClassificacao(cell.getValue()) },
+        { title: 'Score', field: 'score_lexico', width: 75, formatter: (cell) => (cell.getValue() !== null && cell.getValue() !== undefined ? `${cell.getValue()} pts` : '—') },
+        {
+          title: 'Motivo / Observação',
+          field: 'motivo_descarte',
+          widthGrow: 1.3,
+          formatter: (cell) => {
+            const v = cell.getValue();
+            return v ? `<span style="font-size:12px;color:var(--text-md);white-space:normal;">${escaparHtml(v)}</span>` : '<span style="color:var(--text-lo);">—</span>';
+          },
+        },
+      ],
+    });
+  }
+
+  async function abrirEditaisDoLog(logRow) {
+    vistaPrincipal.hidden = true;
+    vistaFormulario.hidden = true;
+    vistaHistorico.hidden = true;
+    vistaEditaisLog.hidden = false;
+    window.scrollTo(0, 0);
+
+    document.getElementById('tituloEditaisLog').innerHTML = `Editais Gravados: ${escaparHtml(logRow.fonte_nome)} <span class="head-count" id="totalEditaisLog"></span>`;
+    document.getElementById('subEditaisLog').textContent = `Execução de ${formatarDataHoraSegundos(logRow.inicio_em)} até ${formatarDataHoraSegundos(logRow.fim_em)} (${formatarDuracao(logRow.inicio_em, logRow.fim_em)}).`;
+    document.getElementById('resumoEditaisLog').innerHTML = '<div class="lic-card" style="padding:10px 14px;">Carregando editais...</div>';
+
+    const { itens } = await requisitar(`/fontes/logs/${encodeURIComponent(logRow.id)}/editais`);
+    todosEditaisLog = itens || [];
+
+    const unicos = new Set(todosEditaisLog.map((x) => x.tender_id)).size;
+    const aprovados = todosEditaisLog.filter((x) => x.match_status && x.match_status !== 'descartado_regras' && x.match_status !== 'descartado_usuario').length;
+    const descartados = todosEditaisLog.filter((x) => x.match_status === 'descartado_regras').length;
+    document.getElementById('resumoEditaisLog').innerHTML = `
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Editais gravados</small><div style="font-size:20px;font-weight:700;">${unicos}</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Aprovados / Em IA</small><div style="font-size:20px;font-weight:700;color:var(--lic-ok);">${aprovados}</div></div>
+      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Descartados pelas regras</small><div style="font-size:20px;font-weight:700;color:var(--lic-erro);">${descartados}</div></div>
+    `;
+    aplicarFiltrosEditaisLog();
   }
 
   async function carregarHistorico(sourceIdForcado = null) {
@@ -531,6 +670,7 @@
   function abrirHistorico(sourceId = '') {
     vistaPrincipal.hidden = true;
     vistaFormulario.hidden = true;
+    vistaEditaisLog.hidden = true;
     vistaHistorico.hidden = false;
     window.scrollTo(0, 0);
     carregarHistorico(sourceId).catch((err) => {
@@ -540,6 +680,13 @@
 
   document.getElementById('btnHistoricoColetas').addEventListener('click', () => abrirHistorico(''));
   document.getElementById('btnVoltarHistorico').addEventListener('click', voltarParaLista);
+  document.getElementById('btnVoltarEditaisLog').addEventListener('click', () => {
+    vistaEditaisLog.hidden = true;
+    vistaHistorico.hidden = false;
+    window.scrollTo(0, 0);
+  });
+  document.getElementById('filtroBuscaEditalLog').addEventListener('input', aplicarFiltrosEditaisLog);
+  document.getElementById('filtroClassifEditalLog').addEventListener('change', aplicarFiltrosEditaisLog);
   document.getElementById('btnAtualizarHistorico').addEventListener('click', () => carregarHistorico(null));
   document.getElementById('filtroBuscaLog').addEventListener('input', aplicarFiltrosHistorico);
   document.getElementById('filtroFonteLog').addEventListener('change', aplicarFiltrosHistorico);

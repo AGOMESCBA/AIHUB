@@ -213,6 +213,46 @@
         <div id="gradeHistoricoColetas"></div>
       </div>
     </section>
+
+    <!-- Vista 4: Editais gravados e classificação de uma coleta específica -->
+    <section id="vista-editais-log" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Histórico de Coletas</div>
+          <h1 class="head-title" id="tituloEditaisLog">Editais da Coleta <span class="head-count" id="totalEditaisLog"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarEditaisLog">← Voltar para Histórico</button>
+        </div>
+      </div>
+      <p class="head-sub" id="subEditaisLog">Editais gravados na base durante esta coleta e como foram classificados pelos seus perfis.</p>
+
+      <div class="lic-cards-resumo" id="resumoEditaisLog" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+
+      <div class="lic-bloco">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Pesquisa e Filtros</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="filter-bar" style="margin-bottom:0;">
+            <div class="filter-bar-row">
+              <input class="form-control lic-busca" id="filtroBuscaEditalLog" type="search" placeholder="Buscar por órgão, objeto, UF ou perfil..." />
+              <select class="form-control" id="filtroClassifEditalLog">
+                <option value="">Todas as classificações</option>
+                <option value="aprovados">Aprovados / Em análise IA</option>
+                <option value="descartado_regras">Descartados pelas regras</option>
+                <option value="sem_perfil">Sem perfil aplicado</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grade">
+        <div id="gradeEditaisLog"></div>
+      </div>
+    </section>
   </main>
 
   <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>

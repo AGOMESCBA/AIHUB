@@ -193,6 +193,12 @@ test('Segmentos CRUD + seed padrão + fonte com segmento + isolamento 404', asyn
     assert.equal(jLogs.resumo.ok, 1);
     assert.equal(jLogs.resumo.erro, 1);
     assert.equal(jLogs.resumo.taxa_sucesso, 50);
+
+    const rEditaisLog = await fetch(`${base}/app/ia-licita/api/fontes/logs/log_t1/editais`, { headers: headersA });
+    assert.equal(rEditaisLog.status, 200);
+    const jEditaisLog = await rEditaisLog.json();
+    assert.equal(jEditaisLog.log.id, 'log_t1');
+    assert.ok(Array.isArray(jEditaisLog.itens));
   } finally {
     if (devAnterior === undefined) delete process.env.IA_LICITA_DEV_AUTH;
     else process.env.IA_LICITA_DEV_AUTH = devAnterior;
