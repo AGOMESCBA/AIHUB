@@ -13,6 +13,7 @@ const { ConectorQueridoDiario } = require('../backend/lib/querido-diario');
 const { baixarAnexoSeguro } = require('../backend/lib/seguranca-download');
 const { extrairTextoPdf } = require('../backend/lib/leitor-pdf');
 const { gerarPromptParecer, validarParecerJson, chamarLLMJson } = require('../backend/lib/ia-julgador');
+const { diagnosticarErroColeta } = require('../backend/lib/diagnostico-erro');
 
 class ProcessadorLicita {
   constructor({ db, emitirEvento = () => {}, emitirGlobal = () => {} }) {
@@ -123,7 +124,7 @@ class ProcessadorLicita {
         itens = res.itens;
       } else if (fonte.codigo === 'querido_diario') {
         const res = await this.conectorQueridoDiario.coletar({
-          baseUrl: fonteConfig.base_url || 'https://api.queridodiario.ok.org.br/api',
+          baseUrl: fonteConfig.base_url || 'https://queridodiario.ok.org.br/api',
         });
         itens = res.itens;
       } else if (fonte.tipo === 'scraper' || String(fonte.codigo).startsWith('sistema_s')) {
@@ -132,19 +133,30 @@ class ProcessadorLicita {
           entidade: fonte.nome,
         });
         itens = res.itens;
+      } else {
+        const erroSemConector = new Error(`Conector não implementado para a fonte "${fonte.codigo}".`);
+        erroSemConector.code = 'CONECTOR_NAO_IMPLEMENTADO';
+        throw erroSemConector;
       }
     } catch (err) {
+      const diag = diagnosticarErroColeta(err, {
+        fonte,
+        url: fonteConfig.base_url || fonteConfig.url || null,
+      });
       this.db
         .prepare("UPDATE sources SET ultimo_status = 'erro', ultima_execucao_em = datetime('now') WHERE id = ?")
         .run(fonte.id);
       this.db
         .prepare("UPDATE source_execution_logs SET fim_em = datetime('now'), status = 'erro', erro_resumo = ? WHERE id = ?")
-        .run(err.message, logId);
+        .run(`${diag.resumoUsuario} [Técnico: ${diag.detalheTecnico}]`, logId);
       this.emitirGlobal('conector:status', {
         source_id: fonte.id,
         nome: fonte.nome,
         fase: 'erro',
-        mensagem: `Erro em ${fonte.nome}: ${err.message}`,
+        categoria: diag.categoria,
+        mensagem: `Erro em ${fonte.nome}: ${diag.resumoUsuario}`,
+        sugestao: diag.sugestao,
+        detalhe_tecnico: diag.detalheTecnico,
       });
       throw err;
     }

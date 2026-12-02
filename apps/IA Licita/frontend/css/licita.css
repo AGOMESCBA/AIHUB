@@ -144,9 +144,14 @@ body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidd
 .lic-spin { display: inline-block; animation: lic-spin .9s linear infinite; }
 .lic-btn-ligar { background: var(--lic-ok-bg) !important; color: var(--lic-ok) !important; border-color: var(--lic-ok) !important; font-weight: 700; }
 .lic-btn-desligar { background: var(--lic-aviso-bg) !important; color: var(--lic-aviso) !important; border-color: var(--lic-aviso) !important; font-weight: 700; }
-.lic-banner-coleta { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-card); margin-bottom: 12px; font-size: 13px; color: var(--text-hi); box-shadow: var(--shadow-sm); }
+.lic-banner-coleta { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-card); margin-bottom: 12px; font-size: 13px; color: var(--text-hi); box-shadow: var(--shadow-sm); }
 .lic-banner-coleta[hidden] { display: none; }
 .lic-banner-coleta.ok { border-left: 4px solid var(--lic-ok); }
 .lic-banner-coleta.erro { border-left: 4px solid var(--lic-erro); }
 .lic-banner-coleta.ativo { border-left: 4px solid var(--accent); }
+.lic-banner-corpo { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.lic-banner-sugestao { font-size: 12px; color: var(--text-md); }
+.lic-banner-tecnico { margin-top: 4px; font-size: 12px; color: var(--text-lo); }
+.lic-banner-tecnico summary { cursor: pointer; font-weight: 600; color: var(--text-md); user-select: none; }
+.lic-banner-tecnico pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-base); border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; color: var(--text-hi); }
 

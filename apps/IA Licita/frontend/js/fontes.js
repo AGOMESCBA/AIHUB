@@ -6,12 +6,16 @@
   const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos } = window.LicitaUI;
   const fontesColetando = new Set();
 
-  function atualizarBannerColeta({ tipo = 'ativo', mensagem, girando = false }) {
+  function atualizarBannerColeta({ tipo = 'ativo', mensagem, sugestao = '', detalheTecnico = '', girando = false }) {
     const banner = document.getElementById('bannerColetaAoVivo');
     if (!banner) return;
     banner.className = `lic-banner-coleta ${tipo}`;
     const icone = girando ? '<span class="lic-spin" aria-hidden="true">⟳</span>' : (tipo === 'ok' ? '✔' : (tipo === 'erro' ? '⚠' : 'ℹ'));
-    banner.innerHTML = `<strong>${icone}</strong><span>${escaparHtml(mensagem)}</span>`;
+    const htmlSugestao = sugestao ? `<div class="lic-banner-sugestao"><strong>O que fazer:</strong> ${escaparHtml(sugestao)}</div>` : '';
+    const htmlTecnico = detalheTecnico
+      ? `<details class="lic-banner-tecnico"><summary>Ver detalhe técnico</summary><pre>${escaparHtml(detalheTecnico)}</pre></details>`
+      : '';
+    banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo"><div>${escaparHtml(mensagem)}</div>${htmlSugestao}${htmlTecnico}</div>`;
     banner.hidden = false;
   }
 
@@ -393,7 +397,13 @@
         carregar();
       } else if (ev.fase === 'erro') {
         fontesColetando.delete(ev.source_id);
-        atualizarBannerColeta({ tipo: 'erro', girando: false, mensagem: ev.mensagem });
+        atualizarBannerColeta({
+          tipo: 'erro',
+          girando: false,
+          mensagem: ev.mensagem,
+          sugestao: ev.sugestao || '',
+          detalheTecnico: ev.detalhe_tecnico || '',
+        });
         carregar();
       }
     });
