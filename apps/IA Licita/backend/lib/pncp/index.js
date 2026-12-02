@@ -161,11 +161,44 @@ class ConectorPncp {
   }
 }
 
+async function buscarArquivosPncp({ cnpj, ano, sequencial, urlOficial } = {}) {
+  let docCnpj = cnpj ? String(cnpj).replace(/\D/g, '') : '';
+  let docAno = ano;
+  let docSeq = sequencial;
+
+  if ((!docCnpj || !docAno || !docSeq) && urlOficial) {
+    const m = String(urlOficial).match(/pncp\.gov\.br\/app\/editais\/(\d{14})\/(\d{4})\/(\d+)/i);
+    if (m) {
+      docCnpj = docCnpj || m[1];
+      docAno = docAno || m[2];
+      docSeq = docSeq || m[3];
+    }
+  }
+  if (!docCnpj || !docAno || !docSeq) return [];
+
+  const endpoint = `https://pncp.gov.br/api/pncp/v1/orgaos/${docCnpj}/compras/${docAno}/${docSeq}/arquivos`;
+  const { status, data } = await getJsonIpv4(endpoint, { timeoutMs: 12000 });
+  if (status < 200 || status >= 300 || !Array.isArray(data)) return [];
+
+  return data
+    .filter((a) => a && a.statusAtivo !== false && (a.url || a.uri))
+    .map((a) => {
+      const nome = String(a.titulo || a.tipoDocumentoNome || `Documento ${a.sequencialDocumento || ''}`).trim();
+      const tipo = String(a.tipoDocumentoNome || '').toLowerCase().includes('edital') ? 'edital' : 'outro';
+      return {
+        nome_arquivo: nome,
+        tipo_documento: tipo,
+        url_origem: String(a.url || a.uri),
+      };
+    });
+}
+
 module.exports = {
   PNCP_BASE_PADRAO,
   gerarHashCanonico,
   formatarDataPncp,
   normalizarContratacaoPncp,
   detectarRetificacao,
+  buscarArquivosPncp,
   ConectorPncp,
 };

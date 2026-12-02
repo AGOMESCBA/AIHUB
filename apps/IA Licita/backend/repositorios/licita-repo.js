@@ -622,6 +622,26 @@ class LicitaRepositorio {
   }
 
   // --- Anexos & Q&A ---
+  registrarAnexosEdital(tenderId, lista = []) {
+    if (!tenderId || !Array.isArray(lista) || lista.length === 0) return [];
+    const db = this.conn();
+    const existentes = new Set(
+      db.prepare('SELECT url_origem FROM tender_attachments WHERE tender_id = ?').all(tenderId).map((r) => r.url_origem)
+    );
+    const ins = db.prepare(
+      `INSERT INTO tender_attachments (id, tender_id, nome_arquivo, tipo_documento, url_origem, status_download)
+       VALUES (?, ?, ?, ?, ?, 'pendente')`
+    );
+    for (const a of lista) {
+      if (!a?.url_origem || existentes.has(a.url_origem)) continue;
+      existentes.add(a.url_origem);
+      ins.run(criarId('att'), tenderId, a.nome_arquivo || 'documento.pdf', a.tipo_documento || 'outro', a.url_origem);
+    }
+    return db
+      .prepare('SELECT id, nome_arquivo, tipo_documento, url_origem, total_paginas, ocr_aplicado, status_download FROM tender_attachments WHERE tender_id = ? ORDER BY criado_em ASC')
+      .all(tenderId);
+  }
+
   obterAnexoParaEmpresa(ctx, anexoId) {
     const emp = escopo(ctx);
     const row = this.conn()

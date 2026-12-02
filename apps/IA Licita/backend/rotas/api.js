@@ -9,6 +9,7 @@ const { exigirAutenticacao, exigirPapel, exigirRotina } = require('../acesso/mid
 const { verificarTicketHub, assinarSessaoCookie } = require('../acesso/ticket-hub');
 const config = require('../config');
 const { avaliarPerfil } = require('../lib/motor-lexico');
+const { buscarArquivosPncp } = require('../lib/pncp');
 const { gerarPromptPerguntaEdital, validarRespostaQa, chamarLLMJson } = require('../lib/ia-julgador');
 const { LicitaRepositorio } = require('../repositorios/licita-repo');
 const { verificarSaudeBanco } = require('../database');
@@ -263,9 +264,23 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.get('/matches/:id', (req, res, next) => {
+  router.get('/matches/:id', async (req, res, next) => {
     try {
       const item = repo.obterMatchDetalhe(req.ctx, req.params.id);
+      if ((!item.anexos || item.anexos.length === 0) && item.url_oficial && /pncp\.gov\.br\/app\/editais\//i.test(item.url_oficial)) {
+        try {
+          const encontrados = await buscarArquivosPncp({
+            cnpj: item.cnpj_orgao,
+            ano: item.ano,
+            urlOficial: item.url_oficial,
+          });
+          if (encontrados.length > 0) {
+            item.anexos = repo.registrarAnexosEdital(item.tender_id, encontrados);
+          }
+        } catch (_) {
+          // Não bloqueia o Raio-X se o PNCP oscilar
+        }
+      }
       res.json({ item });
     } catch (e) { next(e); }
   });
