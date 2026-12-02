@@ -1,0 +1,262 @@
+'use strict';
+
+// J2A Consultoria — Rotas REST do IA Licita (/app/ia-licita/api).
+
+const fs = require('fs');
+const express = require('express');
+const { erro } = require('../erros');
+const { exigirAutenticacao, exigirPapel, exigirRotina } = require('../acesso/middleware');
+const { verificarTicketHub, assinarSessaoCookie } = require('../acesso/ticket-hub');
+const config = require('../config');
+const { avaliarPerfil } = require('../lib/motor-lexico');
+const { gerarPromptPerguntaEdital, validarRespostaQa, chamarLLMJson } = require('../lib/ia-julgador');
+const { LicitaRepositorio } = require('../repositorios/licita-repo');
+const { verificarSaudeBanco } = require('../database');
+
+function criarRotasApi({ db, versao }) {
+  const router = express.Router();
+  const repo = new LicitaRepositorio(db);
+
+  router.get('/saude', (_req, res) => {
+    const saudeDb = verificarSaudeBanco(db);
+    res.json({
+      status: 'ok',
+      servico: 'IAHub-Licita',
+      versao,
+      banco: saudeDb.status,
+    });
+  });
+
+  // Handoff via Card do IAHub (ticket Ed25519 de 60s, uso único)
+  router.get('/publico/entrar-hub', (req, res) => {
+    try {
+      const dados = verificarTicketHub(req.query.ticket);
+      const ctx = {
+        empresa_id: String(dados.empresa.id),
+        nome_empresa: String(dados.empresa.nome || ''),
+        usuario_id: String(dados.usuario.id),
+        nome_usuario: String(dados.usuario.nome || 'Usuário'),
+        papel: dados.usuario.admin ? 'admin' : 'gestor',
+        rotinas: dados.rotinas === undefined ? null : dados.rotinas,
+        empresas_disponiveis: Array.isArray(dados.empresas_disponiveis) ? dados.empresas_disponiveis : [],
+      };
+      const cookieVal = encodeURIComponent(assinarSessaoCookie(ctx));
+      res.setHeader(
+        'Set-Cookie',
+        `licita.sid=${cookieVal}; Path=${config.BASE_PATH}; HttpOnly; SameSite=Lax; Max-Age=43200`
+      );
+      res.redirect(`${config.BASE_PATH}/shell.html`);
+    } catch (err) {
+      res.status(401).type('html').send(
+        `<!DOCTYPE html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px;"><h2>Acesso não autorizado</h2><p>${String(err.message).replace(/</g, '&lt;')}</p><p><a href="/iahub.html">Voltar ao IAHub</a></p></body>`
+      );
+    }
+  });
+
+  router.post('/sair', (_req, res) => {
+    res.setHeader('Set-Cookie', `licita.sid=; Path=${config.BASE_PATH}; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.json({ ok: true });
+  });
+
+  router.use(exigirAutenticacao);
+
+  router.get('/sessao', (req, res) => {
+    try { repo.garantirPerfisPadrao(req.ctx); } catch (_) {}
+    res.json({ sessao: req.ctx });
+  });
+
+  router.post('/sessao/empresa', (req, res, next) => {
+    try {
+      const novaId = String(req.body?.empresa_id || '');
+      const disponiveis = Array.isArray(req.ctx.empresas_disponiveis) ? req.ctx.empresas_disponiveis : [];
+      const destino = disponiveis.find((e) => String(e.id) === novaId);
+      if (!destino) {
+        throw erro('nao_encontrado', 'Empresa não disponível para o seu usuário.');
+      }
+      const novoCtx = { ...req.ctx, empresa_id: String(destino.id), nome_empresa: String(destino.nome || '') };
+      const cookieVal = encodeURIComponent(assinarSessaoCookie(novoCtx));
+      res.setHeader(
+        'Set-Cookie',
+        `licita.sid=${cookieVal}; Path=${config.BASE_PATH}; HttpOnly; SameSite=Lax; Max-Age=43200`
+      );
+      res.json({ sessao: novoCtx });
+    } catch (e) { next(e); }
+  });
+
+  // --- Fontes ---
+  router.get('/fontes', exigirRotina('licita-fontes'), (_req, res, next) => {
+    try {
+      const itens = repo.listarFontes();
+      res.json({ itens });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/fontes', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const { codigo, nome, tipo, entidade, regiao, uf, descricao_didatica, config: cfg } = req.body || {};
+      if (!codigo || !nome) {
+        throw erro('requisicao_invalida', 'Informe código e nome da fonte.');
+      }
+      const item = repo.criarFonte({
+        codigo: String(codigo).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+        nome: String(nome).trim(),
+        tipo: tipo === 'scraper' ? 'scraper' : 'api',
+        entidade: entidade || 'Geral',
+        regiao: regiao || 'Nacional',
+        uf: uf || 'BR',
+        descricao_didatica: descricao_didatica || null,
+        config: cfg || {},
+      });
+      res.status(201).json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
+    try {
+      const item = repo.atualizarFonte(req.params.id, req.body || {});
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
+    try {
+      const item = repo.atualizarFonteCompleta(req.params.id, req.body || {});
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
+    try {
+      res.json(repo.excluirFonte(req.params.id));
+    } catch (e) { next(e); }
+  });
+
+  router.post('/fontes/:id/executar', exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const fonte = repo.obterFontePorId(req.params.id);
+      const job = repo.enfileirarJob('coleta', { source_id: fonte.id });
+      res.status(202).json({ job });
+    } catch (e) { next(e); }
+  });
+
+  // --- Perfis de Captação ---
+  router.get('/perfis', exigirRotina('licita-perfis'), (req, res, next) => {
+    try {
+      repo.garantirPerfisPadrao(req.ctx);
+      const itens = repo.listarPerfis(req.ctx);
+      res.json({ itens });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/perfis', exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const { nome } = req.body || {};
+      if (!nome || String(nome).trim().length < 3) {
+        throw erro('requisicao_invalida', 'Confira os campos destacados.', {
+          campos: { nome: 'Informe um nome com pelo menos 3 caracteres.' },
+        });
+      }
+      const item = repo.criarPerfil(req.ctx, req.body);
+      res.status(201).json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/perfis/:id', exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const item = repo.atualizarPerfil(req.ctx, req.params.id, req.body || {});
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/perfis/:id/status', exigirRotina('licita-perfis'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const ativo = Boolean(req.body?.ativo);
+      const item = repo.atualizarPerfil(req.ctx, req.params.id, { ativo });
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/perfis/:id', exigirRotina('licita-perfis'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      res.json(repo.excluirPerfil(req.ctx, req.params.id));
+    } catch (e) { next(e); }
+  });
+
+  router.post('/perfis/:id/testar', (req, res, next) => {
+    try {
+      const perfil = repo.obterPerfil(req.ctx, req.params.id);
+      const editais = repo.ultimosEditaisParaTeste(100);
+      const resultados = editais
+        .map((e) => ({ edital: e, avaliacao: avaliarPerfil(e, perfil) }))
+        .filter((r) => r.avaliacao.aprovado);
+      res.json({ total_testados: editais.length, total_aprovados: resultados.length, itens: resultados.slice(0, 20) });
+    } catch (e) { next(e); }
+  });
+
+  // --- Matches / Caixa de Entrada Split-View ---
+  router.get('/matches', (req, res, next) => {
+    try {
+      const itens = repo.listarMatches(req.ctx, req.query);
+      res.json({ itens });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/matches/:id', (req, res, next) => {
+    try {
+      const item = repo.obterMatchDetalhe(req.ctx, req.params.id);
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/matches/:id/decisao', (req, res, next) => {
+    try {
+      const item = repo.registrarDecisaoMatch(req.ctx, req.params.id, req.body || {});
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  // --- Anexos e "Pergunte ao Edital" ---
+  router.get('/anexos/:id/download', (req, res, next) => {
+    try {
+      const anexo = repo.obterAnexoParaEmpresa(req.ctx, req.params.id);
+      if (!anexo.storage_path || !fs.existsSync(anexo.storage_path)) {
+        throw erro('nao_encontrado', 'Arquivo do anexo ainda não foi baixado localmente.');
+      }
+      res.download(anexo.storage_path, anexo.nome_arquivo);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/editais/:id/perguntar', async (req, res, next) => {
+    try {
+      const pergunta = String(req.body?.pergunta || '').trim();
+      if (pergunta.length < 3) {
+        throw erro('requisicao_invalida', 'Informe uma pergunta válida.', {
+          campos: { pergunta: 'Digite pelo menos 3 caracteres.' },
+        });
+      }
+      const anexos = repo.listarTextosAnexosEdital(req.ctx, req.params.id);
+      const textos = anexos
+        .filter((a) => a.texto_extraido)
+        .map((a) => `### ARQUIVO: ${a.nome_arquivo}\n${a.texto_extraido}`)
+        .join('\n\n');
+
+      if (!textos) {
+        throw erro('recurso_nao_suportado', 'Este edital ainda não possui texto extraído dos anexos para consulta.');
+      }
+
+      const prompt = gerarPromptPerguntaEdital(pergunta, textos);
+      const bruto = await chamarLLMJson(prompt);
+      const validado = validarRespostaQa(bruto);
+      const registro = repo.salvarPerguntaEdital(req.ctx, req.params.id, {
+        pergunta,
+        resposta: validado.resposta,
+        citacoes: validado.citacoes,
+      });
+      res.status(201).json({ item: registro });
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}
+
+module.exports = { criarRotasApi };

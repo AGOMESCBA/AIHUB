@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fontes e Conectores · IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
+  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+</head>
+<body class="lic-pagina">
+  <main class="lic-conteudo">
+    <!-- Vista 1: Grade principal -->
+    <section id="vista-principal">
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Conectores e Integrações</div>
+          <h1 class="head-title">Fontes de Editais &amp; APIs <span class="head-count" id="totalFontes"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" id="btnAtualizarFontes" type="button">Atualizar</button>
+          <button class="btn btn-primary" id="btnIncluirFonte" type="button">+ Incluir Fonte</button>
+        </div>
+      </div>
+      <p class="head-sub">Organize por <strong>Região</strong>, <strong>Pilar / Entidade</strong> (Indústria, Comércio, Serviços, Governo) e <strong>UF</strong>. Todas as fontes nascem desligadas: ligue apenas as que deseja usar e clique em <strong>Coletar</strong> para testar manualmente.</p>
+
+      <div class="lic-bloco" id="blocoPesquisaFontes">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Pesquisa e Filtros</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="filter-bar" style="margin-bottom:0;">
+            <div class="filter-bar-row">
+              <input class="form-control lic-busca" id="filtroBuscaFonte" type="search" placeholder="Buscar por instituição, código, UF ou URL..." />
+              <select class="form-control" id="filtroRegiaoFonte">
+                <option value="">Todas as regiões</option>
+                <option value="Nacional">Nacional</option>
+                <option value="Norte">Norte</option>
+                <option value="Centro-Oeste">Centro-Oeste</option>
+                <option value="Nordeste">Nordeste</option>
+                <option value="Sudeste">Sudeste</option>
+                <option value="Sul">Sul</option>
+              </select>
+              <select class="form-control" id="filtroEntidadeFonte">
+                <option value="">Todos os pilares / entidades</option>
+                <option value="Sistema S — Indústria">Sistema S — Indústria</option>
+                <option value="Sistema S — Comércio">Sistema S — Comércio</option>
+                <option value="Sistema S — Serviços">Sistema S — Serviços</option>
+                <option value="Sistema S — Multi-entidades">Sistema S — Multi-entidades</option>
+                <option value="Governo / Público">Governo / Público</option>
+                <option value="Governo / Diários">Governo / Diários</option>
+              </select>
+              <select class="form-control" id="filtroAtivoFonte">
+                <option value="">Todas as situações</option>
+                <option value="1">Ativas</option>
+                <option value="0">Desligadas</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-bar" style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-ghost" id="btn-grupo" type="button">+ Mostrar agrupamento</button>
+          <span style="font-size:12px;color:var(--text-lo)" id="grupo-status">Sem agrupamento ativo</span>
+        </div>
+        <div id="grupo-area" style="display:none;padding-top:12px;border-top:1px solid var(--border);margin-top:12px;">
+          <div class="gp-chips-row" id="gp-chips-row"><span class="gp-label">Agrupar por:</span></div>
+          <div id="dz"></div>
+        </div>
+      </div>
+
+      <div class="grade">
+        <div id="gradeFontes"></div>
+      </div>
+    </section>
+
+    <!-- Vista 2: Formulário didático em tela inteira -->
+    <section id="vista-formulario" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Fontes e Conectores</div>
+          <h1 class="head-title" id="formFonteTitulo">Incluir Nova Fonte / API</h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarFonte">← Voltar</button>
+          <button class="btn btn-ghost" type="button" id="btnCancelarFonte">Cancelar</button>
+          <button class="btn btn-primary" type="submit" form="formFonte">Salvar Fonte</button>
+        </div>
+      </div>
+
+      <div class="lic-card">
+        <form id="formFonte" class="lic-form-grid">
+          <input type="hidden" id="fId" />
+
+          <div class="form-group">
+            <label for="fEntidade">1. Pilar / Entidade (Quem publica)</label>
+            <select class="form-control" id="fEntidade">
+              <option value="Sistema S — Indústria">Sistema S — Indústria (SESI / SENAI / IEL / Federação)</option>
+              <option value="Sistema S — Comércio">Sistema S — Comércio (SESC / SENAC / Fecomércio)</option>
+              <option value="Sistema S — Serviços">Sistema S — Serviços (SEBRAE / SEST-SENAT / SENAR / SESCOOP)</option>
+              <option value="Governo / Público">Governo / Órgão Público (PNCP / Compras.gov)</option>
+              <option value="Agregador Pago">API Agregadora Paga (Ex.: ConLicitação / Effecti)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="fTipo">2. Forma de Coleta (Conector)</label>
+            <select class="form-control" id="fTipo">
+              <option value="api">API Oficial / JSON (Mais rápido e estável)</option>
+              <option value="scraper">Portal Web / Scraper (Leitura direta do site)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="fRegiao">3. Região de Abrangência</label>
+            <select class="form-control" id="fRegiao">
+              <option value="Nacional">Nacional (Todo o Brasil)</option>
+              <option value="Norte">Região Norte</option>
+              <option value="Centro-Oeste">Região Centro-Oeste</option>
+              <option value="Nordeste">Região Nordeste</option>
+              <option value="Sudeste">Região Sudeste</option>
+              <option value="Sul">Região Sul</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="fUf">4. Estado (UF) — use BR se for Nacional</label>
+            <input class="form-control" id="fUf" maxlength="2" value="BR" required placeholder="BR, AC, AM, PA, RO, RR, TO..." />
+          </div>
+
+          <div class="form-group">
+            <label for="fCodigo">5. Código Identificador (sem espaços)</label>
+            <input class="form-control" id="fCodigo" required placeholder="ex.: sistema_s_fiero_ro" />
+          </div>
+
+          <div class="form-group">
+            <label for="fNome">6. Nome Visível da Instituição / Fonte</label>
+            <input class="form-control" id="fNome" required placeholder="Ex.: FIERO — SESI / SENAI Rondônia" />
+          </div>
+
+          <div class="form-group lic-form-full">
+            <label for="fUrl">7. URL Base ou Endpoint da API</label>
+            <input class="form-control" id="fUrl" required placeholder="https://..." />
+          </div>
+
+          <div class="form-group lic-form-full">
+            <label for="fDescricao">8. Descrição Didática (O que esta fonte busca e observações para o usuário)</label>
+            <textarea class="form-control" id="fDescricao" rows="2" placeholder="Ex.: Coleta chamamentos públicos e pregões publicados diretamente no portal do SESI/SENAI deste estado."></textarea>
+          </div>
+
+          <div class="form-group lic-form-full">
+            <label for="fToken">9. Chave / Token de API (opcional — apenas para APIs pagas ou credenciadas)</label>
+            <input class="form-control" id="fToken" type="password" placeholder="Deixe em branco se for portal/API pública gratuita ou para manter a chave atual" />
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+  <script src="/app/ia-licita/ui/js/grid-group-panel.js"></script>
+  <script src="/app/ia-licita/js/licita-comum.js"></script>
+  <script src="/app/ia-licita/js/fontes.js"></script>
+</body>
+</html>

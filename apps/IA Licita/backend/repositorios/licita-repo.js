@@ -1,0 +1,490 @@
+'use strict';
+
+// J2A Consultoria — Repositório principal SQLite (better-sqlite3) do IA Licita.
+
+const { criarId } = require('../contratos');
+const { erro } = require('../erros');
+const { escopo, exigirDb, parseJsonSeguro } = require('./base');
+
+function hidratarFonte(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    ativo: Boolean(row.ativo),
+    config: parseJsonSeguro(row.config_json, {}),
+    checkpoint: parseJsonSeguro(row.checkpoint_json, {}),
+  };
+}
+
+function hidratarPerfil(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    ativo: Boolean(row.ativo),
+    abrangencia_nacional: Boolean(row.abrangencia_nacional),
+    aceitar_valor_sigiloso: Boolean(row.aceitar_valor_sigiloso),
+    ufs: parseJsonSeguro(row.ufs_json, []),
+    municipios_ibge: parseJsonSeguro(row.municipios_ibge_json, []),
+    modalidades: parseJsonSeguro(row.modalidades_json, []),
+    regras_lexicas: parseJsonSeguro(row.regras_lexicas_json, {}),
+    criterio_ia: parseJsonSeguro(row.criterio_ia_json, {}),
+    notificacoes: parseJsonSeguro(row.notificacoes_json, {}),
+  };
+}
+
+function hidratarMatch(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    valor_sigiloso: Boolean(row.valor_sigiloso),
+    is_retificado: Boolean(row.is_retificado),
+    matched_terms: parseJsonSeguro(row.matched_terms_json, []),
+    ai_analysis: parseJsonSeguro(row.ai_analysis_json, null),
+  };
+}
+
+class LicitaRepositorio {
+  constructor(db) {
+    this.db = db;
+  }
+
+  conn() {
+    return exigirDb(this.db);
+  }
+
+  // --- Fontes ---
+  listarFontes() {
+    const rows = this.conn()
+      .prepare('SELECT id, codigo, nome, tipo, ativo, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status, ultima_execucao_em FROM sources ORDER BY regiao ASC, entidade ASC, uf ASC, nome ASC')
+      .all();
+    return rows.map((r) => {
+      const f = hidratarFonte(r);
+      if (f.config && f.config.api_key) {
+        f.config = { ...f.config, api_key: '***', api_key_configurada: true };
+      }
+      return f;
+    });
+  }
+
+  criarFonte({ codigo, nome, tipo = 'api', entidade = 'Geral', regiao = 'Nacional', uf = 'BR', descricao_didatica = null, config = {} }) {
+    const id = criarId('fnt');
+    try {
+      this.conn()
+        .prepare(
+          `INSERT INTO sources (id, codigo, nome, tipo, ativo, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status)
+           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '{}', 'pausado')`
+        )
+        .run(id, codigo, nome, tipo, entidade, regiao, String(uf || 'BR').toUpperCase(), descricao_didatica || null, JSON.stringify(config || {}));
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        throw erro('conflito', 'Já existe uma fonte cadastrada com este código.');
+      }
+      throw err;
+    }
+    return this.obterFontePorId(id);
+  }
+
+  obterFontePorId(id) {
+    const row = this.conn().prepare('SELECT * FROM sources WHERE id = ?').get(id);
+    if (!row) throw erro('nao_encontrado', 'Fonte não encontrada.');
+    return hidratarFonte(row);
+  }
+
+  atualizarFonte(id, { ativo, config }) {
+    const atual = this.obterFontePorId(id);
+    const novoAtivo = typeof ativo === 'boolean' ? (ativo ? 1 : 0) : (atual.ativo ? 1 : 0);
+    const novoConfig = config ? JSON.stringify(config) : atual.config_json;
+    const novoStatus = typeof ativo === 'boolean' && !ativo ? 'pausado' : atual.ultimo_status;
+
+    this.conn()
+      .prepare("UPDATE sources SET ativo = ?, config_json = ?, ultimo_status = ?, atualizado_em = datetime('now') WHERE id = ?")
+      .run(novoAtivo, novoConfig, novoStatus, id);
+
+    return this.obterFontePorId(id);
+  }
+
+  atualizarFonteCompleta(id, { nome, tipo, entidade, regiao, uf, descricao_didatica, config }) {
+    const atual = this.obterFontePorId(id);
+    const novoConfig = config ? { ...atual.config, ...config } : atual.config;
+    if (config && !config.api_key && atual.config?.api_key) {
+      novoConfig.api_key = atual.config.api_key;
+    }
+    this.conn()
+      .prepare("UPDATE sources SET nome = ?, tipo = ?, entidade = ?, regiao = ?, uf = ?, descricao_didatica = ?, config_json = ?, atualizado_em = datetime('now') WHERE id = ?")
+      .run(
+        nome ?? atual.nome,
+        tipo ?? atual.tipo,
+        entidade ?? atual.entidade,
+        regiao ?? atual.regiao,
+        uf ? String(uf).toUpperCase() : atual.uf,
+        descricao_didatica !== undefined ? descricao_didatica : atual.descricao_didatica,
+        JSON.stringify(novoConfig),
+        id
+      );
+    return this.obterFontePorId(id);
+  }
+
+  excluirFonte(id) {
+    this.obterFontePorId(id);
+    this.conn().prepare('DELETE FROM sources WHERE id = ?').run(id);
+    return { ok: true };
+  }
+
+  // --- Perfis de Captação ---
+  garantirPerfisPadrao(ctx) {
+    const emp = escopo(ctx);
+    const db = this.conn();
+    const jaInit = db.prepare('SELECT 1 FROM licita_empresas_inicializadas WHERE empresa_id = ?').get(emp);
+    if (jaInit) return false;
+
+    const modelos = [
+      {
+        nome: 'TOTVS Protheus',
+        descricao: 'Modelo inicial pré-cadastrado para consultoria, implantação e sustentação TOTVS Protheus / Fluig.',
+        prioridade: 1,
+        regras_lexicas: {
+          obrigatorios: ['protheus|totvs|advpl|tlpp|fluig'],
+          desejaveis: [
+            { termo: 'sustentacao', peso: 8 },
+            { termo: 'horas tecnicas', peso: 8 },
+            { termo: 'fabrica de software', peso: 7 },
+            { termo: 'consultoria', peso: 6 },
+            { termo: 'manutencao', peso: 5 },
+          ],
+          exclusoes: ['aquisicao de computadores', 'impressora', 'erp hospitalar', 'erp escolar'],
+          score_minimo_ia: 10,
+        },
+        criterio_ia: {
+          escopo_tecnico: 'Consultoria, implantação, sustentação, suporte funcional/técnico, horas técnicas ADVPL/TLPP e integrações para ERP TOTVS Protheus e Fluig.',
+          atestados: '',
+          eliminatorias: 'Aquisição exclusiva de hardware ou ERP hospitalar/escolar genérico.',
+          nota_corte_ia: 60,
+        },
+      },
+      {
+        nome: 'SoftExpert (SE Suite / BPMS / ECM)',
+        descricao: 'Modelo inicial pré-cadastrado para SoftExpert Excellence Suite, BPMS, ECM/GED e ITSM.',
+        prioridade: 2,
+        regras_lexicas: {
+          obrigatorios: ['softexpert|se suite|bpms|ecm|ged|itsm|gestao de processos'],
+          desejaveis: [
+            { termo: 'implantacao', peso: 8 },
+            { termo: 'sustentacao', peso: 8 },
+            { termo: 'workflow', peso: 7 },
+            { termo: 'documentos', peso: 6 },
+            { termo: 'qualidade', peso: 6 },
+            { termo: 'horas tecnicas', peso: 7 },
+          ],
+          exclusoes: ['aquisicao de computadores', 'impressora', 'scanner'],
+          score_minimo_ia: 10,
+        },
+        criterio_ia: {
+          escopo_tecnico: 'Consultoria, implantação, parametrização, sustentação e horas técnicas para SoftExpert Excellence Suite (SE Suite), BPMS, ECM/GED, Gestão da Qualidade, Riscos e ITSM.',
+          atestados: '',
+          eliminatorias: 'Compra exclusiva de equipamentos, scanners ou impressoras.',
+          nota_corte_ia: 60,
+        },
+      },
+    ];
+
+    db.transaction(() => {
+      db.prepare('INSERT OR IGNORE INTO licita_empresas_inicializadas (empresa_id) VALUES (?)').run(emp);
+      const qtd = db.prepare('SELECT COUNT(*) AS n FROM capture_profiles WHERE empresa_id = ?').get(emp).n;
+      if (qtd === 0) {
+        for (const m of modelos) {
+          this.criarPerfil(ctx, { ...m, ativo: true, abrangencia_nacional: true });
+        }
+      }
+    })();
+
+    return true;
+  }
+
+  listarPerfis(ctx) {
+    const emp = escopo(ctx);
+    const rows = this.conn()
+      .prepare('SELECT * FROM capture_profiles WHERE empresa_id = ? ORDER BY prioridade ASC, criado_em DESC')
+      .all(emp);
+    return rows.map(hidratarPerfil);
+  }
+
+  obterPerfil(ctx, id) {
+    const emp = escopo(ctx);
+    const row = this.conn()
+      .prepare('SELECT * FROM capture_profiles WHERE id = ? AND empresa_id = ?')
+      .get(id, emp);
+    if (!row) throw erro('nao_encontrado', 'Perfil de captação não encontrado.');
+    return hidratarPerfil(row);
+  }
+
+  criarPerfil(ctx, dados) {
+    const emp = escopo(ctx);
+    const id = criarId('prf');
+    this.conn()
+      .prepare(
+        `INSERT INTO capture_profiles (
+          id, empresa_id, nome, descricao, ativo, prioridade, abrangencia_nacional,
+          ufs_json, municipios_ibge_json, modalidades_json, valor_minimo, valor_maximo,
+          aceitar_valor_sigiloso, prazo_minimo_horas, regras_lexicas_json, criterio_ia_json, notificacoes_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        emp,
+        dados.nome,
+        dados.descricao || null,
+        dados.ativo !== false ? 1 : 0,
+        Number(dados.prioridade || 1),
+        dados.abrangencia_nacional !== false ? 1 : 0,
+        JSON.stringify(dados.ufs || []),
+        JSON.stringify(dados.municipios_ibge || []),
+        JSON.stringify(dados.modalidades || []),
+        dados.valor_minimo ?? null,
+        dados.valor_maximo ?? null,
+        dados.aceitar_valor_sigiloso !== false ? 1 : 0,
+        Number(dados.prazo_minimo_horas || 0),
+        JSON.stringify(dados.regras_lexicas || { obrigatorios: [], desejaveis: [], exclusoes: [], score_minimo_ia: 10 }),
+        JSON.stringify(dados.criterio_ia || { escopo_tecnico: '', atestados: '', eliminatorias: '', nota_corte_ia: 60 }),
+        JSON.stringify(dados.notificacoes || { canais: [], frequencia: 'tempo_real', horario_resumo: '08:00' })
+      );
+    return this.obterPerfil(ctx, id);
+  }
+
+  excluirPerfil(ctx, id) {
+    const emp = escopo(ctx);
+    const res = this.conn()
+      .prepare('DELETE FROM capture_profiles WHERE id = ? AND empresa_id = ?')
+      .run(id, emp);
+    if (res.changes === 0) throw erro('nao_encontrado', 'Perfil de captação não encontrado.');
+    return { ok: true };
+  }
+
+  atualizarPerfil(ctx, id, dados) {
+    const emp = escopo(ctx);
+    const atual = this.obterPerfil(ctx, id);
+    if (dados.versao !== undefined && Number(dados.versao) !== Number(atual.versao)) {
+      throw erro('conflito', 'Este perfil foi alterado por outro usuário. Recarregue antes de salvar.');
+    }
+
+    this.conn()
+      .prepare(
+        `UPDATE capture_profiles
+         SET nome = ?, descricao = ?, ativo = ?, prioridade = ?, abrangencia_nacional = ?,
+             ufs_json = ?, municipios_ibge_json = ?, modalidades_json = ?,
+             valor_minimo = ?, valor_maximo = ?, aceitar_valor_sigiloso = ?,
+             prazo_minimo_horas = ?, regras_lexicas_json = ?, criterio_ia_json = ?,
+             notificacoes_json = ?, versao = versao + 1, atualizado_em = datetime('now')
+         WHERE id = ? AND empresa_id = ?`
+      )
+      .run(
+        dados.nome ?? atual.nome,
+        dados.descricao !== undefined ? dados.descricao : atual.descricao,
+        typeof dados.ativo === 'boolean' ? (dados.ativo ? 1 : 0) : (atual.ativo ? 1 : 0),
+        dados.prioridade ?? atual.prioridade,
+        typeof dados.abrangencia_nacional === 'boolean' ? (dados.abrangencia_nacional ? 1 : 0) : (atual.abrangencia_nacional ? 1 : 0),
+        dados.ufs ? JSON.stringify(dados.ufs) : atual.ufs_json,
+        dados.municipios_ibge ? JSON.stringify(dados.municipios_ibge) : atual.municipios_ibge_json,
+        dados.modalidades ? JSON.stringify(dados.modalidades) : atual.modalidades_json,
+        dados.valor_minimo !== undefined ? dados.valor_minimo : atual.valor_minimo,
+        dados.valor_maximo !== undefined ? dados.valor_maximo : atual.valor_maximo,
+        typeof dados.aceitar_valor_sigiloso === 'boolean' ? (dados.aceitar_valor_sigiloso ? 1 : 0) : (atual.aceitar_valor_sigiloso ? 1 : 0),
+        dados.prazo_minimo_horas ?? atual.prazo_minimo_horas,
+        dados.regras_lexicas ? JSON.stringify(dados.regras_lexicas) : atual.regras_lexicas_json,
+        dados.criterio_ia ? JSON.stringify(dados.criterio_ia) : atual.criterio_ia_json,
+        dados.notificacoes ? JSON.stringify(dados.notificacoes) : atual.notificacoes_json,
+        id,
+        emp
+      );
+
+    return this.obterPerfil(ctx, id);
+  }
+
+  excluirPerfil(ctx, id) {
+    const emp = escopo(ctx);
+    const res = this.conn()
+      .prepare('DELETE FROM capture_profiles WHERE id = ? AND empresa_id = ?')
+      .run(id, emp);
+    if (res.changes === 0) throw erro('nao_encontrado', 'Perfil de captação não encontrado.');
+    return { ok: true };
+  }
+
+  // --- Matches / Triagem ---
+  listarMatches(ctx, filtros = {}) {
+    const emp = escopo(ctx);
+    const conds = ['m.empresa_id = ?'];
+    const params = [emp];
+
+    if (filtros.perfil_id) {
+      conds.push('m.profile_id = ?');
+      params.push(filtros.perfil_id);
+    }
+    if (filtros.status) {
+      const lista = String(filtros.status).split('|').filter(Boolean);
+      if (lista.length > 0) {
+        conds.push(`m.status IN (${lista.map(() => '?').join(',')})`);
+        params.push(...lista);
+      }
+    } else {
+      conds.push("m.status != 'descartado_regras'");
+    }
+    if (filtros.uf) {
+      conds.push('t.uf = ?');
+      params.push(String(filtros.uf).toUpperCase());
+    }
+    if (filtros.somente_retificados === 'true' || filtros.somente_retificados === true) {
+      conds.push('t.is_retificado = 1');
+    }
+    if (filtros.busca) {
+      conds.push('(t.objeto LIKE ? OR t.razao_social_orgao LIKE ?)');
+      const termo = `%${filtros.busca}%`;
+      params.push(termo, termo);
+    }
+
+    const limite = Math.min(200, Math.max(1, Number(filtros.limite || 50)));
+    params.push(limite);
+
+    const rows = this.conn()
+      .prepare(
+        `SELECT m.*, p.nome AS perfil_nome,
+                t.cnpj_orgao, t.razao_social_orgao, t.uf, t.municipio_nome,
+                t.numero_processo, t.ano, t.modalidade, t.objeto, t.valor_estimado,
+                t.valor_sigiloso, t.data_publicacao, t.data_abertura, t.url_oficial,
+                t.is_retificado, t.versao_edital
+         FROM profile_matches m
+         JOIN capture_profiles p ON p.id = m.profile_id
+         JOIN tenders t ON t.id = m.tender_id
+         WHERE ${conds.join(' AND ')}
+         ORDER BY COALESCE(m.ai_score, m.lexical_score) DESC, t.data_publicacao DESC
+         LIMIT ?`
+      )
+      .all(...params);
+
+    return rows.map(hidratarMatch);
+  }
+
+  obterMatchDetalhe(ctx, matchId) {
+    const emp = escopo(ctx);
+    const row = this.conn()
+      .prepare(
+        `SELECT m.*, p.nome AS perfil_nome, p.criterio_ia_json,
+                t.cnpj_orgao, t.razao_social_orgao, t.uf, t.municipio_nome,
+                t.numero_processo, t.ano, t.modalidade, t.objeto, t.valor_estimado,
+                t.valor_sigiloso, t.data_publicacao, t.data_abertura, t.url_oficial,
+                t.is_retificado, t.versao_edital
+         FROM profile_matches m
+         JOIN capture_profiles p ON p.id = m.profile_id
+         JOIN tenders t ON t.id = m.tender_id
+         WHERE m.id = ? AND m.empresa_id = ?`
+      )
+      .get(matchId, emp);
+
+    if (!row) throw erro('nao_encontrado', 'Oportunidade não encontrada.');
+
+    const anexos = this.conn()
+      .prepare('SELECT id, nome_arquivo, tipo_documento, url_origem, total_paginas, ocr_aplicado, status_download FROM tender_attachments WHERE tender_id = ? ORDER BY criado_em ASC')
+      .all(row.tender_id);
+
+    const qa = this.conn()
+      .prepare('SELECT id, pergunta, resposta, citacoes_json, criado_em FROM tender_qa_history WHERE empresa_id = ? AND tender_id = ? ORDER BY criado_em DESC LIMIT 20')
+      .all(emp, row.tender_id)
+      .map((q) => ({ ...q, citacoes: parseJsonSeguro(q.citacoes_json, []) }));
+
+    return {
+      ...hidratarMatch(row),
+      criterio_ia: parseJsonSeguro(row.criterio_ia_json, {}),
+      anexos,
+      perguntas: qa,
+    };
+  }
+
+  registrarDecisaoMatch(ctx, matchId, { decisao, motivo_descarte }) {
+    const emp = escopo(ctx);
+    const mapa = {
+      aprovar_kanban: 'aprovado_kanban',
+      descartar: 'descartado_usuario',
+      favoritar: 'favorito',
+    };
+    const novoStatus = mapa[decisao];
+    if (!novoStatus) {
+      throw erro('requisicao_invalida', 'Decisão inválida. Use aprovar_kanban, descartar ou favoritar.');
+    }
+
+    const res = this.conn()
+      .prepare(
+        `UPDATE profile_matches
+         SET status = ?, motivo_descarte = ?, usuario_decisao_id = ?, decisao_em = datetime('now'), atualizado_em = datetime('now')
+         WHERE id = ? AND empresa_id = ?`
+      )
+      .run(novoStatus, motivo_descarte || null, ctx.usuario_id, matchId, emp);
+
+    if (res.changes === 0) throw erro('nao_encontrado', 'Oportunidade não encontrada.');
+    return this.obterMatchDetalhe(ctx, matchId);
+  }
+
+  // --- Anexos & Q&A ---
+  obterAnexoParaEmpresa(ctx, anexoId) {
+    const emp = escopo(ctx);
+    const row = this.conn()
+      .prepare(
+        `SELECT a.*
+         FROM tender_attachments a
+         JOIN profile_matches m ON m.tender_id = a.tender_id
+         WHERE a.id = ? AND m.empresa_id = ?
+         LIMIT 1`
+      )
+      .get(anexoId, emp);
+    if (!row) throw erro('nao_encontrado', 'Anexo não encontrado.');
+    return row;
+  }
+
+  listarTextosAnexosEdital(ctx, tenderId) {
+    const emp = escopo(ctx);
+    const rows = this.conn()
+      .prepare(
+        `SELECT a.id, a.nome_arquivo, a.texto_extraido
+         FROM tender_attachments a
+         WHERE a.tender_id = ?
+           AND EXISTS (SELECT 1 FROM profile_matches m WHERE m.tender_id = a.tender_id AND m.empresa_id = ?)`
+      )
+      .all(tenderId, emp);
+
+    if (rows.length === 0) {
+      const check = this.conn()
+        .prepare('SELECT 1 FROM profile_matches WHERE tender_id = ? AND empresa_id = ? LIMIT 1')
+        .get(tenderId, emp);
+      if (!check) throw erro('nao_encontrado', 'Edital não encontrado.');
+    }
+    return rows;
+  }
+
+  salvarPerguntaEdital(ctx, tenderId, { pergunta, resposta, citacoes }) {
+    const emp = escopo(ctx);
+    const id = criarId('qa');
+    this.conn()
+      .prepare(
+        `INSERT INTO tender_qa_history (id, empresa_id, tender_id, usuario_id, pergunta, resposta, citacoes_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, emp, tenderId, ctx.usuario_id, pergunta, resposta, JSON.stringify(citacoes || []));
+
+    const row = this.conn().prepare('SELECT * FROM tender_qa_history WHERE id = ?').get(id);
+    return { ...row, citacoes: parseJsonSeguro(row.citacoes_json, []) };
+  }
+
+  // --- Fila ---
+  enfileirarJob(tipo, payload = {}) {
+    const id = criarId('job');
+    this.conn()
+      .prepare('INSERT INTO job_queue (id, tipo, payload_json) VALUES (?, ?, ?)')
+      .run(id, tipo, JSON.stringify(payload));
+    return this.conn().prepare('SELECT * FROM job_queue WHERE id = ?').get(id);
+  }
+
+  ultimosEditaisParaTeste(limite = 100) {
+    return this.conn()
+      .prepare('SELECT * FROM tenders ORDER BY data_publicacao DESC LIMIT ?')
+      .all(limite);
+  }
+}
+
+module.exports = { LicitaRepositorio };

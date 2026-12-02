@@ -75,6 +75,17 @@ const DEFAULT_SYSTEMS = [
     // IA Gestão › Empresas › Sistemas (o "botão"). Ver inicializarSistemas.
     liberar_empresas_por_padrao: false,
   },
+  {
+    code: 'ia-licita',
+    name: 'IA Licita',
+    description: 'Captação nacional, triagem inteligente e checagem de editais públicos com IA.',
+    url: '/api/ia-licita/entrar',
+    image_url: '',
+    accent: '#0284c7',
+    badge: 'IA Licita',
+    active: true,
+    liberar_empresas_por_padrao: false,
+  },
 ];
 
 function listarSystems() {

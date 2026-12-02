@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css">
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css">
+  <link rel="stylesheet" href="/app/ia-licita/ui/js/inicio-sistemas.css">
+  <script>window._iahubRotinasReady = new Promise((r) => { window._licitaRotinasProntas = r; });</script>
+  <style>
+    .mdi-tabbar-wrap { display:flex; align-items:stretch; background:var(--bg-hover); border-bottom:1px solid var(--border); flex-shrink:0; }
+    .mdi-tabbar { flex:1; min-width:0; display:flex; align-items:flex-end; overflow-x:auto; scrollbar-width:thin; padding:6px 8px 0; gap:3px; }
+    .mdi-tab { display:flex; align-items:center; gap:7px; padding:7px 10px 8px 13px; font-size:13px; font-weight:500; color:var(--text-md); background:var(--bg-hover); border:1px solid var(--border); border-bottom:none; border-radius:7px 7px 0 0; cursor:pointer; white-space:nowrap; flex:0 0 clamp(200px, 15vw, 260px); max-width:260px; min-width:0; user-select:none; margin-bottom:-1px; }
+    .mdi-tab:hover { background:var(--bg-card); color:var(--text-hi); }
+    .mdi-tab.active { background:var(--bg-card); color:var(--accent); font-weight:600; border-top:2px solid var(--accent); box-shadow:0 -2px 10px var(--accent-glow), var(--shadow-sm); z-index:1; }
+    .mdi-tab-label { flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+    .mdi-tab-close { flex-shrink:0; width:20px; height:20px; display:flex; align-items:center; justify-content:center; border-radius:4px; font-size:16px; line-height:1; color:var(--text-lo); }
+    .mdi-tab-close:hover { background:var(--accent-glow); color:var(--accent); }
+    .mdi-content { flex:1; position:relative; overflow:hidden; background:var(--bg-base); }
+    .mdi-iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:none; background:var(--bg-base); }
+    .mdi-iframe.active { display:block; }
+    .mdi-empty { position:absolute; inset:0; overflow-y:auto; }
+    .mdi-empty[hidden] { display:none; }
+    .lic-topbar { padding:0 16px; gap:8px; position:relative; }
+    .lic-topbar .topbar-title { font-weight:800; flex:1; min-width:0; display:flex; align-items:baseline; gap:4px; overflow:hidden; white-space:nowrap; }
+    .lic-topbar .topbar-user { font-weight:500; color:var(--text-md); font-size:13px; overflow:hidden; text-overflow:ellipsis; }
+    .topbar-menu-btn { flex-shrink:0; background:none; border:none; cursor:pointer; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:7px; color:var(--text-md); }
+    .topbar-menu-btn:hover { background:var(--bg-hover); color:var(--text-hi); }
+    .lic-acoes { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+    .shell-nav-btn { height:34px; display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-hi); font-size:13px; font-weight:800; text-decoration:none; white-space:nowrap; }
+    .shell-nav-btn:hover { border-color:var(--accent); background:var(--accent-glow); color:var(--accent); }
+    .shell-nav-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 8px 18px var(--accent-glow); }
+    .shell-nav-btn.primary:hover { filter:brightness(.92); color:#fff; }
+    .lic-icone-btn { width:34px; height:34px; display:inline-grid; place-items:center; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); color:var(--text-md); cursor:pointer; }
+    .lic-icone-btn:hover { color:var(--accent); border-color:var(--accent); }
+    .lic-empresa-pill { height:34px; display:inline-flex; align-items:center; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-hi); font-size:12.5px; font-weight:700; }
+  </style>
+</head>
+<body>
+<div class="layout" id="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Menu do IA Licita">
+    <div class="sidebar-logo" onclick="toggleSidebar()">
+      <div class="logo-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/></svg>
+      </div>
+      <span class="logo-text">IA Licita</span>
+    </div>
+
+    <div class="sidebar-nav" id="sidebar-nav">
+      <div class="nav-section-hdr open" role="button" tabindex="0" aria-expanded="true" data-secao="operacao">
+        <span class="nav-icon" aria-hidden="true">📡</span>
+        <span class="nav-label">Captação &amp; Análise</span>
+        <span class="nav-chevron">▾</span>
+      </div>
+      <div class="nav-section-body open" id="sec-operacao">
+        <a href="/app/ia-licita/triagem.html" class="nav-item sub" data-rotina="licita-triagem" data-desc="Caixa de entrada nacional em Split-View com score da IA e Raio-X do edital.">
+          <span class="nav-icon" aria-hidden="true">📋</span>
+          <span class="nav-label">Triagem de Editais</span>
+        </a>
+      </div>
+
+      <div class="nav-section-hdr open" role="button" tabindex="0" aria-expanded="true" data-secao="configuracao">
+        <span class="nav-icon" aria-hidden="true">⚙</span>
+        <span class="nav-label">Configuração</span>
+        <span class="nav-chevron">▾</span>
+      </div>
+      <div class="nav-section-body open" id="sec-configuracao">
+        <a href="/app/ia-licita/perfis.html" class="nav-item sub" data-rotina="licita-perfis" data-desc="Regras de captação por UF, palavras-chave, exclusões e critérios da IA.">
+          <span class="nav-icon" aria-hidden="true">🎯</span>
+          <span class="nav-label">Perfis de Captação</span>
+        </a>
+        <a href="/app/ia-licita/fontes.html" class="nav-item sub" data-rotina="licita-fontes" data-desc="Cadastro de portais, Sistema S, PNCP e APIs externas com URLs e tokens.">
+          <span class="nav-icon" aria-hidden="true">🔌</span>
+          <span class="nav-label">Fontes e Conectores</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="nav-item sub sidebar-logout-btn" type="button" id="btn-sair" title="Sair do IA Licita">
+        <span class="nav-icon" aria-hidden="true">↩</span><span class="nav-label">Sair</span>
+      </button>
+    </div>
+  </nav>
+  <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebarDrawer()" aria-hidden="true"></div>
+
+  <div class="main">
+    <div class="topbar lic-topbar">
+      <button class="topbar-menu-btn" type="button" onclick="toggleSidebar()" title="Menu" aria-label="Abrir ou fixar o menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <button class="inicio-home" type="button" onclick="window.mostrarInicio()" title="Início" aria-label="Início">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/><path d="M9.5 21v-7h5v7"/></svg>
+      </button>
+      <span class="topbar-title"><span id="shell-title">Início</span><span class="topbar-user" id="shell-usuario"></span></span>
+      <div class="lic-acoes">
+        <a class="shell-nav-btn" href="/iahub.html" title="Voltar ao IAHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+          <span>IAHub</span>
+        </a>
+        <a class="shell-nav-btn primary" href="/app/ia-licita/guia.html" target="_blank" rel="noopener" title="Guia de configuração e uso">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg>
+          <span>Guia</span>
+        </a>
+        <button class="lic-icone-btn" type="button" id="btn-tema" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="lic-empresa-pill" type="button" id="badge-empresa" aria-haspopup="true" aria-expanded="false" style="cursor:pointer;">Carregando...</button>
+      </div>
+      <div id="menu-empresas" role="menu" hidden style="position:absolute;right:16px;top:54px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-sm);padding:6px;z-index:50;min-width:220px;"></div>
+    </div>
+
+    <div class="mdi-tabbar-wrap">
+      <div class="mdi-tabbar" id="mdi-tabbar" role="tablist"></div>
+    </div>
+
+    <div class="mdi-content" id="mdi-content">
+      <div class="mdi-empty" id="mdi-empty"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/app/ia-licita/ui/js/inicio-sistemas.js"></script>
+<script>
+(function () {
+  const layout = document.getElementById('layout');
+  const overlay = document.getElementById('sidebar-overlay');
+  const tabbar = document.getElementById('mdi-tabbar');
+  const content = document.getElementById('mdi-content');
+  const empty = document.getElementById('mdi-empty');
+  const abas = new Map();
+
+  try {
+    if (localStorage.getItem('licita_sidebar_recolhida') === '1' && window.innerWidth > 900) {
+      layout.classList.add('sidebar-collapsed');
+    }
+  } catch (_) {}
+
+  window.toggleSidebar = () => {
+    if (window.innerWidth <= 900) {
+      layout.classList.toggle('sidebar-open');
+      overlay.classList.toggle('active');
+    } else {
+      const recolhida = layout.classList.toggle('sidebar-collapsed');
+      try {
+        if (recolhida) localStorage.setItem('licita_sidebar_recolhida', '1');
+        else localStorage.removeItem('licita_sidebar_recolhida');
+      } catch (_) {}
+    }
+  };
+  window.closeSidebarDrawer = () => {
+    layout.classList.remove('sidebar-open');
+    overlay.classList.remove('active');
+  };
+
+  function propagarTema() {
+    const tema = document.documentElement.getAttribute('data-theme') || '';
+    content.querySelectorAll('iframe').forEach((fr) => {
+      try {
+        if (tema) fr.contentDocument.documentElement.setAttribute('data-theme', tema);
+        else fr.contentDocument.documentElement.removeAttribute('data-theme');
+      } catch (_) {}
+    });
+  }
+
+  try {
+    if (localStorage.getItem('licita_tema') === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch (_) {}
+
+  document.getElementById('btn-tema').addEventListener('click', () => {
+    const escuro = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (escuro) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'dark');
+    try { localStorage.setItem('licita_tema', escuro ? 'light' : 'dark'); } catch (_) {}
+    propagarTema();
+  });
+
+  window.mostrarInicio = function () {
+    abas.forEach((v) => {
+      v.tab.classList.remove('active');
+      v.iframe.classList.remove('active');
+    });
+    empty.hidden = false;
+    document.getElementById('shell-title').textContent = 'Início';
+    document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => a.classList.remove('active'));
+  };
+
+  window.abrirAbaLicita = function (id, titulo, url) {
+    empty.hidden = true;
+    if (!abas.has(id)) {
+      const tab = document.createElement('div');
+      tab.className = 'mdi-tab';
+      tab.dataset.tab = id;
+      tab.innerHTML = `<span class="mdi-tab-label">${titulo}</span><span class="mdi-tab-close" title="Fechar aba">×</span>`;
+      tab.addEventListener('click', (e) => {
+        if (e.target.classList.contains('mdi-tab-close')) {
+          fecharAba(id);
+        } else {
+          ativarAba(id);
+        }
+      });
+
+      const iframe = document.createElement('iframe');
+      iframe.className = 'mdi-iframe';
+      iframe.src = url;
+      iframe.addEventListener('load', propagarTema);
+
+      tabbar.appendChild(tab);
+      content.appendChild(iframe);
+      abas.set(id, { tab, iframe, titulo });
+    }
+    ativarAba(id);
+  };
+
+  function ativarAba(id) {
+    empty.hidden = true;
+    abas.forEach((v, k) => {
+      v.tab.classList.toggle('active', k === id);
+      v.iframe.classList.toggle('active', k === id);
+    });
+    const info = abas.get(id);
+    if (info) document.getElementById('shell-title').textContent = info.titulo;
+    document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
+      a.classList.toggle('active', a.dataset.rotina === id);
+    });
+  }
+
+  function fecharAba(id) {
+    const info = abas.get(id);
+    if (!info) return;
+    info.tab.remove();
+    info.iframe.remove();
+    abas.delete(id);
+    const ultimo = Array.from(abas.keys()).pop();
+    if (ultimo) ativarAba(ultimo);
+    else window.mostrarInicio();
+  }
+
+  document.querySelectorAll('.nav-section-hdr').forEach((hdr) => {
+    hdr.addEventListener('click', () => {
+      const sec = document.getElementById(`sec-${hdr.dataset.secao}`);
+      if (!sec) return;
+      const aberta = hdr.classList.toggle('open');
+      sec.classList.toggle('open', aberta);
+      hdr.setAttribute('aria-expanded', String(aberta));
+    });
+  });
+
+  document.querySelectorAll('#sidebar-nav a.nav-item').forEach((link) => {
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const titulo = link.querySelector('.nav-label')?.textContent || 'Tela';
+      window.abrirAbaLicita(link.dataset.rotina, titulo, link.getAttribute('href'));
+      window.closeSidebarDrawer();
+    });
+  });
+
+  document.getElementById('btn-sair').addEventListener('click', async () => {
+    await fetch('/app/ia-licita/api/sair', { method: 'POST' }).catch(() => {});
+    location.href = '/iahub.html';
+  });
+
+  fetch('/app/ia-licita/api/sessao')
+    .then((r) => r.ok ? r.json() : Promise.reject(new Error('Sessão expirada')))
+    .then(({ sessao }) => {
+      const btnEmp = document.getElementById('badge-empresa');
+      const menuEmp = document.getElementById('menu-empresas');
+      btnEmp.textContent = sessao.nome_empresa || sessao.empresa_id;
+      document.getElementById('shell-usuario').textContent = sessao.nome_usuario ? ` - ${sessao.nome_usuario}` : '';
+
+      // Filtra menu e cards pelas rotinas permitidas no IAHub (multiusuário)
+      if (Array.isArray(sessao.rotinas)) {
+        document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
+          if (!sessao.rotinas.includes(a.dataset.rotina)) a.remove();
+        });
+      }
+
+      // Troca de empresa (multiempresa)
+      const disponiveis = Array.isArray(sessao.empresas_disponiveis) ? sessao.empresas_disponiveis : [];
+      if (disponiveis.length > 1) {
+        menuEmp.innerHTML = disponiveis.map((e) => `<button type="button" data-id="${e.id}" style="display:block;width:100%;text-align:left;padding:7px 10px;border:none;background:none;color:var(--text-hi);cursor:pointer;border-radius:6px;font-weight:${e.id === sessao.empresa_id ? '800' : '500'};">${e.nome}</button>`).join('');
+        btnEmp.addEventListener('click', () => { menuEmp.hidden = !menuEmp.hidden; });
+        menuEmp.addEventListener('click', async (ev) => {
+          const id = ev.target.closest('button[data-id]')?.dataset.id;
+          if (!id || id === sessao.empresa_id) return;
+          await fetch('/app/ia-licita/api/sessao/empresa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ empresa_id: id }),
+          });
+          location.reload();
+        });
+      } else {
+        btnEmp.disabled = true;
+      }
+
+      window._licitaRotinasProntas?.();
+      window.mostrarInicio();
+    })
+    .catch(() => {
+      document.getElementById('badge-empresa').textContent = 'Não autenticado';
+      empty.innerHTML = '<div class="lic-estado-vazio"><strong>Sessão não autenticada</strong><p>Acesse o IA Licita pelo card do <a href="/iahub.html">IAHub</a>.</p></div>';
+    });
+})();
+</script>
+</body>
+</html>

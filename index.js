@@ -609,6 +609,8 @@ require('./modules/permissoes/routes')(app, { requireAuth });
 require('./modules/sistemas/routes')(app, { requireAuth, requireAdmin });
 // Entrada no IA Talk pelo card (ticket assinado; o IA Talk é um processo próprio).
 require('./apps/IAHUB/backend/ia-talk-entrada').registrar(app, { requireAuth });
+// Entrada no IA Licita pelo card (ticket assinado; o IA Licita é um processo próprio).
+require('./apps/IAHUB/backend/ia-licita-entrada').registrar(app, { requireAuth });
 
 // ── Módulo Segurança ──────────────────────────────────────────────────────────
 require('./modules/seguranca/routes')(app, { requireAuth });

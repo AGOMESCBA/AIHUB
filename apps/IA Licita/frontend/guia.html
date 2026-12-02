@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guia de configuração e uso · IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css">
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css">
+  <style>
+    body.lic-pagina { background: #f3f6fc; color-scheme: light; }
+    .guia { --bg-base: #f5f7fc; --bg-card: #ffffff; --bg-hover: #edf2fa; --border: #dce4f0; --text-hi: #14233c; --text-md: #4e607a; --text-lo: #71839b; --accent: #0284c7; --accent-glow: rgba(2,132,199,.09); display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+    .guia-indice { position: sticky; top: 20px; align-self: start; font-size: 13px; }
+    .guia-indice b { display: block; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-lo); margin-bottom: 8px; }
+    .guia-indice a { display: block; padding: 6px 10px; color: var(--text-md); text-decoration: none; border-left: 2px solid var(--border); }
+    .guia-indice a:hover { color: var(--accent); border-left-color: var(--accent); }
+    .guia-topo { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+    .guia-logo { width: 44px; height: 44px; border-radius: 12px; background: var(--licita-gradiente); display: grid; place-items: center; flex: none; }
+    .guia-logo svg { width: 24px; height: 24px; stroke: #fff; }
+    .guia h1 { margin: 0; font-size: 26px; color: var(--text-hi); }
+    .guia .sub { color: var(--text-md); margin: 2px 0 0; }
+    .guia section { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; margin-top: 16px; box-shadow: var(--shadow-sm); scroll-margin-top: 16px; }
+    .guia h2 { margin: 0 0 10px; font-size: 17px; color: var(--text-hi); }
+    .guia p, .guia li { color: var(--text-md); line-height: 1.6; max-width: 78ch; font-size: 14px; }
+    .guia ol, .guia ul { padding-left: 20px; margin: 8px 0; }
+    .guia code { background: var(--bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 12.5px; }
+    .guia .dica { border-left: 3px solid var(--accent); background: var(--accent-glow); padding: 10px 14px; border-radius: 6px; margin-top: 12px; color: var(--text-hi); font-size: 13.5px; }
+    .guia .aviso { border-left: 3px solid #d97706; background: #fff7e7; padding: 10px 14px; border-radius: 6px; margin-top: 12px; color: #805400; font-size: 13.5px; }
+    .fluxo-resumo { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .fluxo-resumo a { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-base); color: var(--accent); font-weight: 700; text-decoration: none; font-size: 13px; }
+    .guia-tabela { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    .guia-tabela th, .guia-tabela td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text-md); }
+    .guia-tabela th { background: var(--bg-base); color: var(--text-hi); font-size: 11.5px; text-transform: uppercase; }
+    @media (max-width: 860px) { .guia { grid-template-columns: 1fr; } .guia-indice { position: static; } }
+  </style>
+</head>
+<body class="lic-pagina">
+<div class="guia">
+    <aside class="guia-indice">
+      <b>Sequência de Configuração</b>
+      <a href="#visao">Visão Geral</a>
+      <a href="#passo-1">1. Liberar no IAHub</a>
+      <a href="#passo-2">2. Perfis de Captação</a>
+      <a href="#passo-3">3. Fontes e Coleta Manual</a>
+      <a href="#passo-4">4. Triagem e Checagem</a>
+      <a href="#infra">5. Serviço e Ambiente</a>
+    </aside>
+
+  <main>
+    <div class="guia-topo">
+      <div class="guia-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/></svg>
+      </div>
+      <div>
+        <h1>Guia de Configuração · IA Licita</h1>
+        <p class="sub">Passo a passo na sequência exata para colocar a captação e triagem de editais em operação.</p>
+      </div>
+    </div>
+
+    <div class="fluxo-resumo">
+      <a href="#passo-1">1. IA Gestão (Empresa/Usuário)</a>
+      <a href="#passo-2">2. Perfis de Captação</a>
+      <a href="#passo-3">3. Fontes e Coleta Manual</a>
+      <a href="#passo-4">4. Triagem &amp; Pergunte ao Edital</a>
+    </div>
+
+    <section id="visao">
+      <h2>Como o IA Licita funciona</h2>
+      <p>O <strong>IA Licita</strong> roda em processo próprio (<code>IAHub-Licita</code>, porta <code>3060</code>) com banco SQLite dedicado em modo WAL e é acessado exclusivamente pelo Card do <strong>IAHub</strong>. Todo dado operacional é isolado por <code>empresa_id</code>.</p>
+      <div class="dica"><strong>Funil inteligente em 2 estágios:</strong> primeiro o motor léxico filtra os editais por UF, valor, modalidade e palavras-chave com custo zero; apenas os editais aprovados vão para download de anexos e análise da IA.</div>
+    </section>
+
+    <section id="passo-1">
+      <h2>Passo 1 — Liberar acesso no IAHub (IA Gestão)</h2>
+      <ol>
+        <li>Acesse o <strong>IAHub</strong> com um usuário administrador e abra o card <strong>IA Gestão</strong>.</li>
+        <li>Vá em <strong>Empresas › Sistemas</strong>, selecione a empresa desejada e ative o sistema <strong>IA Licita</strong> (<code>ia-licita</code>).</li>
+        <li>Vá em <strong>Usuários › Permissões</strong>, selecione o usuário e a empresa, e marque as rotinas desejadas:
+          <ul>
+            <li><code>licita-triagem</code> — Caixa de Entrada (Triagem), Checagem Lado a Lado e Pergunte ao Edital.</li>
+            <li><code>licita-perfis</code> — Cadastro e teste de Perfis de Captação.</li>
+            <li><code>licita-fontes</code> — Cadastro, ativação e disparo manual de Fontes e APIs.</li>
+          </ul>
+        </li>
+        <li>Volte à tela inicial do <strong>IAHub</strong>, selecione a empresa e clique no card <strong>IA Licita</strong>.</li>
+      </ol>
+      <div class="aviso">Sem a rotina marcada em <strong>IA Gestão</strong>, a API do IA Licita bloqueia a rota com erro <code>403 sem_permissao</code> (administradores têm acesso completo).</div>
+    </section>
+
+    <section id="passo-2">
+      <h2>Passo 2 — Criar seu primeiro Perfil de Captação (<code>Perfis de Captação</code>)</h2>
+      <p>Crie um perfil separado para cada linha de serviço (ex.: <strong>TOTVS Protheus</strong> e <strong>SoftExpert</strong>) <strong>antes</strong> de disparar a primeira coleta. O sistema avalia cada edital contra todos os perfis ativos de forma independente.</p>
+      <ol>
+        <li>No menu lateral do IA Licita, clique em <strong>Configuração › Perfis de Captação</strong> e depois em <strong>+ Incluir Perfil</strong> (canto superior direito).</li>
+        <li>Escolha a abrangência (<strong>Brasil Todo</strong> ou UFs específicas, ex.: <code>MT, RO, AC, AM, TO</code>) e use os modelos abaixo como referência:</li>
+      </ol>
+
+      <table class="guia-tabela">
+        <thead>
+          <tr><th>Campo</th><th>Perfil 1: TOTVS Protheus</th><th>Perfil 2: SoftExpert (SE Suite / BPMS / ECM)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Nome do Perfil</strong></td>
+            <td><code>TOTVS Protheus</code></td>
+            <td><code>SoftExpert (SE Suite / BPMS / ECM)</code></td>
+          </tr>
+          <tr>
+            <td><strong>Termos Obrigatórios</strong></td>
+            <td><code>protheus|totvs|advpl|tlpp|fluig</code></td>
+            <td><code>softexpert|se suite|bpms|ecm|ged|itsm|gestao de processos</code></td>
+          </tr>
+          <tr>
+            <td><strong>Termos Desejáveis</strong></td>
+            <td><code>sustentacao</code>, <code>horas tecnicas</code>, <code>fabrica de software</code>, <code>consultoria</code>, <code>manutencao</code></td>
+            <td><code>implantacao</code>, <code>sustentacao</code>, <code>workflow</code>, <code>documentos</code>, <code>qualidade</code>, <code>horas tecnicas</code></td>
+          </tr>
+          <tr>
+            <td><strong>Exclusões Negativas</strong></td>
+            <td><code>aquisicao de computadores</code>, <code>impressora</code>, <code>erp hospitalar</code>, <code>erp escolar</code></td>
+            <td><code>aquisicao de computadores</code>, <code>impressora</code>, <code>scanner</code></td>
+          </tr>
+          <tr>
+            <td><strong>Escopo Técnico (IA)</strong></td>
+            <td>Consultoria, implantação, sustentação, suporte funcional/técnico, horas técnicas ADVPL/TLPP e integrações para ERP TOTVS Protheus e Fluig.</td>
+            <td>Consultoria, implantação, parametrização, sustentação e horas técnicas para SoftExpert Excellence Suite (SE Suite), BPMS, ECM/GED, Gestão da Qualidade, Riscos e ITSM.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <ol start="3">
+        <li>Clique em <strong>Salvar Perfil</strong> no cabeçalho superior.</li>
+      </ol>
+      <div class="dica">O caractere <code>|</code> significa <strong>OU</strong>; cada linha é uma regra obrigatória. Depois que já tiver editais no banco, use o botão <strong>Testar</strong> na grade de perfis para validar suas regras sem gastar tokens de IA.</div>
+    </section>
+
+    <section id="passo-3">
+      <h2>Passo 3 — Ligar Fontes, Cadastrar Novas APIs e Coletar (<code>Fontes e Conectores</code>)</h2>
+      <ol>
+        <li>No menu lateral, clique em <strong>Configuração › Fontes e Conectores</strong>.</li>
+        <li>Use a barra de pesquisa (<strong>Região</strong>, <strong>Pilar / Entidade</strong>, <strong>Situação</strong>) ou clique em <strong>+ Mostrar agrupamento</strong> para organizar a grade por <em>Região → Pilar / Entidade → UF</em>.</li>
+        <li>Por padrão, todas as fontes nascem <strong>Desligadas</strong>. Já estão pré-cadastradas as fontes nacionais e da <strong>Região Norte (AC, AM, AP, PA, RO, RR, TO)</strong> nos 3 pilares:
+          <ul>
+            <li><strong>Sistema S — Indústria:</strong> Portal da Indústria Nacional (API JSON oficial) + Federações do Norte (<code>FIEAC</code>, <code>FIEAM</code>, <code>FIEAP</code>, <code>FIEPA Redes</code>, <code>FIERO</code>, <code>FIER</code>, <code>FIETO / SESI-TO</code>).</li>
+            <li><strong>Sistema S — Comércio:</strong> <code>Fecomércio / SESC / SENAC</code> dos estados do Norte.</li>
+            <li><strong>Sistema S — Serviços:</strong> <code>SEST / SENAT</code> Nacional, <code>SEBRAE SCF</code> e portais estaduais <code>SEBRAE</code> do Norte.</li>
+            <li><strong>Governo / Público:</strong> <code>PNCP</code>, <code>Compras.gov.br</code> e <code>Querido Diário</code>.</li>
+          </ul>
+        </li>
+        <li>Para cadastrar uma nova fonte ou API agregadora paga, clique em <strong>+ Incluir Fonte</strong> e preencha o formulário guiado (passos 1 a 9).</li>
+        <li>Na linha da fonte desejada (ex.: <strong>Sistema S — Portal da Indústria</strong>), clique em <strong>Ligar</strong> (status fica <em>Ativo</em>) e em seguida clique no botão azul <strong>Coletar</strong>. Aguarde de <strong>5 a 15 segundos</strong> para o worker processar.</li>
+      </ol>
+    </section>
+
+    <section id="passo-4">
+      <h2>Passo 4 — Conferir os Editais Encontrados (<code>Triagem de Editais</code>)</h2>
+      <ol>
+        <li>No menu lateral, clique em <strong>Captação &amp; Análise › Triagem de Editais</strong> e clique em <strong>Atualizar</strong> (canto superior direito).</li>
+        <li>Na grade à esquerda, use os blocos colapsáveis de <strong>Indicadores</strong> e <strong>Pesquisa e Filtros</strong>, as caixinhas de filtro em cada coluna ou <strong>+ Mostrar agrupamento</strong> para agrupar por <em>UF</em>, <em>Status</em> ou <em>Perfil</em>.</li>
+        <li>Clique em qualquer linha da grade para abrir o <strong>Raio-X</strong> à direita com os termos encontrados destacados, alertas críticos e ações rápidas (<strong>Aprovar p/ Análise</strong>, <strong>Favoritar</strong>, <strong>Descartar</strong>).</li>
+        <li>Clique em <strong>Checagem Lado a Lado</strong> para abrir uma nova aba com os anexos à esquerda e o parecer + <strong>Pergunte ao Edital</strong> (com citação de arquivo e página) à direita.</li>
+      </ol>
+    </section>
+
+    <section id="infra">
+      <h2>5. Referência Técnica — Serviço e Variáveis de Ambiente</h2>
+      <table class="guia-tabela">
+        <thead><tr><th>Item</th><th>Valor / Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><code>IAHub-Licita</code></td><td>Serviço Windows (NSSM) instalado via <code>deploy/9-instalar-servico-licita.ps1</code></td></tr>
+          <tr><td><code>IA_LICITA_PORT</code></td><td>Porta local do serviço (padrão <code>3060</code>)</td></tr>
+          <tr><td><code>IA_LICITA_URL</code></td><td>No <code>.env</code> do IAHub em dev local: <code>http://127.0.0.1:3060/app/ia-licita</code></td></tr>
+          <tr><td><code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code></td><td>Chaves de IA para análise de Termos de Referência e Pergunte ao Edital</td></tr>
+          <tr><td><code>apps/IA Licita/data/ia-licita.db</code></td><td>Banco SQLite próprio em modo WAL</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perfis de Captação · IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
+  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+</head>
+<body class="lic-pagina">
+  <main class="lic-conteudo">
+    <!-- Vista 1: Grade principal -->
+    <section id="vista-principal">
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Configuração de Regras</div>
+          <h1 class="head-title">Perfis de Captação <span class="head-count" id="totalPerfis"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" id="btnAtualizarPerfis" type="button">Atualizar</button>
+          <button class="btn btn-primary" id="btnIncluirPerfil" type="button">+ Incluir Perfil</button>
+        </div>
+      </div>
+      <p class="head-sub">Gerencie perfis de captação por empresa com abrangência nacional ou por UF, regras léxicas e critérios técnicos da IA.</p>
+
+      <div class="lic-bloco" id="blocoPesquisaPerfis">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Pesquisa e Filtros</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="filter-bar" style="margin-bottom:0;">
+            <div class="filter-bar-row">
+              <input class="form-control lic-busca" id="filtroBuscaPerfil" type="search" placeholder="Buscar perfil por nome ou UF..." />
+              <select class="form-control" id="filtroAtivoPerfil">
+                <option value="">Todas as situações</option>
+                <option value="1">Ativos</option>
+                <option value="0">Pausados</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-bar" style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-ghost" id="btn-grupo" type="button">+ Mostrar agrupamento</button>
+          <span style="font-size:12px;color:var(--text-lo)" id="grupo-status">Sem agrupamento ativo</span>
+        </div>
+        <div id="grupo-area" style="display:none;padding-top:12px;border-top:1px solid var(--border);margin-top:12px;">
+          <div class="gp-chips-row" id="gp-chips-row"><span class="gp-label">Agrupar por:</span></div>
+          <div id="dz"></div>
+        </div>
+      </div>
+
+      <div class="grade">
+        <div id="gradePerfis"></div>
+      </div>
+    </section>
+
+    <!-- Vista 2: Formulário em tela inteira -->
+    <section id="vista-formulario" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Perfis de Captação</div>
+          <h1 class="head-title" id="formPerfilTitulo">Incluir Perfil de Captação</h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarPerfil">← Voltar</button>
+          <button class="btn btn-ghost" type="button" id="btnCancelarPerfil">Cancelar</button>
+          <button class="btn btn-primary" type="submit" form="formPerfil">Salvar Perfil</button>
+        </div>
+      </div>
+
+      <div class="lic-card">
+        <form id="formPerfil" class="lic-form-grid">
+          <input type="hidden" id="pId" />
+          <input type="hidden" id="pVersao" />
+          <div class="form-group lic-form-full">
+            <label for="pNome">Nome do Perfil</label>
+            <input class="form-control" id="pNome" required placeholder="Ex.: Sustentação TOTVS Protheus - Nacional" />
+          </div>
+          <div class="form-group">
+            <label for="pUfs">UFs (se não nacional, separadas por vírgula)</label>
+            <input class="form-control" id="pUfs" placeholder="MT, RO, AC, AM, TO" />
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:8px;">
+            <label class="lic-check-inline" style="margin:0;">
+              <input id="pNacional" type="checkbox" checked /> Abrangência: Brasil Todo
+            </label>
+          </div>
+          <div class="form-group lic-form-full">
+            <label for="pObrigatorios">Termos Obrigatórios (1 por linha; use | para OU)</label>
+            <textarea class="form-control" id="pObrigatorios" placeholder="protheus|totvs|advpl"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="pDesejaveis">Termos Desejáveis (1 por linha)</label>
+            <textarea class="form-control" id="pDesejaveis" placeholder="sustentacao&#10;horas tecnicas"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="pExclusoes">Exclusões Negativas (1 por linha)</label>
+            <textarea class="form-control" id="pExclusoes" placeholder="impressora&#10;aquisicao de computadores"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="pScoreMin">Score Mínimo Léxico</label>
+            <input class="form-control" id="pScoreMin" type="number" value="10" min="0" />
+          </div>
+          <div class="form-group">
+            <label for="pCorteIa">Nota de Corte da IA (0–100)</label>
+            <input class="form-control" id="pCorteIa" type="number" value="60" min="0" max="100" />
+          </div>
+          <div class="form-group lic-form-full">
+            <label for="pEscopoIa">Escopo Técnico e Regras Eliminatórias para a IA</label>
+            <textarea class="form-control" id="pEscopoIa" rows="4" placeholder="Descreva os serviços atendidos, atestados disponíveis e condições eliminatórias..."></textarea>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+  <script src="/app/ia-licita/ui/js/grid-group-panel.js"></script>
+  <script src="/app/ia-licita/js/licita-comum.js"></script>
+  <script src="/app/ia-licita/js/perfis.js"></script>
+</body>
+</html>

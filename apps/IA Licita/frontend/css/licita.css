@@ -1,0 +1,131 @@
+/* J2A Consultoria — IA Licita: complementa /app/ia-licita/ui/css/iahub.css (packages/ui).
+   Segue estritamente o padrão visual do IAHub / IA Talk / IA Command (variáveis de tema claro/escuro). */
+
+:root {
+  --accent: #0284c7;
+  --accent-light: #0ea5e9;
+  --accent-glow: rgba(2, 132, 199, 0.12);
+  --licita-gradiente: linear-gradient(135deg, #0284c7, #0369a1);
+  --lic-ok-bg: #dcfce7;      --lic-ok: #15803d;
+  --lic-aviso-bg: #fef3c7;   --lic-aviso: #92400e;
+  --lic-erro-bg: #fee2e2;    --lic-erro: #b91c1c;
+  --lic-info-bg: #dbeafe;    --lic-info: #1d4ed8;
+  --lic-neutro-bg: var(--bg-hover); --lic-neutro: var(--text-md);
+}
+
+:root[data-theme="dark"] {
+  --accent: #38bdf8;
+  --accent-light: #7dd3fc;
+  --accent-glow: rgba(56, 189, 248, 0.16);
+  --lic-ok-bg: rgba(74, 222, 128, 0.16);    --lic-ok: #a3ecc0;
+  --lic-aviso-bg: rgba(251, 191, 36, 0.16); --lic-aviso: #f0d191;
+  --lic-erro-bg: rgba(248, 113, 113, 0.18); --lic-erro: #f3b0b0;
+  --lic-info-bg: rgba(91, 141, 239, 0.18);  --lic-info: #b7cdf7;
+}
+
+.sidebar-logo .logo-icon { background: var(--licita-gradiente) !important; }
+.sidebar-logo .logo-icon svg { width: 20px; height: 20px; stroke: #fff; }
+
+/* ── Página interna (dentro de cada aba MDI) ─────────────────────────── */
+body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidden; }
+.lic-conteudo { box-sizing: border-box; width: 100%; padding: 18px max(18px, env(safe-area-inset-right, 0px)) 28px max(18px, env(safe-area-inset-left, 0px)); max-width: 1680px; margin: 0 auto; }
+.page-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-lo); font-weight: 700; margin-bottom: 3px; }
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+.head-title { font-size: 20px; font-weight: 800; color: var(--text-hi); display: flex; align-items: baseline; gap: 8px; line-height: 1.2; margin: 0; }
+.head-count { font-size: 12px; color: var(--text-lo); font-weight: 500; font-variant-numeric: tabular-nums; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.head-sub { font-size: 13px; color: var(--text-md); margin: -6px 0 14px; max-width: 80ch; }
+
+/* ── KPIs rápidos ────────────────────────────────────────────────────── */
+.lic-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.lic-kpi { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; box-shadow: var(--shadow-sm); }
+.lic-kpi-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-lo); }
+.lic-kpi-val { font-size: 22px; font-weight: 800; color: var(--text-hi); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* ── Barra de filtros (padrão Jobs / IA Talk) ────────────────────────── */
+.filter-bar { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; box-shadow: var(--shadow-sm); }
+.filter-bar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-bar-row .form-control { height: 34px; padding: 4px 10px; font-size: 13px; width: auto; min-width: 0; }
+.filter-bar-row .btn { height: 34px; padding: 0 14px; font-size: 13px; }
+.filter-bar-row .lic-busca { flex: 1 1 240px; max-width: 380px; }
+.lic-check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-md); cursor: pointer; padding: 0 6px; }
+
+/* ── Grade Tabulator (tema idêntico ao IA Talk / Jobs) ───────────────── */
+.grade { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm); }
+.tabulator { border: none !important; background: transparent !important; font-size: 13px; }
+.tabulator .tabulator-header { background: var(--bg-card) !important; border-bottom: 1px solid var(--border) !important; }
+.tabulator .tabulator-header .tabulator-col { background: var(--bg-card) !important; border-right: none !important; color: var(--text-lo) !important; font-size: 11px !important; font-weight: 700 !important; text-transform: uppercase; letter-spacing: .05em; }
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input,
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter select { background: var(--bg-base) !important; color: var(--text-hi) !important; border: 1px solid var(--border) !important; border-radius: 4px !important; font-size: 11px !important; padding: 3px 6px !important; width: 100% !important; box-sizing: border-box; margin-top: 4px; }
+.tabulator .tabulator-row.tabulator-group { background: var(--bg-base) !important; border-bottom: 1px solid var(--border) !important; font-size: 12px !important; font-weight: 700 !important; color: var(--text-hi) !important; }
+.gp-chips-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; position: relative; }
+.gp-label { font-size: 11px; color: var(--text-lo); white-space: nowrap; }
+.tabulator .tabulator-tableholder { background: var(--bg-card) !important; }
+.tabulator .tabulator-row { background: var(--bg-card) !important; border-bottom: 1px solid var(--border) !important; cursor: pointer; }
+.tabulator .tabulator-row:hover { background: var(--bg-hover) !important; }
+.tabulator .tabulator-row.tabulator-selected { background: var(--accent-glow) !important; }
+.tabulator .tabulator-row .tabulator-cell { border-right: none !important; color: var(--text-md); padding: 10px 12px !important; }
+.tabulator .tabulator-placeholder { background: var(--bg-card) !important; }
+.tabulator .tabulator-placeholder-contents { color: var(--text-lo) !important; font-size: 13px !important; font-weight: 400 !important; }
+
+/* ── Layouts Split-View, Lado a Lado e Cards de Formulário (Simétricos) ─ */
+.lic-split { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; align-items: stretch; }
+.lic-lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
+.lic-split > .grade,
+.lic-split > .lic-card,
+.lic-lado-a-lado > .grade,
+.lic-lado-a-lado > .lic-card { min-height: 62vh; display: flex; flex-direction: column; }
+.lic-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm); }
+.lic-card-title { font-size: 15px; font-weight: 800; color: var(--text-hi); margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* ── Cabeçalhos Colapsáveis com Setinha (ganho de espaço na tela) ────── */
+.lic-bloco { margin-bottom: 12px; }
+.lic-bloco-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 14px; cursor: pointer; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--text-md); text-align: left; }
+.lic-bloco-hdr:hover { background: var(--bg-hover); color: var(--text-hi); }
+.lic-bloco-seta { transition: transform .15s ease; font-size: 13px; color: var(--text-lo); }
+.lic-bloco.colapsado .lic-bloco-seta { transform: rotate(-90deg); }
+.lic-bloco-corpo { margin-top: 8px; }
+.lic-bloco.colapsado .lic-bloco-corpo { display: none; }
+
+.lic-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lic-form-full { grid-column: 1 / -1; }
+.lic-form-grid .form-group { margin-bottom: 0; }
+.lic-form-grid label { display: block; font-size: 12px; font-weight: 700; color: var(--text-md); margin-bottom: 5px; }
+.lic-form-grid .form-control { width: 100%; box-sizing: border-box; }
+.lic-form-grid textarea.form-control { min-height: 76px; resize: vertical; padding-top: 8px; }
+
+/* ── Pills & Alertas ─────────────────────────────────────────────────── */
+.lic-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; line-height: 1.6; }
+.lic-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
+.lic-pill--ok { background: var(--lic-ok-bg); color: var(--lic-ok); }
+.lic-pill--aviso { background: var(--lic-aviso-bg); color: var(--lic-aviso); }
+.lic-pill--erro { background: var(--lic-erro-bg); color: var(--lic-erro); }
+.lic-pill--info { background: var(--lic-info-bg); color: var(--lic-info); }
+.lic-pill--neutro { background: var(--lic-neutro-bg); color: var(--lic-neutro); border: 1px solid var(--border); }
+
+.alerta-vermelho { padding: 9px 12px; border-left: 4px solid var(--lic-erro); background: var(--lic-erro-bg); color: var(--lic-erro); border-radius: 6px; margin-bottom: 8px; font-size: 12.5px; font-weight: 600; }
+.tag-termo { display: inline-block; padding: 3px 9px; margin: 2px 4px 2px 0; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--lic-ok-bg); color: var(--lic-ok); }
+.citacao-box { margin-top: 6px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--bg-hover); border-radius: 0 6px 6px 0; font-size: 12px; color: var(--text-md); }
+
+.lic-estado-vazio { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 48px 20px; color: var(--text-lo); min-height: 280px; gap: 8px; }
+.lic-estado-vazio strong { color: var(--text-hi); font-size: 14px; }
+
+.lic-acoes-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.lic-meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; background: var(--bg-hover); border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 12.5px; }
+.lic-meta-grid span { color: var(--text-lo); display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.lic-meta-grid strong { color: var(--text-hi); }
+
+@media (max-width: 1024px) {
+  .lic-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lic-split, .lic-lado-a-lado, .lic-form-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Modal padrão de CRUD ────────────────────────────────────────────── */
+.lic-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
+.lic-modal-backdrop[hidden] { display: none; }
+.lic-modal { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); width: 100%; max-width: 720px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+.lic-modal-hdr { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.lic-modal-hdr h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--text-hi); }
+.lic-modal-body { padding: 18px; overflow-y: auto; }
+.lic-modal-ftr { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--bg-base); }
+

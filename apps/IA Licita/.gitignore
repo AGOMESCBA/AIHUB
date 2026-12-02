@@ -1,0 +1,5 @@
+data/
+logs/
+*.db
+*.db-shm
+*.db-wal

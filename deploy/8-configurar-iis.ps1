@@ -20,10 +20,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$REGRA_TALK   = "Proxy IA Talk"
-$PADRAO_TALK  = '^app/ia-talk(/.*)?$'
-$DESTINO_TALK = 'http://127.0.0.1:3050/{R:0}'
-$FILTRO       = "system.webServer/rewrite/rules"
+$REGRA_TALK     = "Proxy IA Talk"
+$PADRAO_TALK    = '^app/ia-talk(/.*)?$'
+$DESTINO_TALK   = 'http://127.0.0.1:3050/{R:0}'
+$REGRA_LICITA   = "Proxy IA Licita"
+$PADRAO_LICITA  = '^app/ia-licita(/.*)?$'
+$DESTINO_LICITA = 'http://127.0.0.1:3060/{R:0}'
+$FILTRO         = "system.webServer/rewrite/rules"
 
 if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]"Administrator")) {
     Write-Host "ERRO: Execute este script como Administrador!" -ForegroundColor Red
@@ -106,6 +109,23 @@ if ($posTalk -lt 0) {
     Falta "Regra '$REGRA_TALK' existe, mas na posicao $($posTalk + 1). Ela precisa vir ANTES da regra geral (mova no Gerenciador do IIS > URL Rewrite)."
 } else {
     Ok "Regra '$REGRA_TALK' e a primeira do site"
+}
+
+# 4b) Regra do IA Licita antes da regra geral
+$regrasLicita = @(Get-WebConfigurationProperty -PSPath $psSite -Filter "$FILTRO/rule" -Name "name" | ForEach-Object { $_.Value })
+$posLicita = [array]::IndexOf($regrasLicita, $REGRA_LICITA)
+if ($posLicita -lt 0) {
+    $pendencias++
+    Falta "Regra '$REGRA_LICITA' (/app/ia-licita -> 127.0.0.1:3060)"
+    if (!$SoConferir) {
+        Add-WebConfigurationProperty -PSPath $psSite -Filter $FILTRO -Name "." -Value @{ name = $REGRA_LICITA; stopProcessing = "True" } -AtIndex 0
+        Set-WebConfigurationProperty -PSPath $psSite -Filter "$FILTRO/rule[@name='$REGRA_LICITA']/match" -Name "url" -Value $PADRAO_LICITA
+        Set-WebConfigurationProperty -PSPath $psSite -Filter "$FILTRO/rule[@name='$REGRA_LICITA']/action" -Name "type" -Value "Rewrite"
+        Set-WebConfigurationProperty -PSPath $psSite -Filter "$FILTRO/rule[@name='$REGRA_LICITA']/action" -Name "url" -Value $DESTINO_LICITA
+        Ok "Regra '$REGRA_LICITA' criada antes da regra geral"
+    }
+} else {
+    Ok "Regra '$REGRA_LICITA' ja configurada"
 }
 
 # 5) Recicla so o pool do site (nao reinicia o IIS inteiro)

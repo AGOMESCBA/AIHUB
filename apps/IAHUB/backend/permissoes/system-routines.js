@@ -44,6 +44,11 @@ function systemActiveFromRotinas(systemCode, rotinas) {
     return rotinas.some(rotina => String(rotina).startsWith('talk-'));
   }
 
+  // Rotinas do IA Licita começam com "licita-".
+  if (systemCode === 'ia-licita') {
+    return rotinas.some(rotina => String(rotina).startsWith('licita-'));
+  }
+
   return false;
 }
 
