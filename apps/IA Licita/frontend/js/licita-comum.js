@@ -21,7 +21,10 @@ window.LicitaUI = (() => {
 
   function formatarData(iso) {
     if (!iso) return '—';
-    const d = new Date(iso);
+    const norm = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(iso))
+      ? `${String(iso).replace(' ', 'T')}Z`
+      : iso;
+    const d = new Date(norm);
     if (Number.isNaN(d.getTime())) return '—';
     return d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
   }
