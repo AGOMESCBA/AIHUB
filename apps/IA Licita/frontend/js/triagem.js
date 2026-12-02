@@ -33,6 +33,7 @@
       aprovado_kanban: ['lic-pill--info', 'No Kanban'],
       favorito: ['lic-pill--aviso', 'Favorito'],
       pendente_ia: ['lic-pill--neutro', 'Aguardando IA'],
+      descartado_regras: ['lic-pill--erro', 'Descartado (Regras)'],
       descartado_usuario: ['lic-pill--erro', 'Descartado'],
     };
     const [cls, label] = mapa[status] || ['lic-pill--neutro', status || '—'];
@@ -102,7 +103,7 @@
           field: 'status',
           width: 136,
           headerFilter: 'select',
-          headerFilterParams: { values: { '': 'Todos', qualificado: 'Qualificado', pendente_ia: 'Aguardando IA', favorito: 'Favorito', aprovado_kanban: 'No Kanban' } },
+          headerFilterParams: { values: { '': 'Todos', qualificado: 'Qualificado', pendente_ia: 'Aguardando IA', favorito: 'Favorito', aprovado_kanban: 'No Kanban', descartado_regras: 'Descartado (Regras)', descartado_usuario: 'Descartado' } },
           formatter: (cell) => pillStatus(cell.getValue()),
         },
       ],
