@@ -126,3 +126,67 @@ test('SQLite WAL + /api/saude + bloqueio 401 + isolamento multiempresa (404)', a
     db.close();
   }
 });
+
+test('Segmentos CRUD + seed padrão + fonte com segmento + isolamento 404', async () => {
+  const db = abrirBanco(':memory:');
+  const app = criarAplicacao({ db });
+  const { srv, base } = await ouvirEfemera(app);
+  const devAnterior = process.env.IA_LICITA_DEV_AUTH;
+
+  try {
+    process.env.IA_LICITA_DEV_AUTH = '1';
+    const headersA = { 'Content-Type': 'application/json', 'x-dev-empresa': 'emp_seg_a', 'x-dev-papel': 'admin' };
+    const headersB = { 'Content-Type': 'application/json', 'x-dev-empresa': 'emp_seg_b', 'x-dev-papel': 'admin' };
+
+    const rList = await fetch(`${base}/app/ia-licita/api/segmentos`, { headers: headersA });
+    assert.equal(rList.status, 200);
+    const jList = await rList.json();
+    const nomes = (jList.itens || []).map((s) => s.nome);
+    assert.ok(nomes.includes('Sistema S'));
+    assert.ok(nomes.includes('Agro'));
+
+    const rCriarSeg = await fetch(`${base}/app/ia-licita/api/segmentos`, {
+      method: 'POST',
+      headers: headersA,
+      body: JSON.stringify({ nome: 'Saúde Privada', descricao: 'Hospitais e clínicas' }),
+    });
+    assert.equal(rCriarSeg.status, 201);
+    const jSeg = await rCriarSeg.json();
+    assert.equal(jSeg.item.nome, 'Saúde Privada');
+
+    const rDelOutro = await fetch(`${base}/app/ia-licita/api/segmentos/${jSeg.item.id}`, {
+      method: 'DELETE',
+      headers: headersB,
+    });
+    assert.equal(rDelOutro.status, 404);
+
+    const rCriarFonte = await fetch(`${base}/app/ia-licita/api/fontes`, {
+      method: 'POST',
+      headers: headersA,
+      body: JSON.stringify({
+        codigo: 'agro_teste_mt',
+        nome: 'Cooperativa Agro MT',
+        tipo: 'api',
+        segmento: 'Agro',
+        entidade: 'Sistema S — Serviços',
+        regiao: 'Centro-Oeste',
+        uf: 'MT',
+        config: { base_url: 'https://exemplo.agro.br/api' },
+      }),
+    });
+    assert.equal(rCriarFonte.status, 201);
+    const jFonte = await rCriarFonte.json();
+    assert.equal(jFonte.item.segmento, 'Agro');
+
+    const rDelA = await fetch(`${base}/app/ia-licita/api/segmentos/${jSeg.item.id}`, {
+      method: 'DELETE',
+      headers: headersA,
+    });
+    assert.equal(rDelA.status, 200);
+  } finally {
+    if (devAnterior === undefined) delete process.env.IA_LICITA_DEV_AUTH;
+    else process.env.IA_LICITA_DEV_AUTH = devAnterior;
+    srv.close();
+    db.close();
+  }
+});

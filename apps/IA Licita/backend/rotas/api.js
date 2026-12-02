@@ -93,7 +93,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
 
   router.post('/fontes', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), (req, res, next) => {
     try {
-      const { codigo, nome, tipo, entidade, regiao, uf, descricao_didatica, config: cfg } = req.body || {};
+      const { codigo, nome, tipo, segmento, entidade, regiao, uf, descricao_didatica, config: cfg } = req.body || {};
       if (!codigo || !nome) {
         throw erro('requisicao_invalida', 'Informe código e nome da fonte.');
       }
@@ -101,6 +101,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
         codigo: String(codigo).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
         nome: String(nome).trim(),
         tipo: tipo === 'scraper' ? 'scraper' : 'api',
+        segmento: segmento || 'Geral',
         entidade: entidade || 'Geral',
         regiao: regiao || 'Nacional',
         uf: uf || 'BR',
@@ -142,6 +143,42 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
         setImmediate(() => onEnfileirar());
       }
       res.status(202).json({ job });
+    } catch (e) { next(e); }
+  });
+
+  // --- Segmentos ---
+  router.get('/segmentos', (req, res, next) => {
+    try {
+      repo.garantirPerfisPadrao(req.ctx);
+      res.json({ itens: repo.listarSegmentos(req.ctx) });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/segmentos', exigirRotina('licita-segmentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const { nome, descricao } = req.body || {};
+      if (!nome || String(nome).trim().length < 2) {
+        throw erro('requisicao_invalida', 'Informe um nome válido para o segmento.');
+      }
+      res.status(201).json({ item: repo.criarSegmento(req.ctx, { nome, descricao }) });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/segmentos/:id', exigirRotina('licita-segmentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      res.json({ item: repo.atualizarSegmento(req.ctx, req.params.id, req.body || {}) });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/segmentos/:id/status', exigirRotina('licita-segmentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      res.json({ item: repo.atualizarSegmento(req.ctx, req.params.id, { ativo: Boolean(req.body?.ativo) }) });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/segmentos/:id', exigirRotina('licita-segmentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      res.json(repo.excluirSegmento(req.ctx, req.params.id));
     } catch (e) { next(e); }
   });
 

@@ -55,7 +55,7 @@ class LicitaRepositorio {
   // --- Fontes ---
   listarFontes() {
     const rows = this.conn()
-      .prepare('SELECT id, codigo, nome, tipo, ativo, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status, ultima_execucao_em FROM sources ORDER BY regiao ASC, entidade ASC, uf ASC, nome ASC')
+      .prepare('SELECT id, codigo, nome, tipo, ativo, segmento, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status, ultima_execucao_em FROM sources ORDER BY segmento ASC, regiao ASC, entidade ASC, uf ASC, nome ASC')
       .all();
     return rows.map((r) => {
       const f = hidratarFonte(r);
@@ -66,15 +66,15 @@ class LicitaRepositorio {
     });
   }
 
-  criarFonte({ codigo, nome, tipo = 'api', entidade = 'Geral', regiao = 'Nacional', uf = 'BR', descricao_didatica = null, config = {} }) {
+  criarFonte({ codigo, nome, tipo = 'api', segmento = 'Geral', entidade = 'Geral', regiao = 'Nacional', uf = 'BR', descricao_didatica = null, config = {} }) {
     const id = criarId('fnt');
     try {
       this.conn()
         .prepare(
-          `INSERT INTO sources (id, codigo, nome, tipo, ativo, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status)
-           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '{}', 'pausado')`
+          `INSERT INTO sources (id, codigo, nome, tipo, ativo, segmento, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status)
+           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '{}', 'pausado')`
         )
-        .run(id, codigo, nome, tipo, entidade, regiao, String(uf || 'BR').toUpperCase(), descricao_didatica || null, JSON.stringify(config || {}));
+        .run(id, codigo, nome, tipo, segmento, entidade, regiao, String(uf || 'BR').toUpperCase(), descricao_didatica || null, JSON.stringify(config || {}));
     } catch (err) {
       if (String(err.message).includes('UNIQUE')) {
         throw erro('conflito', 'Já existe uma fonte cadastrada com este código.');
@@ -103,17 +103,18 @@ class LicitaRepositorio {
     return this.obterFontePorId(id);
   }
 
-  atualizarFonteCompleta(id, { nome, tipo, entidade, regiao, uf, descricao_didatica, config }) {
+  atualizarFonteCompleta(id, { nome, tipo, segmento, entidade, regiao, uf, descricao_didatica, config }) {
     const atual = this.obterFontePorId(id);
     const novoConfig = config ? { ...atual.config, ...config } : atual.config;
     if (config && !config.api_key && atual.config?.api_key) {
       novoConfig.api_key = atual.config.api_key;
     }
     this.conn()
-      .prepare("UPDATE sources SET nome = ?, tipo = ?, entidade = ?, regiao = ?, uf = ?, descricao_didatica = ?, config_json = ?, atualizado_em = datetime('now') WHERE id = ?")
+      .prepare("UPDATE sources SET nome = ?, tipo = ?, segmento = ?, entidade = ?, regiao = ?, uf = ?, descricao_didatica = ?, config_json = ?, atualizado_em = datetime('now') WHERE id = ?")
       .run(
         nome ?? atual.nome,
         tipo ?? atual.tipo,
+        segmento ?? atual.segmento,
         entidade ?? atual.entidade,
         regiao ?? atual.regiao,
         uf ? String(uf).toUpperCase() : atual.uf,
@@ -195,9 +196,81 @@ class LicitaRepositorio {
           this.criarPerfil(ctx, { ...m, ativo: true, abrangencia_nacional: true });
         }
       }
+      const qtdSeg = db.prepare('SELECT COUNT(*) AS n FROM segments WHERE empresa_id = ?').get(emp).n;
+      if (qtdSeg === 0) {
+        const segsPadrao = [
+          { nome: 'Sistema S', descricao: 'Entidades paraestatais (SESI, SENAI, SEBRAE, SESC, SENAC, SEST/SENAT, SENAR).' },
+          { nome: 'Agro', descricao: 'Cooperativas, associações e entidades ligadas ao agronegócio e setor rural.' },
+          { nome: 'Governo / Público', descricao: 'Órgãos públicos federais, estaduais, municipais e estatais (PNCP / Compras.gov).' },
+        ];
+        for (const s of segsPadrao) {
+          this.criarSegmento(ctx, { ...s, ativo: true });
+        }
+      }
     })();
 
     return true;
+  }
+
+  // --- Segmentos ---
+  listarSegmentos(ctx) {
+    const emp = escopo(ctx);
+    return this.conn()
+      .prepare('SELECT * FROM segments WHERE empresa_id = ? ORDER BY nome ASC')
+      .all(emp)
+      .map((s) => ({ ...s, ativo: Boolean(s.ativo) }));
+  }
+
+  obterSegmento(ctx, id) {
+    const emp = escopo(ctx);
+    const row = this.conn().prepare('SELECT * FROM segments WHERE id = ? AND empresa_id = ?').get(id, emp);
+    if (!row) throw erro('nao_encontrado', 'Segmento não encontrado.');
+    return { ...row, ativo: Boolean(row.ativo) };
+  }
+
+  criarSegmento(ctx, { nome, descricao = null, ativo = true }) {
+    const emp = escopo(ctx);
+    const id = criarId('seg');
+    try {
+      this.conn()
+        .prepare('INSERT INTO segments (id, empresa_id, nome, descricao, ativo) VALUES (?, ?, ?, ?, ?)')
+        .run(id, emp, String(nome).trim(), descricao || null, ativo ? 1 : 0);
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        throw erro('conflito', 'Já existe um segmento com este nome nesta empresa.');
+      }
+      throw err;
+    }
+    return this.obterSegmento(ctx, id);
+  }
+
+  atualizarSegmento(ctx, id, { nome, descricao, ativo }) {
+    const emp = escopo(ctx);
+    const atual = this.obterSegmento(ctx, id);
+    try {
+      this.conn()
+        .prepare("UPDATE segments SET nome = ?, descricao = ?, ativo = ?, atualizado_em = datetime('now') WHERE id = ? AND empresa_id = ?")
+        .run(
+          nome !== undefined ? String(nome).trim() : atual.nome,
+          descricao !== undefined ? descricao : atual.descricao,
+          typeof ativo === 'boolean' ? (ativo ? 1 : 0) : (atual.ativo ? 1 : 0),
+          id,
+          emp
+        );
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        throw erro('conflito', 'Já existe outro segmento com este nome nesta empresa.');
+      }
+      throw err;
+    }
+    return this.obterSegmento(ctx, id);
+  }
+
+  excluirSegmento(ctx, id) {
+    const emp = escopo(ctx);
+    const res = this.conn().prepare('DELETE FROM segments WHERE id = ? AND empresa_id = ?').run(id, emp);
+    if (res.changes === 0) throw erro('nao_encontrado', 'Segmento não encontrado.');
+    return { ok: true };
   }
 
   listarPerfis(ctx) {

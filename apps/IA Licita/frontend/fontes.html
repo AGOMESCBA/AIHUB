@@ -33,6 +33,9 @@
           <div class="filter-bar" style="margin-bottom:0;">
             <div class="filter-bar-row">
               <input class="form-control lic-busca" id="filtroBuscaFonte" type="search" placeholder="Buscar por instituição, código, UF ou URL..." />
+              <select class="form-control" id="filtroSegmentoFonte">
+                <option value="">Todos os segmentos</option>
+              </select>
               <select class="form-control" id="filtroRegiaoFonte">
                 <option value="">Todas as regiões</option>
                 <option value="Nacional">Nacional</option>
@@ -96,6 +99,11 @@
       <div class="lic-card">
         <form id="formFonte" class="lic-form-grid">
           <input type="hidden" id="fId" />
+
+          <div class="form-group">
+            <div class="lic-label-row"><label for="fSegmento">Segmento</label><button class="lic-help-btn" type="button" data-ajuda="fSegmento" title="Ajuda sobre este campo">?</button></div>
+            <select class="form-control" id="fSegmento"></select>
+          </div>
 
           <div class="form-group">
             <div class="lic-label-row"><label for="fEntidade">1. Pilar / Entidade (Quem publica)</label><button class="lic-help-btn" type="button" data-ajuda="fEntidade" title="Ajuda sobre este campo">?</button></div>

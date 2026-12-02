@@ -410,4 +410,26 @@ module.exports = [
       );
     `,
   },
+  {
+    versao: 6,
+    descricao: 'Cadastro de Segmentos (segments) + campo segmento em sources',
+    sql: `
+      CREATE TABLE IF NOT EXISTS segments (
+        id TEXT PRIMARY KEY,
+        empresa_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        descricao TEXT,
+        ativo INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+        atualizado_em TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (empresa_id, nome)
+      );
+      CREATE INDEX IF NOT EXISTS idx_segments_empresa ON segments (empresa_id, ativo);
+
+      ALTER TABLE sources ADD COLUMN segmento TEXT NOT NULL DEFAULT 'Geral';
+
+      UPDATE sources SET segmento = 'Sistema S' WHERE entidade LIKE 'Sistema S%';
+      UPDATE sources SET segmento = 'Governo / Público' WHERE entidade LIKE 'Governo%';
+    `,
+  },
 ];

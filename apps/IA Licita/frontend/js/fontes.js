@@ -16,6 +16,12 @@
   }
 
   iniciarAjudaCampos({
+    fSegmento: {
+      titulo: 'Segmento',
+      objetivo: 'Agrupa as fontes por vertical de negócio (ex.: Sistema S, Agro, Governo / Público), gerenciadas na tela Segmentos.',
+      como: 'Selecione o segmento desejado ou cadastre novos segmentos no menu Configuração → Segmentos.',
+      exemplo: 'Sistema S  |  Agro',
+    },
     fEntidade: {
       titulo: 'Pilar / Entidade',
       objetivo: 'Classifica a fonte para facilitar filtros e agrupamentos na grade (Indústria, Comércio, Serviços, Governo ou Agregador Pago).',
@@ -76,6 +82,7 @@
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
     storageKey: 'licita_fontes_group',
     allFields: [
+      { field: 'segmento', label: 'Segmento' },
       { field: 'regiao', label: 'Região' },
       { field: 'entidade', label: 'Pilar / Entidade' },
       { field: 'uf', label: 'UF' },
@@ -84,6 +91,30 @@
     ],
     getTable: () => tabela,
   });
+
+  async function carregarSegmentos() {
+    try {
+      const { itens } = await requisitar('/segmentos');
+      const ativos = (itens || []).filter((s) => s.ativo);
+      const selFiltro = document.getElementById('filtroSegmentoFonte');
+      const selForm = document.getElementById('fSegmento');
+      const valorFiltroAtual = selFiltro.value;
+      selFiltro.innerHTML = '<option value="">Todos os segmentos</option>'
+        + ativos.map((s) => `<option value="${escaparHtml(s.nome)}">${escaparHtml(s.nome)}</option>`).join('');
+      if (valorFiltroAtual) selFiltro.value = valorFiltroAtual;
+
+      const valorFormAtual = selForm.value;
+      const opcoesForm = ativos.length
+        ? ativos
+        : [{ nome: 'Sistema S' }, { nome: 'Agro' }, { nome: 'Governo / Público' }];
+      selForm.innerHTML = opcoesForm
+        .map((s) => `<option value="${escaparHtml(s.nome)}">${escaparHtml(s.nome)}</option>`)
+        .join('');
+      if (valorFormAtual) selForm.value = valorFormAtual;
+    } catch (_) {
+      // fallback silencioso caso a rotina de segmentos não esteja liberada
+    }
+  }
 
   const vistaPrincipal = document.getElementById('vista-principal');
   const vistaFormulario = document.getElementById('vista-formulario');
@@ -98,6 +129,7 @@
     document.getElementById('formFonteTitulo').textContent = fonte ? `Editar Fonte: ${fonte.nome}` : 'Incluir Nova Fonte / API';
 
     if (fonte) {
+      document.getElementById('fSegmento').value = fonte.segmento || 'Sistema S';
       document.getElementById('fEntidade').value = fonte.entidade || 'Sistema S — Indústria';
       document.getElementById('fTipo').value = fonte.tipo || 'api';
       document.getElementById('fRegiao').value = fonte.regiao || 'Nacional';
@@ -106,6 +138,7 @@
       document.getElementById('fUrl').value = fonte.config?.base_url || fonte.config?.url || '';
       document.getElementById('fDescricao').value = fonte.descricao_didatica || '';
     } else {
+      document.getElementById('fSegmento').value = 'Sistema S';
       document.getElementById('fUf').value = 'BR';
     }
     vistaPrincipal.hidden = true;
@@ -120,16 +153,18 @@
 
   function aplicarFiltros() {
     const busca = document.getElementById('filtroBuscaFonte').value.trim().toLowerCase();
+    const segmento = document.getElementById('filtroSegmentoFonte').value;
     const regiao = document.getElementById('filtroRegiaoFonte').value;
     const entidade = document.getElementById('filtroEntidadeFonte').value;
     const ativo = document.getElementById('filtroAtivoFonte').value;
 
     const filtradas = todasFontes.filter((f) => {
+      if (segmento && (f.segmento || 'Geral') !== segmento) return false;
       if (regiao && f.regiao !== regiao) return false;
       if (entidade && f.entidade !== entidade) return false;
       if (ativo !== '' && String(f.ativo ? 1 : 0) !== ativo) return false;
       if (busca) {
-        const alvo = `${f.nome} ${f.codigo} ${f.uf} ${f.entidade} ${f.descricao_didatica || ''} ${f.config?.base_url || ''}`.toLowerCase();
+        const alvo = `${f.nome} ${f.codigo} ${f.uf} ${f.segmento || ''} ${f.entidade} ${f.descricao_didatica || ''} ${f.config?.base_url || ''}`.toLowerCase();
         if (!alvo.includes(busca)) return false;
       }
       return true;
@@ -149,6 +184,12 @@
       groupStartOpen: true,
       placeholder: 'Nenhuma fonte cadastrada.',
       columns: [
+        {
+          title: 'Segmento',
+          field: 'segmento',
+          width: 135,
+          headerFilter: true,
+        },
         {
           title: 'Região',
           field: 'regiao',
@@ -268,6 +309,7 @@
   }
 
   async function carregar() {
+    await carregarSegmentos();
     const { itens } = await requisitar('/fontes');
     todasFontes = itens || [];
     aplicarFiltros();
@@ -281,6 +323,7 @@
       codigo: document.getElementById('fCodigo').value.trim(),
       nome: document.getElementById('fNome').value.trim(),
       tipo: document.getElementById('fTipo').value,
+      segmento: document.getElementById('fSegmento').value || 'Geral',
       entidade: document.getElementById('fEntidade').value,
       regiao: document.getElementById('fRegiao').value,
       uf: document.getElementById('fUf').value.trim().toUpperCase() || 'BR',
@@ -304,6 +347,7 @@
   document.getElementById('btnCancelarFonte').addEventListener('click', voltarParaLista);
   document.getElementById('btnAtualizarFontes').addEventListener('click', carregar);
   document.getElementById('filtroBuscaFonte').addEventListener('input', aplicarFiltros);
+  document.getElementById('filtroSegmentoFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroRegiaoFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroEntidadeFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroAtivoFonte').addEventListener('change', aplicarFiltros);
