@@ -194,5 +194,6 @@ exemplos: `docs/openapi-v1.yaml` (`/lotes`, exemplos conferidos por teste contra
   se nenhum). Todo erro traz `repetir`: `corrigir`, `tentar_depois` ou `nao_repetir`.
 - **Grupo:** precisa estar liberado para a API e ter a **aplicação** (token geral) ou o **modelo** (token do
   modelo) autorizado no próprio grupo. Em canal de teste, grupos não recebem pela API.
+- **Telefone:** padrão internacional do WhatsApp (Meta): DDI 55 + DDD + número (`+5565999990000`); sem o 55 é recusado.
 - `Idempotency-Key` obrigatório (24 h, por credencial). Consulte com `GET /api/v1/lotes/:id` ou
-  `GET /api/v1/lotes?referencia_lote=…`; acompanhe pela tela *Envios por API*.
+  `GET /api/v1/lotes?desc_lote=…`; acompanhe pela tela *Envios por API*.

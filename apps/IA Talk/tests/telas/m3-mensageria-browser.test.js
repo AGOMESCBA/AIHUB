@@ -121,9 +121,9 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
 
 test('Envios por API: lote com aceito e recusado mostra conteúdo, erro por item e estados; filtro por referência', async () => {
   const r = await amb.lote(amb.A.token, [
-    { referencia_externa: 'ORIG-1', canal: 'cn_alfa', destino: { tipo: 'telefone', numero: '+5565999990011' }, texto: 'Mensagem pronta' },
-    { referencia_externa: 'ORIG-2', canal: 'cn_alfa', destino: { tipo: 'grupo', codigo: 'nao_existe' }, texto: 'x' },
-  ], 'm3-tela-0002', { referencia_lote: 'LOTE-TELA' });
+    { id_mensagem: 'ORIG-1', canal: 'cn_alfa', destino: { tipo: 'telefone', numero: '+5565999990011' }, texto: 'Mensagem pronta' },
+    { id_mensagem: 'ORIG-2', canal: 'cn_alfa', destino: { tipo: 'grupo', codigo: 'nao_existe' }, texto: 'x' },
+  ], 'm3-tela-0002', { desc_lote: 'LOTE-TELA' });
   assert.equal(r.status, 202);
   await amb.rodada(2);
   const { ctx, page, erros } = await abrir(amb.A);

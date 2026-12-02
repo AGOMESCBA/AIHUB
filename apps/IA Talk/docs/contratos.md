@@ -1186,7 +1186,7 @@ Especificação de máquina: `docs/openapi-v1.yaml` (`/lotes`).
 
 **Responsabilidade.** O sistema de origem decide o conteúdo, os destinatários e o motivo do envio.
 O IA Talk valida, monta (modelo), enfileira, envia e registra o que consegue comprovar. Ele não
-consulta o sistema de origem e não interpreta `referencia_externa` nem `referencia_lote`.
+consulta o sistema de origem e não interpreta `id_mensagem` nem `desc_lote`.
 
 ### 17.1 Autenticação e tipos de token
 
@@ -1221,11 +1221,11 @@ ou `{ pronto, canal_id }`), `PUT /modelos/:id` (sem `codigo`; aceita `situacao`)
 (`{ texto, variaveis, valores }` → `{ texto }`, sem salvar nem enviar), `GET|POST /modelos/:id/tokens`
 (`{ apelido }`, único entre os tokens ativos do modelo), `DELETE /modelos/:id/tokens/:tokenId`.
 Rotas da tela Envios por API (rotina `talk-envios-api`): `GET /lotes` (filtros `referencia`,
-`referencia_lote`, `de`, `ate`, cursor) e `GET /lotes/:id` (com `conteudo` e `arquivos` de cada item).
+`desc_lote`, `de`, `ate`, cursor) e `GET /lotes/:id` (com `conteudo` e `arquivos` de cada item).
 
 ### 17.3 Destinos
 
-- `{ "tipo": "telefone", "numero": "+5565999990000" }`: com DDI e DDD.
+- `{ "tipo": "telefone", "numero": "+5565999990000" }`: padrão internacional do WhatsApp (Meta), com DDI e DDD (12 ou 13 dígitos, só Brasil nesta versão); `+`, espaços, parênteses e traços são ignorados; com ou sem o nono dígito é o mesmo número. Sem o DDI → `requisicao_invalida` com `repetir: corrigir`.
 - `{ "tipo": "grupo", "codigo": "suporte_cliente_alfa" }` ou `{ "tipo": "grupo", "id": "<id do grupo>" }`
   (exatamente um dos dois). Grupo de outra empresa ou inexistente = `nao_encontrado`.
 
@@ -1269,12 +1269,12 @@ Cabeçalho obrigatório `Idempotency-Key`, com registro próprio desta rota. Cor
 
 ```json
 {
-  "referencia_lote": "SE-RODADA-0930",
+  "desc_lote": "SE-RODADA-0930",
   "mensagens": [
-    { "referencia_externa": "SE-36901-1", "modelo": "msg_se_chamado",
+    { "id_mensagem": "SE-36901-1", "modelo": "msg_se_chamado",
       "destino": { "tipo": "telefone", "numero": "+5565999990000" },
       "variaveis": { "chamado": "36901", "cliente": "Empresa Exemplo", "usuario": "Maria Silva", "descricao": "Erro ao acessar o sistema" } },
-    { "referencia_externa": "ERP-77", "canal": "cn_suporte", "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
+    { "id_mensagem": "ERP-77", "canal": "cn_suporte", "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
       "texto": "Pedido 77 faturado.", "arquivos": [{ "nome": "nota.pdf", "base64": "<conteúdo em base64>" }] }
   ]
 }
@@ -1283,7 +1283,7 @@ Cabeçalho obrigatório `Idempotency-Key`, com registro próprio desta rota. Cor
 - Item: `modelo` **ou** `texto` (nunca os dois). Com `modelo`, o canal é o do modelo (não informe `canal`) e
   `variaveis` é um objeto. Com `texto` (até 4096), `canal` é obrigatório e precisa estar autorizado na aplicação.
   Campo fora do contrato = 400. Item sem texto, sem modelo e sem arquivo = recusado.
-- `referencia_externa` e `referencia_lote`: texto livre de 1 a 128 caracteres, opcionais, só para correlação e busca.
+- `id_mensagem` (de cada mensagem, ex.: o envio do chamado) e `desc_lote` (do pedido inteiro): texto livre de 1 a 128 caracteres, opcionais, só para correlação e busca; o IA Talk devolve o `id_mensagem` em cada item da resposta. Não confundir com `item_id`/`lote_id`, que são gerados pelo IA Talk.
 - **Arquivos:** até 5 por item, cada um com **exatamente um** entre `base64` e `url` (HTTPS público, com a
   proteção contra rede interna de §10.5); `nome` opcional; `midia_id` ainda não (422 `recurso_nao_suportado`).
   Até 16 MB por arquivo. O tipo vem do conteúdo real: PNG, JPEG, WebP, PDF, XLSX, DOCX, CSV, TXT, OGG e MP3.
@@ -1303,12 +1303,12 @@ Cabeçalho obrigatório `Idempotency-Key`, com registro próprio desta rota. Cor
 Resposta 202 (resumida):
 
 ```json
-{ "lote_id": "lt_…", "referencia_lote": "SE-RODADA-0930", "criado_em": "…",
+{ "lote_id": "lt_…", "desc_lote": "SE-RODADA-0930", "criado_em": "…",
   "resumo": { "itens": 2, "aceitos": 1, "recusados": 1 },
   "itens": [
-    { "indice": 0, "referencia_externa": "SE-36901-1", "situacao": "aceito", "item_id": "lti_…", "mensagem": "…",
+    { "indice": 0, "id_mensagem": "SE-36901-1", "situacao": "aceito", "item_id": "lti_…", "mensagem": "…",
       "envios": [{ "id": "msg_…", "parte": 1, "tipo": "texto", "estado": "aceita" }] },
-    { "indice": 1, "referencia_externa": "ERP-77", "situacao": "recusado", "mensagem": "Recusado: …",
+    { "indice": 1, "id_mensagem": "ERP-77", "situacao": "recusado", "mensagem": "Recusado: …",
       "erro": { "codigo": "sem_permissao", "mensagem": "…", "campos": { "destino.codigo": "…" }, "repetir": "nao_repetir" } }
   ] }
 ```
@@ -1319,7 +1319,7 @@ Resposta 202 (resumida):
   recusado | removido`), `mensagem`, `destino` (telefone mascarado ou grupo `{ id, codigo, nome }`),
   `modelo { codigo, versao }`, `partes` e `envios` com `estado`, `ultimo_erro` e `historico_estados`.
   A API **não** devolve o conteúdo; a tela Envios por API devolve (`conteudo`, `arquivos`).
-- `GET /v1/lotes?referencia_lote=…` → até 50 lotes do token com essa referência, mais recentes primeiro
+- `GET /v1/lotes?desc_lote=…` → até 50 lotes do token com essa referência, mais recentes primeiro
   (para achar o lote quando a resposta do POST se perdeu).
 - Estados de cada envio: os de §2 (`aceita → aguardando → encaminhada → enviada → entregue → lida`, `falhou`,
   `desconhecida`). "Enviado" só com prova do WhatsApp; `desconhecida` nunca é reenviada sozinha: confira com o

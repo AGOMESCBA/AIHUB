@@ -335,15 +335,15 @@ paths:
               modeloParaPessoa:
                 summary: Modelo para uma pessoa (token do modelo ou geral)
                 # exemplo-lote: modeloParaPessoa (JSON numa linha; tests/m2 envia este corpo à API real)
-                value: {"referencia_lote":"SE-RODADA-0930","mensagens":[{"referencia_externa":"SE-36901-1","modelo":"msg_se_chamado","destino":{"tipo":"telefone","numero":"+5565999990000"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema"}}]}
+                value: {"desc_lote":"SE-RODADA-0930","mensagens":[{"id_mensagem":"SE-36901-1","modelo":"msg_se_chamado","destino":{"tipo":"telefone","numero":"+5565999990000"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema"}}]}
               modeloParaGrupo:
                 summary: Modelo para um grupo corporativo autorizado
                 # exemplo-lote: modeloParaGrupo (JSON numa linha; tests/m2 envia este corpo à API real)
-                value: {"mensagens":[{"referencia_externa":"SE-36901-2","modelo":"msg_se_chamado","destino":{"tipo":"grupo","codigo":"suporte_cliente_alfa"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema","retorno":"Acesso restabelecido."}}]}
+                value: {"mensagens":[{"id_mensagem":"SE-36901-2","modelo":"msg_se_chamado","destino":{"tipo":"grupo","codigo":"suporte_cliente_alfa"},"variaveis":{"chamado":"36901","cliente":"Empresa Exemplo","usuario":"Maria Silva","descricao":"Erro ao acessar o sistema","retorno":"Acesso restabelecido."}}]}
               textoComArquivo:
                 summary: Texto pronto com PDF (só token geral)
                 # exemplo-lote: textoComArquivo (JSON numa linha; tests/m2 envia este corpo à API real)
-                value: {"mensagens":[{"referencia_externa":"ERP-77","canal":"cn_suporte","destino":{"tipo":"telefone","numero":"+5565999990000"},"texto":"Pedido 77 faturado. Segue a nota.","arquivos":[{"nome":"nota.pdf","base64":"CONTEUDO_BASE64_DO_ARQUIVO"}]}]}
+                value: {"mensagens":[{"id_mensagem":"ERP-77","canal":"cn_suporte","destino":{"tipo":"telefone","numero":"+5565999990000"},"texto":"Pedido 77 faturado. Segue a nota.","arquivos":[{"nome":"nota.pdf","base64":"CONTEUDO_BASE64_DO_ARQUIVO"}]}]}
       responses:
         '202':
           description: Lote aceito (total ou parcialmente). Aceitar não é entregar; consulte o estado depois.
@@ -361,10 +361,10 @@ paths:
     get:
       tags: [Lotes]
       summary: Achar lotes pela referência do lote
-      description: Até 50 lotes deste token com a `referencia_lote`, mais recentes primeiro. Exige `mensagens:ler` (token geral).
+      description: Até 50 lotes deste token com a `desc_lote`, mais recentes primeiro. Exige `mensagens:ler` (token geral).
       operationId: buscarLotes
       parameters:
-        - { name: referencia_lote, in: query, required: true, schema: { type: string, maxLength: 128 } }
+        - { name: desc_lote, in: query, required: true, schema: { type: string, maxLength: 128 } }
       responses:
         '200':
           description: Lotes encontrados
@@ -379,7 +379,7 @@ paths:
                       type: object
                       properties:
                         lote_id: { type: string }
-                        referencia_lote: { type: [string, 'null'] }
+                        desc_lote: { type: [string, 'null'] }
                         criado_em: { type: string, format: date-time }
                         resumo: { $ref: '#/components/schemas/ResumoLote' }
         '400': { $ref: '#/components/responses/Erro' }
@@ -704,7 +704,7 @@ components:
       additionalProperties: false
       description: '`modelo` (com `variaveis`, sem `canal`) OU `texto` (com `canal`). Pelo menos texto, modelo ou um arquivo.'
       properties:
-        referencia_externa: { type: string, minLength: 1, maxLength: 128 }
+        id_mensagem: { type: string, minLength: 1, maxLength: 128 }
         modelo: { type: string, description: Código do modelo ativo da empresa. }
         variaveis: { type: object, additionalProperties: { type: string, maxLength: 1024 } }
         texto: { type: string, maxLength: 4096 }
@@ -716,7 +716,7 @@ components:
       required: [mensagens]
       additionalProperties: false
       properties:
-        referencia_lote: { type: string, minLength: 1, maxLength: 128 }
+        desc_lote: { type: string, minLength: 1, maxLength: 128 }
         mensagens: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/ItemLote' } }
     ResumoLote:
       type: object
@@ -735,7 +735,7 @@ components:
       type: object
       properties:
         lote_id: { type: string }
-        referencia_lote: { type: [string, 'null'] }
+        desc_lote: { type: [string, 'null'] }
         criado_em: { type: string, format: date-time }
         resumo: { $ref: '#/components/schemas/ResumoLote' }
         itens:
@@ -744,7 +744,7 @@ components:
             type: object
             properties:
               indice: { type: integer }
-              referencia_externa: { type: [string, 'null'] }
+              id_mensagem: { type: [string, 'null'] }
               situacao: { type: string, enum: [aceito, recusado] }
               item_id: { type: string }
               mensagem: { type: string }
@@ -762,7 +762,7 @@ components:
       type: object
       properties:
         id: { type: string }
-        referencia_lote: { type: [string, 'null'] }
+        desc_lote: { type: [string, 'null'] }
         criado_em: { type: string, format: date-time }
         resumo:
           allOf:
@@ -776,7 +776,7 @@ components:
             type: object
             properties:
               indice: { type: integer }
-              referencia_externa: { type: [string, 'null'] }
+              id_mensagem: { type: [string, 'null'] }
               situacao: { type: string, enum: [aceito, recusado] }
               resultado: { type: string, enum: [em_andamento, enviado, parcial, falhou, incerto, recusado, removido] }
               mensagem: { type: string }

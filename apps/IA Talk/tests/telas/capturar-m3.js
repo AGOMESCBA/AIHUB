@@ -37,11 +37,11 @@ async function semear(amb) {
   await admin(A, '/grupos-integracao/cwg_alfa/autorizacoes', 'POST', { modelo_id: m.id });
   const v = { chamado: '36901', cliente: 'Empresa Exemplo', usuario: 'Maria Silva', descricao: 'Erro ao acessar o sistema' };
   await lote(tk, [
-    { referencia_externa: 'SE-36901-1', modelo: 'msg_se_chamado', destino: { tipo: 'telefone', numero: '+5565999990010' }, variaveis: { ...v, retorno: 'Acesso restabelecido.' } },
-    { referencia_externa: 'SE-36901-2', modelo: 'msg_se_chamado', destino: { tipo: 'grupo', codigo: 'suporte_cliente_alfa' }, variaveis: v },
-    { referencia_externa: 'SE-36901-3', modelo: 'msg_se_chamado', destino: { tipo: 'telefone', numero: '+5565999990011' }, variaveis: { chamado: '36902' } },
-  ], 'cap-0001', { referencia_lote: 'SE-RODADA-0930' });
-  await lote(A.token, [{ referencia_externa: 'ERP-77', canal: 'cn_alfa', destino: { tipo: 'telefone', numero: '+5565999990012' }, texto: 'Pedido 77 faturado.' }], 'cap-0002');
+    { id_mensagem: 'SE-36901-1', modelo: 'msg_se_chamado', destino: { tipo: 'telefone', numero: '+5565999990010' }, variaveis: { ...v, retorno: 'Acesso restabelecido.' } },
+    { id_mensagem: 'SE-36901-2', modelo: 'msg_se_chamado', destino: { tipo: 'grupo', codigo: 'suporte_cliente_alfa' }, variaveis: v },
+    { id_mensagem: 'SE-36901-3', modelo: 'msg_se_chamado', destino: { tipo: 'telefone', numero: '+5565999990011' }, variaveis: { chamado: '36902' } },
+  ], 'cap-0001', { desc_lote: 'SE-RODADA-0930' });
+  await lote(A.token, [{ id_mensagem: 'ERP-77', canal: 'cn_alfa', destino: { tipo: 'telefone', numero: '+5565999990012' }, texto: 'Pedido 77 faturado.' }], 'cap-0002');
   await rodada(4);
 }
 

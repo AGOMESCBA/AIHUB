@@ -202,10 +202,10 @@ function criarRotasMensageria({ db }) {
     if (req.query.aplicacao) { onde.push('l.aplicacao_id = @app'); p.app = String(req.query.aplicacao); }
     if (req.query.de) { onde.push('l.criado_em >= @de'); p.de = String(req.query.de); }
     if (req.query.ate) { onde.push('l.criado_em <= @ate'); p.ate = String(req.query.ate); }
-    if (req.query.referencia_lote) { onde.push('l.referencia_lote = @rl'); p.rl = String(req.query.referencia_lote); }
-    if (req.query.referencia) {
+    if (req.query.desc_lote) { onde.push('l.referencia_lote = @rl'); p.rl = String(req.query.desc_lote); }
+    if (req.query.id_mensagem) {
       onde.push('EXISTS (SELECT 1 FROM lote_itens i WHERE i.lote_id = l.id AND i.referencia_externa = @ref)');
-      p.ref = String(req.query.referencia);
+      p.ref = String(req.query.id_mensagem);
     }
     if (cursor) { onde.push('(l.criado_em < @ca OR (l.criado_em = @ca AND l.id < @ci))'); p.ca = String(cursor.a); p.ci = String(cursor.i); }
     const linhas = escopo(db, req.contexto).todos(`SELECT l.*, ${SQL_QUEM} AS quem_nome,
@@ -215,7 +215,7 @@ function criarRotasMensageria({ db }) {
       FROM lotes l LEFT JOIN aplicacoes a ON a.id = l.aplicacao_id WHERE ${onde.join(' AND ')}
       ORDER BY l.criado_em DESC, l.id DESC LIMIT ${limite + 1}`, p);
     res.json(montarPagina(linhas.map(l => ({
-      id: l.id, criado_em: l.criado_em, referencia_lote: l.referencia_lote, enviado_por: quemPublico(l),
+      id: l.id, criado_em: l.criado_em, desc_lote: l.referencia_lote, enviado_por: quemPublico(l),
       resumo: { itens: l.itens_total, aceitos: l.itens_aceitos, recusados: l.itens_recusados },
       envios: { total: l.envios_total, pendentes: l.envios_pendentes, com_problema: l.envios_com_problema },
     })), { limite, cursorDoUltimo: (u) => ({ a: u.criado_em, i: u.id }) }));

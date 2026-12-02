@@ -406,7 +406,7 @@ const dados = await resp.json();
       <ol>
         <li><strong>Modelos de mensagem → Criar a partir de modelo pronto → Chamado do SoftExpert.</strong> Escolha o canal institucional que vai enviar e salve. O modelo já vem com o código <code>msg_se_chamado</code>, o texto e as variáveis abaixo; depois de criado, a redação pode ser ajustada (cada ajuste gera uma nova versão e não muda o que já foi enviado).</li>
         <li><strong>No modelo, aba Tokens → Gerar token</strong>, com o apelido <em>SoftExpert</em>. Copie o token (ele aparece uma única vez) e entregue-o ao analista por um canal seguro. Esse token <strong>só envia o modelo <code>msg_se_chamado</code></strong>: se vazar, não serve para mandar outro texto. Não entregue ao SoftExpert o token geral de uma aplicação. Se outro sistema também usar o modelo, gere outro token com outro apelido.</li>
-        <li><strong>Envio para grupo (se for usar):</strong> o número do canal precisa estar no grupo do WhatsApp e o grupo precisa estar cadastrado como corporativo. Em <strong>Canais → Grupos corporativos</strong>, na configuração do grupo, informe o <strong>código</strong> (ex.: <code>suporte_cliente_alfa</code>) e marque <strong>Liberado para envio pela API</strong> (chave geral do grupo). Depois, na mesma tela, em <strong>Aplicações e modelos autorizados → Autorizar</strong>, escolha o <strong>modelo</strong> <code>msg_se_chamado</code> (vale para todos os tokens do modelo). Sem essa autorização o grupo recusa o envio, mesmo liberado. Um token geral de aplicação só envia ao grupo se a <strong>aplicação</strong> estiver autorizada ali; autorizar uma não autoriza a outra. Revogar vale também para o que ainda está na fila.</li>
+        <li><strong>Envio para grupo (se for usar):</strong> o número do canal precisa estar no grupo do WhatsApp e o grupo precisa estar cadastrado como corporativo. Em <strong>Canais → Grupos corporativos</strong>, abra o grupo e vá até a seção <strong>Envio pela API</strong>: informe o <strong>Código do grupo na API</strong> (ex.: <code>suporte_cliente_alfa</code>, o mesmo que o SoftExpert vai mandar em <code>destino.codigo</code>), marque <strong>Liberado para envio pela API</strong> (chave geral do grupo) e clique em <strong>Salvar liberação</strong>. Depois, em <strong>Aplicações e modelos autorizados</strong>, selecione o <strong>modelo</strong> <code>msg_se_chamado</code> e clique em <strong>Autorizar</strong> (vale para todos os tokens do modelo). Sem essa autorização o grupo recusa o envio, mesmo liberado. Um token geral de aplicação só envia ao grupo se a <strong>aplicação</strong> estiver autorizada ali; autorizar uma não autoriza a outra. Revogar vale também para o que ainda está na fila.</li>
         <li><strong>Regras do canal:</strong> o envio precisa estar ligado. Em modo de teste, só os números da lista de teste recebem e <strong>grupos não recebem pela API</strong> (o item é recusado com <code>sem_permissao</code>; se o canal voltar a teste depois do aceite, o envio fica <code>falhou</code>). Para grupo, o envio do canal precisa estar em <em>qualquer número</em>. A resposta de um atendente no grupo pela Central não muda.</li>
         <li><strong>Acompanhar:</strong> em <strong>Integrações → Envios por API</strong> aparecem os lotes recebidos, quem enviou, o conteúdo montado, os itens recusados com o motivo e o estado de cada envio. Contrato completo: <code>docs/contratos.md</code> §17 e <code>docs/openapi-v1.yaml</code> (<code>/lotes</code>).</li>
       </ol>
@@ -434,20 +434,30 @@ const dados = await resp.json();
             <tr><td><code>Content-Type</code></td><td><code>application/json; charset=ISO-8859-1</code> quando o SoftExpert enviar em ISO-8859-1 (o usual nele); <code>application/json</code> quando enviar em UTF-8. Sem a declaração, um corpo em ISO-8859-1 é recusado (HTTP 400), para não chegar ao WhatsApp com acentos trocados. Confira os acentos no teste de consumo.</td></tr>
             <tr><td><code>Idempotency-Key</code></td><td>Obrigatório e <strong>único por envio</strong>, de 8 a 128 caracteres (<code>A-Z a-z 0-9 - _</code>). Monte com o número do chamado e a sequência do envio, ex.: <code>se-36901-ret-0003</code>. Numa nova tentativa (queda de conexão), repita a <strong>mesma</strong> chave com o <strong>mesmo</strong> corpo: o IA Talk devolve a resposta original e não envia de novo.</td></tr>
             <tr><td>Corpo</td><td>JSON dos exemplos abaixo. Os valores vêm dos campos do chamado. Não informe <code>canal</code>: ele vem do modelo.</td></tr>
-            <tr><td><code>referencia_lote</code></td><td>Opcional, texto livre de até 128 caracteres (ex.: data e hora do envio). Gere <strong>uma vez</strong> e reaproveite nas novas tentativas: se mudar, o corpo muda e a mesma chave é recusada (HTTP 409).</td></tr>
-            <tr><td>Telefone</td><td>Com <strong>DDI 55 + DDD + número</strong>: <code>+5565999990000</code> ou <code>5565999990000</code> (espaços, parênteses e traços são ignorados). Sem o 55, é recusado.</td></tr>
+            <tr><td><code>desc_lote</code></td><td>Opcional, texto livre de até 128 caracteres que descreve o pedido inteiro (ex.: o número do chamado e a sequência do envio). Serve para achar o lote se a resposta se perder. Gere <strong>uma vez</strong> e reaproveite nas novas tentativas: se mudar, o corpo muda e a mesma chave é recusada (HTTP 409).</td></tr>
+            <tr><td><code>id_mensagem</code></td><td>Opcional, de cada mensagem do lote, até 128 caracteres. Use o número do chamado com a sequência do envio (ex.: <code>SE-36901-3</code>), para saber qual resposta é de qual envio. Volta em cada item da resposta e pode ser buscado em <strong>Envios por API</strong>. O lote inteiro é identificado por <code>desc_lote</code> (enviado pelo SoftExpert) e por <code>lote_id</code> (gerado pelo IA Talk na resposta). <strong>Pode usar o mesmo valor</strong> na <code>Idempotency-Key</code>, no <code>desc_lote</code> e no <code>id_mensagem</code> (ex.: <code>SE-36901-3</code>), desde que ele mude a cada envio novo e respeite os caracteres aceitos pela chave.</td></tr>
+            <tr><td>Telefone</td><td>No <strong>padrão internacional do WhatsApp (Meta)</strong>: <strong>DDI 55 + DDD + número</strong>, ex.: <code>+5565999990000</code> ou <code>5565999990000</code>. Espaços, parênteses, traços e o <code>+</code> são ignorados; com ou sem o nono dígito, o IA Talk reconhece o mesmo número. Sem o 55 o item é recusado (<code>repetir: corrigir</code>), porque o WhatsApp não sabe de que país é o número. Nesta versão, só números do Brasil.</td></tr>
             <tr><td>Tempo limite</td><td>Pelo menos <strong>30 segundos</strong> (um anexo por <code>url</code> pode levar até 15 s para ser baixado).</td></tr>
             <tr><td>Resposta</td><td>Só <strong>HTTP 202</strong> é sucesso, e ainda assim confira cada item: <code>situacao</code> <code>aceito</code> ou <code>recusado</code>. Guarde no chamado o <code>lote_id</code> e a <code>mensagem</code> de cada item. Em erro, registre <code>erro.mensagem</code> e siga <code>erro.repetir</code> (tabela abaixo).</td></tr>
           </tbody>
         </table>
       </div>
 
+      <p><strong>Primeiro teste (antes de ligar no processo):</strong></p>
+      <ol>
+        <li>Com o canal em <strong>modo de teste</strong>, envie o exemplo <em>Para a pessoa</em> para um número da lista de teste do canal. Espere HTTP 202 com o item <code>aceito</code> e confira a mensagem no celular e em <strong>Integrações → Envios por API</strong>.</li>
+        <li>Envie o mesmo pedido de novo, com a <strong>mesma</strong> <code>Idempotency-Key</code>: a resposta deve ser a mesma e nada sai de novo.</li>
+        <li>Tire uma variável obrigatória (ex.: <code>cliente</code>) e envie com outra chave: o item volta <code>recusado</code> com <code>repetir: corrigir</code>. Confirme que o SoftExpert registra a <code>mensagem</code> no chamado.</li>
+        <li>Para grupo: ainda em modo de teste, o item volta recusado (<code>sem_permissao</code>), o que é o esperado. Passe o envio do canal para <em>qualquer número</em>, autorize o modelo no grupo e envie o exemplo <em>Para o grupo</em>.</li>
+        <li>Se usar anexo, teste um PDF pequeno antes de arquivos grandes.</li>
+      </ol>
+
       <p><strong>Para a pessoa:</strong></p>
       <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · pessoa</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-pessoa" title="Copiar JSON de envio para pessoa" aria-label="Copiar JSON de envio para pessoa"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-pessoa" data-exemplo-lote="pessoa">{
-  "referencia_lote": "2026-12-02 14:30:15",
+  "desc_lote": "SE-36901-3",
   "mensagens": [
     {
-      "referencia_externa": "SE-36901-3",
+      "id_mensagem": "SE-36901-3",
       "modelo": "msg_se_chamado",
       "destino": { "tipo": "telefone", "numero": "+5565999990000" },
       "variaveis": {
@@ -463,10 +473,10 @@ const dados = await resp.json();
 
       <p><strong>Para o grupo do cliente</strong> (muda só o <code>destino</code>; sem <code>retorno</code>, a linha some):</p>
       <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · grupo</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-grupo" title="Copiar JSON de envio para grupo" aria-label="Copiar JSON de envio para grupo"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-grupo" data-exemplo-lote="grupo">{
-  "referencia_lote": "2026-12-02 14:35:02",
+  "desc_lote": "SE-36901-4",
   "mensagens": [
     {
-      "referencia_externa": "SE-36901-4",
+      "id_mensagem": "SE-36901-4",
       "modelo": "msg_se_chamado",
       "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
       "variaveis": {
@@ -481,10 +491,10 @@ const dados = await resp.json();
 
       <p><strong>Pessoa e grupo na mesma chamada, com um PDF para a pessoa.</strong> Cada item é conferido separadamente: um item recusado não impede os outros. Troque <code>CONTEUDO_BASE64_DO_ARQUIVO</code> pelo arquivo em Base64, sem prefixo (até 16 MB por arquivo e 5 arquivos por item). Como o texto cabe na legenda, ele vai junto com o PDF; com mais de um arquivo, o texto vai no primeiro e os demais seguem em ordem:</p>
       <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">SoftExpert · pessoa + grupo + anexo</span><button class="btn btn-ghost btn-sm" type="button" data-copiar="cod-se-lote" title="Copiar JSON de lote" aria-label="Copiar JSON de lote"><span data-ico="copiar"></span> Copiar</button></div><pre><code id="cod-se-lote" data-exemplo-lote="lote">{
-  "referencia_lote": "2026-12-02 14:40:47",
+  "desc_lote": "SE-36901-5",
   "mensagens": [
     {
-      "referencia_externa": "SE-36901-5",
+      "id_mensagem": "SE-36901-5",
       "modelo": "msg_se_chamado",
       "destino": { "tipo": "telefone", "numero": "+5565999990000" },
       "variaveis": {
@@ -499,7 +509,7 @@ const dados = await resp.json();
       ]
     },
     {
-      "referencia_externa": "SE-36901-6",
+      "id_mensagem": "SE-36901-6",
       "modelo": "msg_se_chamado",
       "destino": { "tipo": "grupo", "codigo": "suporte_cliente_alfa" },
       "variaveis": {
@@ -516,13 +526,13 @@ const dados = await resp.json();
       <p><strong>Resposta de sucesso (HTTP 202).</strong> <code>aceito</code> quer dizer que entrou na fila, <strong>não</strong> que foi entregue:</p>
       <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Resposta 202</span></div><pre><code>{
   "lote_id": "lt_EXEMPLO",
-  "referencia_lote": "2026-12-02 14:40:47",
+  "desc_lote": "SE-36901-5",
   "criado_em": "2026-12-02T18:40:47.512Z",
   "resumo": { "itens": 2, "aceitos": 2, "recusados": 0 },
   "itens": [
     {
       "indice": 0,
-      "referencia_externa": "SE-36901-5",
+      "id_mensagem": "SE-36901-5",
       "situacao": "aceito",
       "item_id": "lti_EXEMPLO1",
       "mensagem": "Aceito para envio: 1 envio na fila.",
@@ -530,7 +540,7 @@ const dados = await resp.json();
     },
     {
       "indice": 1,
-      "referencia_externa": "SE-36901-6",
+      "id_mensagem": "SE-36901-6",
       "situacao": "aceito",
       "item_id": "lti_EXEMPLO2",
       "mensagem": "Aceito para envio: 1 envio na fila.",
@@ -542,7 +552,7 @@ const dados = await resp.json();
       <p><strong>Item recusado dentro de um 202</strong> (os demais itens seguem normalmente). Exemplo de dado obrigatório faltando:</p>
       <div class="guia-codigo"><div class="guia-codigo-topo"><span class="guia-codigo-rotulo">Item recusado</span></div><pre><code>{
   "indice": 0,
-  "referencia_externa": "SE-36901-7",
+  "id_mensagem": "SE-36901-7",
   "situacao": "recusado",
   "mensagem": "Recusado: Confira os campos destacados.",
   "erro": {
@@ -558,11 +568,11 @@ const dados = await resp.json();
     "codigo": "lote_recusado",
     "mensagem": "Nenhuma mensagem do lote foi aceita. Corrija os itens e envie de novo (a mesma Idempotency-Key pode ser usada).",
     "detalhe": {
-      "referencia_lote": "2026-12-02 14:30:15",
+      "desc_lote": "SE-36901-3",
       "itens": [
         {
           "indice": 0,
-          "referencia_externa": "SE-36901-3",
+          "id_mensagem": "SE-36901-3",
           "situacao": "recusado",
           "mensagem": "Recusado: O canal está parado. Conecte-o antes de enviar.",
           "erro": { "codigo": "canal_desconectado", "mensagem": "O canal está parado. Conecte-o antes de enviar.", "repetir": "tentar_depois" }
@@ -584,7 +594,7 @@ const dados = await resp.json();
         </table>
       </div>
 
-      <p><strong>Consultar depois (opcional):</strong> <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes/lt_EXEMPLO</code> com o mesmo cabeçalho <code>Authorization</code>. Se a resposta do envio se perdeu, ache o lote por <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes?referencia_lote=2026-12-02%2014%3A30%3A15</code>. Cada token só enxerga os lotes que ele mesmo enviou.</p>
+      <p><strong>Consultar depois (opcional):</strong> <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes/lt_EXEMPLO</code> com o mesmo cabeçalho <code>Authorization</code>. Se a resposta do envio se perdeu, ache o lote por <code>GET https://SEU-DOMINIO/app/ia-talk/api/v1/lotes?desc_lote=SE-36901-3</code>. Cada token só enxerga os lotes que ele mesmo enviou.</p>
       <p>Na consulta, cada item traz <code>resultado</code> e uma <code>mensagem</code> pronta para registrar:</p>
       <div class="guia-tabela-wrap">
         <table class="guia-tabela">
@@ -739,7 +749,7 @@ const canal = await resp.json();
               <td><code>idempotencia_conflito</code></td>
               <td>409</td>
               <td><code>corrigir</code></td>
-              <td>A mesma <code>Idempotency-Key</code> foi reutilizada em até 24 h com um corpo JSON diferente (inclui <code>referencia_lote</code> gerada de novo).</td>
+              <td>A mesma <code>Idempotency-Key</code> foi reutilizada em até 24 h com um corpo JSON diferente (inclui <code>desc_lote</code> alterado).</td>
               <td>Use uma nova chave para um envio diferente, ou repita exatamente o mesmo corpo ao reenviar por falha de rede.</td>
             </tr>
             <tr>

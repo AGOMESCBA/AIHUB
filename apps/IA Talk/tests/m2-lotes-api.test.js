@@ -123,7 +123,7 @@ test('estrutura: chave obrigatória, lista vazia, acima do limite e campo fora d
 });
 
 test('modelo para uma pessoa: texto montado sem a linha opcional, versão registrada, envio até "lida"', async () => {
-  const r = await lote(A, [{ referencia_externa: 'origem-001', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE },
+  const r = await lote(A, [{ id_mensagem: 'origem-001', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE },
     variaveis: { protocolo: '36901', mensagem: 'Sua solicitação foi atualizada.' } }], 'pessoa-0001');
   assert.equal(r.status, 202, JSON.stringify(r.corpo));
   assert.deepEqual(r.corpo.resumo, { itens: 1, aceitos: 1, recusados: 0 });
@@ -168,11 +168,11 @@ test('lote com pessoa, grupo e item inválido: aceite parcial com erro identific
   assert.equal((await admin(A, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { aplicacao_id: A.app })).status, 201);
 
   const r = await lote(A, [
-    { referencia_externa: 'origem-001', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { protocolo: '1', mensagem: 'A' } },
-    { referencia_externa: 'origem-002', modelo: 'aviso_geral', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, variaveis: { protocolo: '2', mensagem: 'B', retorno: 'Ok' } },
-    { referencia_externa: 'origem-003', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { mensagem: 'sem protocolo' } },
-    { referencia_externa: 'origem-004', modelo: 'aviso_geral', texto: 'ambíguo', destino: { tipo: 'telefone', numero: CLIENTE } },
-    { referencia_externa: 'origem-005', canal: 'cn_a', destino: { tipo: 'grupo', codigo: 'inexistente' }, texto: 'x' },
+    { id_mensagem: 'origem-001', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { protocolo: '1', mensagem: 'A' } },
+    { id_mensagem: 'origem-002', modelo: 'aviso_geral', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, variaveis: { protocolo: '2', mensagem: 'B', retorno: 'Ok' } },
+    { id_mensagem: 'origem-003', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { mensagem: 'sem protocolo' } },
+    { id_mensagem: 'origem-004', modelo: 'aviso_geral', texto: 'ambíguo', destino: { tipo: 'telefone', numero: CLIENTE } },
+    { id_mensagem: 'origem-005', canal: 'cn_a', destino: { tipo: 'grupo', codigo: 'inexistente' }, texto: 'x' },
   ], 'misto-0001');
   assert.equal(r.status, 202);
   assert.deepEqual(r.corpo.itens.map(i => i.situacao), ['aceito', 'aceito', 'recusado', 'recusado', 'recusado']);
@@ -287,10 +287,10 @@ test('grupo em canal de teste: a API não envia (aceite recusa e despacho derrub
 
 test('anexos: legenda no primeiro, ordem garantida, parte seguinte espera nova tentativa e cai se a anterior falhar', async () => {
   const r = await lote(A, [
-    { referencia_externa: 'anx-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Segue o relatório',
+    { id_mensagem: 'anx-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Segue o relatório',
       arquivos: [{ nome: 'print.png', base64: PNG }, { nome: 'relatorio.pdf', base64: PDF }] },
-    { referencia_externa: 'anx-2', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'x'.repeat(1500), arquivos: [{ base64: PDF }] },
-    { referencia_externa: 'anx-3', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, arquivos: [{ base64: Buffer.from('MZ' + 'a'.repeat(300)).toString('base64') }] },
+    { id_mensagem: 'anx-2', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'x'.repeat(1500), arquivos: [{ base64: PDF }] },
+    { id_mensagem: 'anx-3', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, arquivos: [{ base64: Buffer.from('MZ' + 'a'.repeat(300)).toString('base64') }] },
   ], 'anexos-0001');
   assert.equal(r.status, 202);
   const [um, dois, tres] = r.corpo.itens;
@@ -360,7 +360,7 @@ test('canal parado, envio desligado e URL interna: item recusado com o código d
 });
 
 test('idempotência: repetição devolve a mesma resposta sem novo envio; outro corpo = 409; 422 libera a chave', async () => {
-  const itens = [{ referencia_externa: 'idem', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Uma vez', arquivos: [{ base64: PNG }] }];
+  const itens = [{ id_mensagem: 'idem', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Uma vez', arquivos: [{ base64: PNG }] }];
   const r1 = await lote(A, itens, 'idem-0001');
   const r2 = await lote(A, itens, 'idem-0001');
   assert.equal(r2.status, 202);
@@ -417,12 +417,12 @@ test('modelo editado depois do aceite: item guarda o texto e a versão; novo lot
 });
 
 test('auditoria e limpeza: tela mostra o conteúdo; apagar o envio limpa o texto e os nomes do item', async () => {
-  const r = await lote(A, [{ referencia_externa: 'limpa', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Confidencial', arquivos: [{ nome: 'segredo.png', base64: PNG }] }], 'limpa-0001');
+  const r = await lote(A, [{ id_mensagem: 'limpa', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Confidencial', arquivos: [{ nome: 'segredo.png', base64: PNG }] }], 'limpa-0001');
   const tela = (await admin(A, `/lotes/${r.corpo.lote_id}`)).corpo;
   assert.equal(tela.itens[0].conteudo, 'Confidencial');
   assert.equal(tela.itens[0].arquivos[0].nome, 'segredo.png');
   assert.deepEqual([tela.enviado_por.tipo, tela.enviado_por.nome], ['aplicacao', 'ERP']);
-  const lista = (await admin(A, '/lotes?referencia=limpa')).corpo;
+  const lista = (await admin(A, '/lotes?id_mensagem=limpa')).corpo;
   assert.equal(lista.itens.length, 1);
   db.prepare('DELETE FROM mensagens WHERE lote_item_id = ?').run(tela.itens[0].item_id);
   const item = db.prepare('SELECT conteudo, arquivos, limpo_em FROM lote_itens WHERE id = ?').get(tela.itens[0].item_id);
@@ -498,7 +498,7 @@ test('Guia: os JSONs do exemplo do SoftExpert (data-exemplo-lote) são aceitos e
 });
 
 test('codificação: ISO-8859-1 declarado chega com acentos certos; ISO-8859-1 sem declarar é recusado (nunca vai corrompido)', async () => {
-  const json = JSON.stringify({ mensagens: [{ referencia_externa: 'latin', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Usuário: João — ação concluída' }] });
+  const json = JSON.stringify({ mensagens: [{ id_mensagem: 'latin', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Usuário: João — ação concluída' }] });
   const enviar = (ct, chave) => fetch(`${base}/api/v1/lotes`, { method: 'POST', body: Buffer.from(json.replace('—', '-'), 'latin1'),
     headers: { 'Content-Type': ct, Authorization: `Bearer ${A.token}`, 'Idempotency-Key': chave } });
   const ok = await enviar('application/json; charset=ISO-8859-1', 'latin-0001');
@@ -554,29 +554,29 @@ test('token do modelo: vários por modelo com apelido; só envia o próprio mode
   assert.ok(db.prepare("SELECT 1 FROM auditoria WHERE acao = 'modelo.token_revogado'").get());
 });
 
-test('referencia_lote e formato da resposta: mensagem em todo item, repetir em todo erro, busca pela referência', async () => {
+test('desc_lote e formato da resposta: mensagem em todo item, repetir em todo erro, busca pela referência', async () => {
   const r = await lote(A, [
-    { referencia_externa: 'fmt-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
-    { referencia_externa: 'fmt-2', canal: 'cn_a_parado', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
-  ], 'fmt-00001', { corpo: { referencia_lote: '2026-12-02 14:30:15', mensagens: [
-    { referencia_externa: 'fmt-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
-    { referencia_externa: 'fmt-2', canal: 'cn_a_parado', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
+    { id_mensagem: 'fmt-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
+    { id_mensagem: 'fmt-2', canal: 'cn_a_parado', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
+  ], 'fmt-00001', { corpo: { desc_lote: '2026-12-02 14:30:15', mensagens: [
+    { id_mensagem: 'fmt-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
+    { id_mensagem: 'fmt-2', canal: 'cn_a_parado', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' },
   ] } });
   assert.equal(r.status, 202, JSON.stringify(r.corpo));
-  assert.equal(r.corpo.referencia_lote, '2026-12-02 14:30:15');
+  assert.equal(r.corpo.desc_lote, '2026-12-02 14:30:15');
   assert.equal(r.corpo.itens[0].mensagem, 'Aceito para envio: 1 envio na fila.');
   assert.match(r.corpo.itens[1].mensagem, /^Recusado: /);
   assert.equal(r.corpo.itens[1].erro.repetir, 'tentar_depois', 'canal parado: tentar depois');
   const c = (await consultar(A, r.corpo.lote_id)).corpo;
-  assert.equal(c.referencia_lote, '2026-12-02 14:30:15');
+  assert.equal(c.desc_lote, '2026-12-02 14:30:15');
   assert.equal(c.itens[0].mensagem, 'Na fila ou sendo enviada.');
-  const achados = (await http_(`/api/v1/lotes?referencia_lote=${encodeURIComponent('2026-12-02 14:30:15')}`, { token: A.token })).corpo.itens;
+  const achados = (await http_(`/api/v1/lotes?desc_lote=${encodeURIComponent('2026-12-02 14:30:15')}`, { token: A.token })).corpo.itens;
   assert.deepEqual(achados.map(l => l.lote_id), [r.corpo.lote_id]);
   // Gerar a referência de novo numa nova tentativa muda o corpo: mesma chave = 409.
-  const outra = await http_('/api/v1/lotes', { metodo: 'POST', token: A.token, chave: 'fmt-00001', corpo: { referencia_lote: '2026-12-02 14:31:00', mensagens: [{ canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' }] } });
+  const outra = await http_('/api/v1/lotes', { metodo: 'POST', token: A.token, chave: 'fmt-00001', corpo: { desc_lote: '2026-12-02 14:31:00', mensagens: [{ canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' }] } });
   assert.equal(outra.status, 409);
   assert.equal(outra.corpo.erro.repetir, 'corrigir');
-  assert.equal((await http_('/api/v1/lotes', { metodo: 'POST', token: A.token, chave: 'fmt-00002', corpo: { referencia_lote: 5, mensagens: [] } })).status, 400);
+  assert.equal((await http_('/api/v1/lotes', { metodo: 'POST', token: A.token, chave: 'fmt-00002', corpo: { desc_lote: 5, mensagens: [] } })).status, 400);
   const semToken = await http_('/api/v1/lotes', { metodo: 'POST', chave: 'fmt-00003', corpo: { mensagens: [] } });
   assert.equal(semToken.corpo.erro.repetir, 'nao_repetir');
   const quebrado = await fetch(`${base}/api/v1/lotes`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${A.token}`, 'Idempotency-Key': 'fmt-00004' }, body: '{ "mensagens": [' });

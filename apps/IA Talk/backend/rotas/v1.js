@@ -170,10 +170,10 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     res.json(lotes.detalheDoLote(db, lote));
   });
 
-  // Achar o lote pela referencia_lote (ex.: a resposta do POST se perdeu). Mais recentes primeiro, até 50.
+  // Achar o lote pela desc_lote (ex.: a resposta do POST se perdeu). Mais recentes primeiro, até 50.
   r.get('/lotes', exigirEscopo('mensagens:ler'), (req, res) => {
-    const ref = String(req.query.referencia_lote || '');
-    if (!ref) throw erro('requisicao_invalida', 'Informe referencia_lote.', { campos: { referencia_lote: 'Obrigatório.' } });
+    const ref = String(req.query.desc_lote || '');
+    if (!ref) throw erro('requisicao_invalida', 'Informe desc_lote.', { campos: { desc_lote: 'Obrigatório.' } });
     const itens = db.prepare(`SELECT * FROM lotes WHERE ${SQL_DO_TOKEN} AND referencia_lote = @ref ORDER BY criado_em DESC, id DESC LIMIT 50`)
       .all({ ...doToken(req), ref }).map(l => lotes.resumoDoLote(l));
     res.json({ itens });

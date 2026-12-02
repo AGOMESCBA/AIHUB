@@ -5,7 +5,7 @@
 //
 // O sistema de origem decide conteúdo, destinatários e motivo; o IA Talk só valida, monta
 // (modelo), enfileira e registra. Nenhum dado do sistema de origem é consultado e a
-// referencia_externa é só correlação (nunca interpretada).
+// id_mensagem (coluna referencia_externa) é só correlação (nunca interpretada).
 //
 // Fluxo de um POST:
 //  1. estrutura e Idempotency-Key (erro aqui = pedido inteiro recusado, 400);
@@ -56,15 +56,15 @@ function erroDaMidia(e, rotulo) {
 /** Valida o envelope do pedido; erro aqui recusa o lote inteiro (400). */
 function validarEstrutura(corpo) {
   if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) throw campos({ mensagens: 'Envie um objeto com a lista "mensagens".' });
-  const extras = Object.keys(corpo).filter(k => !['mensagens', 'referencia_lote'].includes(k));
+  const extras = Object.keys(corpo).filter(k => !['mensagens', 'desc_lote'].includes(k));
   if (extras.length) throw campos({ [extras[0]]: 'Campo não existe no contrato do lote.' });
   const itens = corpo.mensagens;
   if (!Array.isArray(itens) || !itens.length || itens.length > LIMITES.itens) throw campos({ mensagens: `Envie de 1 a ${LIMITES.itens} mensagens.` });
   const urls = itens.reduce((n, it) => n + (Array.isArray(it?.arquivos) ? it.arquivos.filter(a => temValor(a?.url)).length : 0), 0);
   if (urls > LIMITES.urlsPorLote) throw campos({ mensagens: `Use no máximo ${LIMITES.urlsPorLote} arquivos por url em um lote; envie os demais em outro lote ou em base64.` });
-  const ref = corpo.referencia_lote ?? null;
+  const ref = corpo.desc_lote ?? null;
   if (ref !== null && (typeof ref !== 'string' || !ref.trim() || ref.length > LIMITES.referencia)) {
-    throw campos({ referencia_lote: `Use texto de 1 a ${LIMITES.referencia} caracteres.` });
+    throw campos({ desc_lote: `Use texto de 1 a ${LIMITES.referencia} caracteres.` });
   }
   return { itens, referenciaLote: ref };
 }
@@ -156,7 +156,7 @@ function planejarPartes(texto, arquivos) {
 // Prepara um item sem gravar nada. Devolve { erro } ou { plano }.
 async function prepararItem(db, app, item, baixar) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) throw campos({ item: 'Cada mensagem deve ser um objeto.' });
-  const permitidos = ['referencia_externa', 'modelo', 'variaveis', 'texto', 'canal', 'destino', 'arquivos'];
+  const permitidos = ['id_mensagem', 'modelo', 'variaveis', 'texto', 'canal', 'destino', 'arquivos'];
   const extras = Object.keys(item).filter(k => !permitidos.includes(k));
   if (extras.length) throw campos({ [extras[0]]: 'Campo não existe no contrato da mensagem.' });
   const temModelo = temValor(item.modelo);
@@ -205,13 +205,13 @@ function criarBaixador(limite = LIMITES.downloadsSimultaneos) {
 // Item recusado (o erro gravado já tem "repetir"): igual na resposta inicial e na consulta.
 const resumoItemRecusado = (it) => {
   const e = JSON.parse(it.erro);
-  return { indice: it.indice, referencia_externa: it.referencia_externa, situacao: 'recusado', mensagem: `Recusado: ${e.mensagem}`, erro: e };
+  return { indice: it.indice, id_mensagem: it.referencia_externa, situacao: 'recusado', mensagem: `Recusado: ${e.mensagem}`, erro: e };
 };
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
-/** Resumo do lote para listas (GET /v1/lotes?referencia_lote=). */
+/** Resumo do lote para listas (GET /v1/lotes?desc_lote=). */
 function resumoDoLote(l) {
-  return { lote_id: l.id, referencia_lote: l.referencia_lote, criado_em: l.criado_em,
+  return { lote_id: l.id, desc_lote: l.referencia_lote, criado_em: l.criado_em,
     resumo: { itens: l.itens_total, aceitos: l.itens_aceitos, recusados: l.itens_recusados } };
 }
 
@@ -223,7 +223,7 @@ function respostaInicial(db, loteId) {
   return {
     ...resumoDoLote(lote),
     itens: itens.map(it => (it.situacao === 'recusado' ? resumoItemRecusado(it) : {
-      indice: it.indice, referencia_externa: it.referencia_externa, situacao: 'aceito', item_id: it.id,
+      indice: it.indice, id_mensagem: it.referencia_externa, situacao: 'aceito', item_id: it.id,
       mensagem: `Aceito para envio: ${plural(it.partes, 'envio na fila', 'envios na fila')}.`,
       envios: envios.filter(e => e.lote_item_id === it.id).map(e => ({ id: e.id, parte: e.parte, tipo: e.tipo, estado: 'aceita' })),
     })),
@@ -251,10 +251,10 @@ async function receberLote(db, app, { corpo, chave }, { baixar = criarBaixador()
 
   // Preparação fora da transação (inclui baixar arquivos): erro de um item não para os outros.
   const preparados = await Promise.all(itens.map(async (item, indice) => {
-    const referencia = item && typeof item === 'object' ? item.referencia_externa ?? null : null;
+    const referencia = item && typeof item === 'object' ? item.id_mensagem ?? null : null;
     try {
       if (referencia !== null && (typeof referencia !== 'string' || !referencia || referencia.length > LIMITES.referencia)) {
-        throw campos({ referencia_externa: `Use texto de 1 a ${LIMITES.referencia} caracteres.` });
+        throw campos({ id_mensagem: `Use texto de 1 a ${LIMITES.referencia} caracteres.` });
       }
       return { indice, referencia, plano: await prepararItem(db, app, item, baixar) };
     } catch (e) {
@@ -339,7 +339,7 @@ async function receberLote(db, app, { corpo, chave }, { baixar = criarBaixador()
     const repeticoes = new Set([...errosPorIndice.values()].map(x => x.repetir));
     const recusado = erro('lote_recusado', 'Nenhuma mensagem do lote foi aceita. Corrija os itens e envie de novo (a mesma Idempotency-Key pode ser usada).', {
       status: 422,
-      detalhe: { referencia_lote: referenciaLote, itens: preparados.map(p => ({ indice: p.indice, referencia_externa: p.referencia, situacao: 'recusado',
+      detalhe: { desc_lote: referenciaLote, itens: preparados.map(p => ({ indice: p.indice, id_mensagem: p.referencia, situacao: 'recusado',
         mensagem: `Recusado: ${errosPorIndice.get(p.indice).mensagem}`, erro: errosPorIndice.get(p.indice) })) },
     });
     recusado.repetir = repeticoes.size === 1 ? [...repeticoes][0] : 'corrigir';
@@ -398,7 +398,7 @@ function detalheDoLote(db, lote, { comConteudo = false } = {}) {
     porSituacao[resultado] = (porSituacao[resultado] || 0) + 1;
     if (it.situacao === 'recusado') return { ...resumoItemRecusado(it), resultado };
     return {
-      indice: it.indice, referencia_externa: it.referencia_externa, situacao: 'aceito', item_id: it.id, resultado, mensagem: MENSAGEM_RESULTADO[resultado],
+      indice: it.indice, id_mensagem: it.referencia_externa, situacao: 'aceito', item_id: it.id, resultado, mensagem: MENSAGEM_RESULTADO[resultado],
       canal: it.canal_id, destino: destinoPublico(db, it), modelo: it.modelo_codigo ? { codigo: it.modelo_codigo, versao: it.modelo_versao } : null,
       partes: it.partes, removido_em: it.limpo_em,
       ...(comConteudo ? { conteudo: it.conteudo, arquivos: JSON.parse(it.arquivos || '[]') } : {}),
@@ -407,7 +407,7 @@ function detalheDoLote(db, lote, { comConteudo = false } = {}) {
     };
   });
   return {
-    id: lote.id, referencia_lote: lote.referencia_lote, criado_em: lote.criado_em,
+    id: lote.id, desc_lote: lote.referencia_lote, criado_em: lote.criado_em,
     resumo: { itens: lote.itens_total, aceitos: lote.itens_aceitos, recusados: lote.itens_recusados, por_resultado: porSituacao },
     itens: saida,
   };

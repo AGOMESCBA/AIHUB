@@ -34,10 +34,10 @@
 
     <div class="filter-bar">
       <form class="filter-bar-row" id="filtros" role="search">
-        <label class="sr-only" for="f-referencia">Referência do item</label>
-        <input class="form-control tlk-busca" id="f-referencia" name="referencia" type="search" placeholder="Referência do item (ex.: SE-36901-1)" autocomplete="off" spellcheck="false">
-        <label class="sr-only" for="f-referencia-lote">Referência do lote</label>
-        <input class="form-control" id="f-referencia-lote" name="referencia_lote" type="search" placeholder="Referência do lote" autocomplete="off" spellcheck="false">
+        <label class="sr-only" for="f-referencia">ID da mensagem</label>
+        <input class="form-control tlk-busca" id="f-referencia" name="id_mensagem" type="search" placeholder="ID da mensagem (ex.: SE-36901-1)" autocomplete="off" spellcheck="false">
+        <label class="sr-only" for="f-referencia-lote">Descrição do lote</label>
+        <input class="form-control" id="f-referencia-lote" name="desc_lote" type="search" placeholder="Descrição do lote" autocomplete="off" spellcheck="false">
         <label class="sr-only" for="f-de">De</label>
         <input class="form-control" id="f-de" name="de" type="date" title="Recebidos a partir de">
         <label class="sr-only" for="f-ate">Até</label>
@@ -96,8 +96,8 @@
   function filtros() {
     const f = $('filtros');
     const p = { limite: 50 };
-    if (f.referencia.value.trim()) p.referencia = f.referencia.value.trim();
-    if (f.referencia_lote.value.trim()) p.referencia_lote = f.referencia_lote.value.trim();
+    if (f.id_mensagem.value.trim()) p.id_mensagem = f.id_mensagem.value.trim();
+    if (f.desc_lote.value.trim()) p.desc_lote = f.desc_lote.value.trim();
     if (f.de.value) p.de = new Date(`${f.de.value}T00:00:00`).toISOString();
     if (f.ate.value) p.ate = new Date(`${f.ate.value}T23:59:59.999`).toISOString();
     return p;
@@ -113,7 +113,7 @@
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
         { title: 'Recebido em', field: 'criado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
         { title: 'Enviado por', field: 'enviado_por', minWidth: 180, formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
-        { title: 'Referência do lote', field: 'referencia_lote', minWidth: 150, formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
+        { title: 'Descrição do lote', field: 'desc_lote', minWidth: 150, formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
         { title: 'Itens', field: 'resumo', minWidth: 160, headerSort: false, responsive: 1,
           formatter: (c) => { const r = c.getValue(); return `${r.aceitos} aceito(s)${r.recusados ? ` · <span class="tlk-texto-erro">${r.recusados} recusado(s)</span>` : ''}`; } },
         { title: 'Envios', field: 'envios', minWidth: 200, headerSort: false, responsive: 2,
@@ -165,7 +165,7 @@
     </li>`;
   }
   function itemHtml(it) {
-    const cab = `<div class="tlk-item-cab"><strong>Item ${it.indice + 1}</strong>${it.referencia_externa ? ` · <code>${esc(it.referencia_externa)}</code>` : ''} ${pillResultado(it.resultado || it.situacao)}</div>`;
+    const cab = `<div class="tlk-item-cab"><strong>Item ${it.indice + 1}</strong>${it.id_mensagem ? ` · <code>${esc(it.id_mensagem)}</code>` : ''} ${pillResultado(it.resultado || it.situacao)}</div>`;
     if (it.situacao === 'recusado') {
       const campos = it.erro?.campos ? Object.entries(it.erro.campos).map(([k, v]) => `<li><code>${esc(k)}</code>: ${esc(v)}</li>`).join('') : '';
       return `<li class="tlk-item-lote tlk-item-lote--recusado" data-item="${it.indice}">${cab}
@@ -191,7 +191,7 @@
     TalkUI.estado($('estado-detalhe'), 'carregando', { titulo: 'Carregando lote…' });
     try {
       const l = await TalkApi.get(`/lotes/${encodeURIComponent(id)}`);
-      $('titulo-detalhe').textContent = l.referencia_lote ? `Lote ${l.referencia_lote}` : 'Lote';
+      $('titulo-detalhe').textContent = l.desc_lote ? `Lote ${l.desc_lote}` : 'Lote';
       $('sub-detalhe').textContent = `Recebido em ${dataHora(l.criado_em)} · ${quem(l.enviado_por)} · ${l.id}`;
       const por = l.resumo.por_resultado || {};
       $('resumo-lote').innerHTML = [
