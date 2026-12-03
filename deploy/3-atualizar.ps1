@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # IAHub - Atualizar Fontes no Servidor
 # Execute como Administrador apos copiar o novo ZIP para o servidor
 # Uso: .\3-atualizar.ps1 -Zip "C:\caminho\iahub-deploy-YYYYMMDD_HHMM.zip"
@@ -563,6 +563,20 @@ if (Test-Path -LiteralPath $envPath) {
 Write-Host "[4/6] Atualizando dependencias npm..." -ForegroundColor Yellow
 Push-Location $PROJECT_PATH
 npm install --omit=dev
+
+# Garante Playwright/Chromium disponivel para servicos Windows (LocalSystem)
+$playwrightPath = Join-Path $PROJECT_PATH "ms-playwright"
+if ([Environment]::GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", "Machine") -ne $playwrightPath) {
+    [Environment]::SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", $playwrightPath, "Machine")
+}
+$env:PLAYWRIGHT_BROWSERS_PATH = $playwrightPath
+if (Test-Path -LiteralPath (Join-Path $PROJECT_PATH "node_modules\playwright")) {
+    Write-Host "      Verificando navegador Chromium (Playwright)..." -ForegroundColor Yellow
+    npx playwright install chromium
+}
+if ((Get-Command nssm -ErrorAction SilentlyContinue) -and (Get-Service -Name $LICITA_SERVICE_NAME -ErrorAction SilentlyContinue)) {
+    nssm set $LICITA_SERVICE_NAME AppEnvironmentExtra "NODE_OPTIONS=--use-system-ca" "PLAYWRIGHT_BROWSERS_PATH=$playwrightPath" | Out-Null
+}
 Pop-Location
 Write-Host "      Dependencias ok!" -ForegroundColor Green
 

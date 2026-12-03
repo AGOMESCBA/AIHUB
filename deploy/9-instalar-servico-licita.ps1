@@ -63,7 +63,9 @@ nssm set $LICITA_SERVICE_NAME AppExit Default Restart
 nssm set $LICITA_SERVICE_NAME AppRestartDelay 5000
 nssm set $LICITA_SERVICE_NAME AppThrottle 10000
 nssm set $LICITA_SERVICE_NAME AppKillProcessTree 1
-nssm set $LICITA_SERVICE_NAME AppEnvironmentExtra NODE_OPTIONS=--use-system-ca
+$playwrightPath = Join-Path $PROJECT_PATH "ms-playwright"
+[Environment]::SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", $playwrightPath, "Machine")
+nssm set $LICITA_SERVICE_NAME AppEnvironmentExtra "NODE_OPTIONS=--use-system-ca" "PLAYWRIGHT_BROWSERS_PATH=$playwrightPath"
 
 nssm start $LICITA_SERVICE_NAME
 Start-Sleep -Seconds 3
