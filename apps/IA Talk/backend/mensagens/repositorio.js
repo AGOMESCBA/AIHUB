@@ -67,9 +67,11 @@ function reabrir(db, id, detalhe) {
 }
 
 // Envio por token de modelo (mensageria §17) não tem aplicação: "codigo · apelido" do token.
-const SQL_TOKEN_MODELO = `(SELECT md.codigo || ' · ' || t.apelido FROM lote_itens li JOIN lotes l ON l.id = li.lote_id
-      JOIN modelo_tokens t ON t.id = l.modelo_token_id JOIN modelos_mensagem md ON md.id = t.modelo_id
-      WHERE li.id = m.lote_item_id)`;
+// Teste pela tela da Prévia (sem token): "Teste pela tela · usuário".
+const SQL_TOKEN_MODELO = `(SELECT CASE WHEN l.modelo_token_id IS NOT NULL THEN (SELECT md.codigo || ' · ' || t.apelido FROM modelo_tokens t
+        JOIN modelos_mensagem md ON md.id = t.modelo_id WHERE t.id = l.modelo_token_id)
+      WHEN l.teste_usuario_id IS NOT NULL THEN 'Teste pela tela · ' || COALESCE((SELECT u.nome FROM usuarios u WHERE u.id = l.teste_usuario_id), 'usuário removido') END
+      FROM lote_itens li JOIN lotes l ON l.id = li.lote_id WHERE li.id = m.lote_item_id)`;
 
 function buscar(db, id) {
   return db.prepare(`SELECT m.*, c.nome AS canal_nome, a.nome AS aplicacao_nome, ${SQL_TOKEN_MODELO} AS token_modelo_nome

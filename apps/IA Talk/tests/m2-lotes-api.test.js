@@ -30,6 +30,7 @@ const PDF = AMOSTRAS.pdf().dados.toString('base64');
 const CLIENTE = '+5565999990010';
 const GRUPO_REF = '120363000000000001@g.us';
 
+let enviarTesteLigado = false; // parâmetro da IA Gestão "Enviar teste pela Prévia" (injetado)
 let db; let servidor; let base; let despachante; let supervisor; let seq = 0; const enviados = []; let responder = () => null;
 const A = {}; const B = {}; // empresas
 
@@ -74,7 +75,8 @@ test.before(async () => {
     log() {},
   };
   despachante = new Despachante({ db, supervisor, emitir: () => {}, intervaloMinimoMs: 0, variacaoMs: 0, esperas: [10, 10], grupos: new RegistroGrupos({ db }) });
-  servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) } }));
+  servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) },
+    parametroHub: (_hub, chave) => (chave === 'iatalk.modelos.enviar_teste' ? enviarTesteLigado : undefined) }));
   await new Promise(r => servidor.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${servidor.address().port}/app/ia-talk`;
 
@@ -752,4 +754,52 @@ test('aba Grupos do modelo: situação por grupo (pronto/pendente/não autorizad
   assert.equal((await admin(A, `/modelos/${md.id}/grupos`)).status, 403, 'sem talk-canais não autoriza grupo');
   db.prepare(`UPDATE sessoes SET rotinas_hub = NULL WHERE id IN (${sessoesA})`).run(A.id);
   db.prepare("UPDATE usuarios SET administrador_plataforma = 1 WHERE telefone = '5565999990001'").run();
+});
+
+test('Enviar teste pela Prévia: desligado por padrão; ligado envia pelo caminho da API como "Teste pela tela"; recusas voltam com o motivo (200)', async () => {
+  const testar = (e, id, corpo) => admin(e, `/modelos/${id}/enviar-teste`, 'POST', corpo);
+  const vars = { protocolo: '9', mensagem: 'Teste da tela' };
+  // Publicado desligado: a tela não mostra o botão e o servidor recusa.
+  assert.equal((await admin(A, '/modelos/opcoes')).corpo.enviar_teste, false);
+  const desligado = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars });
+  assert.equal(desligado.status, 200);
+  assert.deepEqual([desligado.corpo.ok, desligado.corpo.erro.codigo], [false, 'sem_permissao']);
+  assert.match(desligado.corpo.erro.mensagem, /IA Gestão → Parâmetros/);
+
+  enviarTesteLigado = true;
+  try {
+    assert.equal((await admin(A, '/modelos/opcoes')).corpo.enviar_teste, true);
+    // Aceito: lote sem aplicação nem token, com o usuário que testou; envio na fila como os da API.
+    const ok = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars, desc_lote: 'TELA-1', id_mensagem: 'TELA-1' });
+    assert.equal(ok.corpo.ok, true, JSON.stringify(ok.corpo));
+    assert.equal(ok.corpo.resultado.resumo.aceitos, 1);
+    const lote = db.prepare('SELECT * FROM lotes WHERE id = ?').get(ok.corpo.resultado.lote_id);
+    assert.deepEqual([lote.aplicacao_id, lote.modelo_token_id, lote.referencia_lote], [null, null, 'TELA-1']);
+    assert.ok(lote.teste_usuario_id);
+    const item = db.prepare('SELECT * FROM lote_itens WHERE lote_id = ?').get(lote.id);
+    assert.deepEqual([item.modelo_codigo, item.destino_tipo], ['aviso_geral', 'telefone']);
+    assert.match(item.conteudo, /9: Teste da tela/);
+    const det = (await admin(A, `/lotes/${lote.id}`)).corpo;
+    assert.deepEqual(det.enviado_por, { tipo: 'teste_tela', id: null, nome: 'Teste pela tela · Admin' });
+    const msg = db.prepare('SELECT id FROM mensagens WHERE lote_item_id = ?').get(item.id);
+    assert.equal((await admin(A, `/mensagens/${msg.id}`)).corpo.aplicacao.nome, 'Teste pela tela · Admin', 'Histórico mostra quem testou');
+    const aud = db.prepare("SELECT resumo FROM auditoria WHERE acao = 'modelo.teste_enviado' ORDER BY rowid DESC").get();
+    assert.match(aud.resumo, /aceito$/);
+    assert.ok(!aud.resumo.includes(CLIENTE.slice(1)), 'auditoria não guarda o número completo');
+
+    // Recusas chegam com 200 e o motivo (o IIS da produção esconde o corpo dos 4xx).
+    const falta = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { protocolo: '9' } });
+    assert.equal(falta.status, 200);
+    assert.equal(falta.corpo.ok, false);
+    assert.equal(falta.corpo.erro.codigo, 'lote_recusado');
+    assert.match(falta.corpo.erro.detalhe.itens[0].mensagem, /Recusado/);
+    const semDdi = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: '65999990010' }, variaveis: vars });
+    assert.equal(semDdi.corpo.ok, false);
+    const grupo = await testar(A, A.modelo, { destino: { tipo: 'grupo', codigo: 'nao_existe' }, variaveis: vars });
+    assert.equal(grupo.corpo.ok, false);
+    // Outra empresa: o modelo não existe para ela.
+    assert.equal((await testar(B, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars })).status, 404);
+  } finally {
+    enviarTesteLigado = false;
+  }
 });

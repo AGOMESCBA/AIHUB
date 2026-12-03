@@ -284,7 +284,8 @@ function criarRotasMensagens({ db, despachante = null, log = console }) {
       periodo('l.criado_em', onde, p);
       if (problemas) onde.push('l.itens_recusados > 0');
       const linhas = db.prepare(`SELECT l.id, l.criado_em AS em, l.referencia_lote, l.itens_total, l.itens_aceitos, l.itens_recusados,
-          COALESCE(a.nome, (SELECT md.codigo || ' · ' || t.apelido FROM modelo_tokens t JOIN modelos_mensagem md ON md.id = t.modelo_id WHERE t.id = l.modelo_token_id)) AS quem_nome
+          COALESCE(a.nome, (SELECT md.codigo || ' · ' || t.apelido FROM modelo_tokens t JOIN modelos_mensagem md ON md.id = t.modelo_id WHERE t.id = l.modelo_token_id),
+            (SELECT 'Teste pela tela · ' || u.nome FROM usuarios u WHERE u.id = l.teste_usuario_id)) AS quem_nome
         FROM lotes l LEFT JOIN aplicacoes a ON a.id = l.aplicacao_id
         WHERE ${onde.join(' AND ')} ORDER BY l.criado_em DESC, l.id DESC LIMIT @limite`).all(p);
       for (const l of linhas) {

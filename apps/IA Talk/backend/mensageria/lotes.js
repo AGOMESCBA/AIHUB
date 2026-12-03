@@ -71,10 +71,13 @@ function validarEstrutura(corpo) {
 
 // Canal que quem envia pode usar. Token geral: canal autorizado na aplicação (mesma regra de
 // exigirCanal em rotas/v1.js). Token de modelo: o canal do próprio modelo, se ainda for da empresa.
+// Credencial de modelo: token do modelo ou o teste pela tela da Prévia (sessão; mesmas regras do token do modelo).
+const porModelo = (app) => !!(app.modeloTokenId || app.testeUsuarioId);
+
 function canalDaAplicacao(db, app, canalId) {
   const daEmpresa = '(c.empresa_dona_id = @empresa OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id = c.id AND ce.empresa_id = @empresa))';
   const p = { canal: String(canalId || ''), empresa: app.empresaId, app: app.aplicacaoId };
-  const c = app.modeloTokenId
+  const c = porModelo(app)
     ? db.prepare(`SELECT c.* FROM canais c WHERE c.id = @canal AND ${daEmpresa}`).get(p)
     : db.prepare(`SELECT c.* FROM aplicacao_canais ac JOIN canais c ON c.id = ac.canal_id WHERE ac.aplicacao_id = @app AND ac.canal_id = @canal AND ${daEmpresa}`).get(p);
   if (!c) throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
@@ -83,7 +86,7 @@ function canalDaAplicacao(db, app, canalId) {
 }
 
 // Credencial que a autorização do grupo confere (§17.4): token do modelo → o modelo; token geral → a aplicação.
-const credencialDe = (app) => (app.modeloTokenId ? { modeloId: app.modeloId } : { aplicacaoId: app.aplicacaoId });
+const credencialDe = (app) => (porModelo(app) ? { modeloId: app.modeloId } : { aplicacaoId: app.aplicacaoId });
 
 // Destino do item: telefone (DDI+DDD) ou grupo corporativo autorizado para esta credencial neste canal.
 function resolverDestino(db, app, destino, canal) {
@@ -103,8 +106,8 @@ function resolverDestino(db, app, destino, canal) {
         AND ${chaves[0] === 'codigo' ? 'codigo_integracao' : 'id'} = ?`).get(app.empresaId, destino[chaves[0]]);
     if (!cw) throw erro('nao_encontrado', 'Grupo não encontrado.', { campos: { [`destino.${chaves[0]}`]: 'Grupo não encontrado nesta empresa.' } });
     if (!gruposCorporativos.grupoLiberadoParaApi(db, { empresaId: app.empresaId, conversaId: cw.id, canalId: canal.id, ...credencialDe(app) })) {
-      throw erro('sem_permissao', `Este grupo não pode receber pela API por este canal: confira se ele está liberado para a API e ativo, se o número participa dele e se ${app.modeloTokenId ? 'o modelo' : 'a aplicação'} está autorizado(a) no grupo.`,
-        { campos: { [`destino.${chaves[0]}`]: app.modeloTokenId ? 'Modelo não autorizado neste grupo.' : 'Aplicação não autorizada neste grupo.' } });
+      throw erro('sem_permissao', `Este grupo não pode receber pela API por este canal: confira se ele está liberado para a API e ativo, se o número participa dele e se ${porModelo(app) ? 'o modelo' : 'a aplicação'} está autorizado(a) no grupo.`,
+        { campos: { [`destino.${chaves[0]}`]: porModelo(app) ? 'Modelo não autorizado neste grupo.' : 'Aplicação não autorizada neste grupo.' } });
     }
     return { tipo: 'grupo', valor: cw.grupo_ref, conversaId: cw.id };
   }
@@ -166,8 +169,8 @@ async function prepararItem(db, app, item, baixar) {
 
   let canal; let texto = null; let modelo = null;
   // Token de modelo (§17.1): só o próprio modelo; texto livre e outros modelos ficam de fora.
-  if (app.modeloTokenId && (!temModelo || String(item.modelo) !== app.modeloCodigo)) {
-    throw erro('token_nao_autorizado', `Este token só envia o modelo ${app.modeloCodigo}.`, { campos: { modelo: `Use "${app.modeloCodigo}".` } });
+  if (porModelo(app) && (!temModelo || String(item.modelo) !== app.modeloCodigo)) {
+    throw erro('token_nao_autorizado', `${app.testeUsuarioId ? 'O teste da tela' : 'Este token'} só envia o modelo ${app.modeloCodigo}.`, { campos: { modelo: `Use "${app.modeloCodigo}".` } });
   }
   if (temModelo) {
     if (temValor(item.canal)) throw campos({ canal: 'Com modelo, o canal é o do modelo: não informe canal.' });
@@ -276,8 +279,8 @@ async function receberLote(db, app, { corpo, chave }, { baixar = criarBaixador()
     if (v === 'conflito') throw erro('idempotencia_conflito', 'Esta Idempotency-Key já foi usada com outro conteúdo.');
     if (v === 'repetido') return { repetidoDe: atual.id };
     if (atual) db.prepare('UPDATE lotes SET chave = NULL WHERE id = ?').run(atual.id); // venceu (24 h): libera a chave, o lote fica
-    db.prepare(`INSERT INTO lotes (id, empresa_id, aplicacao_id, modelo_token_id, chave, impressao, referencia_lote, itens_total, itens_aceitos, itens_recusados, criado_em)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`).run(loteId, app.empresaId, app.aplicacaoId || null, app.modeloTokenId || null, chave, impressao, referenciaLote, itens.length, em);
+    db.prepare(`INSERT INTO lotes (id, empresa_id, aplicacao_id, modelo_token_id, teste_usuario_id, chave, impressao, referencia_lote, itens_total, itens_aceitos, itens_recusados, criado_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`).run(loteId, app.empresaId, app.aplicacaoId || null, app.modeloTokenId || null, app.testeUsuarioId || null, chave, impressao, referenciaLote, itens.length, em);
     const inserirItem = db.prepare(`INSERT INTO lote_itens (id, lote_id, empresa_id, indice, referencia_externa, situacao, erro, canal_id, destino_tipo, destino,
         conversa_whatsapp_id, modelo_id, modelo_codigo, modelo_versao, conteudo, arquivos, partes, criado_em)
       VALUES (@id, @lote, @empresa, @indice, @ref, @situacao, @erro, @canal, @dtipo, @destino, @conversa, @modelo, @mcodigo, @mversao, @conteudo, @arquivos, @partes, @em)`);

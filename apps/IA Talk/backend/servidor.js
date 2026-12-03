@@ -138,7 +138,7 @@ function montarPaginaEntrada(app, db) {
   });
 }
 
-function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null } = {}) {
+function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null, parametroHub } = {}) {
   const app = express();
   aplicarSegurancaHttp(app);
   app.use(rateLimit({
@@ -174,7 +174,7 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log }));
     app.use(config.API_ADMIN, criarRotasMensagens({ db, despachante, log }));
     app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, log }));
-    app.use(config.API_ADMIN, criarRotasMensageria({ db, log }));
+    app.use(config.API_ADMIN, criarRotasMensageria({ db, log, despachante, ...(parametroHub ? { parametroHub } : {}) }));
     app.use(config.API_ADMIN, criarRotasAtendimento({ db, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasAdmin({ db, log, ...(testarEmail ? { testarEmail } : {}) }));
   }

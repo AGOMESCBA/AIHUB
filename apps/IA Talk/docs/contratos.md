@@ -1223,6 +1223,13 @@ Rotas da tela (prefixo `/api/admin`, rotina `talk-modelos`): `GET /modelos/opcoe
 ou `{ pronto, canal_id }`), `PUT /modelos/:id` (sem `codigo`; aceita `situacao`), `POST /modelos/previa`
 (`{ texto, variaveis, valores }` → `{ texto }`, sem salvar nem enviar), `GET|POST /modelos/:id/tokens`
 (`{ apelido }`, único entre os tokens ativos do modelo), `DELETE /modelos/:id/tokens/:tokenId`.
+`POST /modelos/:id/enviar-teste` (`{ destino, variaveis, desc_lote?, id_mensagem? }`): envio **real** do modelo
+salvo pelo mesmo `receberLote` da API, com as regras do token do modelo e sem token (sessão). Só com o parâmetro
+da IA Gestão `iatalk.modelos.enviar_teste` ligado (padrão desligado; `GET /modelos/opcoes` devolve `enviar_teste`).
+O lote grava `teste_usuario_id` (migração 24) e aparece como "Teste pela tela · usuário"; auditoria
+`modelo.teste_enviado` com o destino mascarado; até 10 testes por minuto por usuário. Responde **sempre 200**
+com `{ ok: true, resultado }` (corpo do 202 da API) ou `{ ok: false, erro }` (com `detalhe.itens` quando o lote
+é recusado), porque o IIS da produção troca o corpo dos 4xx pela página "Bad Request".
 Rotas da tela Envios por API (rotina `talk-envios-api`): `GET /lotes` (filtros `referencia`,
 `desc_lote`, `de`, `ate`, cursor) e `GET /lotes/:id` (com `conteudo` e `arquivos` de cada item).
 

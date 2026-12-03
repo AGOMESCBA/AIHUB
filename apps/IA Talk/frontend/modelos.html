@@ -185,6 +185,17 @@
           </div>
           <pre class="tlk-previa-texto tlk-json-texto" id="json-texto"></pre>
           <p class="form-hint">Mesmos valores da prévia. Envie com <code>Authorization: Bearer</code> + o token do modelo e uma <code>Idempotency-Key</code> nova a cada envio. Os campos <code>desc_lote</code> e <code>id_mensagem</code> são opcionais: troque pelo identificador do seu sistema.</p>
+          <!-- Enviar teste: só aparece com o parâmetro ligado na IA Gestão (publicado desligado) -->
+          <div class="tlk-teste-envio" id="teste-envio" hidden>
+            <div class="tlk-teste-envio-cab">
+              <div>
+                <div class="tlk-rotulo"><strong>Enviar teste</strong><button class="tlk-ajuda-btn" type="button" data-ajuda="enviar_teste" title="Ajuda: Enviar teste" aria-label="Ajuda: Enviar teste">?</button></div>
+                <p class="form-hint">Manda <strong>de verdade</strong> pelo WhatsApp o JSON acima, para o destino escolhido, pelo mesmo caminho da API.</p>
+              </div>
+              <button class="btn btn-primary" type="button" id="btn-enviar-teste" title="Enviar teste: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API" aria-label="Enviar teste: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API"><span data-ico="enviar"></span> Enviar teste</button>
+            </div>
+            <div class="tlk-teste-resultado" id="resultado-teste" role="status" aria-live="polite" hidden></div>
+          </div>
         </div>
         </div>
       </div>
@@ -307,6 +318,9 @@
         <li><strong>Com pendência:</strong> autorizados, mas que ainda recusariam o envio. A coluna "O que falta" diz o motivo; "Corrigir" abre o grupo na aba Envio pela API.</li>
         </ul></div>`,
       como: 'A situação é calculada com as mesmas regras do envio, usando o número deste modelo. Exige também acesso a Canais. Cada autorização e revogação fica na auditoria.' },
+    enviar_teste: { titulo: 'Enviar teste', objetivo: 'Testar a integração de verdade sem o sistema de origem: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API (mesmas regras e recusas que o SoftExpert receberia).',
+      como: 'Gere a prévia, escolha o destino e clique em Enviar teste. Usa o modelo SALVO: altere e salve antes. Com o número em modo de teste, só os números da lista de teste recebem e grupos não recebem. O resultado aparece aqui (aceito ou recusado com o motivo) e o envio fica em Envios por API como "Teste pela tela" e na Auditoria com o seu nome. Liga e desliga em IA Gestão → Parâmetros → Envio pelo IA Talk.',
+      exemplo: 'Destino: Pessoa (telefone) · +5565999990000' },
     versoes: { titulo: 'Versões', objetivo: 'Histórico das mudanças do modelo.',
       como: 'Mudar texto, variáveis ou canal gera uma versão nova; nome, descrição e situação não geram. Ficam guardadas as 10 últimas: ao salvar a 11ª, a mais antiga sai. O que já foi enviado não depende delas, pois cada envio guarda o próprio texto (em Envios por API). Clique numa versão para ver o texto. Dica: ajuste e confira na Prévia antes de salvar, para não criar versões à toa.' },
   });
@@ -465,6 +479,7 @@
     $('alerta-previa').hidden = true;
     $('previa').hidden = true;
     $('json-api').hidden = true;
+    $('resultado-teste').hidden = true;
     TalkUI.limparErros($('form-dados'));
     atual = null; tokens = []; tokensVistos.clear();
     if (id) {
@@ -581,6 +596,7 @@
       $('previa').hidden = false;
       montarJson();
       $('json-api').hidden = false;
+      $('teste-envio').hidden = !(opcoes.enviar_teste && atual);
     } catch (err) {
       const extras = err.campos ? Object.entries(err.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
       $('alerta-previa').textContent = extras ? `${err.message} ${extras}` : err.message;
@@ -635,6 +651,53 @@
   });
   $('j-destino').addEventListener('input', montarJson);
   $('btn-copiar-json').addEventListener('click', () => copiarTexto($('json-texto').textContent, 'JSON'));
+
+  // ── Enviar teste (parâmetro da IA Gestão; o servidor confere de novo) ──
+  // O teste usa o modelo SALVO: com texto ou variáveis alterados na tela, pede para salvar antes.
+  function mostrarResultadoTeste(tipo, html) {
+    const box = $('resultado-teste');
+    box.className = `tlk-teste-resultado tlk-teste-resultado--${tipo}`;
+    box.innerHTML = html;
+    box.hidden = false;
+  }
+  const igualAoSalvo = () => atual && $('c-texto').value === atual.texto
+    && JSON.stringify(lerVariaveis().map((v) => [v.nome, v.obrigatoria, v.se_vazia])) === JSON.stringify(atual.variaveis.map((v) => [v.nome, v.obrigatoria, v.se_vazia]));
+  $('btn-enviar-teste').addEventListener('click', async () => {
+    $('resultado-teste').hidden = true;
+    if (!atual) return;
+    if (!igualAoSalvo()) {
+      mostrarResultadoTeste('aviso', 'O texto ou as variáveis na tela estão diferentes do modelo salvo. O teste envia o <strong>modelo salvo</strong>: clique em <strong>Salvar</strong> (aba Texto e variáveis) e envie de novo.');
+      return;
+    }
+    if (!$('j-destino').value.trim()) {
+      mostrarResultadoTeste('aviso', $('j-tipo').value === 'grupo' ? 'Informe o código do grupo acima.' : 'Informe o número com DDI e DDD acima (ex.: +5565999990000).');
+      $('j-destino').focus();
+      return;
+    }
+    const item = JSON.parse($('json-texto').textContent).mensagens[0];
+    const alvo = item.destino.tipo === 'grupo' ? `o grupo ${item.destino.codigo}` : `o número ${item.destino.numero}`;
+    if (!window.confirm(`Enviar uma mensagem REAL pelo WhatsApp para ${alvo}?`)) return;
+    const botao = $('btn-enviar-teste');
+    botao.disabled = true;
+    TalkIcones.definirBotao(botao, { icone: 'enviar', texto: 'Enviando…' });
+    try {
+      const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/enviar-teste`,
+        { destino: item.destino, variaveis: item.variaveis, id_mensagem: item.id_mensagem, desc_lote: JSON.parse($('json-texto').textContent).desc_lote });
+      const itens = r.ok ? r.resultado.itens : (r.erro.detalhe?.itens || []);
+      const linhas = itens.map((it) => `<li>${it.situacao === 'aceito' ? '✔' : '✖'} ${esc(it.mensagem)}</li>`).join('');
+      if (r.ok && r.resultado.resumo.aceitos) {
+        mostrarResultadoTeste('ok', `<strong>Aceito para envio.</strong> Confira no celular e em <a href="#" data-abrir-lote="${esc(r.resultado.lote_id)}">Envios por API</a> (aparece como "Teste pela tela").${linhas ? `<ul>${linhas}</ul>` : ''}`);
+      } else {
+        const campos = r.erro?.campos ? Object.entries(r.erro.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
+        mostrarResultadoTeste('erro', `<strong>Recusado.</strong> ${esc(r.erro?.mensagem || '')}${campos ? ` ${esc(campos)}` : ''}${linhas ? `<ul>${linhas}</ul>` : ''}`);
+      }
+    } catch (err) {
+      mostrarResultadoTeste('erro', esc(err.message));
+    } finally {
+      botao.disabled = false;
+      TalkIcones.definirBotao(botao, { icone: 'enviar', texto: 'Enviar teste' });
+    }
+  });
 
   // ── Tokens do modelo ────────────────────────────────────────────────
   async function carregarTokens() {
@@ -857,6 +920,18 @@
       TalkUI.toast(acao === 'autorizar' ? `${r.autorizados} grupo(s) autorizado(s).` : `${r.revogados} grupo(s) revogado(s).`, 'ok');
     } catch (err) { TalkUI.toast(err.message, 'erro'); btn.disabled = false; }
   }
+  // Link do resultado do teste: abre o lote em Envios por API (nova aba do shell, quando houver).
+  $('resultado-teste').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-abrir-lote]');
+    if (!a) return;
+    e.preventDefault();
+    const url = `${TalkApi.BASE}/envios-api.html?id=${encodeURIComponent(a.dataset.abrirLote)}`;
+    try {
+      if (window.top && window.top !== window && window.top.TalkAbas?.abrir) { window.top.TalkAbas.abrir(url, 'Envios por API', '📤'); return; }
+    } catch (_) { /* fora do shell */ }
+    window.location.href = url;
+  });
+
   // Abre o grupo na tela de Canais, já na aba "Envio pela API" (nova aba do shell, quando houver).
   function corrigirGrupo(grupoId) {
     const g = (gruposModelo.itens || []).find((x) => x.id === grupoId);

@@ -85,6 +85,20 @@
 .tlk-historico { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .tlk-lote-resumo { margin-top: 4px; }
 
+/* Enviar teste: abaixo do JSON, separado por uma linha; resultado colorido pelo desfecho */
+.tlk-teste-envio { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.tlk-teste-envio[hidden] { display: none; }
+.tlk-teste-envio-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tlk-teste-envio-cab p { margin: 4px 0 0; }
+.tlk-teste-resultado { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); border-left-width: 4px; font-size: 13px; color: var(--text-hi); background: var(--bg-card); }
+.tlk-teste-resultado[hidden] { display: none; }
+.tlk-teste-resultado ul { margin: 6px 0 0; padding-left: 18px; }
+.tlk-teste-resultado a { color: var(--accent); font-weight: 700; text-decoration: underline; }
+.tlk-teste-resultado--ok { border-left-color: var(--tlk-ok, #16a34a); }
+.tlk-teste-resultado--erro { border-left-color: var(--tlk-erro); }
+.tlk-teste-resultado--aviso { border-left-color: var(--tlk-aviso); }
+@media (max-width: 600px) { .tlk-teste-envio-cab .btn { width: 100%; } }
+
 /* Versões do modelo: cada uma recolhida; clique no cabeçalho abre o texto */
 .tlk-versao { display: block; }
 .tlk-versao > summary { display: block; cursor: pointer; list-style: none; position: relative; padding-right: 24px; }

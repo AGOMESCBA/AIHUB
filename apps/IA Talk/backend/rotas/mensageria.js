@@ -8,8 +8,9 @@
 // Empresa sempre da sessão (escopo); registro de outra empresa responde 404. Toda alteração é auditada
 // (resumo sem conteúdo de mensagem nem número completo).
 
+const crypto = require('crypto');
 const express = require('express');
-const { erro } = require('../erros');
+const { erro, repetirDe } = require('../erros');
 const { novoId, agora } = require('../ids');
 const auditoria = require('../repositorios/auditoria');
 const { escopo } = require('../repositorios/base');
@@ -26,8 +27,20 @@ const CODIGO_GRUPO = /^[a-z0-9][a-z0-9_-]{1,59}$/;
 const VERSOES_GUARDADAS = 10;   // versões de um modelo mantidas na base; as mais antigas saem ao salvar uma nova
 const campos = (mapa) => erro('requisicao_invalida', 'Confira os campos destacados.', { campos: mapa });
 
-function criarRotasMensageria({ db }) {
+// Parâmetro por empresa da IA Gestão (IAHub). Empresa sem vínculo com o IAHub ou falha na leitura = desligado.
+function lerParametroDoHub(hubEmpresaId, chave) {
+  if (!hubEmpresaId) return undefined;
+  try { return require('../../../IAHUB/backend/parametros/store').valores(hubEmpresaId)[chave]; } catch (_) { return undefined; }
+}
+const CHAVE_ENVIAR_TESTE = 'iatalk.modelos.enviar_teste';
+
+function criarRotasMensageria({ db, despachante = null, parametroHub = lerParametroDoHub }) {
   const r = express.Router();
+  // "Enviar teste" da Prévia: ligado só pelo parâmetro da empresa na IA Gestão (publicado desligado).
+  const enviarTesteLigado = (empresaId) => {
+    const hub = db.prepare('SELECT hub_empresa_id FROM empresas WHERE id = ?').get(empresaId)?.hub_empresa_id;
+    return parametroHub(hub, CHAVE_ENVIAR_TESTE) === true;
+  };
   const auditar = (req, acao, alvoTipo, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo, alvoId, resumo, ip: ipDe(req) });
   const nomeUsuario = (id) => (id ? db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id)?.nome || null : null);
 
@@ -70,6 +83,7 @@ function criarRotasMensageria({ db }) {
     canais: canaisInstitucionais(req.contexto.exigirEmpresa()),
     limites: { texto: modelos.TEXTO_MAXIMO, valor: modelos.VALOR_MAXIMO, variaveis: modelos.VARIAVEIS_MAXIMAS },
     se_vazia: modelos.SE_VAZIA,
+    enviar_teste: enviarTesteLigado(req.contexto.exigirEmpresa()),
     // Catálogo da publicação (mensageria/modelos-prontos.js); ja_criado: a empresa já tem um modelo com o código.
     prontos: PRONTOS.map(p => ({ ...p, ja_criado: !!db.prepare('SELECT 1 FROM modelos_mensagem WHERE empresa_id = ? AND codigo = ?').get(req.contexto.exigirEmpresa(), p.codigo) })),
   }));
@@ -89,6 +103,44 @@ function criarRotasMensageria({ db }) {
       .map(v => ({ versao: v.versao, canal_id: v.canal_id, texto: v.texto, variaveis: JSON.parse(v.variaveis), criado_em: v.criado_em, criado_por: nomeUsuario(v.criado_por) }));
     res.json({ ...modeloPublico(m), versoes });
   });
+
+  // "Enviar teste" da Prévia: o modelo SALVO, pelo mesmo caminho da API (lotes.receberLote, regras do token do
+  // modelo), sem token — vale a sessão. Fica em Envios por API ("Teste pela tela · usuário") e na auditoria.
+  // Responde sempre 200 com { ok, resultado | erro }: o IIS da produção troca o corpo dos 4xx pela página
+  // "Bad Request" e o motivo da recusa se perderia.
+  const testesRecentes = new Map(); // usuário → horários (ms) dos testes no último minuto
+  const TESTES_POR_MINUTO = 10;
+  r.post('/modelos/:id/enviar-teste', exigirModelos, (req, res, next) => (async () => {
+    const m = acharModelo(req, req.params.id);
+    if (!enviarTesteLigado(m.empresa_id)) {
+      return res.json({ ok: false, erro: { codigo: 'sem_permissao', mensagem: 'O envio de teste pela tela está desligado nesta empresa. Ligue em IA Gestão → Parâmetros → Envio pelo IA Talk → "Enviar teste pela Prévia".', repetir: 'nao_repetir' } });
+    }
+    const usuario = req.contexto.usuarioId;
+    const agoraMs = Date.now();
+    const recentes = (testesRecentes.get(usuario) || []).filter(t => agoraMs - t < 60_000);
+    if (recentes.length >= TESTES_POR_MINUTO) {
+      return res.json({ ok: false, erro: { codigo: 'limite_excedido', mensagem: `Limite de ${TESTES_POR_MINUTO} testes por minuto. Aguarde um pouco.`, repetir: 'tentar_depois' } });
+    }
+    testesRecentes.set(usuario, [...recentes, agoraMs]);
+    const b = req.body || {};
+    const ref = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 128) : undefined);
+    const item = { modelo: m.codigo, destino: b.destino, variaveis: b.variaveis ?? {} };
+    if (ref(b.id_mensagem)) item.id_mensagem = ref(b.id_mensagem);
+    const corpo = { mensagens: [item] };
+    if (ref(b.desc_lote)) corpo.desc_lote = ref(b.desc_lote);
+    const app = { aplicacaoId: null, modeloTokenId: null, testeUsuarioId: usuario, modeloId: m.id, modeloCodigo: m.codigo, empresaId: m.empresa_id, quem: null };
+    const destinoTxt = b.destino?.tipo === 'grupo' ? `grupo ${String(b.destino.codigo || b.destino.id || '').slice(0, 60)}` : `telefone ${telefone.mascarar(String(b.destino?.numero || ''))}`;
+    try {
+      const r2 = await lotes.receberLote(db, app, { corpo, chave: `tela-${crypto.randomBytes(12).toString('base64url')}` });
+      setImmediate(() => despachante?.acordar());
+      auditar(req, 'modelo.teste_enviado', 'modelo', m.id, `Enviou teste do modelo ${m.codigo} (versão ${m.versao}) para ${destinoTxt}: ${r2.corpo.resumo.aceitos ? 'aceito' : 'recusado'}`);
+      res.json({ ok: true, resultado: r2.corpo });
+    } catch (e) {
+      if (e?.name !== 'ErroTalk') throw e;
+      auditar(req, 'modelo.teste_enviado', 'modelo', m.id, `Teste do modelo ${m.codigo} para ${destinoTxt} recusado: ${e.codigo}`);
+      res.json({ ok: false, erro: { codigo: e.codigo, mensagem: e.message, ...(e.campos ? { campos: e.campos } : {}), ...(e.detalhe ? { detalhe: e.detalhe } : {}), repetir: e.repetir || repetirDe(e.codigo) } });
+    }
+  })().catch(next));
 
   // Prévia sem salvar nem enviar: valores informados; na falta, o exemplo da variável.
   r.post('/modelos/previa', exigirModelos, (req, res) => {
@@ -208,11 +260,14 @@ function criarRotasMensageria({ db }) {
 
   // ════════════════════════ Envios por API (lotes) ════════════════════════
   const exigirEnvios = exigirRotina(ROTINAS.envios_api);
-  // Quem enviou: aplicação (token geral) ou "modelo · apelido" (token do modelo).
-  const SQL_QUEM = `CASE WHEN l.aplicacao_id IS NOT NULL THEN a.nome ELSE (SELECT m.codigo || ' · ' || t.apelido FROM modelo_tokens t
-      JOIN modelos_mensagem m ON m.id = t.modelo_id WHERE t.id = l.modelo_token_id) END`;
+  // Quem enviou: aplicação (token geral), "modelo · apelido" (token do modelo) ou "Teste pela tela · usuário".
+  const SQL_QUEM = `CASE WHEN l.aplicacao_id IS NOT NULL THEN a.nome
+      WHEN l.modelo_token_id IS NOT NULL THEN (SELECT m.codigo || ' · ' || t.apelido FROM modelo_tokens t
+      JOIN modelos_mensagem m ON m.id = t.modelo_id WHERE t.id = l.modelo_token_id)
+      WHEN l.teste_usuario_id IS NOT NULL THEN 'Teste pela tela · ' || COALESCE((SELECT u.nome FROM usuarios u WHERE u.id = l.teste_usuario_id), 'usuário removido') END`;
   const quemPublico = (l) => (l.aplicacao_id ? { tipo: 'aplicacao', id: l.aplicacao_id, nome: l.quem_nome }
-    : l.modelo_token_id ? { tipo: 'token_modelo', id: l.modelo_token_id, nome: l.quem_nome } : null);
+    : l.modelo_token_id ? { tipo: 'token_modelo', id: l.modelo_token_id, nome: l.quem_nome }
+    : l.teste_usuario_id ? { tipo: 'teste_tela', id: null, nome: l.quem_nome } : null);
 
   r.get('/lotes', exigirEnvios, (req, res) => {
     const { limite, cursor } = lerPaginacao(req.query);

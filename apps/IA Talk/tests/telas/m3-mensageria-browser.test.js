@@ -207,6 +207,59 @@ test('Modelos → aba Grupos: sub-abas por situação, autorizar em lote, pendê
   } finally { await ctx.close(); }
 });
 
+test('Prévia → Enviar teste: escondido desligado; ligado pede para salvar o texto alterado e envia pelo caminho da API', async () => {
+  const md = amb.db.prepare("SELECT id FROM modelos_mensagem WHERE codigo = 'msg_se_chamado' AND empresa_id = ?").get(amb.A.id);
+  amb.db.prepare("UPDATE modelos_mensagem SET situacao = 'ativo' WHERE id = ?").run(md.id);
+  const gerarPrevia = async (page) => {
+    await page.goto(`${amb.base}/modelos.html?id=${md.id}`, { waitUntil: 'networkidle' });
+    await page.click('#aba-previa');
+    await page.click('#btn-previa');
+    await page.waitForSelector('#json-api:not([hidden])');
+  };
+  // Desligado (padrão da publicação): o quadro não aparece.
+  let { ctx, page, erros } = await abrir(amb.A);
+  try {
+    await gerarPrevia(page);
+    assert.equal(await page.isVisible('#teste-envio'), false, 'desligado: sem botão');
+  } finally { await ctx.close(); }
+
+  amb.parametros['iatalk.modelos.enviar_teste'] = true;
+  ({ ctx, page, erros } = await abrir(amb.A));
+  try {
+    page.on('dialog', (d) => d.accept());
+    await gerarPrevia(page);
+    await page.waitForSelector('#teste-envio:not([hidden])');
+    // Texto alterado e não salvo: pede para salvar (o teste usa o modelo salvo).
+    await page.click('#aba-dados');
+    await page.fill('#c-texto', `${await page.inputValue('#c-texto')}\nLinha nova`);
+    await page.click('#aba-previa');
+    await page.fill('#j-destino', '+5565999990011');
+    await page.click('#btn-enviar-teste');
+    assert.match(await page.textContent('#resultado-teste'), /diferentes do modelo salvo/);
+    // Volta ao salvo e envia: aceito, com link para Envios por API.
+    await page.goto(`${amb.base}/modelos.html?id=${md.id}`, { waitUntil: 'networkidle' });
+    await page.click('#aba-previa');
+    await page.click('#btn-previa');
+    await page.waitForSelector('#teste-envio:not([hidden])');
+    await page.fill('#j-destino', '+5565999990011');
+    await page.click('#btn-enviar-teste');
+    await page.waitForSelector('#resultado-teste.tlk-teste-resultado--ok');
+    assert.match(await page.textContent('#resultado-teste'), /Aceito para envio/);
+    assert.ok(await page.$('#resultado-teste [data-abrir-lote]'));
+    const lote = amb.db.prepare('SELECT teste_usuario_id FROM lotes ORDER BY criado_em DESC LIMIT 1').get();
+    assert.ok(lote.teste_usuario_id, 'lote marcado como teste pela tela');
+    // Recusa chega com o motivo (número sem DDI).
+    await page.fill('#j-destino', '65999990011');
+    await page.click('#btn-enviar-teste');
+    await page.waitForSelector('#resultado-teste.tlk-teste-resultado--erro');
+    assert.match(await page.textContent('#resultado-teste'), /Recusado/);
+    assert.deepEqual(erros, []);
+  } finally {
+    delete amb.parametros['iatalk.modelos.enviar_teste'];
+    await ctx.close();
+  }
+});
+
 test('Envios por API: lote com aceito e recusado mostra conteúdo, erro por item e estados; filtro por referência', async () => {
   const r = await amb.lote(amb.A.token, [
     { id_mensagem: 'ORIG-1', canal: 'cn_alfa', destino: { tipo: 'telefone', numero: '+5565999990011' }, texto: 'Mensagem pronta' },

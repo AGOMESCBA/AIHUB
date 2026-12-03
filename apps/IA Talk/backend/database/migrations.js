@@ -1099,4 +1099,12 @@ module.exports = [
       ALTER TABLE modelo_tokens ADD COLUMN token_cifrado TEXT;
     `,
   },
+  {
+    versao: 24,
+    descricao: 'Mensageria: "Enviar teste" na Prévia do modelo — o lote guarda o usuário que testou pela tela',
+    sql: `
+      -- Lote do teste pela tela: sem aplicação e sem token (usa a sessão); passa pelas mesmas regras da API.
+      ALTER TABLE lotes ADD COLUMN teste_usuario_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL;
+    `,
+  },
 ];
