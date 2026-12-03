@@ -27,16 +27,20 @@ class ProcessadorLicita {
     this.conectorSistemaS = new ConectorSistemaS();
     this.conectorQueridoDiario = new ConectorQueridoDiario();
     this._timer = null;
-    this._executando = false;
+    this._ativos = 0;
+    this._maxConcorrencia = 4;
   }
 
   iniciar(intervaloMs = 15000) {
     if (this._timer || !this.db) return;
+    try {
+      this.db
+        .prepare("UPDATE job_queue SET status = 'erro', erro_ultimo = 'Interrompido por reinício do serviço' WHERE status = 'processando'")
+        .run();
+    } catch (_) {}
     this._timer = setInterval(() => {
       this.verificarAgendamentosVencidos();
-      this.processarProximoJob().catch((err) => {
-        console.error('[IA Licita][Worker] Falha no ciclo:', err.message);
-      });
+      this.drenarFila();
     }, intervaloMs);
   }
 
@@ -47,9 +51,28 @@ class ProcessadorLicita {
     }
   }
 
+  drenarFila() {
+    if (!this.db) return;
+    while (this._ativos < this._maxConcorrencia) {
+      const temPendente = this.db
+        .prepare("SELECT 1 FROM job_queue WHERE status = 'pendente' AND datetime(executar_apos) <= datetime('now') LIMIT 1")
+        .get();
+      if (!temPendente) break;
+      this.processarProximoJob()
+        .then((executou) => {
+          if (executou) setImmediate(() => this.drenarFila());
+        })
+        .catch((err) => {
+          console.error('[IA Licita][Worker] Falha no ciclo:', err.message);
+        });
+      // Garante saída caso processarProximoJob retorne síncrono antes de incrementar _ativos
+      if (this._ativos >= this._maxConcorrencia) break;
+    }
+  }
+
   async processarProximoJob() {
-    if (!this.db || this._executando) return false;
-    this._executando = true;
+    if (!this.db || this._ativos >= this._maxConcorrencia) return false;
+    this._ativos += 1;
 
     try {
       const job = this.db.transaction(() => {
@@ -92,7 +115,7 @@ class ProcessadorLicita {
       }
       return true;
     } finally {
-      this._executando = false;
+      this._ativos = Math.max(0, this._ativos - 1);
     }
   }
 

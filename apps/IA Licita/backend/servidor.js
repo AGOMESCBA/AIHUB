@@ -85,9 +85,7 @@ function iniciarServidor() {
     db,
     onEnfileirar: () => {
       if (processadorRef) {
-        processadorRef.processarProximoJob().catch((err) => {
-          console.error('[IA Licita][Worker] Erro na coleta imediata:', err.message);
-        });
+        processadorRef.drenarFila();
       }
     },
   });
