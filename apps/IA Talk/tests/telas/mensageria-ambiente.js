@@ -30,10 +30,7 @@ async function criarAmbiente() {
   let seq = 0;
   const supervisor = { filhos: new Map(), async enviar() { return { ok: true, id_provedor: `wa_${++seq}` }; }, log() {} };
   const despachante = new Despachante({ db, supervisor, emitir: () => {}, intervaloMinimoMs: 0, variacaoMs: 0, esperas: [10, 10], grupos: new RegistroGrupos({ db }) });
-  // Parâmetros da IA Gestão simulados: parametros['iatalk.modelos.enviar_teste'] = true liga o "Enviar teste".
-  const parametros = {};
-  const servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) },
-    parametroHub: (_hub, chave) => parametros[chave] }));
+    const servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) } }));
   await new Promise(r => servidor.listen(0, '127.0.0.1', r));
   const origem = `http://127.0.0.1:${servidor.address().port}`;
   const base = `${origem}/app/ia-talk`;
@@ -88,7 +85,7 @@ async function criarAmbiente() {
   };
 
   return {
-    db, base, origem, A, B, admin, lote, rodada, cookiePara, papel, parametros,
+    db, base, origem, A, B, admin, lote, rodada, cookiePara, papel,
     async fechar() {
       despachante.parar();
       await new Promise(r => servidor.close(r));

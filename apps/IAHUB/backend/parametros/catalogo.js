@@ -36,7 +36,6 @@ const GRUPOS = [
     descricao: 'Credencial que as aplicações do IAHub usam para mandar WhatsApp pelo IA Talk (número conectado no próprio IA Talk, sem passar pelo IA Command). Hoje usado pelo aviso da Jaade no Primeiro Atendimento, quando a tela da Jaade escolhe "IA Talk".',
     secoes: [
       { id: 'envio', titulo: 'Aplicação no IA Talk', descricao: 'Token e canal de uma aplicação cadastrada no IA Talk desta empresa.' },
-      { id: 'modelos', titulo: 'Modelos de mensagem', descricao: 'Recursos da tela Modelos de mensagem do IA Talk desta empresa.' },
     ],
   },
 ];
@@ -181,16 +180,6 @@ const PARAMETROS = [
       'Com mais de um canal, a tela da Jaade mostra os canais da aplicação com o identificador de cada um.',
     ],
     validar: (v) => (/^cn_[A-Za-z0-9_-]{3,64}$/.test(v) ? null : 'Identificador do canal começa com "cn_".'),
-  },
-  // ── IA Talk: teste de envio pela tela (publicado desligado; quem liga é a empresa) ──
-  {
-    chave: 'iatalk.modelos.enviar_teste', grupo: 'iatalk', secao: 'modelos', titulo: 'Enviar teste pela Prévia', tipo: 'booleano', padrao: false,
-    descricao: 'Mostra o botão "Enviar teste" na aba Prévia dos modelos de mensagem do IA Talk. Ele manda uma mensagem REAL pelo WhatsApp, pelo mesmo caminho da API (mesmas regras e recusas que o sistema de origem recebe), para o telefone ou grupo digitado. Só quem tem acesso a Modelos de mensagem usa; cada envio fica em Envios por API e na Auditoria com o nome de quem testou. Desligado, a Prévia só mostra a mensagem e o JSON.',
-    ajuda: [
-      'Ligue enquanto estiver configurando ou testando uma integração (ex.: SoftExpert).',
-      'Com o número em modo de teste, só os números da lista de teste do canal recebem; grupos não recebem.',
-      'Desligue quando a integração estiver em produção, se não quiser envios manuais pela tela.',
-    ],
   },
 ];
 

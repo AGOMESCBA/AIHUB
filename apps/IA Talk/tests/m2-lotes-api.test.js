@@ -30,7 +30,6 @@ const PDF = AMOSTRAS.pdf().dados.toString('base64');
 const CLIENTE = '+5565999990010';
 const GRUPO_REF = '120363000000000001@g.us';
 
-let enviarTesteLigado = false; // parâmetro da IA Gestão "Enviar teste pela Prévia" (injetado)
 let db; let servidor; let base; let despachante; let supervisor; let seq = 0; const enviados = []; let responder = () => null;
 const A = {}; const B = {}; // empresas
 
@@ -75,8 +74,7 @@ test.before(async () => {
     log() {},
   };
   despachante = new Despachante({ db, supervisor, emitir: () => {}, intervaloMinimoMs: 0, variacaoMs: 0, esperas: [10, 10], grupos: new RegistroGrupos({ db }) });
-  servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) },
-    parametroHub: (_hub, chave) => (chave === 'iatalk.modelos.enviar_teste' ? enviarTesteLigado : undefined) }));
+  servidor = http.createServer(criarApp({ db, log: { error() {} }, despachante, transportes: { whatsapp: async () => ({ ok: false }) } }));
   await new Promise(r => servidor.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${servidor.address().port}/app/ia-talk`;
 
@@ -756,19 +754,10 @@ test('aba Grupos do modelo: situação por grupo (pronto/pendente/não autorizad
   db.prepare("UPDATE usuarios SET administrador_plataforma = 1 WHERE telefone = '5565999990001'").run();
 });
 
-test('Enviar teste pela Prévia: desligado por padrão; ligado envia pelo caminho da API como "Teste pela tela"; recusas voltam com o motivo (200)', async () => {
+test('Enviar teste pela Prévia: envia pelo caminho da API como "Teste pela tela"; recusas voltam com o motivo (200)', async () => {
   const testar = (e, id, corpo) => admin(e, `/modelos/${id}/enviar-teste`, 'POST', corpo);
   const vars = { protocolo: '9', mensagem: 'Teste da tela' };
-  // Publicado desligado: a tela não mostra o botão e o servidor recusa.
-  assert.equal((await admin(A, '/modelos/opcoes')).corpo.enviar_teste, false);
-  const desligado = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars });
-  assert.equal(desligado.status, 200);
-  assert.deepEqual([desligado.corpo.ok, desligado.corpo.erro.codigo], [false, 'sem_permissao']);
-  assert.match(desligado.corpo.erro.mensagem, /IA Gestão → Parâmetros/);
-
-  enviarTesteLigado = true;
-  try {
-    assert.equal((await admin(A, '/modelos/opcoes')).corpo.enviar_teste, true);
+  {
     // Aceito: lote sem aplicação nem token, com o usuário que testou; envio na fila como os da API.
     const ok = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars, desc_lote: 'TELA-1', id_mensagem: 'TELA-1' });
     assert.equal(ok.corpo.ok, true, JSON.stringify(ok.corpo));
@@ -799,7 +788,5 @@ test('Enviar teste pela Prévia: desligado por padrão; ligado envia pelo caminh
     assert.equal(grupo.corpo.ok, false);
     // Outra empresa: o modelo não existe para ela.
     assert.equal((await testar(B, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars })).status, 404);
-  } finally {
-    enviarTesteLigado = false;
   }
 });

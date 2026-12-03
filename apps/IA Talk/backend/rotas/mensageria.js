@@ -27,20 +27,8 @@ const CODIGO_GRUPO = /^[a-z0-9][a-z0-9_-]{1,59}$/;
 const VERSOES_GUARDADAS = 10;   // versões de um modelo mantidas na base; as mais antigas saem ao salvar uma nova
 const campos = (mapa) => erro('requisicao_invalida', 'Confira os campos destacados.', { campos: mapa });
 
-// Parâmetro por empresa da IA Gestão (IAHub). Empresa sem vínculo com o IAHub ou falha na leitura = desligado.
-function lerParametroDoHub(hubEmpresaId, chave) {
-  if (!hubEmpresaId) return undefined;
-  try { return require('../../../IAHUB/backend/parametros/store').valores(hubEmpresaId)[chave]; } catch (_) { return undefined; }
-}
-const CHAVE_ENVIAR_TESTE = 'iatalk.modelos.enviar_teste';
-
-function criarRotasMensageria({ db, despachante = null, parametroHub = lerParametroDoHub }) {
+function criarRotasMensageria({ db, despachante = null }) {
   const r = express.Router();
-  // "Enviar teste" da Prévia: ligado só pelo parâmetro da empresa na IA Gestão (publicado desligado).
-  const enviarTesteLigado = (empresaId) => {
-    const hub = db.prepare('SELECT hub_empresa_id FROM empresas WHERE id = ?').get(empresaId)?.hub_empresa_id;
-    return parametroHub(hub, CHAVE_ENVIAR_TESTE) === true;
-  };
   const auditar = (req, acao, alvoTipo, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo, alvoId, resumo, ip: ipDe(req) });
   const nomeUsuario = (id) => (id ? db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id)?.nome || null : null);
 
@@ -83,7 +71,6 @@ function criarRotasMensageria({ db, despachante = null, parametroHub = lerParame
     canais: canaisInstitucionais(req.contexto.exigirEmpresa()),
     limites: { texto: modelos.TEXTO_MAXIMO, valor: modelos.VALOR_MAXIMO, variaveis: modelos.VARIAVEIS_MAXIMAS },
     se_vazia: modelos.SE_VAZIA,
-    enviar_teste: enviarTesteLigado(req.contexto.exigirEmpresa()),
     // Catálogo da publicação (mensageria/modelos-prontos.js); ja_criado: a empresa já tem um modelo com o código.
     prontos: PRONTOS.map(p => ({ ...p, ja_criado: !!db.prepare('SELECT 1 FROM modelos_mensagem WHERE empresa_id = ? AND codigo = ?').get(req.contexto.exigirEmpresa(), p.codigo) })),
   }));
@@ -104,7 +91,7 @@ function criarRotasMensageria({ db, despachante = null, parametroHub = lerParame
     res.json({ ...modeloPublico(m), versoes });
   });
 
-  // "Enviar teste" da Prévia: o modelo SALVO, pelo mesmo caminho da API (lotes.receberLote, regras do token do
+  // "Enviar teste" da Prévia (sempre disponível para quem tem Modelos — decisão do usuário): o modelo SALVO, pelo mesmo caminho da API (lotes.receberLote, regras do token do
   // modelo), sem token — vale a sessão. Fica em Envios por API ("Teste pela tela · usuário") e na auditoria.
   // Responde sempre 200 com { ok, resultado | erro }: o IIS da produção troca o corpo dos 4xx pela página
   // "Bad Request" e o motivo da recusa se perderia.
@@ -112,9 +99,6 @@ function criarRotasMensageria({ db, despachante = null, parametroHub = lerParame
   const TESTES_POR_MINUTO = 10;
   r.post('/modelos/:id/enviar-teste', exigirModelos, (req, res, next) => (async () => {
     const m = acharModelo(req, req.params.id);
-    if (!enviarTesteLigado(m.empresa_id)) {
-      return res.json({ ok: false, erro: { codigo: 'sem_permissao', mensagem: 'O envio de teste pela tela está desligado nesta empresa. Ligue em IA Gestão → Parâmetros → Envio pelo IA Talk → "Enviar teste pela Prévia".', repetir: 'nao_repetir' } });
-    }
     const usuario = req.contexto.usuarioId;
     const agoraMs = Date.now();
     const recentes = (testesRecentes.get(usuario) || []).filter(t => agoraMs - t < 60_000);

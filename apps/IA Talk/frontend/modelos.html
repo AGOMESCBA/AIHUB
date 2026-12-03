@@ -175,7 +175,11 @@
         <div class="tlk-previa tlk-previa--par" id="json-api" hidden>
           <div class="tlk-json-cab">
             <div class="tlk-previa-rotulo">JSON para a API (POST /v1/lotes) <button class="tlk-ajuda-btn" type="button" data-ajuda="json" title="Ajuda: JSON para a API" aria-label="Ajuda: JSON para a API">?</button></div>
+            <div class="tlk-json-acoes">
             <button class="btn btn-ghost btn-sm" type="button" id="btn-copiar-json" title="Copiar JSON: copia o corpo pronto para enviar pela API" aria-label="Copiar JSON: copia o corpo pronto para enviar pela API"><span data-ico="copiar"></span> Copiar JSON</button>
+            <!-- Enviar teste: mensagem REAL pelo mesmo caminho da API (sempre disponível para quem tem Modelos) -->
+            <button class="btn btn-primary btn-sm" type="button" id="btn-enviar-teste" title="Enviar teste: manda o JSON pelo WhatsApp, de verdade, pelo mesmo caminho da API" aria-label="Enviar teste: manda o JSON pelo WhatsApp, de verdade, pelo mesmo caminho da API"><span data-ico="enviar"></span> Enviar teste</button>
+            </div>
           </div>
           <div class="tlk-json-destino">
             <div class="tlk-campo"><div class="tlk-rotulo"><label for="j-tipo">Destino</label><button class="tlk-ajuda-btn" type="button" data-ajuda="json_destino" title="Ajuda: Destino" aria-label="Ajuda: Destino">?</button></div>
@@ -183,19 +187,9 @@
             <div class="tlk-campo"><div class="tlk-rotulo"><label for="j-destino" id="j-destino-rotulo">Número com DDI e DDD</label><button class="tlk-ajuda-btn" type="button" data-ajuda="json_numero" title="Ajuda: Número ou código do grupo" aria-label="Ajuda: Número ou código do grupo">?</button></div>
               <input class="form-control" id="j-destino" maxlength="128" placeholder="+5565999990000"></div>
           </div>
+          <div class="tlk-teste-resultado" id="resultado-teste" role="status" aria-live="polite" hidden></div>
           <pre class="tlk-previa-texto tlk-json-texto" id="json-texto"></pre>
           <p class="form-hint">Mesmos valores da prévia. Envie com <code>Authorization: Bearer</code> + o token do modelo e uma <code>Idempotency-Key</code> nova a cada envio. Os campos <code>desc_lote</code> e <code>id_mensagem</code> são opcionais: troque pelo identificador do seu sistema.</p>
-          <!-- Enviar teste: só aparece com o parâmetro ligado na IA Gestão (publicado desligado) -->
-          <div class="tlk-teste-envio" id="teste-envio" hidden>
-            <div class="tlk-teste-envio-cab">
-              <div>
-                <div class="tlk-rotulo"><strong>Enviar teste</strong><button class="tlk-ajuda-btn" type="button" data-ajuda="enviar_teste" title="Ajuda: Enviar teste" aria-label="Ajuda: Enviar teste">?</button></div>
-                <p class="form-hint">Manda <strong>de verdade</strong> pelo WhatsApp o JSON acima, para o destino escolhido, pelo mesmo caminho da API.</p>
-              </div>
-              <button class="btn btn-primary" type="button" id="btn-enviar-teste" title="Enviar teste: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API" aria-label="Enviar teste: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API"><span data-ico="enviar"></span> Enviar teste</button>
-            </div>
-            <div class="tlk-teste-resultado" id="resultado-teste" role="status" aria-live="polite" hidden></div>
-          </div>
         </div>
         </div>
       </div>
@@ -299,6 +293,7 @@
       como: 'Usa o texto e as variáveis da primeira aba, mesmo antes de salvar. Campo em branco usa o exemplo da variável. Nada é enviado nem gravado.' },
     json: { titulo: 'JSON para a API', objetivo: 'Corpo pronto para o POST /v1/lotes, com os mesmos valores da prévia. Serve para testar no PowerShell, Postman ou passar ao analista do sistema de origem.',
       como: 'Escolha o destino, copie e envie com os cabeçalhos Authorization: Bearer <token do modelo> e Idempotency-Key (uma chave nova a cada envio). desc_lote e id_mensagem são opcionais: troque pelo identificador do seu sistema.',
+      html: '<div class="tlk-ajuda-secao"><b>Enviar teste</b><p>Manda este JSON <strong>de verdade</strong> pelo WhatsApp, pelo mesmo caminho da API (mesmas regras e recusas que o sistema de origem receberia), para o destino escolhido. Usa o modelo <strong>salvo</strong>: altere e salve antes. O resultado aparece logo abaixo do destino (aceito, ou recusado com o motivo). Com o número em modo de teste, só os números da lista de teste recebem e grupos não recebem. O envio fica em Envios por API como "Teste pela tela · seu nome" e na Auditoria.</p></div>',
       exemplo: 'curl.exe -X POST https://SEU-DOMINIO/app/ia-talk/api/v1/lotes -H "Authorization: Bearer tk_live_..." -H "Idempotency-Key: teste-0001" -H "Content-Type: application/json" --data-binary "@lote.json"' },
     json_destino: { titulo: 'Destino', objetivo: 'Para quem vai a mensagem: uma pessoa (telefone) ou um grupo corporativo (código do grupo).',
       como: 'Pessoa: o JSON sai com destino.tipo "telefone". Grupo: sai com destino.tipo "grupo"; o grupo precisa estar pronto para a API e com este modelo autorizado (aba Grupos).' },
@@ -318,9 +313,6 @@
         <li><strong>Com pendência:</strong> autorizados, mas que ainda recusariam o envio. A coluna "O que falta" diz o motivo; "Corrigir" abre o grupo na aba Envio pela API.</li>
         </ul></div>`,
       como: 'A situação é calculada com as mesmas regras do envio, usando o número deste modelo. Exige também acesso a Canais. Cada autorização e revogação fica na auditoria.' },
-    enviar_teste: { titulo: 'Enviar teste', objetivo: 'Testar a integração de verdade sem o sistema de origem: manda o JSON acima pelo WhatsApp, pelo mesmo caminho da API (mesmas regras e recusas que o SoftExpert receberia).',
-      como: 'Gere a prévia, escolha o destino e clique em Enviar teste. Usa o modelo SALVO: altere e salve antes. Com o número em modo de teste, só os números da lista de teste recebem e grupos não recebem. O resultado aparece aqui (aceito ou recusado com o motivo) e o envio fica em Envios por API como "Teste pela tela" e na Auditoria com o seu nome. Liga e desliga em IA Gestão → Parâmetros → Envio pelo IA Talk.',
-      exemplo: 'Destino: Pessoa (telefone) · +5565999990000' },
     versoes: { titulo: 'Versões', objetivo: 'Histórico das mudanças do modelo.',
       como: 'Mudar texto, variáveis ou canal gera uma versão nova; nome, descrição e situação não geram. Ficam guardadas as 10 últimas: ao salvar a 11ª, a mais antiga sai. O que já foi enviado não depende delas, pois cada envio guarda o próprio texto (em Envios por API). Clique numa versão para ver o texto. Dica: ajuste e confira na Prévia antes de salvar, para não criar versões à toa.' },
   });
@@ -596,7 +588,6 @@
       $('previa').hidden = false;
       montarJson();
       $('json-api').hidden = false;
-      $('teste-envio').hidden = !(opcoes.enviar_teste && atual);
     } catch (err) {
       const extras = err.campos ? Object.entries(err.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
       $('alerta-previa').textContent = extras ? `${err.message} ${extras}` : err.message;
@@ -652,7 +643,7 @@
   $('j-destino').addEventListener('input', montarJson);
   $('btn-copiar-json').addEventListener('click', () => copiarTexto($('json-texto').textContent, 'JSON'));
 
-  // ── Enviar teste (parâmetro da IA Gestão; o servidor confere de novo) ──
+  // ── Enviar teste: mensagem real pelo caminho da API ──
   // O teste usa o modelo SALVO: com texto ou variáveis alterados na tela, pede para salvar antes.
   function mostrarResultadoTeste(tipo, html) {
     const box = $('resultado-teste');
