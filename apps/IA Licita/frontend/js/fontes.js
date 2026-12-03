@@ -175,12 +175,17 @@
     const regiao = document.getElementById('filtroRegiaoFonte').value;
     const entidade = document.getElementById('filtroEntidadeFonte').value;
     const ativo = document.getElementById('filtroAtivoFonte').value;
+    const coleta = document.getElementById('filtroColetaFonte').value;
 
     const filtradas = todasFontes.filter((f) => {
       if (segmento && (f.segmento || 'Geral') !== segmento) return false;
       if (regiao && f.regiao !== regiao) return false;
       if (entidade && f.entidade !== entidade) return false;
       if (ativo !== '' && String(f.ativo ? 1 : 0) !== ativo) return false;
+      if (coleta === 'com_coleta' && !f.ultima_execucao_em) return false;
+      if (coleta === 'sem_coleta' && f.ultima_execucao_em) return false;
+      if (coleta === 'ok' && f.ultimo_status !== 'ok') return false;
+      if (coleta === 'erro' && f.ultimo_status !== 'erro') return false;
       if (busca) {
         const alvo = `${f.nome} ${f.codigo} ${f.uf} ${f.segmento || ''} ${f.entidade} ${f.descricao_didatica || ''} ${f.config?.base_url || ''}`.toLowerCase();
         if (!alvo.includes(busca)) return false;
@@ -844,6 +849,7 @@
   document.getElementById('filtroRegiaoFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroEntidadeFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroAtivoFonte').addEventListener('change', aplicarFiltros);
+  document.getElementById('filtroColetaFonte').addEventListener('change', aplicarFiltros);
 
   carregar().catch((err) => {
     document.getElementById('gradeFontes').innerHTML = `<div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div>`;
