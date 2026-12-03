@@ -158,7 +158,39 @@ window.LicitaUI = (() => {
     });
   }
 
-  document.addEventListener('DOMContentLoaded', iniciarColapsaveis);
+  function iniciarExpandirGrades() {
+    document.querySelectorAll('.grade').forEach((grade) => {
+      if (grade.querySelector('.lic-grade-barra')) return;
+      const barra = document.createElement('div');
+      barra.className = 'lic-grade-barra';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-ghost lic-btn-expandir';
+      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
+      btn.textContent = '⛶ Tela cheia';
+      barra.appendChild(btn);
+      grade.insertBefore(barra, grade.firstChild);
 
-  return { API, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarAgrupamentoGrid, iniciarAjudaCampos, abrirCaixaInfo };
+      const alternar = (forcarSair = false) => {
+        const ativo = forcarSair ? false : !grade.classList.contains('lic-grade-cheia');
+        grade.classList.toggle('lic-grade-cheia', ativo);
+        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        window.dispatchEvent(new Event('resize'));
+      };
+
+      btn.addEventListener('click', () => alternar(false));
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && grade.classList.contains('lic-grade-cheia')) {
+          alternar(true);
+        }
+      });
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    iniciarColapsaveis();
+    iniciarExpandirGrades();
+  });
+
+  return { API, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarExpandirGrades, iniciarAgrupamentoGrid, iniciarAjudaCampos, abrirCaixaInfo };
 })();
