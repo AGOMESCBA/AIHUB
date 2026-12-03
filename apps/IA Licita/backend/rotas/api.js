@@ -132,6 +132,13 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
+  router.post('/fontes/limpar', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const resultado = repo.limparImportacoes(req.ctx, req.body || {});
+      res.json(resultado);
+    } catch (e) { next(e); }
+  });
+
   router.patch('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
     try {
       const item = repo.atualizarFonte(req.params.id, req.body || {});

@@ -124,6 +124,7 @@
   const vistaFormulario = document.getElementById('vista-formulario');
   const vistaHistorico = document.getElementById('vista-historico');
   const vistaEditaisLog = document.getElementById('vista-editais-log');
+  const vistaLimpeza = document.getElementById('vista-limpeza');
   const form = document.getElementById('formFonte');
   let tabelaLogs = null;
   let todosLogs = [];
@@ -154,6 +155,7 @@
     vistaPrincipal.hidden = true;
     vistaHistorico.hidden = true;
     vistaEditaisLog.hidden = true;
+    vistaLimpeza.hidden = true;
     vistaFormulario.hidden = false;
     window.scrollTo(0, 0);
   }
@@ -162,6 +164,7 @@
     vistaFormulario.hidden = true;
     vistaHistorico.hidden = true;
     vistaEditaisLog.hidden = true;
+    vistaLimpeza.hidden = true;
     vistaPrincipal.hidden = false;
   }
 
@@ -671,12 +674,106 @@
     vistaPrincipal.hidden = true;
     vistaFormulario.hidden = true;
     vistaEditaisLog.hidden = true;
+    vistaLimpeza.hidden = true;
     vistaHistorico.hidden = false;
     window.scrollTo(0, 0);
     carregarHistorico(sourceId).catch((err) => {
       document.getElementById('gradeHistoricoColetas').innerHTML = `<div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div>`;
     });
   }
+
+  let origemLimpeza = 'principal';
+  function abrirLimpeza(origem = 'principal') {
+    origemLimpeza = origem;
+    vistaPrincipal.hidden = true;
+    vistaFormulario.hidden = true;
+    vistaHistorico.hidden = true;
+    vistaEditaisLog.hidden = true;
+    vistaLimpeza.hidden = false;
+    document.getElementById('resultadoLimpeza').hidden = true;
+    const hoje = new Date().toISOString().slice(0, 10);
+    if (!document.getElementById('limpezaAte').value) {
+      document.getElementById('limpezaAte').value = hoje;
+    }
+    sincronizarModoLimpeza();
+    window.scrollTo(0, 0);
+  }
+
+  function sincronizarModoLimpeza() {
+    const tudo = document.getElementById('limpezaModo').value === 'tudo';
+    document.getElementById('grupoLimpezaDe').hidden = tudo;
+    document.getElementById('grupoLimpezaAte').hidden = tudo;
+  }
+
+  function inicioDiaUtc(dataLocal, dias = 0) {
+    const d = new Date(`${dataLocal}T00:00:00`);
+    d.setDate(d.getDate() + dias);
+    return d.toISOString().replace('Z', '');
+  }
+
+  function lerPayloadLimpeza(simular) {
+    const modo = document.getElementById('limpezaModo').value;
+    const de = document.getElementById('limpezaDe').value;
+    const ate = document.getElementById('limpezaAte').value;
+    return {
+      modo,
+      de_utc: modo === 'periodo' && de ? inicioDiaUtc(de) : '',
+      ate_utc: modo === 'periodo' && ate ? inicioDiaUtc(ate, 1) : '',
+      incluir_descartados: document.getElementById('chkLimparDescartados').checked,
+      incluir_vencidos: document.getElementById('chkLimparVencidos').checked,
+      incluir_logs: document.getElementById('chkLimparLogs').checked,
+      preservar_importantes: document.getElementById('chkPreservarImportantes').checked,
+      simular,
+    };
+  }
+
+  function mostrarResultadoLimpeza(tipo, html) {
+    const el = document.getElementById('resultadoLimpeza');
+    el.className = `lic-banner-coleta ${tipo}`;
+    el.innerHTML = `<div class="lic-banner-corpo">${html}</div>`;
+    el.hidden = false;
+  }
+
+  async function executarLimpeza(simular) {
+    const payload = lerPayloadLimpeza(simular);
+    if (payload.modo === 'periodo' && !document.getElementById('limpezaAte').value) {
+      mostrarResultadoLimpeza('erro', '<strong>Informe a data final (Até).</strong>');
+      return;
+    }
+    if (!simular) {
+      const msg = payload.modo === 'tudo'
+        ? 'Confirma limpar TODOS os registros selecionados? Esta ação não pode ser desfeita.'
+        : 'Confirma limpar os registros selecionados no período informado? Esta ação não pode ser desfeita.';
+      if (!window.confirm(msg)) return;
+    }
+    try {
+      const r = await requisitar('/fontes/limpar', { method: 'POST', body: JSON.stringify(payload) });
+      if (simular) {
+        mostrarResultadoLimpeza(
+          'ativo',
+          `<strong>Prévia da limpeza:</strong> serão removidos <strong>${r.matches_removidos}</strong> registro(s) de triagem e <strong>${r.logs_removidos}</strong> log(s) de execução.`
+        );
+      } else {
+        mostrarResultadoLimpeza(
+          'ok',
+          `<strong>Limpeza concluída:</strong> ${r.matches_removidos} registro(s) de triagem, ${r.editais_removidos} edital(is) órfão(s), ${r.logs_removidos} log(s) e ${r.arquivos_removidos} arquivo(s) removidos.`
+        );
+        carregar();
+      }
+    } catch (err) {
+      mostrarResultadoLimpeza('erro', `<strong>Erro:</strong> ${escaparHtml(err.message)}`);
+    }
+  }
+
+  document.getElementById('btnLimparBaseTopo').addEventListener('click', () => abrirLimpeza('principal'));
+  document.getElementById('btnLimparBaseHist').addEventListener('click', () => abrirLimpeza('historico'));
+  document.getElementById('btnVoltarLimpeza').addEventListener('click', () => {
+    if (origemLimpeza === 'historico') abrirHistorico('');
+    else voltarParaLista();
+  });
+  document.getElementById('limpezaModo').addEventListener('change', sincronizarModoLimpeza);
+  document.getElementById('btnSimularLimpeza').addEventListener('click', () => executarLimpeza(true));
+  document.getElementById('btnConfirmarLimpeza').addEventListener('click', () => executarLimpeza(false));
 
   document.getElementById('btnHistoricoColetas').addEventListener('click', () => abrirHistorico(''));
   document.getElementById('btnVoltarHistorico').addEventListener('click', voltarParaLista);

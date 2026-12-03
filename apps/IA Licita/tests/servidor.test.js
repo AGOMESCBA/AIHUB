@@ -199,6 +199,24 @@ test('Segmentos CRUD + seed padrão + fonte com segmento + isolamento 404', asyn
     const jEditaisLog = await rEditaisLog.json();
     assert.equal(jEditaisLog.log.id, 'log_t1');
     assert.ok(Array.isArray(jEditaisLog.itens));
+
+    const rSimularLimpeza = await fetch(`${base}/app/ia-licita/api/fontes/limpar`, {
+      method: 'POST',
+      headers: headersA,
+      body: JSON.stringify({ modo: 'tudo', incluir_logs: true, simular: true }),
+    });
+    assert.equal(rSimularLimpeza.status, 200);
+    const jSim = await rSimularLimpeza.json();
+    assert.equal(jSim.logs_removidos, 2);
+
+    const rExecLimpeza = await fetch(`${base}/app/ia-licita/api/fontes/limpar`, {
+      method: 'POST',
+      headers: headersA,
+      body: JSON.stringify({ modo: 'tudo', incluir_logs: true, simular: false }),
+    });
+    assert.equal(rExecLimpeza.status, 200);
+    const jExec = await rExecLimpeza.json();
+    assert.equal(jExec.logs_removidos, 2);
   } finally {
     if (devAnterior === undefined) delete process.env.IA_LICITA_DEV_AUTH;
     else process.env.IA_LICITA_DEV_AUTH = devAnterior;

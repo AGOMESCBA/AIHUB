@@ -258,6 +258,139 @@ class LicitaRepositorio {
     return { log, itens: linhas };
   }
 
+  limparImportacoes(ctx, opcoes = {}) {
+    const emp = escopo(ctx);
+    const db = this.conn();
+    const modo = opcoes.modo === 'tudo' ? 'tudo' : 'periodo';
+    const deUtc = opcoes.de_utc ? String(opcoes.de_utc).replace('T', ' ').slice(0, 19) : '';
+    const ateUtc = opcoes.ate_utc ? String(opcoes.ate_utc).replace('T', ' ').slice(0, 19) : '';
+    const incluirDescartados = opcoes.incluir_descartados !== false;
+    const incluirVencidos = Boolean(opcoes.incluir_vencidos);
+    const preservarImportantes = opcoes.preservar_importantes !== false;
+    const incluirLogs = Boolean(opcoes.incluir_logs);
+    const simular = Boolean(opcoes.simular);
+
+    if (modo === 'periodo' && !ateUtc) {
+      throw erro('requisicao_invalida', 'Informe a data final (Até) para limpeza por período.');
+    }
+    if (modo === 'periodo' && deUtc && deUtc >= ateUtc) {
+      throw erro('requisicao_invalida', 'A data inicial não pode ser maior que a data final.');
+    }
+
+    const condsMatch = ['m.empresa_id = ?'];
+    const paramsMatch = [emp];
+
+    if (modo === 'periodo') {
+      if (deUtc) {
+        condsMatch.push('m.criado_em >= ?');
+        paramsMatch.push(deUtc);
+      }
+      condsMatch.push('m.criado_em < ?');
+      paramsMatch.push(ateUtc);
+    }
+
+    if (preservarImportantes) {
+      condsMatch.push("m.status NOT IN ('favorito', 'aprovado_kanban', 'qualificado')");
+    }
+
+    const filtrosTipo = [];
+    if (incluirDescartados) {
+      filtrosTipo.push("m.status IN ('descartado_regras', 'descartado_usuario')");
+    }
+    if (incluirVencidos) {
+      filtrosTipo.push("(t.data_abertura IS NOT NULL AND t.data_abertura < datetime('now'))");
+    }
+    if (filtrosTipo.length > 0) {
+      condsMatch.push(`(${filtrosTipo.join(' OR ')})`);
+    } else if (modo === 'periodo' || !preservarImportantes) {
+      // Usuário desmarcou filtros específicos mas pediu limpeza geral do período/tudo
+    } else {
+      throw erro('requisicao_invalida', 'Selecione ao menos um tipo de registro para limpar.');
+    }
+
+    const matchRows = db
+      .prepare(
+        `SELECT m.id, m.tender_id
+         FROM profile_matches m
+         JOIN tenders t ON t.id = m.tender_id
+         WHERE ${condsMatch.join(' AND ')}`
+      )
+      .all(...paramsMatch);
+
+    const condsLog = [];
+    const paramsLog = [];
+    if (incluirLogs) {
+      if (modo === 'periodo') {
+        if (deUtc) {
+          condsLog.push('inicio_em >= ?');
+          paramsLog.push(deUtc);
+        }
+        condsLog.push('inicio_em < ?');
+        paramsLog.push(ateUtc);
+      }
+    }
+    const whereLog = condsLog.length ? `WHERE ${condsLog.join(' AND ')}` : '';
+    const logsCount = incluirLogs
+      ? Number(db.prepare(`SELECT COUNT(*) AS n FROM source_execution_logs ${whereLog}`).get(...paramsLog)?.n || 0)
+      : 0;
+
+    if (simular) {
+      return {
+        simular: true,
+        matches_removidos: matchRows.length,
+        logs_removidos: logsCount,
+      };
+    }
+
+    const fs = require('fs');
+    let arquivosRemovidos = 0;
+    let editaisRemovidos = 0;
+
+    const executarTx = db.transaction(() => {
+      if (matchRows.length > 0) {
+        const delMatch = db.prepare('DELETE FROM profile_matches WHERE id = ? AND empresa_id = ?');
+        const tenderIds = new Set();
+        for (const r of matchRows) {
+          delMatch.run(r.id, emp);
+          tenderIds.add(r.tender_id);
+        }
+
+        const chkOrfao = db.prepare('SELECT 1 FROM profile_matches WHERE tender_id = ? LIMIT 1');
+        const getAnexos = db.prepare('SELECT storage_path FROM tender_attachments WHERE tender_id = ? AND storage_path IS NOT NULL');
+        const delTender = db.prepare('DELETE FROM tenders WHERE id = ?');
+
+        for (const tid of tenderIds) {
+          if (chkOrfao.get(tid)) continue;
+          const anexos = getAnexos.all(tid);
+          for (const a of anexos) {
+            try {
+              if (a.storage_path && fs.existsSync(a.storage_path)) {
+                fs.unlinkSync(a.storage_path);
+                arquivosRemovidos += 1;
+              }
+            } catch (_) {}
+          }
+          delTender.run(tid);
+          editaisRemovidos += 1;
+        }
+      }
+
+      if (incluirLogs) {
+        db.prepare(`DELETE FROM source_execution_logs ${whereLog}`).run(...paramsLog);
+      }
+    });
+
+    executarTx();
+
+    return {
+      ok: true,
+      matches_removidos: matchRows.length,
+      editais_removidos: editaisRemovidos,
+      logs_removidos: logsCount,
+      arquivos_removidos: arquivosRemovidos,
+    };
+  }
+
   // --- Perfis de Captação ---
   garantirPerfisPadrao(ctx) {
     const emp = escopo(ctx);

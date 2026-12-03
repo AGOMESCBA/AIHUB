@@ -18,6 +18,10 @@
           <h1 class="head-title">Fontes de Editais &amp; APIs <span class="head-count" id="totalFontes"></span></h1>
         </div>
         <div class="head-actions">
+          <button class="btn btn-ghost" id="btnLimparBaseTopo" type="button" title="Limpar importações e editais antigos por período ou tudo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            Limpar Base
+          </button>
           <button class="btn btn-ghost" id="btnHistoricoColetas" type="button">Histórico de Coletas</button>
           <button class="btn btn-ghost" id="btnAtualizarFontes" type="button">Atualizar</button>
           <button class="btn btn-primary" id="btnIncluirFonte" type="button">+ Incluir Fonte</button>
@@ -179,6 +183,10 @@
         </div>
         <div class="head-actions">
           <button class="btn btn-ghost" type="button" id="btnVoltarHistorico">← Voltar</button>
+          <button class="btn btn-ghost" type="button" id="btnLimparBaseHist" title="Limpar importações e editais antigos por período ou tudo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            Limpar Base
+          </button>
           <button class="btn btn-primary" type="button" id="btnAtualizarHistorico">Atualizar</button>
         </div>
       </div>
@@ -251,6 +259,55 @@
 
       <div class="grade">
         <div id="gradeEditaisLog"></div>
+      </div>
+    </section>
+
+    <!-- Vista 5: Limpeza de importações (Tudo ou Por Período) -->
+    <section id="vista-limpeza" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Manutenção da Base</div>
+          <h1 class="head-title">Limpar Importações e Editais</h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarLimpeza">← Voltar</button>
+          <button class="btn btn-ghost" type="button" id="btnSimularLimpeza">Calcular Quantidade</button>
+          <button class="btn btn-primary" type="button" id="btnConfirmarLimpeza" style="background:var(--lic-erro);border-color:var(--lic-erro);">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            Executar Limpeza
+          </button>
+        </div>
+      </div>
+      <p class="head-sub">Remova editais descartados, licitações já vencidas e logs antigos por período ou de uma só vez. Registros marcados como <strong>Favorito</strong>, <strong>No Kanban</strong> ou <strong>Qualificado</strong> ficam protegidos por padrão.</p>
+
+      <div class="lic-card">
+        <div class="lic-form-grid">
+          <div class="form-group">
+            <label for="limpezaModo">Modo de limpeza</label>
+            <select class="form-control" id="limpezaModo">
+              <option value="periodo">Por período (De / Até)</option>
+              <option value="tudo">Limpar tudo</option>
+            </select>
+          </div>
+          <div class="form-group" id="grupoLimpezaDe">
+            <label for="limpezaDe">De (opcional — em branco limpa tudo até a data final)</label>
+            <input class="form-control" id="limpezaDe" type="date" />
+          </div>
+          <div class="form-group" id="grupoLimpezaAte">
+            <label for="limpezaAte">Até</label>
+            <input class="form-control" id="limpezaAte" type="date" />
+          </div>
+
+          <div class="form-group lic-form-full" style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <label style="font-weight:600;">O que incluir na limpeza:</label>
+            <label class="lic-check-inline"><input type="checkbox" id="chkLimparDescartados" checked /> Editais descartados pelas regras ou manualmente</label>
+            <label class="lic-check-inline"><input type="checkbox" id="chkLimparVencidos" /> Licitações já encerradas (data de abertura anterior a agora)</label>
+            <label class="lic-check-inline"><input type="checkbox" id="chkLimparLogs" /> Histórico de tentativas de coleta (logs de execução)</label>
+            <label class="lic-check-inline" style="color:var(--lic-ok);font-weight:600;"><input type="checkbox" id="chkPreservarImportantes" checked /> Proteger Favoritos, No Kanban e Qualificados pela IA</label>
+          </div>
+        </div>
+
+        <div class="lic-banner-coleta" id="resultadoLimpeza" hidden style="margin-top:14px;"></div>
       </div>
     </section>
   </main>
