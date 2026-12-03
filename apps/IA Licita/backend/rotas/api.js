@@ -139,6 +139,61 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
+  // --- Agendamentos de Coleta ---
+  router.get('/agendamentos', exigirRotina('licita-agendamentos'), (req, res, next) => {
+    try {
+      res.json({ itens: repo.listarAgendamentos(req.ctx) });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/agendamentos/historico', exigirRotina('licita-agendamentos'), (req, res, next) => {
+    try {
+      const { schedule_id, limit } = req.query || {};
+      res.json({
+        itens: repo.listarHistoricoAgendamentos(req.ctx, {
+          scheduleId: schedule_id || null,
+          limit: limit ? Number(limit) : 200,
+        }),
+      });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/agendamentos', exigirRotina('licita-agendamentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const item = repo.criarAgendamento(req.ctx, req.body || {});
+      res.status(201).json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/agendamentos/:id', exigirRotina('licita-agendamentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const item = repo.atualizarAgendamento(req.ctx, req.params.id, req.body || {});
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/agendamentos/:id/status', exigirRotina('licita-agendamentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const item = repo.atualizarAgendamento(req.ctx, req.params.id, { ativo: Boolean(req.body?.ativo) });
+      res.json({ item });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/agendamentos/:id', exigirRotina('licita-agendamentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      res.json(repo.excluirAgendamento(req.ctx, req.params.id));
+    } catch (e) { next(e); }
+  });
+
+  router.post('/agendamentos/:id/executar', exigirRotina('licita-agendamentos'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const sch = repo.obterAgendamento(req.ctx, req.params.id);
+      const job = repo.enfileirarJob('executar_agendamento', { schedule_id: sch.id, empresa_id: req.ctx.empresa_id });
+      if (typeof onEnfileirar === 'function') setImmediate(() => onEnfileirar());
+      res.status(202).json({ job });
+    } catch (e) { next(e); }
+  });
+
   router.patch('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
     try {
       const item = repo.atualizarFonte(req.params.id, req.body || {});

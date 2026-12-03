@@ -838,6 +838,154 @@ class LicitaRepositorio {
       .prepare('SELECT * FROM tenders ORDER BY data_publicacao DESC LIMIT ?')
       .all(limite);
   }
+
+  // --- Agendamentos de Coleta ---
+  _hidratarAgendamento(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      ativo: Boolean(row.ativo),
+      horarios: parseJsonSeguro(row.horarios_json, ['08:00', '12:00', '18:00']),
+      dias_semana: parseJsonSeguro(row.dias_semana_json, [1, 2, 3, 4, 5]),
+      fontes_ids: parseJsonSeguro(row.fontes_ids_json, []),
+    };
+  }
+
+  listarAgendamentos(ctx) {
+    const emp = escopo(ctx);
+    const rows = this.conn()
+      .prepare(
+        `SELECT s.*,
+                (SELECT status FROM schedule_runs r WHERE r.schedule_id = s.id ORDER BY r.inicio_em DESC, r.rowid DESC LIMIT 1) AS ultimo_resultado
+         FROM capture_schedules s
+         WHERE s.empresa_id = ?
+         ORDER BY s.criado_em DESC`
+      )
+      .all(emp);
+    return rows.map((r) => this._hidratarAgendamento(r));
+  }
+
+  obterAgendamento(ctx, id) {
+    const emp = escopo(ctx);
+    const row = this.conn()
+      .prepare('SELECT * FROM capture_schedules WHERE id = ? AND empresa_id = ?')
+      .get(id, emp);
+    if (!row) throw erro('nao_encontrado', 'Agendamento não encontrado.');
+    return this._hidratarAgendamento(row);
+  }
+
+  criarAgendamento(ctx, dados = {}) {
+    const emp = escopo(ctx);
+    const { calcularProximaExecucao, normalizarHorarios } = require('../lib/agendador');
+    const nome = String(dados.nome || '').trim();
+    if (!nome) throw erro('requisicao_invalida', 'Informe o nome do agendamento.', { campos: { nome: 'Obrigatório.' } });
+
+    const modo = dados.modo_frequencia === 'intervalo' ? 'intervalo' : 'horarios';
+    const horarios = normalizarHorarios(dados.horarios);
+    const intervaloHoras = Math.max(1, Math.min(24, Number(dados.intervalo_horas) || 4));
+    const diasSemana = Array.isArray(dados.dias_semana) && dados.dias_semana.length > 0
+      ? dados.dias_semana.map(Number)
+      : [1, 2, 3, 4, 5];
+    const escopoFontes = dados.escopo_fontes === 'selecionadas' ? 'selecionadas' : 'todas_ativas';
+    const fontesIds = Array.isArray(dados.fontes_ids) ? dados.fontes_ids.map(String) : [];
+    const ativo = dados.ativo !== false;
+
+    const proxima = ativo
+      ? calcularProximaExecucao({ modo_frequencia: modo, horarios, intervalo_horas: intervaloHoras, dias_semana: diasSemana })
+      : null;
+
+    const id = criarId('sch');
+    this.conn()
+      .prepare(
+        `INSERT INTO capture_schedules
+         (id, empresa_id, nome, ativo, modo_frequencia, horarios_json, intervalo_horas, dias_semana_json, escopo_fontes, fontes_ids_json, proxima_execucao_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        emp,
+        nome,
+        ativo ? 1 : 0,
+        modo,
+        JSON.stringify(horarios.length ? horarios : ['08:00']),
+        intervaloHoras,
+        JSON.stringify(diasSemana),
+        escopoFontes,
+        JSON.stringify(fontesIds),
+        proxima
+      );
+    return this.obterAgendamento(ctx, id);
+  }
+
+  atualizarAgendamento(ctx, id, dados = {}) {
+    const atual = this.obterAgendamento(ctx, id);
+    const { calcularProximaExecucao, normalizarHorarios } = require('../lib/agendador');
+    const nome = dados.nome !== undefined ? String(dados.nome).trim() : atual.nome;
+    if (!nome) throw erro('requisicao_invalida', 'Informe o nome do agendamento.');
+
+    const modo = dados.modo_frequencia ? (dados.modo_frequencia === 'intervalo' ? 'intervalo' : 'horarios') : atual.modo_frequencia;
+    const horarios = dados.horarios !== undefined ? normalizarHorarios(dados.horarios) : atual.horarios;
+    const intervaloHoras = dados.intervalo_horas !== undefined ? Math.max(1, Math.min(24, Number(dados.intervalo_horas) || 4)) : atual.intervalo_horas;
+    const diasSemana = dados.dias_semana !== undefined ? dados.dias_semana.map(Number) : atual.dias_semana;
+    const escopoFontes = dados.escopo_fontes ? (dados.escopo_fontes === 'selecionadas' ? 'selecionadas' : 'todas_ativas') : atual.escopo_fontes;
+    const fontesIds = dados.fontes_ids !== undefined ? dados.fontes_ids.map(String) : atual.fontes_ids;
+    const ativo = dados.ativo !== undefined ? Boolean(dados.ativo) : atual.ativo;
+
+    const proxima = ativo
+      ? calcularProximaExecucao({ modo_frequencia: modo, horarios, intervalo_horas: intervaloHoras, dias_semana: diasSemana })
+      : null;
+
+    this.conn()
+      .prepare(
+        `UPDATE capture_schedules
+         SET nome = ?, ativo = ?, modo_frequencia = ?, horarios_json = ?, intervalo_horas = ?,
+             dias_semana_json = ?, escopo_fontes = ?, fontes_ids_json = ?, proxima_execucao_em = ?,
+             atualizado_em = datetime('now')
+         WHERE id = ? AND empresa_id = ?`
+      )
+      .run(
+        nome,
+        ativo ? 1 : 0,
+        modo,
+        JSON.stringify(horarios.length ? horarios : ['08:00']),
+        intervaloHoras,
+        JSON.stringify(diasSemana),
+        escopoFontes,
+        JSON.stringify(fontesIds),
+        proxima,
+        id,
+        escopo(ctx)
+      );
+    return this.obterAgendamento(ctx, id);
+  }
+
+  excluirAgendamento(ctx, id) {
+    this.obterAgendamento(ctx, id);
+    this.conn().prepare('DELETE FROM capture_schedules WHERE id = ? AND empresa_id = ?').run(id, escopo(ctx));
+    return { ok: true };
+  }
+
+  listarHistoricoAgendamentos(ctx, { scheduleId = null, limit = 200 } = {}) {
+    const emp = escopo(ctx);
+    const conds = ['r.empresa_id = ?'];
+    const params = [emp];
+    if (scheduleId) {
+      conds.push('r.schedule_id = ?');
+      params.push(scheduleId);
+    }
+    const limite = Math.max(1, Math.min(500, Number(limit) || 200));
+    const rows = this.conn()
+      .prepare(
+        `SELECT r.*, s.nome AS agendamento_nome
+         FROM schedule_runs r
+         JOIN capture_schedules s ON s.id = r.schedule_id
+         WHERE ${conds.join(' AND ')}
+         ORDER BY r.inicio_em DESC, r.rowid DESC
+         LIMIT ?`
+      )
+      .all(...params, limite);
+    return rows.map((r) => ({ ...r, detalhes: parseJsonSeguro(r.detalhes_json, []) }));
+  }
 }
 
 module.exports = { LicitaRepositorio };

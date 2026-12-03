@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agendamentos · IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
+  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+</head>
+<body class="lic-pagina">
+  <main class="lic-conteudo">
+    <!-- Vista 1: Grade principal de Agendamentos -->
+    <section id="vista-lista">
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Automação de Coletas</div>
+          <h1 class="head-title">Agendamentos <span class="head-count" id="totalAgendamentos"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" id="btnHistoricoGeral" type="button">Histórico de Execuções</button>
+          <button class="btn btn-ghost" id="btnAtualizarAgendamentos" type="button">Atualizar</button>
+          <button class="btn btn-primary" id="btnNovoAgendamento" type="button">+ Novo Agendamento</button>
+        </div>
+      </div>
+      <p class="head-sub">Programe quantas vezes por dia o robô deve coletar novos editais — para todas as fontes ligadas ou apenas para as que você selecionar.</p>
+
+      <div class="lic-bloco">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Pesquisa e Filtros</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="filter-bar" style="margin-bottom:0;">
+            <div class="filter-bar-row">
+              <input class="form-control lic-busca" id="filtroBuscaAgend" type="search" placeholder="Buscar agendamento por nome..." />
+              <select class="form-control" id="filtroStatusAgend">
+                <option value="">Todas as situações</option>
+                <option value="1">Ativos</option>
+                <option value="0">Pausados</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lic-banner-coleta" id="bannerAgendamento" hidden></div>
+
+      <div class="grade">
+        <div id="gradeAgendamentos"></div>
+      </div>
+    </section>
+
+    <!-- Vista 2: Formulário em tela inteira -->
+    <section id="vista-formulario" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Agendamentos</div>
+          <h1 class="head-title" id="formAgendTitulo">Novo Agendamento</h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarForm">← Voltar</button>
+          <button class="btn btn-ghost" type="button" id="btnCancelarForm">Cancelar</button>
+          <button class="btn btn-primary" type="submit" form="formAgendamento">Salvar Agendamento</button>
+        </div>
+      </div>
+
+      <div class="lic-card">
+        <form id="formAgendamento" class="lic-form-grid">
+          <input type="hidden" id="aId" />
+
+          <div class="form-group">
+            <label for="aNome">Nome do Agendamento</label>
+            <input class="form-control" id="aNome" required placeholder="Ex.: Coleta Diária — PNCP e Sistema S" />
+          </div>
+
+          <div class="form-group">
+            <label for="aAtivo">Situação</label>
+            <select class="form-control" id="aAtivo">
+              <option value="1">Ativo (executa automaticamente)</option>
+              <option value="0">Pausado</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="aModo">Frequência</label>
+            <select class="form-control" id="aModo">
+              <option value="horarios">Vezes por dia (horários fixos)</option>
+              <option value="intervalo">Intervalo fixo (a cada X horas)</option>
+            </select>
+          </div>
+
+          <div class="form-group" id="grupoIntervalo" hidden>
+            <label for="aIntervalo">Repetir a cada</label>
+            <select class="form-control" id="aIntervalo">
+              <option value="1">1 hora</option>
+              <option value="2">2 horas</option>
+              <option value="3">3 horas</option>
+              <option value="4" selected>4 horas</option>
+              <option value="6">6 horas</option>
+              <option value="8">8 horas</option>
+              <option value="12">12 horas</option>
+            </select>
+          </div>
+
+          <div class="form-group lic-form-full" id="grupoHorarios">
+            <label for="aHorarios">Horários por dia (HH:MM separados por vírgula)</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <button class="btn btn-ghost" type="button" data-preset="08:00" style="height:28px;padding:0 10px;font-size:12px;">1x/dia (08:00)</button>
+              <button class="btn btn-ghost" type="button" data-preset="08:00, 14:00" style="height:28px;padding:0 10px;font-size:12px;">2x/dia (08:00, 14:00)</button>
+              <button class="btn btn-ghost" type="button" data-preset="08:00, 12:00, 18:00" style="height:28px;padding:0 10px;font-size:12px;">3x/dia (08:00, 12:00, 18:00)</button>
+              <button class="btn btn-ghost" type="button" data-preset="07:00, 11:00, 15:00, 19:00" style="height:28px;padding:0 10px;font-size:12px;">4x/dia (07:00, 11:00, 15:00, 19:00)</button>
+            </div>
+            <input class="form-control" id="aHorarios" value="08:00, 12:00, 18:00" placeholder="08:00, 12:00, 18:00" />
+          </div>
+
+          <div class="form-group lic-form-full">
+            <label>Dias da semana</label>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="1" checked /> Seg</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="2" checked /> Ter</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="3" checked /> Qua</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="4" checked /> Qui</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="5" checked /> Sex</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="6" /> Sáb</label>
+              <label class="lic-check-inline"><input type="checkbox" name="diaSemana" value="0" /> Dom</label>
+              <button class="btn btn-ghost" type="button" id="btnDiasUteis" style="height:26px;padding:0 8px;font-size:11.5px;">Seg a Sex</button>
+              <button class="btn btn-ghost" type="button" id="btnTodosDias" style="height:26px;padding:0 8px;font-size:11.5px;">Todos os dias</button>
+            </div>
+          </div>
+
+          <div class="form-group lic-form-full">
+            <label for="aEscopo">Quais fontes executar?</label>
+            <select class="form-control" id="aEscopo">
+              <option value="todas_ativas">Todas as fontes que estiverem ligadas (Ativas)</option>
+              <option value="selecionadas">Somente as fontes que eu marcar abaixo</option>
+            </select>
+          </div>
+
+          <div class="form-group lic-form-full" id="grupoSelecaoFontes" hidden>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <input class="form-control" id="buscaFonteCheck" type="search" placeholder="Filtrar fontes por nome, segmento ou UF..." style="max-width:340px;height:32px;" />
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-ghost" type="button" id="btnMarcarTodasFontes" style="height:28px;padding:0 10px;font-size:12px;">Marcar visíveis</button>
+                <button class="btn btn-ghost" type="button" id="btnDesmarcarTodasFontes" style="height:28px;padding:0 10px;font-size:12px;">Desmarcar todas</button>
+              </div>
+            </div>
+            <div id="listaFontesCheck" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;max-height:280px;overflow-y:auto;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-base);"></div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Vista 3: Histórico de Execuções dos Agendamentos -->
+    <section id="vista-historico" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Automação de Coletas</div>
+          <h1 class="head-title">Histórico de Agendamentos <span class="head-count" id="totalRuns"></span></h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarHist">← Voltar</button>
+          <button class="btn btn-primary" type="button" id="btnAtualizarHist">Atualizar</button>
+        </div>
+      </div>
+
+      <div id="resumoRuns" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+
+      <div class="lic-toolbar-compact">
+        <select class="form-control" id="filtroAgendHist" style="min-width:240px;">
+          <option value="">Todos os agendamentos</option>
+        </select>
+        <select class="form-control" id="filtroStatusHist" style="width:auto;">
+          <option value="">Todos os resultados</option>
+          <option value="ok">Sucesso</option>
+          <option value="parcial">Parcial</option>
+          <option value="erro">Erro</option>
+          <option value="executando">Executando</option>
+        </select>
+      </div>
+
+      <div class="grade">
+        <div id="gradeHistoricoRuns"></div>
+      </div>
+    </section>
+
+    <!-- Vista 4: Detalhes por fonte de uma execução do agendamento -->
+    <section id="vista-detalhe-run" hidden>
+      <div class="head-row">
+        <div>
+          <div class="page-kicker">Histórico de Agendamentos</div>
+          <h1 class="head-title" id="tituloDetalheRun">Detalhes da Execução</h1>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" type="button" id="btnVoltarDetalheRun">← Voltar para Histórico</button>
+        </div>
+      </div>
+      <p class="head-sub" id="subDetalheRun"></p>
+      <div class="grade">
+        <div id="gradeDetalheRun"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+  <script src="/app/ia-licita/socket.io/socket.io.js"></script>
+  <script src="/app/ia-licita/js/licita-comum.js"></script>
+  <script src="/app/ia-licita/js/agendamentos.js"></script>
+</body>
+</html>

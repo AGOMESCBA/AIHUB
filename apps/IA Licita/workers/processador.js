@@ -15,6 +15,7 @@ const { baixarAnexoSeguro } = require('../backend/lib/seguranca-download');
 const { extrairTextoPdf } = require('../backend/lib/leitor-pdf');
 const { gerarPromptParecer, validarParecerJson, chamarLLMJson } = require('../backend/lib/ia-julgador');
 const { diagnosticarErroColeta } = require('../backend/lib/diagnostico-erro');
+const { calcularProximaExecucao } = require('../backend/lib/agendador');
 
 class ProcessadorLicita {
   constructor({ db, emitirEvento = () => {}, emitirGlobal = () => {} }) {
@@ -32,6 +33,7 @@ class ProcessadorLicita {
   iniciar(intervaloMs = 15000) {
     if (this._timer || !this.db) return;
     this._timer = setInterval(() => {
+      this.verificarAgendamentosVencidos();
       this.processarProximoJob().catch((err) => {
         console.error('[IA Licita][Worker] Falha no ciclo:', err.message);
       });
@@ -71,6 +73,7 @@ class ProcessadorLicita {
 
       try {
         if (job.tipo === 'coleta') await this._executarColeta(payload);
+        else if (job.tipo === 'executar_agendamento') await this._executarAgendamento(payload);
         else if (job.tipo === 'download_anexo') await this._executarDownloadAnexo(payload);
         else if (job.tipo === 'analise_ia') await this._executarAnaliseIa(payload);
 
@@ -95,7 +98,7 @@ class ProcessadorLicita {
 
   async _executarColeta(payload) {
     const fonte = this.db.prepare('SELECT * FROM sources WHERE id = ?').get(payload.source_id);
-    if (!fonte || !fonte.ativo) return;
+    if (!fonte || (!fonte.ativo && !payload.ignorarInativo)) return { lidos: 0, novos: 0, retificados: 0 };
 
     const fonteConfig = parseJsonSeguro(fonte.config_json, {});
     const checkpoint = parseJsonSeguro(fonte.checkpoint_json, {});
@@ -296,6 +299,111 @@ class ProcessadorLicita {
       novos,
       retificados,
       mensagem: `Coleta concluída em ${fonte.nome}: ${itens.length} lido(s), ${novos} novo(s), ${retificados} retificado(s).`,
+    });
+    return { lidos: itens.length, novos, retificados };
+  }
+
+  verificarAgendamentosVencidos() {
+    if (!this.db) return 0;
+    const vencidos = this.db
+      .prepare(
+        `SELECT * FROM capture_schedules
+         WHERE ativo = 1 AND proxima_execucao_em IS NOT NULL AND proxima_execucao_em <= datetime('now')`
+      )
+      .all();
+    let enfileirados = 0;
+    for (const sch of vencidos) {
+      const proxima = calcularProximaExecucao({
+        modo_frequencia: sch.modo_frequencia,
+        horarios: parseJsonSeguro(sch.horarios_json, ['08:00']),
+        intervalo_horas: sch.intervalo_horas,
+        dias_semana: parseJsonSeguro(sch.dias_semana_json, [1, 2, 3, 4, 5]),
+      });
+      this.db
+        .prepare("UPDATE capture_schedules SET proxima_execucao_em = ?, atualizado_em = datetime('now') WHERE id = ?")
+        .run(proxima, sch.id);
+      this.db
+        .prepare("INSERT INTO job_queue (id, tipo, payload_json) VALUES (?, 'executar_agendamento', ?)")
+        .run(criarId('job'), JSON.stringify({ schedule_id: sch.id, empresa_id: sch.empresa_id }));
+      enfileirados += 1;
+    }
+    return enfileirados;
+  }
+
+  async _executarAgendamento(payload) {
+    const sch = this.db.prepare('SELECT * FROM capture_schedules WHERE id = ?').get(payload.schedule_id);
+    if (!sch) return;
+
+    const fontesIds = parseJsonSeguro(sch.fontes_ids_json, []);
+    let fontes = [];
+    if (sch.escopo_fontes === 'selecionadas' && fontesIds.length > 0) {
+      const placeholders = fontesIds.map(() => '?').join(',');
+      fontes = this.db.prepare(`SELECT * FROM sources WHERE id IN (${placeholders})`).all(...fontesIds);
+    } else {
+      fontes = this.db.prepare('SELECT * FROM sources WHERE ativo = 1').all();
+    }
+
+    const runId = criarId('run');
+    this.db
+      .prepare(
+        `INSERT INTO schedule_runs (id, schedule_id, empresa_id, status, total_fontes)
+         VALUES (?, ?, ?, 'executando', ?)`
+      )
+      .run(runId, sch.id, sch.empresa_id, fontes.length);
+
+    let fontesOk = 0;
+    let fontesErro = 0;
+    let totalLidos = 0;
+    let totalNovos = 0;
+    const detalhes = [];
+
+    for (const f of fontes) {
+      try {
+        const res = await this._executarColeta({ source_id: f.id, ignorarInativo: true });
+        fontesOk += 1;
+        totalLidos += Number(res?.lidos || 0);
+        totalNovos += Number(res?.novos || 0);
+        detalhes.push({
+          source_id: f.id,
+          nome: f.nome,
+          status: 'ok',
+          lidos: Number(res?.lidos || 0),
+          novos: Number(res?.novos || 0),
+        });
+      } catch (err) {
+        fontesErro += 1;
+        detalhes.push({
+          source_id: f.id,
+          nome: f.nome,
+          status: 'erro',
+          erro: err.message,
+        });
+      }
+    }
+
+    const statusFinal = fontes.length === 0
+      ? 'ok'
+      : (fontesErro === 0 ? 'ok' : (fontesOk > 0 ? 'parcial' : 'erro'));
+
+    this.db
+      .prepare(
+        `UPDATE schedule_runs
+         SET fim_em = datetime('now'), status = ?, fontes_ok = ?, fontes_erro = ?,
+             total_lidos = ?, total_novos = ?, detalhes_json = ?
+         WHERE id = ?`
+      )
+      .run(statusFinal, fontesOk, fontesErro, totalLidos, totalNovos, JSON.stringify(detalhes), runId);
+
+    this.db
+      .prepare("UPDATE capture_schedules SET ultima_execucao_em = datetime('now'), atualizado_em = datetime('now') WHERE id = ?")
+      .run(sch.id);
+
+    this.emitirGlobal('agendamento:status', {
+      schedule_id: sch.id,
+      run_id: runId,
+      status: statusFinal,
+      total_lidos: totalLidos,
+      total_novos: totalNovos,
     });
   }
 

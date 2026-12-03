@@ -448,4 +448,44 @@ module.exports = [
       UPDATE sources SET tipo = 'api' WHERE codigo IN ('sebrae_scf', 'sest_senat_nacional');
     `,
   },
+  {
+    versao: 9,
+    descricao: 'Agendamentos de coleta (capture_schedules) e histórico de disparos (schedule_runs)',
+    sql: `
+      CREATE TABLE IF NOT EXISTS capture_schedules (
+        id TEXT PRIMARY KEY,
+        empresa_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        ativo INTEGER NOT NULL DEFAULT 1,
+        modo_frequencia TEXT NOT NULL DEFAULT 'horarios' CHECK (modo_frequencia IN ('horarios', 'intervalo')),
+        horarios_json TEXT NOT NULL DEFAULT '["08:00","12:00","18:00"]',
+        intervalo_horas INTEGER NOT NULL DEFAULT 4,
+        dias_semana_json TEXT NOT NULL DEFAULT '[1,2,3,4,5]',
+        escopo_fontes TEXT NOT NULL DEFAULT 'todas_ativas' CHECK (escopo_fontes IN ('todas_ativas', 'selecionadas')),
+        fontes_ids_json TEXT NOT NULL DEFAULT '[]',
+        ultima_execucao_em TEXT,
+        proxima_execucao_em TEXT,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+        atualizado_em TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_schedules_empresa ON capture_schedules (empresa_id, ativo);
+
+      CREATE TABLE IF NOT EXISTS schedule_runs (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL REFERENCES capture_schedules(id) ON DELETE CASCADE,
+        empresa_id TEXT NOT NULL,
+        inicio_em TEXT NOT NULL DEFAULT (datetime('now')),
+        fim_em TEXT,
+        status TEXT NOT NULL DEFAULT 'executando' CHECK (status IN ('executando', 'ok', 'parcial', 'erro')),
+        total_fontes INTEGER NOT NULL DEFAULT 0,
+        fontes_ok INTEGER NOT NULL DEFAULT 0,
+        fontes_erro INTEGER NOT NULL DEFAULT 0,
+        total_lidos INTEGER NOT NULL DEFAULT 0,
+        total_novos INTEGER NOT NULL DEFAULT 0,
+        detalhes_json TEXT NOT NULL DEFAULT '[]',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs (schedule_id, inicio_em DESC);
+    `,
+  },
 ];
