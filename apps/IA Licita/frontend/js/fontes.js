@@ -5,6 +5,44 @@
 (() => {
   const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos } = window.LicitaUI;
   const fontesColetando = new Set();
+  const progressoColeta = new Map();
+  let pollingTimer = null;
+  let coletaIniciadaEmMs = 0;
+
+  function renderizarProgressoColeta() {
+    const banner = document.getElementById('bannerColetaAoVivo');
+    if (!banner || progressoColeta.size === 0) return;
+
+    const itens = Array.from(progressoColeta.values());
+    if (itens.length === 1) {
+      const it = itens[0];
+      const tipo = it.fase === 'erro' ? 'erro' : (it.fase === 'concluido' ? 'ok' : 'ativo');
+      const girando = it.fase === 'iniciando' || it.fase === 'processando' || it.fase === 'fila';
+      banner.className = `lic-banner-coleta ${tipo}`;
+      const icone = girando ? '<span class="lic-spin" aria-hidden="true">⟳</span>' : (tipo === 'ok' ? '✔' : '⚠');
+      const htmlSugestao = it.sugestao ? `<div class="lic-banner-sugestao"><strong>O que fazer:</strong> ${escaparHtml(it.sugestao)}</div>` : '';
+      const htmlTecnico = it.detalheTecnico
+        ? `<details class="lic-banner-tecnico"><summary>Ver detalhe técnico</summary><pre>${escaparHtml(it.detalheTecnico)}</pre></details>`
+        : '';
+      banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo"><div>${escaparHtml(it.mensagem)}</div>${htmlSugestao}${htmlTecnico}</div>`;
+      banner.hidden = false;
+      return;
+    }
+
+    const emAndamento = itens.filter((i) => i.fase === 'fila' || i.fase === 'iniciando' || i.fase === 'processando').length;
+    const concluidas = itens.filter((i) => i.fase === 'concluido').length;
+    const comErro = itens.filter((i) => i.fase === 'erro').length;
+    const tipoGeral = emAndamento > 0 ? 'ativo' : (comErro > 0 && concluidas === 0 ? 'erro' : 'ok');
+    banner.className = `lic-banner-coleta ${tipoGeral}`;
+    const iconeGeral = emAndamento > 0 ? '<span class="lic-spin" aria-hidden="true">⟳</span>' : (comErro > 0 ? '⚠' : '✔');
+    const linhasHtml = itens.map((it) => {
+      const ico = (it.fase === 'concluido') ? '✔' : (it.fase === 'erro' ? '⚠' : '<span class="lic-spin">⟳</span>');
+      const cor = it.fase === 'concluido' ? 'var(--lic-ok)' : (it.fase === 'erro' ? 'var(--lic-erro)' : 'var(--accent)');
+      return `<div style="font-size:12px;display:flex;gap:6px;align-items:baseline;"><span style="color:${cor};font-weight:700;">${ico}</span><strong>${escaparHtml(it.nome)}:</strong><span>${escaparHtml(it.mensagem)}</span></div>`;
+    }).join('');
+    banner.innerHTML = `<strong>${iconeGeral}</strong><div class="lic-banner-corpo"><div><strong>Progresso das coletas:</strong> ${emAndamento} em andamento · ${concluidas} concluída(s) · ${comErro} erro(s)</div><div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;max-height:160px;overflow-y:auto;">${linhasHtml}</div></div>`;
+    banner.hidden = false;
+  }
 
   function atualizarBannerColeta({ tipo = 'ativo', mensagem, sugestao = '', detalheTecnico = '', girando = false }) {
     const banner = document.getElementById('bannerColetaAoVivo');
@@ -17,6 +55,50 @@
       : '';
     banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo"><div>${escaparHtml(mensagem)}</div>${htmlSugestao}${htmlTecnico}</div>`;
     banner.hidden = false;
+  }
+
+  function iniciarMonitorPolling() {
+    if (pollingTimer) return;
+    pollingTimer = setInterval(async () => {
+      if (fontesColetando.size === 0) {
+        clearInterval(pollingTimer);
+        pollingTimer = null;
+        return;
+      }
+      try {
+        const { itens } = await requisitar('/fontes/logs?limit=50');
+        let mudou = false;
+        for (const sid of Array.from(fontesColetando)) {
+          const log = (itens || []).find((l) => l.source_id === sid && new Date(`${String(l.inicio_em).replace(' ', 'T')}Z`).getTime() >= coletaIniciadaEmMs - 10000);
+          if (!log) continue;
+          if (log.status === 'ok') {
+            fontesColetando.delete(sid);
+            progressoColeta.set(sid, {
+              nome: log.fonte_nome,
+              fase: 'concluido',
+              mensagem: `${log.lidos || 0} lido(s), ${log.novos || 0} novo(s)`,
+            });
+            mudou = true;
+          } else if (log.status === 'erro') {
+            fontesColetando.delete(sid);
+            progressoColeta.set(sid, {
+              nome: log.fonte_nome,
+              fase: 'erro',
+              mensagem: log.erro_resumo || 'Erro na coleta',
+            });
+            mudou = true;
+          }
+        }
+        if (mudou) {
+          renderizarProgressoColeta();
+          carregar();
+        }
+        if (fontesColetando.size === 0) {
+          clearInterval(pollingTimer);
+          pollingTimer = null;
+        }
+      } catch (_) {}
+    }, 3000);
   }
 
   iniciarAjudaCampos({
@@ -331,15 +413,20 @@
                 atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
               }
             } else if (acao === 'coletar') {
+              coletaIniciadaEmMs = Date.now();
               fontesColetando.add(d.id);
+              progressoColeta.clear();
+              progressoColeta.set(d.id, { nome: d.nome, fase: 'iniciando', mensagem: `Iniciando coleta em ${d.nome}...` });
               aplicarFiltros();
-              atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `Iniciando coleta em ${d.nome}...` });
+              renderizarProgressoColeta();
+              iniciarMonitorPolling();
               try {
                 await requisitar(`/fontes/${encodeURIComponent(d.id)}/executar`, { method: 'POST' });
               } catch (err) {
                 fontesColetando.delete(d.id);
+                progressoColeta.set(d.id, { nome: d.nome, fase: 'erro', mensagem: err.message });
                 aplicarFiltros();
-                atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
+                renderizarProgressoColeta();
               }
             } else if (acao === 'historico') {
               abrirHistorico(d.id);
@@ -821,14 +908,19 @@
     }
     if (!window.confirm(`Iniciar coleta em ${ativas.length} fonte(s) ativa(s)?`)) return;
     try {
-      ativas.forEach((f) => fontesColetando.add(f.id));
+      coletaIniciadaEmMs = Date.now();
+      progressoColeta.clear();
+      ativas.forEach((f) => {
+        fontesColetando.add(f.id);
+        progressoColeta.set(f.id, { nome: f.nome, fase: 'fila', mensagem: 'Na fila aguardando worker...' });
+      });
       aplicarFiltros();
-      atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `Enfileirando coleta em ${ativas.length} fonte(s) ativa(s)...` });
-      const r = await requisitar('/fontes/lote/executar', {
+      renderizarProgressoColeta();
+      iniciarMonitorPolling();
+      await requisitar('/fontes/lote/executar', {
         method: 'POST',
         body: JSON.stringify({ ids: ativas.map((f) => f.id) }),
       });
-      atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `${r.enfileiradas || ativas.length} coleta(s) em andamento. Acompanhe aqui ou no Histórico de Coletas.` });
     } catch (err) {
       ativas.forEach((f) => fontesColetando.delete(f.id));
       aplicarFiltros();
@@ -856,27 +948,38 @@
   });
 
   if (typeof io === 'function') {
-    const socket = io('/licita', { path: '/app/ia-licita/socket.io' });
+    const socket = io('/licita', { path: '/app/ia-licita/socket.io', transports: ['websocket', 'polling'], tryAllTransports: true });
     socket.on('conector:status', (ev) => {
       if (!ev || !ev.source_id) return;
       if (ev.fase === 'iniciando' || ev.fase === 'processando') {
         fontesColetando.add(ev.source_id);
-        atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: ev.mensagem });
+        progressoColeta.set(ev.source_id, {
+          nome: ev.nome || ev.source_id,
+          fase: ev.fase,
+          mensagem: ev.mensagem,
+        });
+        renderizarProgressoColeta();
         aplicarFiltros();
       } else if (ev.fase === 'concluido') {
         fontesColetando.delete(ev.source_id);
-        atualizarBannerColeta({ tipo: 'ok', girando: false, mensagem: ev.mensagem });
+        progressoColeta.set(ev.source_id, {
+          nome: ev.nome || ev.source_id,
+          fase: 'concluido',
+          mensagem: ev.mensagem,
+        });
+        renderizarProgressoColeta();
         carregar();
         if (!vistaHistorico.hidden) carregarHistorico();
       } else if (ev.fase === 'erro') {
         fontesColetando.delete(ev.source_id);
-        atualizarBannerColeta({
-          tipo: 'erro',
-          girando: false,
+        progressoColeta.set(ev.source_id, {
+          nome: ev.nome || ev.source_id,
+          fase: 'erro',
           mensagem: ev.mensagem,
           sugestao: ev.sugestao || '',
           detalheTecnico: ev.detalhe_tecnico || '',
         });
+        renderizarProgressoColeta();
         carregar();
         if (!vistaHistorico.hidden) carregarHistorico();
       }
