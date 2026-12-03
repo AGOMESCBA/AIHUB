@@ -3,35 +3,64 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Checagem Lado a Lado · IA Licita</title>
+  <title>Análise do Edital · IA Licita</title>
   <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
 </head>
 <body class="lic-pagina">
   <main class="lic-conteudo">
-    <div class="head-row">
+    <div class="head-row" style="margin-bottom:10px;">
       <div>
-        <div class="page-kicker">Análise Aprofundada</div>
-        <h1 class="head-title">Checagem Lado a Lado &amp; Pergunte ao Edital</h1>
+        <div class="page-kicker" id="editalKicker">Análise do Edital</div>
+        <h1 class="head-title" id="editalTitulo">Carregando edital...</h1>
+      </div>
+      <div class="head-actions" id="editalAcoesTopo">
+        <a class="btn btn-ghost" href="/app/ia-licita/triagem.html">← Voltar</a>
       </div>
     </div>
 
-    <section class="lic-lado-a-lado">
-      <div class="lic-card">
-        <h2 class="lic-card-title">Anexos e Documentos do Edital</h2>
+    <section class="lic-edital-workspace">
+      <!-- Esquerda: Documentos e Visualizador -->
+      <div class="lic-edital-pane">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;font-size:14px;font-weight:800;color:var(--text-hi);">Documentos do Edital</h2>
+          <span style="font-size:12px;color:var(--text-lo);" id="anexosResumo"></span>
+        </div>
         <div id="listaAnexos" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">Carregando anexos...</div>
-        <iframe id="visualizadorPdf" style="width:100%;height:70vh;border:1px solid var(--border);border-radius:8px;background:var(--bg-base);" title="Visualizador de Edital"></iframe>
+        <div id="painelVisualizador" style="flex:1;display:flex;flex-direction:column;">
+          <iframe id="visualizadorPdf" style="width:100%;flex:1;min-height:60vh;border:1px solid var(--border);border-radius:8px;background:var(--bg-base);" title="Visualizador de Edital"></iframe>
+          <div id="avisoAnexoExterno" class="lic-estado-vazio" hidden style="border:1px solid var(--border);border-radius:8px;background:var(--bg-base);flex:1;">
+            <strong>Documento disponível no portal de origem</strong>
+            <span id="avisoAnexoNome">Este arquivo ainda não foi baixado localmente. Clique abaixo para abrir/baixar o PDF oficial.</span>
+            <a id="btnBaixarAnexoExterno" class="btn btn-primary" href="#" target="_blank" rel="noopener">⬇ Abrir / Baixar Documento</a>
+          </div>
+        </div>
       </div>
 
-      <div class="lic-card">
-        <div id="parecerDetalhado">Carregando parecer...</div>
-        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
-        <h3 class="lic-card-title">Pergunte ao Edital (com citação de página)</h3>
-        <form id="formPergunta" style="display:flex;gap:8px;margin-bottom:14px;">
-          <input class="form-control" id="inputPergunta" type="text" placeholder="Ex.: Exige atestado de capacidade técnica ou visita presencial?" style="flex:1;" required />
-          <button class="btn btn-primary" type="submit">Perguntar</button>
-        </form>
-        <div id="historicoQa"></div>
+      <!-- Direita: Abas Resumo & Requisitos | Perguntar ao Edital -->
+      <div class="lic-edital-pane">
+        <div class="lic-tabs-pills" style="margin-bottom:12px;">
+          <button class="lic-tab-pill ativo" type="button" data-aba-edital="resumo">Resumo &amp; Requisitos</button>
+          <button class="lic-tab-pill" type="button" data-aba-edital="qa">Perguntar ao Edital (IA)</button>
+        </div>
+
+        <div id="abaEditalResumo" style="overflow-y:auto;flex:1;">
+          <div id="parecerDetalhado">Carregando parecer...</div>
+        </div>
+
+        <div id="abaEditalQa" hidden style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <div class="lic-chips-perguntas" id="chipsPerguntasRapidas">
+            <button class="lic-chip-q" type="button" data-q="Quais atestados de capacidade técnica este edital exige?">Atestados técnicos?</button>
+            <button class="lic-chip-q" type="button" data-q="Qual é o prazo de execução ou entrega dos serviços?">Prazo de execução?</button>
+            <button class="lic-chip-q" type="button" data-q="Exige visita técnica presencial ou garantia de proposta?">Visita técnica / Garantia?</button>
+            <button class="lic-chip-q" type="button" data-q="Há exigência de software, ERP ou tecnologia específica?">Tecnologia exigida?</button>
+          </div>
+          <form id="formPergunta" style="display:flex;gap:8px;margin-bottom:12px;">
+            <input class="form-control" id="inputPergunta" type="text" placeholder="Pergunte qualquer detalhe do edital (a IA cita a página)..." style="flex:1;" required />
+            <button class="btn btn-primary" type="submit" id="btnPerguntar">Perguntar</button>
+          </form>
+          <div id="historicoQa" style="overflow-y:auto;flex:1;"></div>
+        </div>
       </div>
     </section>
   </main>

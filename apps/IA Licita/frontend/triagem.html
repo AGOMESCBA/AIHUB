@@ -3,86 +3,67 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Caixa de Entrada · IA Licita</title>
+  <title>Editais Captados · IA Licita</title>
   <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
   <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
 </head>
 <body class="lic-pagina">
   <main class="lic-conteudo">
-    <div class="head-row">
+    <div class="head-row" style="margin-bottom:10px;">
       <div>
         <div class="page-kicker">Captação Nacional</div>
-        <h1 class="head-title">Caixa de Entrada de Editais <span class="head-count" id="totalMatches"></span></h1>
+        <h1 class="head-title">Editais Captados <span class="head-count" id="totalMatches"></span></h1>
       </div>
       <div class="head-actions">
-        <button class="btn btn-ghost" id="btnAtualizar" type="button">Atualizar</button>
-      </div>
-    </div>
-    <p class="head-sub">Triagem rápida em Split-View: selecione um edital na grade à esquerda para inspecionar os termos encontrados, alertas críticos e parecer da IA à direita.</p>
-
-    <div class="lic-bloco" id="blocoKpis">
-      <button class="lic-bloco-hdr" type="button" aria-expanded="true">
-        <span>Indicadores da Captação</span>
-        <span class="lic-bloco-seta" aria-hidden="true">▾</span>
-      </button>
-      <div class="lic-bloco-corpo">
-        <section class="lic-kpis" style="margin-bottom:0;">
-          <div class="lic-kpi"><div class="lic-kpi-label">Editais na Fila</div><div class="lic-kpi-val" id="kpiTotal">0</div></div>
-          <div class="lic-kpi"><div class="lic-kpi-label">Qualificados (IA)</div><div class="lic-kpi-val" id="kpiQualificados">0</div></div>
-          <div class="lic-kpi"><div class="lic-kpi-label">Aguardando IA</div><div class="lic-kpi-val" id="kpiPendentes">0</div></div>
-          <div class="lic-kpi"><div class="lic-kpi-label">Retificados</div><div class="lic-kpi-val" id="kpiRetificados">0</div></div>
-        </section>
+        <button class="btn btn-ghost" id="btn-grupo" type="button">+ Agrupar</button>
+        <button class="btn btn-primary" id="btnAtualizar" type="button">↻ Atualizar</button>
       </div>
     </div>
 
-    <div class="lic-bloco" id="blocoFiltros">
-      <button class="lic-bloco-hdr" type="button" aria-expanded="true">
-        <span>Filtros de Pesquisa</span>
-        <span class="lic-bloco-seta" aria-hidden="true">▾</span>
-      </button>
-      <div class="lic-bloco-corpo">
-        <div class="filter-bar" style="margin-bottom:0;">
-          <div class="filter-bar-row">
-            <input class="form-control lic-busca" id="filtroBusca" type="search" placeholder="Buscar por objeto, órgão ou processo..." />
-            <select class="form-control" id="filtroUf">
-              <option value="">Todas as UFs</option>
-            </select>
-            <select class="form-control" id="filtroStatus">
-              <option value="">Todos (exceto descartados)</option>
-              <option value="qualificado">Qualificados pela IA</option>
-              <option value="pendente_ia">Pendentes de IA</option>
-              <option value="favorito">Favoritos</option>
-              <option value="aprovado_kanban">Aprovados p/ Kanban</option>
-              <option value="descartado_regras">Descartados pelas regras</option>
-              <option value="descartado_usuario">Descartados manualmente</option>
-            </select>
-            <label class="lic-check-inline"><input id="filtroRetificados" type="checkbox" /> Somente retificados</label>
-            <button class="btn btn-primary" id="btnFiltrar" type="button">Filtrar</button>
-          </div>
-        </div>
-      </div>
+    <!-- Abas rápidas com contadores reais (1 clique) -->
+    <div class="lic-tabs-pills" id="tabsStatus" role="tablist" aria-label="Filtrar editais por etapa">
+      <button class="lic-tab-pill ativo" type="button" data-status="">Na Fila <span class="lic-tab-count" id="cntFila">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="qualificado">Qualificados <span class="lic-tab-count" id="cntQualificados">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="pendente_ia">Aguardando IA <span class="lic-tab-count" id="cntPendentes">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="favorito">Favoritos <span class="lic-tab-count" id="cntFavoritos">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="aprovado_kanban">No Funil <span class="lic-tab-count" id="cntKanban">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="descartado_regras|descartado_usuario">Descartados <span class="lic-tab-count" id="cntDescartados">0</span></button>
     </div>
 
-    <div class="filter-bar" style="margin-bottom:12px;">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <button class="btn btn-ghost" id="btn-grupo" type="button">+ Mostrar agrupamento</button>
+    <!-- Barra única compacta de pesquisa e filtros -->
+    <div class="lic-toolbar-compact">
+      <input class="form-control lic-busca" id="filtroBusca" type="search" placeholder="Buscar por objeto, órgão, processo ou município..." />
+      <select class="form-control" id="filtroUf" style="width:auto;min-width:120px;">
+        <option value="">Todas UFs</option>
+      </select>
+      <select class="form-control" id="filtroPrazo" style="width:auto;min-width:155px;">
+        <option value="">Qualquer prazo</option>
+        <option value="futuras">Abertas / Futuras</option>
+        <option value="7dias">Abre em até 7 dias</option>
+        <option value="encerradas">Já encerradas</option>
+      </select>
+      <label class="lic-check-inline" style="font-size:12.5px;"><input id="filtroRetificados" type="checkbox" /> Retificados</label>
+    </div>
+
+    <div id="grupo-area" class="filter-bar" style="display:none;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
         <span style="font-size:12px;color:var(--text-lo)" id="grupo-status">Sem agrupamento ativo</span>
       </div>
-      <div id="grupo-area" style="display:none;padding-top:12px;border-top:1px solid var(--border);margin-top:12px;">
-        <div class="gp-chips-row" id="gp-chips-row"><span class="gp-label">Agrupar por:</span></div>
-        <div id="dz"></div>
-      </div>
+      <div class="gp-chips-row" id="gp-chips-row"><span class="gp-label">Agrupar por:</span></div>
+      <div id="dz"></div>
     </div>
 
-    <section class="lic-split">
-      <div class="grade">
+    <!-- Inbox Split-View: Lista rica à esquerda + Inspeção completa à direita -->
+    <section class="lic-inbox-split">
+      <div class="lic-inbox-lista">
         <div id="gradeMatches"></div>
       </div>
-      <aside class="lic-card" id="painelRaioX">
+
+      <aside class="lic-raiox-painel" id="painelRaioX">
         <div class="lic-estado-vazio">
-          <strong>Nenhum edital selecionado</strong>
-          <span>Clique em uma linha da grade ao lado para abrir o Raio-X completo e as ações rápidas.</span>
+          <strong>Selecione um edital na lista</strong>
+          <span>Clique em qualquer linha ao lado (ou use as setas ↑ / ↓) para ver o objeto completo, baixar anexos PDF e tomar sua decisão.</span>
         </div>
       </aside>
     </section>
