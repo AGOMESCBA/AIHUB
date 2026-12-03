@@ -194,6 +194,36 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
+  router.patch('/fontes/lote/status', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
+    try {
+      const ativo = Boolean(req.body?.ativo);
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) throw erro('requisicao_invalida', 'Nenhuma fonte informada.');
+      const placeholders = ids.map(() => '?').join(',');
+      const info = repo.conn()
+        .prepare(`UPDATE sources SET ativo = ?, atualizado_em = datetime('now') WHERE id IN (${placeholders})`)
+        .run(ativo ? 1 : 0, ...ids);
+      res.json({ ok: true, atualizadas: info.changes });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/fontes/lote/executar', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), (req, res, next) => {
+    try {
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+      const fontes = ids.length > 0
+        ? repo.conn().prepare(`SELECT id, ativo FROM sources WHERE id IN (${ids.map(() => '?').join(',')}) AND ativo = 1`).all(...ids)
+        : repo.conn().prepare('SELECT id, ativo FROM sources WHERE ativo = 1').all();
+      const jobs = [];
+      for (const f of fontes) {
+        jobs.push(repo.enfileirarJob('coleta', { source_id: f.id }));
+      }
+      if (jobs.length > 0 && typeof onEnfileirar === 'function') {
+        setImmediate(() => onEnfileirar());
+      }
+      res.status(202).json({ ok: true, enfileiradas: jobs.length, ids: fontes.map((f) => f.id) });
+    } catch (e) { next(e); }
+  });
+
   router.patch('/fontes/:id', exigirRotina('licita-fontes'), exigirPapel('admin'), (req, res, next) => {
     try {
       const item = repo.atualizarFonte(req.params.id, req.body || {});

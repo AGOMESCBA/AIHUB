@@ -83,6 +83,7 @@
   });
   let tabela = null;
   let todasFontes = [];
+  let fontesFiltradasAtuais = [];
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
     storageKey: 'licita_fontes_group',
     allFields: [
@@ -187,6 +188,7 @@
       return true;
     });
 
+    fontesFiltradasAtuais = filtradas;
     document.getElementById('totalFontes').textContent = `(${filtradas.length})`;
     if (tabela) {
       tabela.replaceData(filtradas);
@@ -788,6 +790,50 @@
   document.getElementById('filtroBuscaLog').addEventListener('input', aplicarFiltrosHistorico);
   document.getElementById('filtroFonteLog').addEventListener('change', aplicarFiltrosHistorico);
   document.getElementById('filtroStatusLog').addEventListener('change', aplicarFiltrosHistorico);
+
+  async function alternarStatusLote(ativo) {
+    const ids = fontesFiltradasAtuais.map((f) => f.id);
+    if (!ids.length) return;
+    const acao = ativo ? 'ligar' : 'desligar';
+    if (!window.confirm(`Deseja ${acao} todas as ${ids.length} fonte(s) exibida(s) na grade?`)) return;
+    try {
+      const r = await requisitar('/fontes/lote/status', {
+        method: 'PATCH',
+        body: JSON.stringify({ ids, ativo }),
+      });
+      atualizarBannerColeta({ tipo: 'ok', mensagem: `${r.atualizadas || ids.length} fonte(s) ${ativo ? 'ligada(s)' : 'desligada(s)'} com sucesso.` });
+      await carregar();
+    } catch (err) {
+      atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
+    }
+  }
+
+  async function coletarTodasAtivas() {
+    const ativas = fontesFiltradasAtuais.filter((f) => f.ativo);
+    if (!ativas.length) {
+      atualizarBannerColeta({ tipo: 'erro', mensagem: 'Nenhuma fonte ativa (ligada) entre as exibidas na grade.' });
+      return;
+    }
+    if (!window.confirm(`Iniciar coleta em ${ativas.length} fonte(s) ativa(s)?`)) return;
+    try {
+      ativas.forEach((f) => fontesColetando.add(f.id));
+      aplicarFiltros();
+      atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `Enfileirando coleta em ${ativas.length} fonte(s) ativa(s)...` });
+      const r = await requisitar('/fontes/lote/executar', {
+        method: 'POST',
+        body: JSON.stringify({ ids: ativas.map((f) => f.id) }),
+      });
+      atualizarBannerColeta({ tipo: 'ativo', girando: true, mensagem: `${r.enfileiradas || ativas.length} coleta(s) em andamento. Acompanhe aqui ou no Histórico de Coletas.` });
+    } catch (err) {
+      ativas.forEach((f) => fontesColetando.delete(f.id));
+      aplicarFiltros();
+      atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
+    }
+  }
+
+  document.getElementById('btnLigarTodas').addEventListener('click', () => alternarStatusLote(true));
+  document.getElementById('btnDesligarTodas').addEventListener('click', () => alternarStatusLote(false));
+  document.getElementById('btnColetarTodas').addEventListener('click', coletarTodasAtivas);
 
   document.getElementById('btnIncluirFonte').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarFonte').addEventListener('click', voltarParaLista);
