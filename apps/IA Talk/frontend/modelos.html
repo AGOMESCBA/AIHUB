@@ -423,6 +423,28 @@
       };
     }).filter((v) => v.nome);
   }
+  // Mesmas regras de lib/modelos-mensagem (validarModelo), conferidas antes de enviar: o IIS da produção
+  // troca a resposta 400 do servidor pela página "Bad Request" e o motivo se perderia. O servidor continua validando.
+  const NOME_VARIAVEL = /^[a-z][a-z0-9_]{0,39}$/;
+  function problemaDoModelo(texto, vars) {
+    if (!texto.trim()) return 'Escreva o texto do modelo.';
+    const usadas = [];
+    for (const m of texto.matchAll(MARCADOR)) {
+      if (!NOME_VARIAVEL.test(m[1])) return `Variável inválida no texto: {{${m[1]}}}. Use letras minúsculas, números e _ (começando por letra), sem acento nem espaço.`;
+      if (!usadas.includes(m[1])) usadas.push(m[1]);
+    }
+    const nomes = [];
+    for (const v of vars) {
+      if (!NOME_VARIAVEL.test(v.nome)) return `Nome de variável inválido na lista: "${v.nome}". Use letras minúsculas, números e _ (começando por letra), sem acento nem espaço.`;
+      if (nomes.includes(v.nome)) return `A variável ${v.nome} está repetida na lista.`;
+      nomes.push(v.nome);
+    }
+    const faltando = usadas.filter((n) => !nomes.includes(n));
+    if (faltando.length) return `O texto usa variáveis que não estão na lista: ${faltando.join(', ')}. Clique em "Buscar no texto" ou corrija o nome.`;
+    const sobrando = nomes.filter((n) => !usadas.includes(n));
+    if (sobrando.length) return `Estas variáveis estão na lista, mas não aparecem no texto: ${sobrando.join(', ')}. Use no texto ou remova da lista.`;
+    return null;
+  }
   function detectarVariaveis() {
     const atuais = lerVariaveis();
     const nomes = new Set(atuais.map((v) => v.nome));
@@ -504,17 +526,27 @@
     $('alerta-form').hidden = true;
     const corpo = { nome: f.nome.value.trim(), descricao: f.descricao.value.trim() || null, canal_id: f.canal_id.value, texto: f.texto.value, variaveis: lerVariaveis() };
     if (atual) corpo.situacao = f.situacao.value; else corpo.codigo = f.codigo.value.trim();
+    const problema = problemaDoModelo(corpo.texto, corpo.variaveis);
+    if (problema) { $('alerta-form').textContent = problema; $('alerta-form').hidden = false; $('alerta-form').scrollIntoView({ block: 'nearest' }); return; }
     const botao = $('btn-salvar');
     botao.disabled = true;
     TalkIcones.definirBotao(botao, { icone: 'salvar', texto: 'Salvando…' });
+    let salvo = null;
     try {
-      const salvo = atual ? await TalkApi.put(`/modelos/${encodeURIComponent(atual.id)}`, corpo) : await TalkApi.post('/modelos', corpo);
+      salvo = atual ? await TalkApi.put(`/modelos/${encodeURIComponent(atual.id)}`, corpo) : await TalkApi.post('/modelos', corpo);
       const eraNovo = !atual;
       const subiu = atual && salvo.versao !== atual.versao;
-      TalkUI.toast(eraNovo ? 'Modelo criado. Gere o token do sistema na aba Tokens.' : subiu ? `Modelo salvo: versão ${salvo.versao}.` : 'Modelo salvo.', 'ok');
-      await Promise.all([carregar(), carregarOpcoes()]);
-      await abrirDetalhe(salvo.id);
-      if (eraNovo) $('aba-tokens').click();
+      TalkUI.toast(eraNovo ? 'Modelo criado. Gere o token do sistema na aba Tokens.' : subiu ? `Modelo salvo: versão ${salvo.versao}.`
+        : 'Modelo salvo. Texto, variáveis e canal iguais aos da versão atual: nenhuma versão nova.', 'ok');
+      // Recarregar é separado: se falhar, o modelo já está salvo e a tela diz isso (não parece erro ao salvar).
+      try {
+        await Promise.all([carregar(), carregarOpcoes()]);
+        await abrirDetalhe(salvo.id);
+        if (eraNovo) $('aba-tokens').click();
+      } catch (err) {
+        $('alerta-form').textContent = `O modelo foi salvo, mas a tela não conseguiu recarregar: ${err.message} Use "Voltar à lista" e abra o modelo de novo.`;
+        $('alerta-form').hidden = false;
+      }
     } catch (err) {
       if (!TalkUI.errosNoFormulario(f, err)) { $('alerta-form').textContent = err.message; $('alerta-form').hidden = false; }
       else if (err.campos?.variaveis) { $('alerta-form').textContent = err.campos.variaveis; $('alerta-form').hidden = false; }
@@ -537,6 +569,12 @@
     $('alerta-previa').hidden = true;
     const valores = {};
     document.querySelectorAll('[data-previa-var]').forEach((i) => { if (i.value !== '') valores[i.dataset.previaVar] = i.value; });
+    const problema = problemaDoModelo($('c-texto').value, lerVariaveis());
+    if (problema) {
+      $('alerta-previa').textContent = `${problema} (aba Texto e variáveis)`;
+      $('alerta-previa').hidden = false; $('previa').hidden = true; $('json-api').hidden = true;
+      return;
+    }
     try {
       const r = await TalkApi.post('/modelos/previa', { texto: $('c-texto').value, variaveis: lerVariaveis(), valores });
       $('previa-texto').innerHTML = formatoWhatsApp(r.texto);

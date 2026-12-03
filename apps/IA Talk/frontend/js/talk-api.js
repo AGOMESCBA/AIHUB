@@ -16,7 +16,12 @@
   class ErroApi extends Error {
     constructor(status, corpoErro) {
       const e = corpoErro || {};
-      super(e.mensagem || 'Não foi possível falar com o servidor. Confira a conexão e tente de novo.');
+      // Sem corpo JSON: status 0 = a requisição nem chegou; outro status = alguém no caminho (IIS, proxy) respondeu com página de erro.
+      super(e.mensagem || (status === 0
+        ? 'Não foi possível falar com o servidor. Confira a conexão e tente de novo.'
+        : status === 400
+          ? 'O servidor recusou os dados enviados (HTTP 400), mas o motivo não chegou à tela (o IIS ou um filtro de segurança trocou a resposta). Confira o que foi alterado; se estiver tudo certo, informe ao suporte.'
+          : `O servidor respondeu com erro HTTP ${status} sem detalhe (pode ser o IIS ou o proxy). Tente de novo; se repetir, informe este código ao suporte.`));
       this.name = 'ErroApi';
       this.status = status;
       this.codigo = e.codigo || (status === 0 ? 'sem_conexao' : 'erro_interno');

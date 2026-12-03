@@ -115,6 +115,18 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     const jsonGrupo = JSON.parse(await page.textContent('#json-texto'));
     assert.deepEqual(jsonGrupo.mensagens[0].destino, { tipo: 'grupo', codigo: 'suporte_alfa' });
 
+    // Variável com acento no texto: a tela explica antes de enviar (o IIS da produção esconde o motivo do 400).
+    await page.click('#aba-dados');
+    const textoBom = await page.inputValue('#c-texto');
+    await page.fill('#c-texto', `${textoBom}\n{{ação}}`);
+    await page.click('#aba-previa');
+    await page.click('#btn-previa');
+    assert.match(await page.textContent('#alerta-previa'), /Variável inválida no texto: \{\{ação\}\}/);
+    await page.click('#aba-dados');
+    await page.click('#btn-salvar');
+    assert.match(await page.textContent('#alerta-form'), /Variável inválida no texto/);
+    await page.fill('#c-texto', textoBom);
+
     // Editar o texto gera versão 2; inativar fica registrado.
     await page.click('#aba-dados');
     await page.fill('#c-texto', '*Chamado:* {{chamado}}\n*Cliente:* {{cliente}}\n*Usuário:* {{usuario}}\n*Descrição:* {{descricao}}\n*Retorno:* {{retorno}}\nObrigado.');
