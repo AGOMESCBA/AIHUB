@@ -8,6 +8,7 @@
 //   TalkUI.errosNoFormulario(form, err)        marca os campos de err.campos (name="...")
 //   TalkUI.limparErros(form)
 //   TalkUI.abas(container)                     liga botões [role=tab] aos painéis
+//   TalkUI.registrarAjuda(mapa) / TalkUI.botaoAjuda(chave)   botão (?) de ajuda por campo
 (function () {
   // Tema antes de pintar (mesmo mecanismo do IAHub: data-theme="dark" no <html>).
   try { if (localStorage.getItem('talk_tema') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (_) { /* sem localStorage */ }
@@ -170,5 +171,49 @@
     });
   }
 
-  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular };
+  // ── Ajuda por campo: botão (?) ao lado do rótulo (mesma ideia do IA Licita) ──
+  // A tela registra os textos uma vez: { chave: { titulo, objetivo, como, exemplo?, html? } }.
+  // O botão pode estar no HTML fixo ou em HTML montado depois: o clique é tratado no documento.
+  // Os textos são da própria tela (confiáveis); só `html` entra sem escape, para tabelas e listas.
+  const AJUDAS = {};
+  function registrarAjuda(mapa) { Object.assign(AJUDAS, mapa); }
+  function botaoAjuda(chave, rotulo) {
+    const nome = rotulo || AJUDAS[chave]?.titulo || 'este campo';
+    return `<button class="tlk-ajuda-btn" type="button" data-ajuda="${esc(chave)}" title="Ajuda: ${esc(nome)}" aria-label="Ajuda: ${esc(nome)}">?</button>`;
+  }
+  function abrirAjuda(chave) {
+    const a = AJUDAS[chave];
+    if (!a) return;
+    let caixa = document.getElementById('tlk-ajuda-caixa');
+    if (!caixa) {
+      caixa = document.createElement('dialog');
+      caixa.id = 'tlk-ajuda-caixa';
+      caixa.className = 'tlk-ajuda-caixa';
+      caixa.setAttribute('aria-labelledby', 'tlk-ajuda-titulo');
+      caixa.innerHTML = `<div class="tlk-ajuda-cab"><h2 id="tlk-ajuda-titulo"></h2>
+          <button class="btn btn-ghost btn-sm" type="button" data-ajuda-fechar aria-label="Fechar ajuda">✕</button></div>
+        <div class="tlk-ajuda-corpo" id="tlk-ajuda-corpo"></div>
+        <div class="tlk-ajuda-rodape"><button class="btn btn-primary btn-sm" type="button" data-ajuda-fechar>Entendi</button></div>`;
+      document.body.appendChild(caixa);
+      caixa.addEventListener('click', (e) => {
+        if (e.target === caixa || e.target.closest('[data-ajuda-fechar]')) caixa.close();
+      });
+    }
+    const secao = (rotulo, conteudo) => conteudo ? `<div class="tlk-ajuda-secao"><b>${rotulo}</b>${conteudo}</div>` : '';
+    caixa.querySelector('#tlk-ajuda-titulo').textContent = a.titulo;
+    caixa.querySelector('#tlk-ajuda-corpo').innerHTML =
+      secao('Para que serve', a.objetivo && `<p>${esc(a.objetivo)}</p>`)
+      + secao('Como preencher', a.como && `<p>${esc(a.como)}</p>`)
+      + (a.html || '')
+      + secao('Exemplo', a.exemplo && `<p><code>${esc(a.exemplo)}</code></p>`);
+    if (!caixa.open) caixa.showModal();
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('.tlk-ajuda-btn[data-ajuda]');
+    if (!btn) return;
+    e.preventDefault();
+    abrirAjuda(btn.dataset.ajuda);
+  });
+
+  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda };
 })();

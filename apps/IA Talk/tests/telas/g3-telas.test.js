@@ -61,6 +61,21 @@ test('G3 painel.html: exibe KPIs, pendências com link, canais mascarados e temp
     assert.match(txtCanais, /••••/);
     assert.equal(txtCanais.includes('5565999900001'), false, 'número completo nunca pode aparecer');
 
+    // Movimento: lista única com origem, situação e "Abrir" para a análise; filtro de problemas.
+    await page.waitForSelector('#lista-movimento .tlk-mov');
+    const totalMov = await page.locator('#lista-movimento .tlk-mov').count();
+    assert.ok(totalMov > 0);
+    assert.ok(await page.locator('#lista-movimento [data-abrir]').count() > 0, 'cada item leva à tela de análise');
+    assert.equal((await page.textContent('#lista-movimento')).includes('5565999900001'), false, 'movimento só com contato mascarado');
+    await page.check('#m-problemas');
+    await page.waitForFunction((n) => document.querySelectorAll('#lista-movimento .tlk-mov').length < n, totalMov);
+    const gravidades = await page.$$eval('#lista-movimento .tlk-mov', (lis) => lis.map((li) => li.className));
+    assert.ok(gravidades.every((c) => /tlk-mov--(erro|aviso)/.test(c)), 'só problemas');
+    // Linha do tempo de um envio pelo olho.
+    const olho = page.locator('#lista-movimento [data-linha]').first();
+    await olho.click();
+    await page.waitForFunction(() => { const ol = document.querySelector('.tlk-mov-linha'); return ol && !/Carregando/.test(ol.textContent); });
+
     assert.deepEqual(erros, []);
   } finally {
     await ctx.close();

@@ -7,7 +7,7 @@
   <!-- Mensageria (contratos.md §17.1, §17.2 e §17.4) — J2A Consultoria.
        Cadastro dos modelos de mensagem da empresa: canal, texto com {{variáveis}}, variáveis
        obrigatórias e opcionais, situação, prévia sem envio, versões e tokens próprios do modelo
-       (exibidos uma única vez). Rotina talk-modelos; empresa sempre da sessão.
+       (olho para ver o completo, registrado na auditoria). Rotina talk-modelos; empresa sempre da sessão.
        Padrão de tela copiado de aplicacoes.html (lista + detalhe com abas). -->
   <script src="/app/ia-talk/js/talk-ui.js"></script>
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
@@ -78,6 +78,7 @@
         <button class="tlk-aba" type="button" role="tab" id="aba-dados" aria-controls="painel-dados" aria-selected="true">Texto e variáveis</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-previa" aria-controls="painel-previa" aria-selected="false">Prévia</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-tokens" aria-controls="painel-tokens" aria-selected="false">Tokens</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-grupos" aria-controls="painel-grupos" aria-selected="false">Grupos</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-versoes" aria-controls="painel-versoes" aria-selected="false">Versões</button>
       </div>
 
@@ -87,32 +88,32 @@
         <form id="form-dados" novalidate>
           <div class="tlk-form">
             <div class="tlk-campo">
-              <label for="c-codigo">Código</label>
+              <div class="tlk-rotulo"><label for="c-codigo">Código</label><button class="tlk-ajuda-btn" type="button" data-ajuda="codigo" title="Ajuda: Código" aria-label="Ajuda: Código">?</button></div>
               <input class="form-control" id="c-codigo" name="codigo" type="text" maxlength="60" required placeholder="Ex.: aviso_chamado" autocomplete="off" spellcheck="false">
               <span class="form-hint" id="dica-codigo">É o que o sistema de origem envia. Letras minúsculas, números e _. Não muda depois de criado.</span>
             </div>
             <div class="tlk-campo">
-              <label for="c-nome">Nome</label>
+              <div class="tlk-rotulo"><label for="c-nome">Nome</label><button class="tlk-ajuda-btn" type="button" data-ajuda="nome" title="Ajuda: Nome" aria-label="Ajuda: Nome">?</button></div>
               <input class="form-control" id="c-nome" name="nome" type="text" maxlength="120" required placeholder="Ex.: Aviso de chamado">
             </div>
             <div class="tlk-campo">
-              <label for="c-canal">Canal que envia</label>
+              <div class="tlk-rotulo"><label for="c-canal">Canal que envia</label><button class="tlk-ajuda-btn" type="button" data-ajuda="canal" title="Ajuda: Canal que envia" aria-label="Ajuda: Canal que envia">?</button></div>
               <select class="form-control" id="c-canal" name="canal_id" required></select>
               <span class="form-hint">Só números institucionais desta empresa.</span>
             </div>
             <div class="tlk-campo" id="campo-situacao">
-              <label for="c-situacao">Situação</label>
+              <div class="tlk-rotulo"><label for="c-situacao">Situação</label><button class="tlk-ajuda-btn" type="button" data-ajuda="situacao" title="Ajuda: Situação" aria-label="Ajuda: Situação">?</button></div>
               <select class="form-control" id="c-situacao" name="situacao">
                 <option value="ativo">Ativo</option>
                 <option value="inativo">Inativo (a API recusa envios deste modelo)</option>
               </select>
             </div>
             <div class="tlk-campo tlk-largo">
-              <label for="c-descricao">Descrição</label>
+              <div class="tlk-rotulo"><label for="c-descricao">Descrição</label><button class="tlk-ajuda-btn" type="button" data-ajuda="descricao" title="Ajuda: Descrição" aria-label="Ajuda: Descrição">?</button></div>
               <input class="form-control" id="c-descricao" name="descricao" type="text" maxlength="500" placeholder="Quando este modelo é usado">
             </div>
             <div class="tlk-campo tlk-largo">
-              <label for="c-texto">Texto da mensagem</label>
+              <div class="tlk-rotulo"><label for="c-texto">Texto da mensagem</label><button class="tlk-ajuda-btn" type="button" data-ajuda="texto" title="Ajuda: Texto da mensagem" aria-label="Ajuda: Texto da mensagem">?</button></div>
               <textarea class="form-control tlk-modelo-texto" id="c-texto" name="texto" rows="7" required placeholder="*Chamado:* {{chamado}}&#10;*Retorno:* {{retorno}}"></textarea>
               <span class="form-hint"><span id="conta-texto">0</span> de <span id="max-texto">4096</span> caracteres. Use <code>{{nome_da_variavel}}</code> onde o valor entra. Formatação do WhatsApp: <code>*negrito*</code>, <code>_itálico_</code>.</span>
               <details class="tlk-ajuda-formato" id="ajuda-formato">
@@ -153,7 +154,7 @@
             </div>
             <div class="tlk-campo tlk-largo">
               <div class="tlk-secao-cab tlk-secao-cab--compacta">
-                <div><h2>Variáveis</h2><p>Cada <code>{{variável}}</code> do texto precisa estar aqui. Obrigatória vazia recusa o item; opcional vazia remove a linha ou deixa em branco.</p></div>
+                <div><h2>Variáveis <button class="tlk-ajuda-btn" type="button" data-ajuda="variaveis" title="Ajuda: Variáveis" aria-label="Ajuda: Variáveis">?</button></h2><p>Cada <code>{{variável}}</code> do texto precisa estar aqui. Obrigatória vazia recusa o item; opcional vazia remove a linha ou deixa em branco.</p></div>
                 <button class="btn btn-ghost" type="button" id="btn-detectar" title="Buscar variáveis no texto: acrescenta as que ainda não estão na lista" aria-label="Buscar variáveis no texto: acrescenta as que ainda não estão na lista"><span data-ico="atualizar"></span> Buscar no texto</button>
               </div>
               <div class="tlk-variaveis" id="lista-variaveis" aria-live="polite"></div>
@@ -165,46 +166,48 @@
 
       <!-- Aba 2: prévia sem envio -->
       <div class="tlk-painel-aba" id="painel-previa" role="tabpanel" aria-labelledby="aba-previa" hidden>
-        <div class="tlk-secao-cab"><div><h2>Prévia sem envio</h2><p>Monta a mensagem com o texto e as variáveis da aba anterior (mesmo antes de salvar). Campo em branco usa o exemplo da variável. Nada é enviado nem gravado.</p></div>
+        <div class="tlk-secao-cab"><div><h2>Prévia sem envio <button class="tlk-ajuda-btn" type="button" data-ajuda="previa" title="Ajuda: Prévia sem envio" aria-label="Ajuda: Prévia sem envio">?</button></h2><p>Monta a mensagem com o texto e as variáveis da aba anterior (mesmo antes de salvar). Campo em branco usa o exemplo da variável. Nada é enviado nem gravado.</p></div>
           <button class="btn btn-primary" type="button" id="btn-previa" title="Gerar prévia: monta o texto sem enviar" aria-label="Gerar prévia: monta o texto sem enviar"><span data-ico="olho"></span> Gerar prévia</button></div>
         <div class="tlk-alerta tlk-alerta--erro" id="alerta-previa" role="alert" hidden></div>
         <form class="tlk-form" id="form-previa" novalidate></form>
-        <div class="tlk-previa" id="previa" aria-live="polite" hidden><div class="tlk-previa-rotulo">Como vai sair no WhatsApp</div><pre class="tlk-previa-texto" id="previa-texto"></pre></div>
-        <div class="tlk-previa" id="json-api" hidden>
+        <div class="tlk-previa-par">
+        <div class="tlk-previa tlk-previa--par" id="previa" aria-live="polite" hidden><div class="tlk-previa-rotulo">Como vai sair no WhatsApp</div><pre class="tlk-previa-texto" id="previa-texto"></pre></div>
+        <div class="tlk-previa tlk-previa--par" id="json-api" hidden>
           <div class="tlk-json-cab">
-            <div class="tlk-previa-rotulo">JSON para a API (POST /v1/lotes)</div>
+            <div class="tlk-previa-rotulo">JSON para a API (POST /v1/lotes) <button class="tlk-ajuda-btn" type="button" data-ajuda="json" title="Ajuda: JSON para a API" aria-label="Ajuda: JSON para a API">?</button></div>
             <button class="btn btn-ghost btn-sm" type="button" id="btn-copiar-json" title="Copiar JSON: copia o corpo pronto para enviar pela API" aria-label="Copiar JSON: copia o corpo pronto para enviar pela API"><span data-ico="copiar"></span> Copiar JSON</button>
           </div>
           <div class="tlk-json-destino">
-            <div class="tlk-campo"><label for="j-tipo">Destino</label>
+            <div class="tlk-campo"><div class="tlk-rotulo"><label for="j-tipo">Destino</label><button class="tlk-ajuda-btn" type="button" data-ajuda="json_destino" title="Ajuda: Destino" aria-label="Ajuda: Destino">?</button></div>
               <select class="form-control" id="j-tipo"><option value="telefone">Pessoa (telefone)</option><option value="grupo">Grupo (código do grupo)</option></select></div>
-            <div class="tlk-campo"><label for="j-destino" id="j-destino-rotulo">Número com DDI e DDD</label>
+            <div class="tlk-campo"><div class="tlk-rotulo"><label for="j-destino" id="j-destino-rotulo">Número com DDI e DDD</label><button class="tlk-ajuda-btn" type="button" data-ajuda="json_numero" title="Ajuda: Número ou código do grupo" aria-label="Ajuda: Número ou código do grupo">?</button></div>
               <input class="form-control" id="j-destino" maxlength="128" placeholder="+5565999990000"></div>
           </div>
           <pre class="tlk-previa-texto tlk-json-texto" id="json-texto"></pre>
           <p class="form-hint">Mesmos valores da prévia. Envie com <code>Authorization: Bearer</code> + o token do modelo e uma <code>Idempotency-Key</code> nova a cada envio. Os campos <code>desc_lote</code> e <code>id_mensagem</code> são opcionais: troque pelo identificador do seu sistema.</p>
         </div>
+        </div>
       </div>
 
-      <!-- Aba 3: tokens do modelo (exibição única) -->
+      <!-- Aba 3: tokens do modelo (olho revela o completo; fica na auditoria) -->
       <div class="tlk-painel-aba" id="painel-tokens" role="tabpanel" aria-labelledby="aba-tokens" hidden>
         <div class="tlk-secao-cab">
           <div>
-            <h2>Tokens do modelo</h2>
+            <h2>Tokens do modelo <button class="tlk-ajuda-btn" type="button" data-ajuda="tokens" title="Ajuda: Tokens do modelo" aria-label="Ajuda: Tokens do modelo">?</button></h2>
             <p>Um token por sistema que usa este modelo, identificado pelo apelido (ex.: <em>SoftExpert</em>). O token <strong>só envia este modelo</strong> e só pela rota <code>/v1/lotes</code>. Para enviar a um grupo, o modelo também precisa estar autorizado no grupo (Canais → Grupos corporativos).</p>
           </div>
         </div>
         <form class="tlk-input-linha" id="form-token" novalidate>
           <div class="tlk-campo">
-            <label for="c-apelido">Apelido do sistema</label>
+            <div class="tlk-rotulo"><label for="c-apelido">Apelido do sistema</label><button class="tlk-ajuda-btn" type="button" data-ajuda="apelido" title="Ajuda: Apelido do sistema" aria-label="Ajuda: Apelido do sistema">?</button></div>
             <input class="form-control" id="c-apelido" name="apelido" type="text" maxlength="60" placeholder="Ex.: SoftExpert" autocomplete="off">
           </div>
-          <button class="btn btn-primary" type="submit" id="btn-gerar-token" title="Gerar token: cria um token deste modelo exibido uma única vez" aria-label="Gerar token: cria um token deste modelo exibido uma única vez"><span data-ico="chave"></span> Gerar token</button>
+          <button class="btn btn-primary" type="submit" id="btn-gerar-token" title="Gerar token: cria um token deste modelo; o olho na lista mostra o token de novo" aria-label="Gerar token: cria um token deste modelo; o olho na lista mostra o token de novo"><span data-ico="chave"></span> Gerar token</button>
         </form>
 
         <div class="tlk-segredo-unico" id="quadro-token-novo" role="alert" hidden>
-          <div class="tlk-segredo-unico-titulo">Novo token gerado — exibição única</div>
-          <div class="tlk-segredo-unico-aviso" id="aviso-token-novo">Copie o token agora. Ele não será mostrado de novo.</div>
+          <div class="tlk-segredo-unico-titulo">Novo token gerado</div>
+          <div class="tlk-segredo-unico-aviso" id="aviso-token-novo">Copie o token e entregue-o por um canal seguro. Para ver de novo, use o olho na lista de tokens.</div>
           <div class="tlk-segredo-linha">
             <code class="tlk-segredo-valor" id="valor-token-novo"></code>
             <button class="btn btn-primary" type="button" id="btn-copiar-token" title="Copiar token: copia o novo token para a área de transferência" aria-label="Copiar token: copia o novo token para a área de transferência"><span data-ico="copiar"></span> Copiar token</button>
@@ -214,9 +217,31 @@
         <div class="tlk-lista-bloco" id="lista-tokens"></div>
       </div>
 
-      <!-- Aba 4: versões (imutáveis) -->
+      <!-- Aba 4: grupos que recebem este modelo pela API (talk-canais); autoriza e revoga em lote -->
+      <div class="tlk-painel-aba" id="painel-grupos" role="tabpanel" aria-labelledby="aba-grupos" hidden>
+        <div class="tlk-secao-cab"><div><h2>Grupos que recebem este modelo <button class="tlk-ajuda-btn" type="button" data-ajuda="grupos" title="Ajuda: Grupos que recebem este modelo" aria-label="Ajuda: Grupos que recebem este modelo">?</button></h2>
+          <p>Escolha em quais grupos corporativos os sistemas podem enviar este modelo pela API. Vale para todos os tokens do modelo. Cada autorização e revogação fica na auditoria. <span id="grupos-canal-modelo"></span></p></div></div>
+        <div class="tlk-alerta tlk-alerta--erro" id="alerta-grupos" role="alert" hidden></div>
+        <div id="conteudo-grupos-modelo">
+          <div class="tlk-subabas" role="tablist" aria-label="Situação dos grupos" id="subabas-grupos">
+            <button class="tlk-subaba" type="button" role="tab" data-sub="nao_autorizado" aria-selected="true">Não autorizados <span data-conta="nao_autorizado">0</span></button>
+            <button class="tlk-subaba" type="button" role="tab" data-sub="pronto" aria-selected="false">Autorizados <span data-conta="pronto">0</span></button>
+            <button class="tlk-subaba" type="button" role="tab" data-sub="pendente" aria-selected="false">Com pendência <span data-conta="pendente">0</span></button>
+          </div>
+          <p class="form-hint" id="dica-subaba"></p>
+          <div class="filter-bar-row tlk-grupos-barra">
+            <label class="sr-only" for="busca-grupos">Buscar grupo</label>
+            <input class="form-control tlk-busca" id="busca-grupos" type="search" placeholder="Buscar por nome ou código do grupo" autocomplete="off">
+            <span class="form-hint" id="selecionados-grupos" aria-live="polite">Nenhum selecionado</span>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-grupos-acao" disabled title="Aplica a ação aos grupos marcados">Autorizar selecionados</button>
+          </div>
+          <div id="tabela-grupos"></div>
+        </div>
+      </div>
+
+      <!-- Aba 5: versões (imutáveis) -->
       <div class="tlk-painel-aba" id="painel-versoes" role="tabpanel" aria-labelledby="aba-versoes" hidden>
-        <div class="tlk-secao-cab"><div><h2>Versões</h2><p>Cada mudança de texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada.</p></div></div>
+        <div class="tlk-secao-cab"><div><h2>Versões <button class="tlk-ajuda-btn" type="button" data-ajuda="versoes" title="Ajuda: Versões" aria-label="Ajuda: Versões">?</button></h2><p>Cada mudança de texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada.</p></div></div>
         <div class="tlk-lista-bloco" id="lista-versoes"></div>
       </div>
     </div>
@@ -231,6 +256,61 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const { esc, pill, dataHora, relativo } = TalkUI;
+
+  // Ajuda dos botões (?) — regras iguais às do servidor (lib/modelos-mensagem e rotas/mensageria).
+  TalkUI.registrarAjuda({
+    codigo: { titulo: 'Código', objetivo: 'Identifica o modelo na API. É o valor que o sistema de origem manda no campo "modelo" de cada mensagem.',
+      como: 'Começa com letra minúscula; depois letras minúsculas, números e _ (2 a 60 caracteres). Não muda depois de criado: o sistema de origem já usa este código.',
+      exemplo: 'msg_se_chamado' },
+    nome: { titulo: 'Nome', objetivo: 'Nome amigável que aparece nas telas, na auditoria e em Envios por API.',
+      como: 'Livre, até 120 caracteres. Pode mudar quando quiser, sem afetar a integração.', exemplo: 'Chamado do SoftExpert' },
+    canal: { titulo: 'Canal que envia', objetivo: 'Número de WhatsApp que manda as mensagens deste modelo. O sistema de origem não escolhe o canal: ele vem daqui.',
+      como: 'Só aparecem os números institucionais desta empresa. O canal precisa estar com o envio ligado; para grupos, em "qualquer número" (em modo de teste, grupos não recebem). Trocar o canal gera uma versão nova.',
+      exemplo: 'Suporte · (65) 9••••-0000' },
+    situacao: { titulo: 'Situação', objetivo: 'Liga ou desliga o modelo inteiro.',
+      como: 'Inativo: a API recusa todos os envios deste modelo, de qualquer token, até reativar. Use para pausar uma integração sem apagar nada.' },
+    descricao: { titulo: 'Descrição', objetivo: 'Anotação interna: quando e por quem o modelo é usado.',
+      como: 'Opcional, até 500 caracteres. Não vai na mensagem.', exemplo: 'Aviso de abertura e retorno de chamado enviado pelo SoftExpert.' },
+    texto: { titulo: 'Texto da mensagem', objetivo: 'A mensagem que chega no WhatsApp. O sistema de origem manda só os valores; a redação fica aqui.',
+      como: 'Até 4.096 caracteres. Escreva {{nome_da_variavel}} onde cada valor entra. Aceita a formatação do WhatsApp (*negrito*, _itálico_, ~tachado~, > citação), emojis e várias variáveis na mesma linha. Mudar o texto gera uma versão nova; o JSON do sistema de origem não muda. Veja "Como formatar" logo abaixo do campo.',
+      exemplo: '📌 *Chamado {{chamado}}* - {{descricao}}' },
+    variaveis: { titulo: 'Variáveis', objetivo: 'Os valores que o sistema de origem manda em "variaveis". Cada {{variável}} do texto precisa estar na lista.',
+      html: `<div class="tlk-ajuda-secao"><b>Cada coluna</b><ul>
+        <li><strong>Nome:</strong> igual ao usado no texto e no JSON. Começa com letra minúscula; depois minúsculas, números e _ (até 40). Ex.: <code>chamado</code>.</li>
+        <li><strong>Descrição:</strong> o que vai ali, para quem integra. Não vai na mensagem.</li>
+        <li><strong>Exemplo:</strong> valor usado na Prévia e no JSON de exemplo.</li>
+        <li><strong>Obrigatória:</strong> se vier vazia ou faltar, o item é recusado com o motivo (os outros itens do lote seguem).</li>
+        <li><strong>Se vier vazia</strong> (só para opcional): <em>Remover a linha</em> apaga a linha inteira do texto; <em>Deixar em branco</em> mantém a linha sem o valor.</li>
+        </ul></div>`,
+      como: 'Até 30 variáveis, cada valor com até 1.024 caracteres. "Buscar no texto" acrescenta as que estão no texto e ainda não estão na lista.',
+      exemplo: 'retorno · opcional · Remover a linha' },
+    previa: { titulo: 'Prévia sem envio', objetivo: 'Ver a mensagem como chega no celular e pegar o JSON pronto, sem enviar nada.',
+      como: 'Usa o texto e as variáveis da primeira aba, mesmo antes de salvar. Campo em branco usa o exemplo da variável. Nada é enviado nem gravado.' },
+    json: { titulo: 'JSON para a API', objetivo: 'Corpo pronto para o POST /v1/lotes, com os mesmos valores da prévia. Serve para testar no PowerShell, Postman ou passar ao analista do sistema de origem.',
+      como: 'Escolha o destino, copie e envie com os cabeçalhos Authorization: Bearer <token do modelo> e Idempotency-Key (uma chave nova a cada envio). desc_lote e id_mensagem são opcionais: troque pelo identificador do seu sistema.',
+      exemplo: 'curl.exe -X POST https://SEU-DOMINIO/app/ia-talk/api/v1/lotes -H "Authorization: Bearer tk_live_..." -H "Idempotency-Key: teste-0001" -H "Content-Type: application/json" --data-binary "@lote.json"' },
+    json_destino: { titulo: 'Destino', objetivo: 'Para quem vai a mensagem: uma pessoa (telefone) ou um grupo corporativo (código do grupo).',
+      como: 'Pessoa: o JSON sai com destino.tipo "telefone". Grupo: sai com destino.tipo "grupo"; o grupo precisa estar pronto para a API e com este modelo autorizado (aba Grupos).' },
+    json_numero: { titulo: 'Número ou código do grupo', objetivo: 'O valor do destino que vai no JSON.',
+      como: 'Pessoa: DDI 55 + DDD + número (sem o 55 o item é recusado); espaços, traços e + são ignorados. Grupo: o código definido em Canais → Grupos corporativos → Configurar → Envio pela API (não é o nome do grupo).',
+      exemplo: '+5565999990000  ou  suporte_cliente_alfa' },
+    apelido: { titulo: 'Apelido do sistema', objetivo: 'Identifica quem usa o token (ex.: o SoftExpert). Aparece em Envios por API, no Histórico e na auditoria, para saber de onde veio cada envio.',
+      como: 'Um token por sistema. O apelido não pode repetir no mesmo modelo. Outro sistema usando o mesmo modelo? Gere outro token com outro apelido.',
+      exemplo: 'SoftExpert' },
+    tokens: { titulo: 'Tokens do modelo', objetivo: 'Chave que o sistema de origem usa para enviar este modelo pela API.',
+      como: 'O token só envia este modelo, só pela rota /v1/lotes: se vazar, não serve para mandar outro texto. O olho mostra o token completo de novo (fica na auditoria); tokens gerados antes dessa opção não podem ser exibidos: gere outro e revogue o antigo. Revogar corta na hora.',
+      exemplo: 'Authorization: Bearer tk_live_...' },
+    grupos: { titulo: 'Grupos que recebem este modelo', objetivo: 'Escolher, de uma vez, em quais grupos corporativos os sistemas podem enviar este modelo. Vale para todos os tokens do modelo.',
+      html: `<div class="tlk-ajuda-secao"><b>As sub-abas</b><ul>
+        <li><strong>Não autorizados:</strong> marque os grupos e clique em Autorizar selecionados.</li>
+        <li><strong>Autorizados:</strong> prontos para receber. Daqui também se revoga em lote.</li>
+        <li><strong>Com pendência:</strong> autorizados, mas que ainda recusariam o envio. A coluna "O que falta" diz o motivo; "Corrigir" abre o grupo na aba Envio pela API.</li>
+        </ul></div>`,
+      como: 'A situação é calculada com as mesmas regras do envio, usando o número deste modelo. Exige também acesso a Canais. Cada autorização e revogação fica na auditoria.' },
+    versoes: { titulo: 'Versões', objetivo: 'Histórico das mudanças do modelo.',
+      como: 'Mudar texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada; nome, descrição e situação não geram versão.' },
+  });
+
   const SE_VAZIA = { remover_linha: 'Remover a linha', deixar_em_branco: 'Deixar em branco' };
   const MARCADOR = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
@@ -238,6 +318,7 @@
   let opcoes = { canais: [], prontos: [], limites: { texto: 4096 } };
   let atual = null;   // modelo aberto (com versoes) ou null = novo
   let tokens = [];
+  const tokensVistos = new Map();   // id → token completo, só enquanto o modelo está aberto
 
   async function copiarTexto(texto, rotulo) {
     try { await navigator.clipboard.writeText(texto); TalkUI.toast(`${rotulo} copiado.`, 'ok'); }
@@ -363,7 +444,7 @@
     $('previa').hidden = true;
     $('json-api').hidden = true;
     TalkUI.limparErros($('form-dados'));
-    atual = null; tokens = [];
+    atual = null; tokens = []; tokensVistos.clear();
     if (id) {
       try { atual = await TalkApi.get(`/modelos/${encodeURIComponent(id)}`); } catch (err) { TalkUI.toast(err.message, 'erro'); return; }
     }
@@ -381,7 +462,8 @@
       $('c-canal').insertAdjacentHTML('afterbegin', `<option value="${esc(atual.canal.id)}" selected>${esc(atual.canal.nome || 'Canal indisponível')} (não é mais um número institucional desta empresa)</option>`);
     }
     $('campo-situacao').hidden = !atual;
-    ['aba-tokens', 'aba-versoes'].forEach((a) => { $(a).hidden = !atual; });
+    ['aba-tokens', 'aba-grupos', 'aba-versoes'].forEach((a) => { $(a).hidden = !atual; });
+    gruposModelo.itens = null;
     renderizarVariaveis(atual?.variaveis || []);
     contarTexto();
     $('titulo-detalhe').textContent = atual ? atual.nome : 'Novo modelo';
@@ -520,13 +602,19 @@
     }
     $('lista-tokens').innerHTML = tokens.map((t) => {
       const revogado = !!t.revogado_em;
+      const visto = tokensVistos.get(t.id);
+      const olho = revogado ? '' : t.pode_ver
+        ? `<button class="btn btn-ghost" type="button" data-ver-token="${esc(t.id)}" title="${visto ? 'Ocultar o token' : 'Ver o token completo (fica registrado na auditoria)'}" aria-label="${visto ? 'Ocultar' : 'Ver'} o token ${esc(t.apelido)}">${TalkIcones.svg(visto ? 'olho_fechado' : 'olho')}</button>
+           ${visto ? `<button class="btn btn-ghost" type="button" data-copiar-token="${esc(t.id)}" title="Copiar o token completo" aria-label="Copiar o token ${esc(t.apelido)}">${TalkIcones.svg('copiar')} Copiar</button>` : ''}`
+        : '<span class="form-hint" title="Gerado antes desta versão: o valor não foi guardado. Gere outro token e revogue este.">Não pode ser exibido</span>';
       return `<div class="tlk-lista-item" data-token-id="${esc(t.id)}">
         <div class="tlk-lista-item-info">
-          <div class="tlk-lista-item-titulo"><strong>${esc(t.apelido)}</strong> <code>${esc(t.prefixo)}••••••••</code>
+          <div class="tlk-lista-item-titulo"><strong>${esc(t.apelido)}</strong> <code class="tlk-token-valor">${visto ? esc(visto) : `${esc(t.prefixo)}••••••••`}</code>
             ${revogado ? `<span class="tlk-pill tlk-pill--neutro">Revogado em ${esc(dataHora(t.revogado_em))}</span>` : '<span class="tlk-pill tlk-pill--ok">Ativo</span>'}</div>
           <div class="tlk-lista-item-sub">Criado em ${esc(dataHora(t.criado_em))}${t.criado_por ? ` por ${esc(t.criado_por)}` : ''} · último uso ${t.ultimo_uso_em ? esc(relativo(t.ultimo_uso_em)) : 'nunca usado'}</div>
         </div>
         <div class="tlk-lista-item-acoes">
+          ${olho}
           ${revogado ? '' : `<button class="btn btn-ghost tlk-btn-revogar" type="button" data-pedir-revogar="${esc(t.id)}" title="Revogar token: o sistema ${esc(t.apelido)} perde o acesso após confirmação" aria-label="Revogar o token ${esc(t.apelido)}">${TalkIcones.svg('ban')} Revogar</button>`}
         </div>
         ${revogado ? '' : `<div class="tlk-confirm-inline" id="conf-tok-${esc(t.id)}" hidden>
@@ -548,12 +636,12 @@
     btn.disabled = true;
     try {
       const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/tokens`, { apelido: f.apelido.value.trim() });
-      $('aviso-token-novo').textContent = r.aviso || 'Copie o token agora. Ele não será mostrado de novo.';
+      $('aviso-token-novo').textContent = r.aviso || 'Para ver de novo, use o olho na lista de tokens.';
       $('valor-token-novo').textContent = r.token;
       $('quadro-token-novo').hidden = false;
       f.reset();
       await carregarTokens();
-      TalkUI.toast('Token gerado. Copie-o agora.', 'ok');
+      TalkUI.toast('Token gerado.', 'ok');
     } catch (err) {
       if (!TalkUI.errosNoFormulario(f, err)) TalkUI.toast(err.message, 'erro');
     } finally { btn.disabled = false; }
@@ -564,6 +652,18 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.pedirRevogar) { $(`conf-tok-${b.dataset.pedirRevogar}`).hidden = false; return; }
+    if (b.dataset.verToken) {
+      const id = b.dataset.verToken;
+      if (tokensVistos.has(id)) { tokensVistos.delete(id); renderizarTokens(); return; }
+      b.disabled = true;
+      try {
+        const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/tokens/${encodeURIComponent(id)}/revelar`, {});
+        tokensVistos.set(id, r.token);
+        renderizarTokens();
+      } catch (err) { TalkUI.toast(err.message, 'erro'); b.disabled = false; }
+      return;
+    }
+    if (b.dataset.copiarToken) { copiarTexto(tokensVistos.get(b.dataset.copiarToken) || '', 'Token'); return; }
     if (b.dataset.cancelarRevogar) { $(`conf-tok-${b.dataset.cancelarRevogar}`).hidden = true; return; }
     if (b.dataset.confirmarRevogar) {
       b.disabled = true;
@@ -620,6 +720,116 @@
     if (!document.querySelector('[data-variavel]')) renderizarVariaveis([]);
   });
   $('c-texto').addEventListener('input', contarTexto);
+
+  // ── Grupos do modelo (sub-abas por situação; autorizar/revogar em lote) ─────────
+  // Situação calculada no servidor pelas mesmas regras do envio: pronto = autorizado e nada impede;
+  // pendente = autorizado, mas algo impede (sem código, pausado, número fora do grupo ou em teste).
+  const SUBABAS = {
+    nao_autorizado: { acao: 'autorizar', rotulo: 'Autorizar selecionados', dica: 'Grupos corporativos que ainda não recebem este modelo. Marque e clique em Autorizar selecionados.' },
+    pronto: { acao: 'revogar', rotulo: 'Revogar selecionados', dica: 'Recebem este modelo pela API. Revogar vale na hora, inclusive para o que ainda está na fila.' },
+    pendente: { acao: 'revogar', rotulo: 'Revogar selecionados', dica: 'Autorizados, mas não vão receber até resolver o que aparece em "O que falta". Corrigir abre o grupo na aba Envio pela API.' },
+  };
+  const gruposModelo = { itens: null, sub: 'nao_autorizado', tabela: null, canal: null };
+  function criarTabelaGrupos() {
+    gruposModelo.tabela = new Tabulator('#tabela-grupos', {
+      layout: 'fitColumns', index: 'id', maxHeight: '460px', selectableRows: true,
+      responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
+      placeholder: 'Nenhum grupo nesta situação.',
+      rowHeader: { formatter: 'rowSelection', titleFormatter: 'rowSelection', headerSort: false, resizable: false, width: 40, minWidth: 40, hozAlign: 'center', responsive: 0 },
+      columns: [
+        { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
+        { title: 'Grupo', field: 'nome', minWidth: 170, cssClass: 'tlk-forte', responsive: 0,
+          formatter: (c) => `${esc(c.getValue())}${c.getRow().getData().grupo_situacao !== 'ativa' ? ' <span class="tlk-pill tlk-pill--neutro">Desativado</span>' : ''}` },
+        { title: 'Código', field: 'codigo', minWidth: 130, responsive: 0, formatter: (c) => (c.getValue() ? `<code>${esc(c.getValue())}</code>` : '<span class="text-muted">sem código</span>') },
+        { title: 'O que falta', field: 'pendencias', minWidth: 220, headerSort: false, responsive: 1, visible: false,
+          formatter: (c) => (c.getValue() || []).map((p) => `<span class="tlk-pend-linha">⚠ ${esc(p.mensagem)}</span>`).join('') },
+        { title: 'Números no grupo', field: 'canais', minWidth: 150, headerSort: false, responsive: 2, formatter: (c) => esc((c.getValue() || []).join(', ') || '—') },
+        { title: 'Autorizado', field: 'autorizado_em', minWidth: 150, responsive: 3, visible: false,
+          formatter: (c) => (c.getValue() ? `${esc(dataHora(c.getValue()))}${c.getRow().getData().autorizado_por ? ` · ${esc(c.getRow().getData().autorizado_por)}` : ''}` : '—') },
+        { title: '', field: 'id', width: 110, headerSort: false, hozAlign: 'right', responsive: 0, visible: false,
+          formatter: (c) => `<button class="btn btn-ghost btn-sm" type="button" data-corrigir="${esc(c.getValue())}" title="Corrigir: abre o grupo na aba Envio pela API">Corrigir</button>` },
+      ],
+    });
+    gruposModelo.tabela.on('rowSelectionChanged', atualizarSelecaoGrupos);
+    gruposModelo.tabela.on('cellClick', (e, cell) => {
+      const b = e.target.closest('[data-corrigir]');
+      if (b) { e.stopPropagation(); corrigirGrupo(b.dataset.corrigir); }
+    });
+  }
+  function atualizarSelecaoGrupos() {
+    const n = gruposModelo.tabela ? gruposModelo.tabela.getSelectedData().length : 0;
+    $('selecionados-grupos').textContent = n ? `${n} selecionado(s)` : 'Nenhum selecionado';
+    $('btn-grupos-acao').disabled = n === 0;
+  }
+  function renderizarGruposModelo() {
+    const itens = gruposModelo.itens || [];
+    const sub = gruposModelo.sub;
+    document.querySelectorAll('#subabas-grupos [data-sub]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sub === sub)));
+    Object.keys(SUBABAS).forEach((k) => { document.querySelector(`[data-conta="${k}"]`).textContent = itens.filter((g) => g.situacao === k).length; });
+    $('dica-subaba').textContent = SUBABAS[sub].dica;
+    $('btn-grupos-acao').textContent = SUBABAS[sub].rotulo;
+    $('btn-grupos-acao').className = `btn btn-sm ${SUBABAS[sub].acao === 'revogar' ? 'btn-ghost tlk-btn-revogar' : 'btn-primary'}`;
+    const t = gruposModelo.tabela;
+    const mostrar = (campo, sim) => { const col = t.getColumn(campo); if (col) { if (sim) col.show(); else col.hide(); } };
+    mostrar('pendencias', sub === 'pendente');
+    mostrar('id', sub === 'pendente');
+    mostrar('autorizado_em', sub !== 'nao_autorizado');
+    const termo = $('busca-grupos').value.trim().toLowerCase();
+    t.setData(itens.filter((g) => g.situacao === sub && (!termo || `${g.nome} ${g.codigo || ''}`.toLowerCase().includes(termo))));
+    atualizarSelecaoGrupos();
+  }
+  async function carregarGruposModelo() {
+    if (!atual) return;
+    $('alerta-grupos').hidden = true;
+    if (!gruposModelo.tabela) criarTabelaGrupos();
+    try {
+      const r = await TalkApi.get(`/modelos/${encodeURIComponent(atual.id)}/grupos`);
+      gruposModelo.itens = r.itens;
+      gruposModelo.canal = r.canal;
+      $('grupos-canal-modelo').textContent = r.canal ? `Este modelo envia pelo número ${r.canal.nome}: ele precisa estar no grupo e enviar para qualquer número.` : '';
+      $('conteudo-grupos-modelo').hidden = false;
+      renderizarGruposModelo();
+    } catch (err) {
+      $('conteudo-grupos-modelo').hidden = true;
+      $('alerta-grupos').textContent = err.status === 403
+        ? 'Autorizar grupos exige também a permissão de Canais (talk-canais). Peça ao administrador da empresa.'
+        : err.message;
+      $('alerta-grupos').hidden = false;
+    }
+  }
+  async function aplicarAcaoGrupos() {
+    const ids = gruposModelo.tabela.getSelectedData().map((g) => g.id);
+    if (!ids.length || !atual) return;
+    const acao = SUBABAS[gruposModelo.sub].acao;
+    const btn = $('btn-grupos-acao');
+    btn.disabled = true;
+    try {
+      const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/grupos/${acao}`, { grupos: ids });
+      gruposModelo.itens = r.itens;
+      renderizarGruposModelo();
+      TalkUI.toast(acao === 'autorizar' ? `${r.autorizados} grupo(s) autorizado(s).` : `${r.revogados} grupo(s) revogado(s).`, 'ok');
+    } catch (err) { TalkUI.toast(err.message, 'erro'); btn.disabled = false; }
+  }
+  // Abre o grupo na tela de Canais, já na aba "Envio pela API" (nova aba do shell, quando houver).
+  function corrigirGrupo(grupoId) {
+    const g = (gruposModelo.itens || []).find((x) => x.id === grupoId);
+    const canalId = gruposModelo.canal?.id;
+    if (!g || !canalId) return;
+    const url = `${TalkApi.BASE}/canais.html?id=${encodeURIComponent(canalId)}&grupo=${encodeURIComponent(g.id)}&aba_grupo=api`;
+    try {
+      if (window.top && window.top !== window && window.top.TalkAbas?.abrir) { window.top.TalkAbas.abrir(url, 'Canais', '📱'); return; }
+    } catch (_) { /* fora do shell */ }
+    window.location.href = url;
+  }
+  $('aba-grupos').addEventListener('click', () => { if (!gruposModelo.itens) carregarGruposModelo(); });
+  $('subabas-grupos').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sub]');
+    if (!b) return;
+    gruposModelo.sub = b.dataset.sub;
+    renderizarGruposModelo();
+  });
+  $('busca-grupos').addEventListener('input', renderizarGruposModelo);
+  $('btn-grupos-acao').addEventListener('click', aplicarAcaoGrupos);
 
   function sincronizarAcoes() {
     const dados = $('aba-dados').getAttribute('aria-selected') === 'true';

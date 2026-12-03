@@ -1,0 +1,49 @@
+/* IA Talk — Painel: indicadores flexíveis e Movimento (lista única da operação) — J2A Consultoria.
+   Só variáveis do iahub.css/talk.css (temas claro e escuro vêm delas); base visual de g3.css. */
+
+/* 5º indicador (Pedidos pela API) aparece só para quem acompanha a API: a faixa se ajusta. */
+.tlk-kpis--auto { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tlk-kpis--auto .tlk-kpi[hidden] { display: none; }
+
+.tlk-mov-filtros { padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.tlk-mov-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-md); cursor: pointer; }
+.tlk-mov-filtros + .tlk-alerta { margin: 10px 16px 0; }
+
+.tlk-mov-lista { list-style: none; margin: 0; padding: 0; max-height: 560px; overflow-y: auto; }
+.tlk-mov {
+  display: grid;
+  grid-template-columns: 112px 104px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+}
+.tlk-mov:last-child { border-bottom: none; }
+.tlk-mov:hover { background: var(--bg-hover); }
+.tlk-mov--erro { border-left-color: var(--tlk-erro); }
+.tlk-mov--aviso { border-left-color: var(--tlk-aviso); }
+
+.tlk-mov-hora { font-size: 12px; color: var(--text-lo); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tlk-mov-tag {
+  display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+  font-size: 11px; font-weight: 700; color: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tlk-mov-info { min-width: 0; }
+.tlk-mov-resumo { font-size: 13px; font-weight: 600; color: var(--text-hi); overflow-wrap: anywhere; }
+.tlk-mov-meta { font-size: 12px; color: var(--text-lo); overflow-wrap: anywhere; }
+.tlk-mov-acoes { display: flex; gap: 4px; justify-content: flex-end; }
+
+/* Linha do tempo de um envio, aberta pelo olho */
+.tlk-mov-linha { list-style: none; margin: 6px 0 0; padding: 6px 0 0 10px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-md); }
+.tlk-mov-det { color: var(--text-lo); overflow-wrap: anywhere; }
+
+.tlk-mov-mais { padding: 10px 16px; border-top: 1px solid var(--border); text-align: center; }
+
+@media (max-width: 760px) {
+  .tlk-mov { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .tlk-mov-info { grid-column: 1 / -1; grid-row: 2; }
+  .tlk-mov-situacao { grid-column: 3; grid-row: 1; justify-self: end; }
+  .tlk-mov-acoes { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; }
+  .tlk-mov-filtros .form-control { flex: 1 1 140px; }
+}

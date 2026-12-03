@@ -521,7 +521,21 @@ test('token do modelo: vários por modelo com apelido; só envia o próprio mode
   const portal = (await gerar('Portal')).corpo;
   const lista = (await admin(A, `/modelos/${A.modelo}/tokens`)).corpo.itens;
   assert.deepEqual(lista.map(t => t.apelido).sort(), ['Portal', 'SoftExpert']);
-  assert.ok(lista.every(t => !('token' in t) && !('token_hash' in t)), 'token completo nunca volta');
+  assert.ok(lista.every(t => !('token' in t) && !('token_hash' in t) && !('token_cifrado' in t)), 'lista nunca traz o token completo');
+  // Olho: revela o completo (cifrado no banco), registra na auditoria; token antigo sem cópia = 409.
+  const tokSE = lista.find(t => t.apelido === 'SoftExpert');
+  assert.equal(tokSE.pode_ver, true);
+  assert.ok(!db.prepare('SELECT token_cifrado FROM modelo_tokens WHERE id = ?').get(tokSE.id).token_cifrado.includes(se.corpo.token), 'no banco cifrado');
+  const visto = await admin(A, `/modelos/${A.modelo}/tokens/${tokSE.id}/revelar`, 'POST', {});
+  assert.equal(visto.status, 200);
+  assert.equal(visto.corpo.token, se.corpo.token);
+  assert.ok(db.prepare("SELECT 1 FROM auditoria WHERE acao = 'modelo.token_visualizado'").get(), 'ver fica na auditoria');
+  const tokPortal = lista.find(t => t.apelido === 'Portal');
+  db.prepare('UPDATE modelo_tokens SET token_cifrado = NULL WHERE id = ?').run(tokPortal.id); // como um token anterior à migração 23
+  assert.equal((await admin(A, `/modelos/${A.modelo}/tokens/${tokPortal.id}/revelar`, 'POST', {})).status, 409);
+  assert.equal((await admin(A, `/modelos/${A.modelo}/tokens`)).corpo.itens.find(t => t.id === tokPortal.id).pode_ver, false);
+  db.prepare("UPDATE membros SET papel = 'admin_empresa' WHERE empresa_id = ?").run(B.id);
+  assert.equal((await admin(B, `/modelos/${A.modelo}/tokens/${tokSE.id}/revelar`, 'POST', {})).status, 404, 'outra empresa não vê');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM modelo_tokens WHERE token_hash = ?').get(se.corpo.token).n, 0, 'no banco só o hash');
 
   const TK = { token: se.corpo.token };
@@ -546,6 +560,12 @@ test('token do modelo: vários por modelo com apelido; só envia o próprio mode
   assert.equal((await consultar(A, ok.corpo.lote_id)).status, 404, 'token geral não vê lote do token do modelo');
   const tela = (await admin(A, `/lotes/${ok.corpo.lote_id}`)).corpo;
   assert.deepEqual([tela.enviado_por.tipo, tela.enviado_por.nome], ['token_modelo', 'aviso_geral · SoftExpert']);
+  // Histórico de mensagens também mostra quem enviou (antes saía "Sem aplicação").
+  const msgId = db.prepare('SELECT m.id FROM mensagens m JOIN lote_itens li ON li.id = m.lote_item_id WHERE li.lote_id = ?').get(ok.corpo.lote_id).id;
+  const detalhe = (await admin(A, `/mensagens/${msgId}`)).corpo;
+  assert.deepEqual(detalhe.aplicacao, { id: null, nome: 'aviso_geral · SoftExpert', tipo: 'token_modelo' });
+  const listaMsg = (await admin(A, '/mensagens?limite=200')).corpo.itens.find(m => m.id === msgId);
+  assert.equal(listaMsg?.aplicacao?.nome, 'aviso_geral · SoftExpert');
   // Revogado: 401. Token de modelo de outra empresa não existe para esta.
   assert.equal((await admin(A, `/modelos/${A.modelo}/tokens/${se.corpo.registro.id}`, 'DELETE')).status, 200);
   assert.equal((await lote(TK, [{ modelo: 'aviso_geral', destino: pessoa, variaveis: { protocolo: '3', mensagem: 'x' } }], 'tkmod-0004')).status, 401);
@@ -597,4 +617,127 @@ test('modelo inativo: token do modelo recebe 403 com o motivo; lote recusado her
   const parado = await lote(A, [{ canal: 'cn_a_parado', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'a' }], 'repetir-0001');
   assert.equal(parado.status, 422);
   assert.equal(parado.corpo.erro.repetir, 'tentar_depois', 'só canal parado: tentar depois');
+});
+
+test('Painel: movimento junta envios, pedidos da API e log do canal; filtros, permissões e indicadores da API', async () => {
+  db.prepare("UPDATE membros SET papel = 'admin_empresa' WHERE empresa_id IN (?, ?)").run(A.id, B.id);
+  retomar();
+  const r = await lote(A, [
+    { canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Movimento do painel' },
+    { canal: 'cn_a', destino: { tipo: 'telefone', numero: '123' }, texto: 'número errado' },
+  ], 'painel-mov-0001');
+  assert.equal(r.status, 202);
+  await rodada(3);
+  db.prepare("INSERT INTO canal_log (canal_id, em, tipo, mensagem) VALUES ('cn_a', ?, 'received', 'Mensagem (texto) recebida de +55 65 9****-**01.')").run(agoraIso());
+  db.prepare("INSERT INTO canal_log (canal_id, em, tipo, mensagem) VALUES ('cn_b', ?, 'received', 'Recebida na empresa B.')").run(agoraIso());
+
+  const mov = await admin(A, '/painel/movimento');
+  assert.equal(mov.status, 200, JSON.stringify(mov.corpo));
+  const itens = mov.corpo.itens;
+  const pedido = itens.find(i => i.id === `lote:${r.corpo.lote_id}`);
+  assert.ok(pedido, 'pedido da API aparece');
+  assert.deepEqual([pedido.situacao, pedido.gravidade, pedido.quem], ['parcial', 'aviso', 'ERP']);
+  const envio = itens.find(i => i.tipo === 'envio' && i.origem === 'api');
+  assert.ok(envio && envio.quem === 'ERP' && /•/.test(envio.para), 'envio com quem enviou e contato mascarado');
+  assert.ok(!JSON.stringify(itens).includes('Movimento do painel'), 'texto da mensagem nunca vai no movimento');
+  assert.ok(itens.some(i => i.tipo === 'recebida' && i.canal.id === 'cn_a'), 'recebida do canal da empresa');
+  assert.ok(!itens.some(i => /empresa B/.test(i.resumo)), 'log de canal de outra empresa não aparece');
+  assert.ok(itens.every((x, k) => k === 0 || itens[k - 1].em >= x.em), 'mais recente primeiro');
+
+  const soApi = (await admin(A, '/painel/movimento?origem=api')).corpo.itens;
+  assert.ok(soApi.length && soApi.every(i => i.origem === 'api'));
+  const problemas = (await admin(A, '/painel/movimento?apenas_problemas=1')).corpo.itens;
+  assert.ok(problemas.every(i => ['erro', 'aviso'].includes(i.gravidade)), JSON.stringify(problemas.map(i => i.gravidade)));
+  const pagina = await admin(A, '/painel/movimento?limite=1');
+  assert.equal(pagina.corpo.itens.length, 1);
+  assert.ok(pagina.corpo.proximo, 'cursor para carregar mais');
+  const seguinte = (await admin(A, `/painel/movimento?limite=1&antes=${encodeURIComponent(pagina.corpo.proximo)}`)).corpo.itens;
+  assert.ok(seguinte.every(i => i.em < pagina.corpo.proximo));
+  assert.equal((await admin(A, '/painel/movimento?de=2026-01-01&ate=2026-01-20')).status, 400, 'até 7 dias');
+  assert.equal((await admin(A, '/painel/movimento?origem=xyz')).status, 400);
+
+  // Indicadores: pedidos da API de hoje e pendência dos recusados.
+  const painel = (await admin(A, '/painel')).corpo;
+  assert.ok(painel.api_hoje.pedidos >= 1 && painel.api_hoje.itens_recusados >= 1);
+  assert.ok(painel.pendencias.some(p => p.tipo === 'api_recusados'));
+  assert.ok('entregues' in painel.mensagens_hoje);
+
+  // Auditor sem talk-envios-api no IAHub não vê pedidos; sem talk-mensagens não vê o movimento.
+  db.prepare("UPDATE usuarios SET administrador_plataforma = 0 WHERE telefone = '5565999990001'").run();
+  db.prepare("UPDATE sessoes SET rotinas_hub = ? WHERE id IN (SELECT id FROM sessoes WHERE usuario_id IN (SELECT usuario_id FROM membros WHERE empresa_id = ?))")
+    .run(JSON.stringify(['talk-painel', 'talk-mensagens']), A.id);
+  const semApi = (await admin(A, '/painel/movimento')).corpo.itens;
+  assert.ok(!semApi.some(i => i.tipo === 'lote'), 'sem talk-envios-api não vê pedidos');
+  assert.ok(!('api_hoje' in (await admin(A, '/painel')).corpo));
+  db.prepare("UPDATE sessoes SET rotinas_hub = ? WHERE id IN (SELECT id FROM sessoes WHERE usuario_id IN (SELECT usuario_id FROM membros WHERE empresa_id = ?))")
+    .run(JSON.stringify(['talk-painel']), A.id);
+  assert.equal((await admin(A, '/painel/movimento')).status, 403);
+  db.prepare("UPDATE sessoes SET rotinas_hub = NULL WHERE id IN (SELECT id FROM sessoes WHERE usuario_id IN (SELECT usuario_id FROM membros WHERE empresa_id = ?))").run(A.id);
+  db.prepare("UPDATE usuarios SET administrador_plataforma = 1 WHERE telefone = '5565999990001'").run();
+});
+
+test('aba Grupos do modelo: situação por grupo (pronto/pendente/não autorizado), lote com auditoria, permissões e isolamento', async () => {
+  db.prepare("UPDATE membros SET papel = 'admin_empresa' WHERE empresa_id IN (?, ?)").run(A.id, B.id);
+  db.prepare("UPDATE usuarios SET administrador_plataforma = 0 WHERE telefone = '5565999990001'").run();
+  const t = agoraIso();
+  // Grupo sem código e com o número do modelo (cn_a); grupo com código mas sem o número do modelo.
+  db.prepare(`INSERT INTO conversas_whatsapp (id, empresa_id, tipo, grupo_ref, nome, importacao, situacao, criada_em, atualizada_em)
+    VALUES ('cwg_m1', ?, 'grupo', '120363000000000901@g.us', 'Cliente Sem Código', 'corporativa', 'ativa', ?, ?),
+           ('cwg_m2', ?, 'grupo', '120363000000000902@g.us', 'Cliente Fora', 'corporativa', 'ativa', ?, ?)`).run(A.id, t, t, A.id, t, t);
+  db.prepare("INSERT INTO conversa_canais (conversa_whatsapp_id, canal_id, participa, observa, primeira_vez_em, ultima_vez_em) VALUES ('cwg_m1', 'cn_a', 1, 1, ?, ?)").run(t, t);
+  db.prepare("UPDATE conversas_whatsapp SET codigo_integracao = 'cliente_fora', api_liberado = 1 WHERE id = 'cwg_m2'").run();
+  await admin(A, '/grupos-integracao/cwg_a', 'PUT', { codigo: 'grupo_suporte', api_liberado: true });
+
+  const md = db.prepare("SELECT id FROM modelos_mensagem WHERE codigo = 'aviso_geral'").get();
+  const lista = async () => (await admin(A, `/modelos/${md.id}/grupos`)).corpo;
+  const situacao = (r, id) => r.itens.find(g => g.id === id);
+  // Revoga o que testes anteriores deixaram, para começar limpo.
+  await admin(A, `/modelos/${md.id}/grupos/revogar`, 'POST', { grupos: ['cwg_a', 'cwg_m1', 'cwg_m2'] });
+
+  let r = await lista();
+  assert.equal(r.canal.id, 'cn_a');
+  assert.ok(['cwg_a', 'cwg_m1', 'cwg_m2'].every(id => situacao(r, id).situacao === 'nao_autorizado'));
+
+  const aut = await admin(A, `/modelos/${md.id}/grupos/autorizar`, 'POST', { grupos: ['cwg_a', 'cwg_m1', 'cwg_m2', 'cwg_a'] });
+  assert.equal(aut.status, 200, JSON.stringify(aut.corpo));
+  assert.equal(aut.corpo.autorizados, 3, 'repetido no pedido conta uma vez');
+  r = aut.corpo;
+  assert.equal(situacao(r, 'cwg_a').situacao, 'pronto');
+  assert.deepEqual(situacao(r, 'cwg_m1').pendencias.map(p => p.codigo), ['sem_codigo', 'envios_pausados']);
+  assert.deepEqual(situacao(r, 'cwg_m2').pendencias.map(p => p.codigo), ['canal_fora_do_grupo']);
+  assert.equal(situacao(r, 'cwg_m2').situacao, 'pendente');
+  // De novo: nada duplica.
+  assert.equal((await admin(A, `/modelos/${md.id}/grupos/autorizar`, 'POST', { grupos: ['cwg_a'] })).corpo.ja_estavam, 1);
+  const audit = db.prepare("SELECT COUNT(*) AS n FROM auditoria WHERE acao = 'grupo.api_autorizado' AND alvo_id IN ('cwg_a', 'cwg_m1', 'cwg_m2') AND resumo LIKE '%aviso_geral%'").get().n;
+  assert.ok(audit >= 3, 'uma linha de auditoria por grupo');
+  // O grupo pronto recebe mesmo: a regra da tela é a mesma do envio.
+  const env = await lote({ token: (await admin(A, `/modelos/${md.id}/tokens`, 'POST', { apelido: 'Aba grupos' })).corpo.token },
+    [{ modelo: 'aviso_geral', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, variaveis: { protocolo: '9', mensagem: 'ok' } },
+     { modelo: 'aviso_geral', destino: { tipo: 'grupo', codigo: 'cliente_fora' }, variaveis: { protocolo: '9', mensagem: 'ok' } }], 'aba-grupos-0001');
+  assert.deepEqual(env.corpo.itens.map(i => i.situacao), ['aceito', 'recusado'], 'pendente não recebe');
+  // Canal em teste: o pronto vira pendente.
+  db.prepare("UPDATE canais SET envio_modo = 'teste' WHERE id = 'cn_a'").run();
+  assert.ok(situacao(await lista(), 'cwg_a').pendencias.some(p => p.codigo === 'canal_em_teste'));
+  db.prepare("UPDATE canais SET envio_modo = 'qualquer' WHERE id = 'cn_a'").run();
+  // Detalhe do grupo também mostra a pendência do número do modelo.
+  const det = (await admin(A, '/grupos-integracao/cwg_m2')).corpo;
+  assert.ok(det.autorizacoes.find(a => a.alvo_id === md.id).pendencias.some(p => p.codigo === 'canal_fora_do_grupo'));
+  assert.ok(Array.isArray(det.canais));
+
+  // Revogar em lote.
+  const rev = await admin(A, `/modelos/${md.id}/grupos/revogar`, 'POST', { grupos: ['cwg_m1', 'cwg_m2'] });
+  assert.equal(rev.corpo.revogados, 2);
+  assert.equal(situacao(rev.corpo, 'cwg_m1').situacao, 'nao_autorizado');
+  // Validação, isolamento (grupo de outra empresa derruba o pedido inteiro) e permissões.
+  assert.equal((await admin(A, `/modelos/${md.id}/grupos/autorizar`, 'POST', { grupos: [] })).status, 400);
+  db.prepare(`INSERT INTO conversas_whatsapp (id, empresa_id, tipo, grupo_ref, nome, importacao, situacao, criada_em, atualizada_em)
+    VALUES ('cwg_b1', ?, 'grupo', '120363000000000903@g.us', 'Grupo da B', 'corporativa', 'ativa', ?, ?)`).run(B.id, t, t);
+  assert.equal((await admin(A, `/modelos/${md.id}/grupos/autorizar`, 'POST', { grupos: ['cwg_m1', 'cwg_b1'] })).status, 404);
+  assert.equal(situacao(await lista(), 'cwg_m1').situacao, 'nao_autorizado', 'nada gravado quando um grupo não existe');
+  assert.equal((await admin(B, `/modelos/${md.id}/grupos`)).status, 404, 'modelo de outra empresa');
+  const sessoesA = "SELECT id FROM sessoes WHERE usuario_id IN (SELECT usuario_id FROM membros WHERE empresa_id = ?)";
+  db.prepare(`UPDATE sessoes SET rotinas_hub = ? WHERE id IN (${sessoesA})`).run(JSON.stringify(['talk-modelos']), A.id);
+  assert.equal((await admin(A, `/modelos/${md.id}/grupos`)).status, 403, 'sem talk-canais não autoriza grupo');
+  db.prepare(`UPDATE sessoes SET rotinas_hub = NULL WHERE id IN (${sessoesA})`).run(A.id);
+  db.prepare("UPDATE usuarios SET administrador_plataforma = 1 WHERE telefone = '5565999990001'").run();
 });

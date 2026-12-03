@@ -65,3 +65,23 @@
 .tlk-grupo-api-autorizados { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .tlk-grupo-api-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 10px; }
 .tlk-grupo-api-nova .tlk-campo { margin: 0; min-width: 240px; flex: 1 1 240px; }
+
+/* Abas do grupo (Cadastro, Pessoas, Participantes, Envio pela API) */
+.tlk-grupo-abas { margin: 12px -2px 12px; padding: 0; background: transparent; }
+.tlk-grupo-aba-painel[hidden] { display: none; }
+
+/* Envio pela API: situação, checklist e "+ Autorizar" com busca */
+.tlk-grupo-api-situacao { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tlk-grupo-api-checks { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tlk-grupo-api-checks li { display: flex; gap: 8px; align-items: baseline; color: var(--text-hi); }
+.tlk-grupo-api-checks li.ok > span:first-child { color: var(--tlk-ok); }
+.tlk-grupo-api-checks li.falta > span:first-child { color: var(--tlk-erro); }
+.tlk-grupo-api-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.tlk-grupo-api-escolher { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-base); }
+.tlk-grupo-api-escolher[hidden] { display: none; }
+.tlk-grupo-api-opcoes { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; margin: 8px 0; }
+.tlk-grupo-api-opcao { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-hi); padding: 3px 2px; cursor: pointer; overflow-wrap: anywhere; }
+.tlk-grupo-api-grupo-rotulo { font-size: 11.5px; font-weight: 700; color: var(--text-lo); text-transform: uppercase; letter-spacing: .04em; margin-top: 6px; }
+.tlk-grupo-api-escolher-acoes { display: flex; justify-content: flex-end; gap: 8px; }
+.tlk-grupo-api-pend { display: block; font-size: 12px; color: var(--tlk-aviso); margin-top: 2px; }
+#grupo-salvar[hidden] { display: none; }

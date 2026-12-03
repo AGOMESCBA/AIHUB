@@ -107,7 +107,8 @@ test('Canais: cadastrar, configurar setores/números/pessoas, erro por campo, de
     await page.click('#grupo-salvar');
     await page.waitForFunction(() => document.getElementById('grupos-status')?.textContent.includes('Cadastro salvo'));
 
-    // Pessoas: marcar "pode enviar" marca "pode ver"; Bruno vê e envia; depois revoga.
+    // Pessoas (aba própria): marcar "pode enviar" marca "pode ver"; Bruno vê e envia; depois revoga.
+    await page.click('#grupo-aba-pessoas');
     await page.selectOption('#grupo-pessoa', 'usr_bruno');
     await page.locator('#grupo-pode-ver').uncheck();
     await page.locator('#grupo-pode-enviar').check();
@@ -148,6 +149,7 @@ test('Canais: participantes atuais e grupo desativado avisa que não grava nem e
     await abrirAbaGrupos(t.page, t.base);
     await t.page.locator('#grupos-lista li', { hasText: 'Obra Centro' }).locator('[data-configurar]').click();
     await t.page.waitForSelector('#grupos-editor:not([hidden])');
+    await t.page.click('#grupo-aba-participantes');
     await t.page.waitForSelector('#grupo-participantes-atuais .tlk-grupo-pessoa');
     const atuais = await t.page.textContent('#grupo-participantes-atuais');
     assert.match(atuais, /\+5565988887777/);

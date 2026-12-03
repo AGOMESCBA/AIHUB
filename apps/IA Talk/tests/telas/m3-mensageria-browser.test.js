@@ -55,6 +55,23 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     assert.equal(await page.inputValue('#c-codigo'), 'msg_se_chamado');
     assert.equal(await page.$eval('#c-codigo', (i) => i.readOnly), true, 'código não muda depois de criado');
 
+    // Ajuda (?) por campo: cada botão da tela tem texto registrado; abre e fecha a caixa.
+    const semTexto = await page.$$eval('.tlk-ajuda-btn[data-ajuda]', (bs) => bs.map((b) => b.dataset.ajuda));
+    assert.ok(semTexto.length >= 15, `botões de ajuda na tela (${semTexto.length})`);
+    for (const chave of semTexto) {
+      await page.evaluate((k) => TalkUI.abrirAjuda(k), chave);
+      assert.ok((await page.textContent('#tlk-ajuda-titulo')).trim(), `ajuda "${chave}" tem título`);
+      assert.ok((await page.textContent('#tlk-ajuda-corpo')).trim().length > 40, `ajuda "${chave}" tem explicação`);
+      await page.click('#tlk-ajuda-caixa .tlk-ajuda-rodape [data-ajuda-fechar]');
+    }
+    await page.click('#aba-dados');
+    await page.click('.tlk-ajuda-btn[data-ajuda="codigo"]');
+    await page.waitForSelector('#tlk-ajuda-caixa[open]');
+    assert.match(await page.textContent('#tlk-ajuda-corpo'), /Para que serve[\s\S]*Como preencher[\s\S]*msg_se_chamado/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#tlk-ajuda-caixa', (d) => d.open), false, 'Esc fecha a ajuda');
+    await page.click('#aba-tokens');
+
     // Token: apelido obrigatório; segredo uma única vez; a lista só mostra o prefixo.
     await page.click('#btn-gerar-token');
     assert.ok(await page.$('#c-apelido[aria-invalid="true"], #form-token .form-error, #form-token .is-invalid'), 'apelido obrigatório marcado');
@@ -67,6 +84,12 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     assert.match(await page.textContent('#lista-tokens'), /SoftExpert/);
     await page.click('#btn-ocultar-token');
     assert.equal(await page.textContent('#valor-token-novo'), '');
+    // Olho: mostra o token completo de novo, copia e oculta.
+    await page.click('[data-ver-token]');
+    await page.waitForSelector('[data-copiar-token]');
+    assert.equal((await page.textContent('#lista-tokens .tlk-token-valor')).trim(), token, 'olho mostra o token completo');
+    await page.click('[data-ver-token]');
+    assert.ok(!(await page.textContent('#lista-tokens')).includes(token), 'olho de novo oculta');
     const lote = await amb.lote(token, [{ modelo: 'msg_se_chamado', destino: { tipo: 'telefone', numero: '+5565999990010' },
       variaveis: { chamado: '1', cliente: 'C', usuario: 'U', descricao: 'D' } }], 'm3-tela-0001');
     assert.equal(lote.status, 202, 'o token gerado pela tela funciona na API');
@@ -128,6 +151,45 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     assert.ok(amb.db.prepare("SELECT 1 FROM modelos_mensagem WHERE codigo = 'aviso_simples'").get());
     assert.deepEqual(erros, []);
     assert.deepEqual(externas, []);
+  } finally { await ctx.close(); }
+});
+
+test('Modelos → aba Grupos: sub-abas por situação, autorizar em lote, pendência com Corrigir abrindo o grupo na aba da API', async () => {
+  const { ctx, page, erros } = await abrir(amb.A);
+  try {
+    const md = amb.db.prepare("SELECT id FROM modelos_mensagem WHERE codigo = 'msg_se_chamado' AND empresa_id = ?").get(amb.A.id);
+    await page.goto(`${amb.base}/modelos.html?id=${md.id}`, { waitUntil: 'networkidle' });
+    await page.click('#aba-grupos');
+    await page.waitForFunction(() => document.querySelector('[data-conta="nao_autorizado"]')?.textContent === '1');
+    assert.match(await page.textContent('#grupos-canal-modelo'), /Suporte Alfa/);
+    assert.match(await page.textContent('#tabela-grupos'), /Cliente Alfa/);
+    // Marca e autoriza: sem código e com envios pausados, vai para "Com pendência".
+    await page.locator('#tabela-grupos .tabulator-row').first().locator('.tabulator-row-header input[type="checkbox"], input[type="checkbox"]').first().check();
+    assert.match(await page.textContent('#selecionados-grupos'), /1 selecionado/);
+    await page.click('#btn-grupos-acao');
+    await page.waitForFunction(() => document.querySelector('[data-conta="pendente"]')?.textContent === '1');
+    await page.click('#subabas-grupos [data-sub="pendente"]');
+    const txt = await page.textContent('#tabela-grupos');
+    assert.match(txt, /Grupo sem código na API/);
+    assert.match(txt, /Envios pela API pausados/);
+    assert.match(await page.textContent('#btn-grupos-acao'), /Revogar selecionados/);
+    assert.ok(amb.db.prepare("SELECT 1 FROM auditoria WHERE acao = 'grupo.api_autorizado' AND alvo_id = 'cwg_alfa'").get(), 'autorização na auditoria');
+    // Corrigir: abre Canais com o grupo já na aba "Envio pela API".
+    await page.click('[data-corrigir="cwg_alfa"]');
+    await page.waitForURL(/canais\.html\?id=cn_alfa&grupo=cwg_alfa&aba_grupo=api/);
+    await page.waitForSelector('#grupo-api-form');
+    assert.equal(await page.getAttribute('#grupo-aba-api', 'aria-selected'), 'true');
+    await page.fill('#grupo-api-codigo', 'cliente_alfa');
+    await page.click('#grupo-api-salvar');
+    await page.waitForFunction(() => /Código salvo/.test(document.getElementById('grupos-status').textContent));
+    await page.click('#grupo-api-ligar');
+    await page.waitForFunction(() => /Pronto para receber pela API/.test(document.getElementById('grupo-api').textContent));
+    // De volta ao modelo: agora "Autorizados".
+    await page.goto(`${amb.base}/modelos.html?id=${md.id}`, { waitUntil: 'networkidle' });
+    await page.click('#aba-grupos');
+    await page.waitForFunction(() => document.querySelector('[data-conta="pronto"]')?.textContent === '1');
+    // Canais neste ambiente (servidor real de teste) não tem Socket.IO nem o processo do canal (503).
+    assert.deepEqual(erros.filter((m) => !/socket\.io\.js|status of 503/.test(m)), []);
   } finally { await ctx.close(); }
 });
 
@@ -211,20 +273,36 @@ test('Canais → grupo corporativo: liberar para a API, autorizar e revogar apli
     await page.click('#aba-grupos');
     await page.waitForSelector('#grupos-lista li[data-grupo-ref]');
     await page.locator('#grupos-lista li', { hasText: 'Obra Centro' }).locator('[data-configurar]').click();
+    // Abas do grupo: Envio pela API tem situação, código, ligar/pausar e "+ Autorizar" com busca.
+    await page.click('#grupo-aba-api');
     await page.waitForSelector('#grupo-api-form');
-    assert.match(await page.textContent('#grupo-api-autorizados'), /Nenhuma aplicação ou modelo autorizado/);
-    // Liberar sem código: erro no campo.
-    await page.check('#grupo-api-liberado');
-    await page.click('#grupo-api-salvar');
+    assert.equal(await page.isVisible('#grupo-pessoas'), false, 'pessoas ficam na aba delas');
+    assert.match(await page.textContent('#grupo-api'), /Ainda não recebe pela API/);
+    assert.match(await page.textContent('#grupo-api-autorizados'), /Nenhum sistema autorizado/);
+    // Ajuda (?) no campo do código do grupo.
+    await page.click('#grupo-api-form .tlk-ajuda-btn[data-ajuda="grupo_api_codigo"]');
+    await page.waitForSelector('#tlk-ajuda-caixa[open]');
+    assert.match(await page.textContent('#tlk-ajuda-corpo'), /destino\.codigo/);
+    await page.click('#tlk-ajuda-caixa .tlk-ajuda-rodape [data-ajuda-fechar]');
+    // Ligar sem código: erro no campo do código.
+    await page.click('#grupo-api-ligar');
     await page.waitForSelector('#grupo-api-codigo[aria-invalid="true"], #grupo-api-form .form-error, #grupos-erro:not([hidden])');
     await page.fill('#grupo-api-codigo', 'obra_centro');
     await page.click('#grupo-api-salvar');
-    await page.waitForFunction(() => /Liberação salva/.test(document.getElementById('grupos-status').textContent));
-    await page.selectOption('#grupo-api-alvo', 'aplicacao:app_iacommand');
+    await page.waitForFunction(() => /Código salvo/.test(document.getElementById('grupos-status').textContent));
+    await page.click('#grupo-api-ligar');
+    await page.waitForFunction(() => /Envios pela API ligados/.test(document.getElementById('grupos-status').textContent));
+    assert.match(await page.textContent('#grupo-api-ligar'), /Pausar envios/);
+    await page.click('#grupo-api-abrir-autorizar');
+    await page.fill('#grupo-api-busca', 'command');
+    assert.equal(await page.locator('#grupo-api-opcoes input[name="alvos"]').count(), 1, 'busca filtra a lista');
+    await page.check('#grupo-api-opcoes input[value="aplicacao:app_iacommand"]');
     await page.click('#grupo-api-autorizar');
     await page.waitForSelector('[data-api-autorizacao]');
-    assert.match(await page.textContent('#grupo-api-autorizados'), /Aplicação IA Command/);
-    assert.equal(await page.locator('#grupo-api-alvo option[value="aplicacao:app_iacommand"]').count(), 0, 'autorizada sai das opções');
+    assert.match(await page.textContent('#grupo-api-autorizados'), /IA Command/);
+    await page.click('#grupo-api-abrir-autorizar');
+    assert.equal(await page.locator('#grupo-api-opcoes input[value="aplicacao:app_iacommand"]').count(), 0, 'autorizada sai das opções');
+    await page.click('#grupo-api-cancelar');
     await page.click('[data-api-revogar]');
     await page.waitForFunction(() => !document.querySelector('[data-api-autorizacao]'));
     const aud = await (await page.request.get(`${base}/api/admin/auditoria?acao=grupo.api&limite=50`)).json();

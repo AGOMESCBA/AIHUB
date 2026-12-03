@@ -214,7 +214,10 @@
   $('btn-recarregar').addEventListener('click', () => loteAberto && abrirLote(loteAberto));
 
   criarTabela();
-  carregar().then(() => { const id = new URLSearchParams(location.search).get('id'); if (id) abrirLote(id); });
+  // Links do Painel: ?id= abre o lote; ?de= já filtra o período (pendência de recusados).
+  const params = new URLSearchParams(location.search);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('de') || '')) $('f-de').value = params.get('de');
+  carregar().then(() => { const id = params.get('id'); if (id) abrirLote(id); });
 })();
 </script>
 </body>

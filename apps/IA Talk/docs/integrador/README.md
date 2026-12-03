@@ -23,7 +23,8 @@ Documentação oficial para conectar ERPs, sistemas internos, robôs e serviços
 2. [Envio de mensagens e consulta de estado](./mensagens.md) — `POST /mensagens`, idempotência, mídias/limites, formatação, `GET /mensagens/:id`, `GET /canais/:id/estado` e lotes por modelo (`/lotes`).
 3. [Webhooks e verificação de assinatura](./webhooks.md) — cabeçalhos `X-Talk-*`, validação HMAC-SHA256 com `backend/lib/assinatura`, deduplicação, retentativas e recuperação via `GET /eventos`.
 4. [Erros padronizados, limites e paginação](./erros-e-paginacao.md) — códigos `erro.codigo`, `429 Retry-After` e cursor opaco.
-5. [Especificação OpenAPI 3.1](../openapi-v1.yaml) — contrato formal completo de rotas, parâmetros e schemas.
+5. [Integração com o SoftExpert](./softexpert.md) — guia pronto para a consultoria: chamada, JSON, respostas e primeiro teste.
+6. [Especificação OpenAPI 3.1](../openapi-v1.yaml) — contrato formal completo de rotas, parâmetros e schemas.
 
 ---
 

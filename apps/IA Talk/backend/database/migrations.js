@@ -1090,4 +1090,13 @@ module.exports = [
         BEGIN SELECT RAISE(ABORT, 'autorizacao_imutavel'); END;
     `,
   },
+  {
+    versao: 23,
+    descricao: 'Mensageria: token do modelo guardado também cifrado, para ser visto de novo na tela (decisão do usuário)',
+    sql: `
+      -- Envelope de seguranca/cifra.js (chave mestra do IA Talk). A API continua conferindo pelo
+      -- token_hash. Tokens gerados antes desta versão ficam NULL: não há como recuperar o valor.
+      ALTER TABLE modelo_tokens ADD COLUMN token_cifrado TEXT;
+    `,
+  },
 ];

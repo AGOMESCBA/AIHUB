@@ -1234,7 +1234,7 @@ Rotas da tela Envios por API (rotina `talk-envios-api`): `GET /lotes` (filtros `
 Um item para grupo só é aceito (e, de novo, só sai do despachante) com **todas** as condições:
 
 1. Grupo corporativo **ativo** da empresa do token.
-2. **Chave geral** do grupo: "Liberado para envio pela API" + código (`^[a-z0-9][a-z0-9_-]{1,59}$`, único por empresa).
+2. **Chave geral** do grupo: envios pela API ligados/pausados (tela: "Ligar envios"/"Pausar envios"; campo `api_liberado`) + código (`^[a-z0-9][a-z0-9_-]{1,59}$`, único por empresa).
 3. **Credencial autorizada no grupo** (migração 22, tabela `grupo_api_autorizacoes`):
    - token geral → a **aplicação** precisa estar autorizada (vale para todos os tokens gerais dela, mesmo enviando por modelo);
    - token do modelo → o **modelo** precisa estar autorizado (vale para todos os tokens daquele modelo).
@@ -1260,6 +1260,10 @@ Rotas da tela (rotina `talk-canais`, empresa da sessão; outra empresa = 404), t
 | `PUT /grupos-integracao/:id` | `{ api_liberado?, codigo? }`. Liberar exige grupo ativo (409) e código (400). Código repetido na empresa = 409 |
 | `POST /grupos-integracao/:id/autorizacoes` | `{ aplicacao_id }` **ou** `{ modelo_id }` da mesma empresa → 201 com o grupo. Os dois ou nenhum = 400; de outra empresa = 404; já autorizado = 409. O banco recusa credencial de outra empresa (gatilho `credencial_fora_da_empresa`) |
 | `DELETE /grupos-integracao/:id/autorizacoes/:autorizacaoId` | Revoga (a linha fica, com quem e quando) → 200 com o grupo |
+| `GET /modelos/:id/grupos` | Rotinas `talk-modelos` **e** `talk-canais`. `{ modelo, canal, itens: [{ id, nome, codigo, grupo_situacao, canais, situacao: nao_autorizado|pronto|pendente, pendencias: [{ codigo, mensagem }], autorizado_em, autorizado_por }] }`. Pendências (mesmas regras do aceite, pelo canal do modelo): `grupo_inativo`, `sem_codigo`, `envios_pausados`, `canal_fora_do_grupo`, `canal_envio_desligado`, `canal_em_teste` |
+| `POST /modelos/:id/grupos/autorizar` · `POST /modelos/:id/grupos/revogar` | `{ grupos: [ids] }` (1 a 200). Tudo ou nada: grupo inexistente ou de outra empresa = 404 e nada é gravado. Já autorizado/não autorizado é ignorado. Uma linha de auditoria por grupo. Resposta: `{ autorizados|revogados, ja_estavam?, itens }` |
+
+O detalhe do grupo (`GET /grupos-integracao/:id`) traz também `canais: [{ id, nome, no_grupo, envio_modo }]` e, em cada autorização de modelo, `pendencias` do número do modelo.
 
 Estado em grupo: o que o WhatsApp informar. "Entregue" e "lida" podem não vir, ou vir de só parte dos participantes.
 

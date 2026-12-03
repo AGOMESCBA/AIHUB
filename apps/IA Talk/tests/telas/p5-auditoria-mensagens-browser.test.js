@@ -235,6 +235,7 @@ test('Grupos: participantes do WhatsApp × usuários autorizados no Talk (telefo
     await t.page.click('#aba-grupos');
     await t.page.waitForSelector('#grupos-lista li[data-grupo-ref]');
     await t.page.locator('#grupos-lista li', { hasText: 'Obra Centro' }).locator('button').first().click();
+    await t.page.click('#grupo-aba-pessoas');
     await t.page.waitForSelector('[data-duas-listas]');
     const nota = await t.page.textContent('[data-duas-listas]');
     assert.match(nota, /Duas listas independentes/);
@@ -242,6 +243,7 @@ test('Grupos: participantes do WhatsApp × usuários autorizados no Talk (telefo
     const corpo = await t.page.textContent('#grupos-corporativos-raiz');
     assert.match(corpo, /Usuários autorizados no IA Talk/);
     assert.match(corpo, /Participantes do grupo no WhatsApp/);
+    await t.page.click('#grupo-aba-participantes');
     await t.page.waitForSelector('#grupo-participantes-atuais .tlk-grupo-pessoa');
     const atuais = await t.page.textContent('#grupo-participantes-atuais');
     assert.match(atuais, /\+5565988887777/, 'decisão do usuário: telefone completo quando disponível');

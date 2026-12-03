@@ -157,7 +157,9 @@ function criarRotasMensageria({ db }) {
 
   // Tokens próprios do modelo (§17.1): vários por modelo, um por sistema, identificados pelo apelido.
   const tokenPublico = (t) => ({ id: t.id, apelido: t.apelido, prefixo: t.prefixo, criado_em: t.criado_em, criado_por: nomeUsuario(t.criado_por),
-    ultimo_uso_em: t.ultimo_uso_em, revogado_em: t.revogado_em });
+    ultimo_uso_em: t.ultimo_uso_em, revogado_em: t.revogado_em,
+    // Olhinho: só token ativo com cópia cifrada (gerado a partir da migração 23).
+    pode_ver: !t.revogado_em && (t.pode_ver ?? !!t.token_cifrado) });
 
   r.get('/modelos/:id/tokens', exigirModelos, (req, res) => {
     const m = acharModelo(req, req.params.id);
@@ -172,8 +174,20 @@ function criarRotasMensageria({ db }) {
     }
     const { token, registro } = tokensModelo.gerar(db, { modeloId: m.id, empresaId: m.empresa_id, apelido, usuarioId: req.contexto.usuarioId });
     auditar(req, 'modelo.token_gerado', 'modelo', m.id, `Gerou o token ${registro.prefixo}… (${apelido}) do modelo ${m.codigo}`);
-    // Token completo só nesta resposta. Depois, só o prefixo.
-    res.status(201).json({ token, registro: tokenPublico({ ...registro, criado_por: req.contexto.usuarioId }), aviso: 'Copie o token agora. Ele não será mostrado de novo.' });
+    // Token completo nesta resposta; depois, só pelo olhinho (revelar), que fica na auditoria.
+    res.status(201).json({ token, registro: tokenPublico({ ...registro, criado_por: req.contexto.usuarioId }), aviso: 'Copie o token e entregue-o por um canal seguro. Para ver de novo, use o olho na lista de tokens.' });
+  });
+
+  // Olhinho da tela: devolve o token completo e registra quem viu.
+  r.post('/modelos/:id/tokens/:tokenId/revelar', exigirModelos, (req, res) => {
+    const m = acharModelo(req, req.params.id);
+    const t = db.prepare('SELECT id, apelido, prefixo FROM modelo_tokens WHERE id = ? AND modelo_id = ? AND empresa_id = ?').get(String(req.params.tokenId), m.id, m.empresa_id);
+    if (!t) throw erro('nao_encontrado', 'Token não encontrado.');
+    const token = tokensModelo.revelar(db, { modeloId: m.id, empresaId: m.empresa_id, tokenId: t.id });
+    if (!token) throw erro('conflito', 'Este token não pode ser exibido: está revogado ou foi gerado antes desta versão. Gere um novo e revogue este.');
+    auditar(req, 'modelo.token_visualizado', 'modelo', m.id, `Viu o token ${t.prefixo}… (${t.apelido}) do modelo ${m.codigo}`);
+    res.set('Cache-Control', 'no-store');
+    res.json({ token });
   });
 
   r.delete('/modelos/:id/tokens/:tokenId', exigirModelos, (req, res) => {
@@ -247,8 +261,51 @@ function criarRotasMensageria({ db }) {
     .map(x => (x.aplicacao_id
       ? { id: x.id, tipo: 'aplicacao', alvo_id: x.aplicacao_id, nome: x.app_nome, situacao: x.app_situacao, concedida_em: x.concedida_em, concedida_por: nomeUsuario(x.concedida_por) }
       : { id: x.id, tipo: 'modelo', alvo_id: x.modelo_id, nome: `${x.modelo_codigo} · ${x.modelo_nome}`, situacao: x.modelo_situacao, concedida_em: x.concedida_em, concedida_por: nomeUsuario(x.concedida_por) }));
-  const grupoApiPublico = (g) => ({ id: g.id, nome: g.nome || 'Grupo sem nome', situacao: g.situacao, api_liberado: !!g.api_liberado,
-    codigo_integracao: g.codigo_integracao, autorizacoes: autorizacoesDoGrupo(g) });
+  // Números institucionais da empresa ligados ao grupo, com o que importa para a API: estar no grupo
+  // (participa e observa) e o modo de envio do canal (grupo só recebe pela API com "qualquer número").
+  const canaisDoGrupo = (g) => db.prepare(`SELECT c.id, c.nome, c.envio_modo, cc.participa, cc.observa FROM conversa_canais cc
+      JOIN canais c ON c.id = cc.canal_id
+     WHERE cc.conversa_whatsapp_id = ? AND COALESCE(c.tipo_numero, 'institucional') = 'institucional'
+       AND (c.empresa_dona_id = ? OR c.id IN (SELECT canal_id FROM canal_empresas WHERE empresa_id = ?)) ORDER BY c.nome`)
+    .all(g.id, g.empresa_id, g.empresa_id)
+    .map(c => ({ id: c.id, nome: c.nome, no_grupo: !!(c.participa && c.observa), envio_modo: c.envio_modo }));
+
+  // O que impede o grupo de receber pela API por um canal (mesmas regras do aceite e do despacho:
+  // grupoLiberadoParaApi e mensagens/servico.js). Lista vazia = pronto.
+  const PENDENCIA_TEXTO = {
+    grupo_inativo: 'Grupo desativado no IA Talk.',
+    sem_codigo: 'Grupo sem código na API.',
+    envios_pausados: 'Envios pela API pausados neste grupo.',
+    canal_fora_do_grupo: 'O número que envia não está no grupo.',
+    canal_envio_desligado: 'Envio desligado no número.',
+    canal_em_teste: 'Número em modo de teste: grupo não recebe pela API.',
+  };
+  function pendenciasDoGrupo(g, canalId) {
+    const p = [];
+    if (g.situacao !== 'ativa') p.push('grupo_inativo');
+    if (!g.codigo_integracao) p.push('sem_codigo');
+    if (!g.api_liberado) p.push('envios_pausados');
+    if (canalId) {
+      const c = canaisDoGrupo(g).find(x => x.id === canalId);
+      if (!c || !c.no_grupo) p.push('canal_fora_do_grupo');
+      const canal = db.prepare('SELECT envio_modo FROM canais WHERE id = ?').get(canalId);
+      if (canal?.envio_modo === 'desligado') p.push('canal_envio_desligado');
+      else if (canal && canal.envio_modo !== 'qualquer') p.push('canal_em_teste');
+    }
+    return p.map(codigo => ({ codigo, mensagem: PENDENCIA_TEXTO[codigo] }));
+  }
+
+  const grupoApiPublico = (g) => {
+    const autorizacoes = autorizacoesDoGrupo(g).map((a) => {
+      if (a.tipo !== 'modelo') return a;
+      // Modelo envia pelo canal dele: avisa se esse número não está no grupo ou está em teste.
+      const canalId = db.prepare('SELECT canal_id FROM modelos_mensagem WHERE id = ?').get(a.alvo_id)?.canal_id;
+      const doCanal = pendenciasDoGrupo(g, canalId).filter(x => x.codigo.startsWith('canal_'));
+      return { ...a, pendencias: doCanal };
+    });
+    return { id: g.id, nome: g.nome || 'Grupo sem nome', situacao: g.situacao, api_liberado: !!g.api_liberado,
+      codigo_integracao: g.codigo_integracao, canais: canaisDoGrupo(g), autorizacoes };
+  };
 
   // Aplicações e modelos da empresa que podem ser autorizados (só nome e situação; nada de token).
   r.get('/grupos-integracao/opcoes', exigirCanais, (req, res) => {
@@ -324,6 +381,74 @@ function criarRotasMensageria({ db }) {
       auditar(req, 'grupo.api_revogado', 'grupo', g.id, `Grupo "${g.nome || 'sem nome'}": ${a.aplicacao_id ? `aplicação ${a.app_nome}` : `modelo ${a.modelo_codigo}`} deixou de enviar pela API`);
     }
     res.json(grupoApiPublico(g));
+  });
+
+  // ════════════════ Grupos de um modelo (aba Grupos do modelo; talk-modelos + talk-canais) ════════════════
+  // Todos os grupos corporativos da empresa com a situação para ESTE modelo: nao_autorizado, pronto
+  // ou pendente (autorizado, mas algo impede o envio pelo canal do modelo). Autorizar/revogar em lote
+  // grava uma linha de auditoria por grupo; nada é autorizado sozinho.
+  const MAX_GRUPOS_LOTE = 200;
+  function gruposDoModelo(m) {
+    const autorizacoes = new Map(db.prepare(`SELECT ga.conversa_whatsapp_id, ga.id, ga.concedida_em, ga.concedida_por FROM grupo_api_autorizacoes ga
+        WHERE ga.modelo_id = ? AND ga.empresa_id = ? AND ga.revogada_em IS NULL`).all(m.id, m.empresa_id).map(a => [a.conversa_whatsapp_id, a]));
+    return db.prepare(`SELECT * FROM conversas_whatsapp WHERE empresa_id = ? AND tipo = 'grupo' AND importacao = 'corporativa'
+        ORDER BY nome COLLATE NOCASE, id`).all(m.empresa_id).map((g) => {
+      const a = autorizacoes.get(g.id);
+      const pendencias = pendenciasDoGrupo(g, m.canal_id);
+      return {
+        id: g.id, nome: g.nome || 'Grupo sem nome', codigo: g.codigo_integracao, grupo_situacao: g.situacao,
+        canais: canaisDoGrupo(g).filter(c => c.no_grupo).map(c => c.nome),
+        situacao: !a ? 'nao_autorizado' : pendencias.length ? 'pendente' : 'pronto',
+        pendencias, autorizado_em: a?.concedida_em || null, autorizado_por: a ? nomeUsuario(a.concedida_por) : null,
+      };
+    });
+  }
+  const lerGrupos = (b) => {
+    const ids = b?.grupos;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_GRUPOS_LOTE || !ids.every(x => typeof x === 'string' && x)) {
+      throw campos({ grupos: `Selecione de 1 a ${MAX_GRUPOS_LOTE} grupos.` });
+    }
+    return [...new Set(ids)];
+  };
+
+  r.get('/modelos/:id/grupos', exigirModelos, exigirCanais, (req, res) => {
+    const m = acharModelo(req, req.params.id);
+    const canal = db.prepare('SELECT id, nome, envio_modo FROM canais WHERE id = ?').get(m.canal_id);
+    res.json({ modelo: { id: m.id, codigo: m.codigo, situacao: m.situacao }, canal: canal || null, itens: gruposDoModelo(m) });
+  });
+
+  r.post('/modelos/:id/grupos/autorizar', exigirModelos, exigirCanais, (req, res) => {
+    const m = acharModelo(req, req.params.id);
+    const ids = lerGrupos(req.body);
+    let novos = 0;
+    db.transaction(() => {
+      for (const id of ids) {
+        const g = acharGrupo(req, id);
+        if (db.prepare('SELECT 1 FROM grupo_api_autorizacoes WHERE conversa_whatsapp_id = ? AND modelo_id = ? AND revogada_em IS NULL').get(g.id, m.id)) continue;
+        db.prepare(`INSERT INTO grupo_api_autorizacoes (id, conversa_whatsapp_id, empresa_id, aplicacao_id, modelo_id, concedida_por, concedida_em)
+          VALUES (?, ?, ?, NULL, ?, ?, ?)`).run(novoId('grupo_api_aut'), g.id, g.empresa_id, m.id, req.contexto.usuarioId, agora());
+        auditar(req, 'grupo.api_autorizado', 'grupo', g.id, `Grupo "${g.nome || 'sem nome'}": modelo ${m.codigo} · ${m.nome} autorizado(a) a enviar pela API`);
+        novos += 1;
+      }
+    })();
+    res.json({ autorizados: novos, ja_estavam: ids.length - novos, itens: gruposDoModelo(m) });
+  });
+
+  r.post('/modelos/:id/grupos/revogar', exigirModelos, exigirCanais, (req, res) => {
+    const m = acharModelo(req, req.params.id);
+    const ids = lerGrupos(req.body);
+    let revogados = 0;
+    db.transaction(() => {
+      for (const id of ids) {
+        const g = acharGrupo(req, id);
+        const a = db.prepare('SELECT id FROM grupo_api_autorizacoes WHERE conversa_whatsapp_id = ? AND modelo_id = ? AND revogada_em IS NULL').get(g.id, m.id);
+        if (!a) continue;
+        db.prepare('UPDATE grupo_api_autorizacoes SET revogada_em = ?, revogada_por = ? WHERE id = ?').run(agora(), req.contexto.usuarioId, a.id);
+        auditar(req, 'grupo.api_revogado', 'grupo', g.id, `Grupo "${g.nome || 'sem nome'}": modelo ${m.codigo} deixou de enviar pela API`);
+        revogados += 1;
+      }
+    })();
+    res.json({ revogados, itens: gruposDoModelo(m) });
   });
 
   return r;

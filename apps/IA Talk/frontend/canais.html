@@ -639,6 +639,7 @@
   let canalAtual = null;
   let canaisCatalogo = [];
   let observadorAbaGrupos = null; // §15: carrega os grupos só quando a aba é aberta
+  let telaGruposAtual = null;     // componente de grupos do canal aberto (link ?grupo= abre direto)
   let observadorAbaRecebimento = null; // §16.1: carrega as ocorrências só quando a aba é aberta
   let empresasCatalogo = [];
   let vinculosEditados = [];
@@ -2104,6 +2105,7 @@
           revogar: (id, autId) => TalkApi.del(`/grupos-integracao/${encodeURIComponent(id)}/autorizacoes/${encodeURIComponent(autId)}`),
         },
       });
+      telaGruposAtual = telaGrupos;
       // Carrega ao abrir a aba (clique ou teclado: observa a seleção, não o clique).
       observadorAbaGrupos?.disconnect();
       observadorAbaGrupos = new MutationObserver(() => { if ($('aba-grupos').getAttribute('aria-selected') === 'true') telaGrupos.garantir(); });
@@ -2269,6 +2271,12 @@
     const id = q.get('id');
     const aba = q.get('aba') === 'terminal' ? 'terminal' : 'conexao';
     if (id) await abrirDetalhe(id, { manterAba: aba });
+    // ?grupo=<id>&aba_grupo=api: abre o grupo corporativo direto na aba pedida (ex.: "Corrigir" em Modelos).
+    const grupo = q.get('grupo');
+    if (id && grupo && telaGruposAtual) {
+      $('aba-grupos').click();
+      await telaGruposAtual.abrir(grupo, q.get('aba_grupo') || 'cadastro');
+    }
   });
 })();
 </script>

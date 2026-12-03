@@ -30,7 +30,15 @@
 .tlk-tabela-simples th, .tlk-tabela-simples td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text-hi); }
 .tlk-tabela-simples th { color: var(--text-lo); font-weight: 700; }
 
-/* JSON pronto para a API, abaixo da prévia */
+/* Prévia e JSON lado a lado, mesma largura e mesma altura; empilham em tela estreita */
+.tlk-previa-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; margin-top: 14px; }
+.tlk-previa--par { margin-top: 0; max-width: none; min-width: 0; display: flex; flex-direction: column; }
+.tlk-previa--par[hidden] { display: none; }
+.tlk-previa--par > .tlk-previa-texto { flex: 1 1 auto; }
+.tlk-previa--par > .tlk-json-texto { max-height: 420px; overflow: auto; }
+@media (max-width: 900px) { .tlk-previa-par { grid-template-columns: minmax(0, 1fr); } }
+
+/* JSON pronto para a API */
 .tlk-json-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tlk-json-cab .tlk-previa-rotulo { margin-bottom: 0; }
 .tlk-json-destino { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px 12px; margin-top: 10px; }
@@ -76,3 +84,22 @@
 .tlk-envio summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .tlk-historico { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .tlk-lote-resumo { margin-top: 4px; }
+
+/* Token do modelo: o valor completo (olho) quebra a linha no celular */
+.tlk-token-valor { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Aba Grupos do modelo: sub-abas por situação (com contador), busca e ação em lote */
+.tlk-subabas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.tlk-subaba {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text-md); font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+}
+.tlk-subaba span { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--bg-base); color: var(--text-lo); font-size: 11.5px; text-align: center; }
+.tlk-subaba[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+.tlk-subaba[aria-selected="true"] span { background: var(--accent); color: #fff; }
+.tlk-subaba[data-sub="pendente"] span:not(:empty) { font-variant-numeric: tabular-nums; }
+.tlk-subaba:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tlk-grupos-barra { margin: 8px 0 10px; }
+.tlk-grupos-barra #btn-grupos-acao { margin-left: auto; }
+.tlk-pend-linha { display: block; color: var(--tlk-aviso); font-size: 12.5px; white-space: normal; }
+@media (max-width: 600px) { .tlk-grupos-barra #btn-grupos-acao { margin-left: 0; width: 100%; } }

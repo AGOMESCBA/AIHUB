@@ -66,8 +66,13 @@ function reabrir(db, id, detalhe) {
   })();
 }
 
+// Envio por token de modelo (mensageria §17) não tem aplicação: "codigo · apelido" do token.
+const SQL_TOKEN_MODELO = `(SELECT md.codigo || ' · ' || t.apelido FROM lote_itens li JOIN lotes l ON l.id = li.lote_id
+      JOIN modelo_tokens t ON t.id = l.modelo_token_id JOIN modelos_mensagem md ON md.id = t.modelo_id
+      WHERE li.id = m.lote_item_id)`;
+
 function buscar(db, id) {
-  return db.prepare(`SELECT m.*, c.nome AS canal_nome, a.nome AS aplicacao_nome
+  return db.prepare(`SELECT m.*, c.nome AS canal_nome, a.nome AS aplicacao_nome, ${SQL_TOKEN_MODELO} AS token_modelo_nome
       FROM mensagens m JOIN canais c ON c.id = m.canal_id LEFT JOIN aplicacoes a ON a.id = m.aplicacao_id WHERE m.id = ?`).get(id) || null;
 }
 
@@ -110,7 +115,8 @@ const anexosDe = (db, m) => {
   const md = m.midia_id ? db.prepare('SELECT id, nome, mime, tamanho FROM midias WHERE id = ?').get(m.midia_id) : null;
   return md ? [{ id: md.id, nome: md.nome, mime: md.mime, tamanho: md.tamanho }] : [];
 };
-const aplicacaoDe = (m) => (m.aplicacao_id ? { id: m.aplicacao_id, nome: m.aplicacao_nome } : null);
+const aplicacaoDe = (m) => (m.aplicacao_id ? { id: m.aplicacao_id, nome: m.aplicacao_nome }
+  : m.token_modelo_nome ? { id: null, nome: m.token_modelo_nome, tipo: 'token_modelo' } : null);
 
 function paraResumo(m) {
   return {
@@ -134,5 +140,5 @@ function paraV1(db, m) {
 
 module.exports = {
   ORDEM, podeIr, criar, mudarEstado, reabrir, buscar, porIdProvedor, historico, proximaDaFila, partesSeguintesPendentes, contarFila,
-  paraResumo, paraDetalhe, paraV1,
+  paraResumo, paraDetalhe, paraV1, SQL_TOKEN_MODELO,
 };

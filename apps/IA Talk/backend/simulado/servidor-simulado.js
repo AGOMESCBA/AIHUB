@@ -512,6 +512,24 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
 
   // Painel
   admin.get('/painel', (req, res) => res.json(painel(req.cenarios.has('vazio'))));
+  // Movimento do Painel (rotas/mensagens.js): só as mensagens do simulado, sem período (a base
+  // simulada tem data fixa); mesmo formato do real, contato mascarado e sem texto.
+  admin.get('/painel/movimento', (req, res) => {
+    if (req.cenarios.has('vazio')) return res.json({ itens: [], proximo: null, atualizado_em: agora() });
+    const GRAV = { falhou: 'erro', desconhecida: 'erro', entregue: 'ok', lida: 'ok' };
+    let itens = dados.mensagens.map(m => {
+      const recebida = m.direcao === 'entrada';
+      const origem = recebida ? 'recebida' : (m.origem || (m.aplicacao ? 'api' : 'atendimento'));
+      return { id: `msg:${m.id}`, em: m.atualizada_em || m.criada_em, tipo: recebida ? 'recebida' : 'envio', origem, canal: m.canal,
+        quem: recebida ? null : (m.aplicacao?.nome || 'Atendimento'), para: m.contato_mascarado || null,
+        situacao: recebida ? 'recebida' : m.estado, gravidade: GRAV[m.estado] || 'info',
+        resumo: recebida ? `Mensagem (${m.tipo}) recebida` : `Envio (${m.tipo})`, link: `${config.BASE_PATH}/mensagens.html?id=${encodeURIComponent(m.id)}` };
+    });
+    if (req.query.origem) itens = itens.filter(i => i.origem === req.query.origem);
+    if (req.query.apenas_problemas === '1') itens = itens.filter(i => ['erro', 'aviso'].includes(i.gravidade));
+    itens.sort((x, y) => (x.em < y.em ? 1 : -1));
+    res.json({ itens: itens.slice(0, 50), proximo: null, atualizado_em: agora() });
+  });
 
   // Mensagens
   const filtrosMensagens = {

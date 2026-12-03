@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/app/ia-talk/ui/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-talk/css/talk.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g3.css">
+  <link rel="stylesheet" href="/app/ia-talk/css/telas/painel-movimento.css">
 </head>
 <body class="tlk-pagina">
 <main class="tlk-conteudo">
@@ -29,7 +30,7 @@
       <button class="btn btn-ghost" type="button" id="btn-atualizar" title="Atualizar: recarrega os indicadores, pendências e estado dos canais" aria-label="Atualizar: recarrega os indicadores, pendências e estado dos canais"><span data-ico="atualizar" data-giro="1"></span> Atualizar</button>
     </div>
   </div>
-  <p class="head-sub">Acompanhamento de canais, mensagens do dia, fila de envio e pendências operacionais da empresa ativa.</p>
+  <p class="head-sub">Acompanhamento único da operação da empresa ativa: indicadores do dia, pendências, todo o movimento (envios, recebimentos, API e canais) e o estado dos canais. A análise de cada processo abre na tela dele.</p>
 
   <!-- Estado global (carregando / erro / sem permissão) -->
   <div id="estado-painel" hidden></div>
@@ -37,7 +38,7 @@
   <!-- Conteúdo principal -->
   <div id="conteudo-painel" hidden>
     <!-- 1. Resumo primeiro (faixa compacta de 4 indicadores, sem excesso de cartões) -->
-    <section class="tlk-kpis" aria-label="Resumo operacional">
+    <section class="tlk-kpis tlk-kpis--auto" aria-label="Resumo operacional">
       <article class="tlk-kpi">
         <div class="tlk-kpi-label">Canais conectados</div>
         <div class="tlk-kpi-valor" id="kpi-canais">—</div>
@@ -57,6 +58,11 @@
         <div class="tlk-kpi-label">Tempo médio de envio</div>
         <div class="tlk-kpi-valor" id="kpi-tempo">—</div>
         <div class="tlk-kpi-sub" id="kpi-tempo-sub"></div>
+      </article>
+      <article class="tlk-kpi" id="kpi-api-card" hidden>
+        <div class="tlk-kpi-label">Pedidos pela API hoje</div>
+        <div class="tlk-kpi-valor" id="kpi-api">—</div>
+        <div class="tlk-kpi-sub" id="kpi-api-sub"></div>
       </article>
     </section>
 
@@ -78,7 +84,46 @@
       </div>
     </section>
 
-    <!-- 3. Canais -->
+    <!-- 3. Movimento: tudo o que acontece numa lista só; a análise fica na tela de cada processo -->
+    <section class="tlk-secao" id="secao-movimento" aria-labelledby="tit-movimento">
+      <div class="tlk-secao-head">
+        <h2 class="tlk-secao-titulo" id="tit-movimento">
+          Movimento <span class="head-count" id="contador-movimento"></span>
+        </h2>
+        <span class="tlk-secao-sub">Envios, recebimentos, pedidos pela API e eventos dos canais, do mais recente para o mais antigo</span>
+      </div>
+      <form class="filter-bar-row tlk-mov-filtros" id="filtros-movimento" role="search" aria-label="Filtros do movimento">
+        <label class="sr-only" for="m-origem">Origem</label>
+        <select class="form-control" id="m-origem" name="origem" title="Origem do movimento">
+          <option value="">Todas as origens</option>
+          <option value="api">API</option>
+          <option value="atendimento">Atendimento</option>
+          <option value="recebida">Mensagens recebidas</option>
+          <option value="canal">Eventos dos canais</option>
+          <option value="teste_tela">Envios de teste</option>
+          <option value="automatica">Automáticas</option>
+        </select>
+        <label class="sr-only" for="m-canal">Canal</label>
+        <select class="form-control" id="m-canal" name="canal_id" title="Canal"><option value="">Todos os canais</option></select>
+        <label class="sr-only" for="m-de">De</label>
+        <input class="form-control" id="m-de" name="de" type="date" title="De (até 7 dias)">
+        <label class="sr-only" for="m-ate">Até</label>
+        <input class="form-control" id="m-ate" name="ate" type="date" title="Até">
+        <label class="tlk-mov-check" title="Mostra só falhas, resultados desconhecidos, pedidos com recusa e avisos ou erros de canal">
+          <input type="checkbox" id="m-problemas" name="apenas_problemas"> Só problemas
+        </label>
+      </form>
+      <div class="tlk-alerta tlk-alerta--erro" id="alerta-movimento" role="alert" hidden></div>
+      <ul class="tlk-mov-lista" id="lista-movimento" aria-live="polite"></ul>
+      <div class="tlk-vazio-compacto" id="movimento-vazio" hidden>
+        <span>Nenhum movimento neste período com estes filtros.</span>
+      </div>
+      <div class="tlk-mov-mais" id="movimento-mais" hidden>
+        <button class="btn btn-ghost btn-sm" type="button" id="btn-movimento-mais" title="Carregar mais: traz os movimentos mais antigos" aria-label="Carregar mais movimentos antigos">Carregar mais</button>
+      </div>
+    </section>
+
+    <!-- 4. Canais -->
     <section class="tlk-secao" id="secao-canais" aria-labelledby="tit-canais">
       <div class="tlk-secao-head">
         <h2 class="tlk-secao-titulo" id="tit-canais">
@@ -110,7 +155,10 @@
   };
   const TIPO_PENDENCIA = {
     mensagens_desconhecidas: 'Mensagens',
+    mensagens_falhas: 'Mensagens',
+    api_recusados: 'Envios por API',
     canal_com_problema: 'Canais',
+    retornos_vencidos: 'Aplicações',
     webhook_falhando: 'Eventos e webhooks',
   };
   const PROVEDOR_LABEL = { wweb: 'WhatsApp Web', meta: 'WhatsApp Meta' };
@@ -132,6 +180,8 @@
 
   function rotuloDoLink(url) {
     if (url.includes('/mensagens.html')) return { rotulo: 'Mensagens', icone: '💬' };
+    if (url.includes('/envios-api.html')) return { rotulo: 'Envios por API', icone: '📤' };
+    if (url.includes('/aplicacoes.html')) return { rotulo: 'Aplicações', icone: '🔑' };
     if (url.includes('/canais.html'))    return { rotulo: 'Canais', icone: '📡' };
     if (url.includes('/eventos.html'))   return { rotulo: 'Eventos', icone: '🔔' };
     if (url.includes('/auditoria.html')) return { rotulo: 'Auditoria', icone: '🛡️' };
@@ -181,9 +231,19 @@
 
     const totalHoje = (m.enviadas || 0) + (m.recebidas || 0);
     $('kpi-mensagens').textContent = String(totalHoje);
-    const partesHoje = [`${m.enviadas || 0} enviadas`, `${m.recebidas || 0} recebidas`];
+    const partesHoje = [`${esc(m.enviadas || 0)} enviadas`, `${esc(m.recebidas || 0)} recebidas`];
+    if (m.entregues !== undefined) partesHoje.push(`${esc(m.entregues)} entregues/lidas`);
     if (m.falhas > 0) partesHoje.push(`<span class="tlk-kpi-alerta">${esc(m.falhas)} falha(s)</span>`);
     $('kpi-mensagens-sub').innerHTML = partesHoje.join(' · ');
+
+    // Pedidos pela API: só aparece para quem acompanha os envios por API.
+    const api = dados.api_hoje;
+    $('kpi-api-card').hidden = !api;
+    if (api) {
+      $('kpi-api').textContent = String(api.pedidos || 0);
+      $('kpi-api-sub').innerHTML = `${esc(api.itens_aceitos || 0)} item(ns) aceito(s)`
+        + (api.itens_recusados > 0 ? ` · <span class="tlk-kpi-alerta">${esc(api.itens_recusados)} recusado(s)</span>` : '');
+    }
 
     $('kpi-fila').textContent = String(f.aguardando || 0);
     $('kpi-fila-sub').innerHTML = f.desconhecidas > 0
@@ -213,6 +273,8 @@
       $('secao-pendencias').hidden = false;
       $('secao-canais').hidden = false;
     }
+    // Movimento some só sem canais; sem permissão de Histórico fica escondido (movimento.semPermissao).
+    $('secao-movimento').hidden = c.total === 0 || movimento.semPermissao;
 
     // 2. Pendências
     $('contador-pendencias').textContent = pendencias.length ? `(${pendencias.length})` : '';
@@ -343,12 +405,119 @@
     });
     socket.on('mensagem:estado', () => {
       carregar({ silencioso: true });
+      atualizarMovimentoEmBreve();
     });
     socket.on('disconnect', () => iniciarFallback());
     socket.on('connect_error', () => iniciarFallback());
   }
 
-  $('btn-atualizar').addEventListener('click', () => carregar());
+  // ── Movimento ─────────────────────────────────────────────────────────
+  const ORIGEM_ROTULO = { api: 'API', atendimento: 'Atendimento', teste_tela: 'Teste', automatica: 'Automática', recebida: 'Recebida', canal: 'Canal' };
+  const SITUACAO_ROTULO = { aceito: 'Aceito', parcial: 'Parcial', recusado: 'Recusado', error: 'Erro', warning: 'Aviso', success: 'Conectado', recebida: 'Recebida' };
+  const CLASSE_GRAVIDADE = { ok: 'ok', info: 'info', aviso: 'aviso', erro: 'erro' };
+  const movimento = { itens: [], proximo: null, semPermissao: false, carregando: false, abertos: new Set() };
+  const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+  function horaDoMovimento(iso) {
+    const d = new Date(iso);
+    const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? hora : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hora}`;
+  }
+  function pillMovimento(it) {
+    if (it.tipo === 'envio') return pill(it.situacao);
+    return `<span class="tlk-pill tlk-pill--${CLASSE_GRAVIDADE[it.gravidade] || 'neutro'}">${esc(SITUACAO_ROTULO[it.situacao] || it.situacao)}</span>`;
+  }
+  function filtrosMovimento() {
+    const f = {};
+    if ($('m-origem').value) f.origem = $('m-origem').value;
+    if ($('m-canal').value) f.canal_id = $('m-canal').value;
+    // Início e fim do dia no fuso de quem olha (o banco guarda em UTC).
+    if ($('m-de').value) f.de = new Date(`${$('m-de').value}T00:00:00`).toISOString();
+    if ($('m-ate').value) f.ate = new Date(`${$('m-ate').value}T23:59:59.999`).toISOString();
+    if ($('m-problemas').checked) f.apenas_problemas = '1';
+    return f;
+  }
+  function renderizarMovimento() {
+    const lista = movimento.itens;
+    $('contador-movimento').textContent = lista.length ? `(${lista.length}${movimento.proximo ? '+' : ''})` : '';
+    $('movimento-vazio').hidden = lista.length > 0;
+    $('movimento-mais').hidden = !movimento.proximo;
+    $('lista-movimento').innerHTML = lista.map((it) => {
+      const origem = ORIGEM_ROTULO[it.origem] || it.origem;
+      const quemPara = [it.quem, it.para].filter(Boolean).map(esc).join(' → ');
+      const aberto = movimento.abertos.has(it.id);
+      return `<li class="tlk-mov tlk-mov--${esc(it.gravidade)}" data-mov="${esc(it.id)}">
+        <div class="tlk-mov-hora" title="${esc(dataHora(it.em))}">${esc(horaDoMovimento(it.em))}</div>
+        <div class="tlk-mov-origem"><span class="tlk-mov-tag">${esc(origem)}</span></div>
+        <div class="tlk-mov-info">
+          <div class="tlk-mov-resumo">${esc(it.resumo)}</div>
+          <div class="tlk-mov-meta">${quemPara}${quemPara && it.canal ? ' · ' : ''}${it.canal ? esc(it.canal.nome) : ''}</div>
+          ${aberto ? `<ol class="tlk-mov-linha" id="linha-${esc(it.id)}"><li>Carregando linha do tempo…</li></ol>` : ''}
+        </div>
+        <div class="tlk-mov-situacao">${pillMovimento(it)}</div>
+        <div class="tlk-mov-acoes">
+          ${it.tipo === 'envio' ? `<button class="btn btn-ghost btn-sm" type="button" data-linha="${esc(it.id)}" aria-expanded="${aberto}" title="${aberto ? 'Fechar a linha do tempo' : 'Ver a linha do tempo deste envio'}" aria-label="${aberto ? 'Fechar' : 'Ver'} a linha do tempo">${TalkIcones.svg(aberto ? 'olho_fechado' : 'olho')}</button>` : ''}
+          ${it.link ? `<button class="btn btn-ghost btn-sm" type="button" data-abrir="${esc(it.link)}" title="Abrir análise: abre a tela deste processo já no item" aria-label="Abrir análise de ${esc(origem)}">Abrir ${TalkIcones.svg('avancar')}</button>` : ''}
+        </div>
+      </li>`;
+    }).join('');
+    movimento.abertos.forEach((id) => carregarLinhaDoTempo(id));
+  }
+  async function carregarLinhaDoTempo(idMov) {
+    const ol = document.getElementById(`linha-${idMov}`);
+    if (!ol) return;
+    try {
+      const m = await TalkApi.get(`/mensagens/${encodeURIComponent(idMov.replace(/^msg:/, ''))}`);
+      const passos = m.historico_estados || [];
+      ol.innerHTML = passos.length ? passos.map((h) => `<li>${pill(h.estado)} <span>${esc(dataHora(h.em))}</span>${h.detalhe ? ` <span class="tlk-mov-det">${esc(h.detalhe)}</span>` : ''}</li>`).join('') : '<li>Sem registros.</li>';
+    } catch (err) { ol.innerHTML = `<li class="tlk-texto-erro">${esc(err.message)}</li>`; }
+  }
+  async function carregarMovimento({ continuar = false } = {}) {
+    if (movimento.carregando || movimento.semPermissao) return;
+    movimento.carregando = true;
+    $('alerta-movimento').hidden = true;
+    try {
+      const r = await TalkApi.get('/painel/movimento', { ...filtrosMovimento(), antes: continuar ? movimento.proximo : undefined });
+      movimento.itens = continuar ? [...movimento.itens, ...r.itens] : r.itens;
+      movimento.proximo = r.proximo;
+      renderizarMovimento();
+    } catch (err) {
+      if (err?.status === 403) { movimento.semPermissao = true; $('secao-movimento').hidden = true; }
+      else { $('alerta-movimento').textContent = err.message; $('alerta-movimento').hidden = false; }
+    } finally { movimento.carregando = false; }
+  }
+  // Tempo real: mudança de estado recarrega a 1ª página (sem mexer em quem paginou para trás).
+  let esperaMovimento = null;
+  function atualizarMovimentoEmBreve() {
+    if (movimento.itens.length > 100 || document.hidden) return;
+    clearTimeout(esperaMovimento);
+    esperaMovimento = setTimeout(() => carregarMovimento(), 1500);
+  }
+  async function preencherCanaisMovimento() {
+    try {
+      const r = await TalkApi.get('/canais', { limite: 100 });
+      $('m-canal').insertAdjacentHTML('beforeend', (r.itens || []).map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join(''));
+    } catch (_) { /* sem talk-canais: fica só "Todos os canais" */ }
+  }
+  $('m-de').value = hojeLocal();
+  $('m-ate').value = hojeLocal();
+  $('filtros-movimento').addEventListener('change', () => { movimento.abertos.clear(); carregarMovimento(); });
+  $('filtros-movimento').addEventListener('submit', (e) => e.preventDefault());
+  $('btn-movimento-mais').addEventListener('click', () => carregarMovimento({ continuar: true }));
+  $('lista-movimento').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.abrir) { abrirDestino(b.dataset.abrir); return; }
+    if (b.dataset.linha) {
+      const id = b.dataset.linha;
+      if (movimento.abertos.has(id)) movimento.abertos.delete(id); else movimento.abertos.add(id);
+      renderizarMovimento();
+    }
+  });
+  // Recebimentos e eventos de canal não avisam o Painel na hora: confere a cada 20 s.
+  setInterval(() => { if (!document.hidden && movimento.itens.length <= 100) carregarMovimento(); }, 20_000);
+
+  $('btn-atualizar').addEventListener('click', () => { carregar(); carregarMovimento(); });
   $('btn-ver-canais').addEventListener('click', () => abrirDestino(`${TalkApi.BASE}/canais.html`));
 
   window.addEventListener('beforeunload', () => {
@@ -360,6 +529,8 @@
   });
 
   carregar();
+  carregarMovimento();
+  preencherCanaisMovimento();
 })();
 </script>
 </body>
