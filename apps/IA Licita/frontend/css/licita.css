@@ -193,6 +193,8 @@ body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidd
 
 .lic-edital-workspace { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: stretch; }
 .lic-edital-pane { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; min-height: 74vh; }
+.lic-edital-qa-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.lic-edital-qa-pane[hidden] { display: none; }
 .lic-chips-perguntas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .lic-chip-q { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-base); color: var(--text-md); font-size: 12px; cursor: pointer; }
 .lic-chip-q:hover { border-color: var(--accent); color: var(--accent); background: var(--bg-active, #eff6ff); }
