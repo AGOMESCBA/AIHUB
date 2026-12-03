@@ -85,6 +85,15 @@
 .tlk-historico { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .tlk-lote-resumo { margin-top: 4px; }
 
+/* Versões do modelo: cada uma recolhida; clique no cabeçalho abre o texto */
+.tlk-versao { display: block; }
+.tlk-versao > summary { display: block; cursor: pointer; list-style: none; position: relative; padding-right: 24px; }
+.tlk-versao > summary::-webkit-details-marker { display: none; }
+.tlk-versao > summary::after { content: '▸'; position: absolute; right: 2px; top: 2px; color: var(--text-lo); font-size: 13px; }
+.tlk-versao[open] > summary::after { content: '▾'; }
+.tlk-versao > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.tlk-versao > pre { margin-top: 8px; }
+
 /* Token do modelo: o valor completo (olho) quebra a linha no celular */
 .tlk-token-valor { overflow-wrap: anywhere; word-break: break-all; }
 

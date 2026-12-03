@@ -28,8 +28,14 @@ O token é do modelo: ele só envia esse modelo e não faz mais nada na API.
 | Cabeçalho | Valor |
 |---|---|
 | `Authorization` | `Bearer <token>` |
-| `Content-Type` | `application/json` |
+| `Content-Type` | `application/json; charset=ISO-8859-1` se o SoftExpert enviar em ISO-8859-1 (o usual); `application/json` se enviar em UTF-8. Sem declarar, corpo em ISO-8859-1 é recusado (HTTP 400) para não chegar com acentos trocados. Confira os acentos no teste de consumo. |
 | `Idempotency-Key` | Identificador único deste envio, 8 a 128 caracteres, só letras, números, `-` e `_`. Ex.: `SE-36901-3` (chamado + sequência do envio). |
+
+**Tempo limite da chamada:** pelo menos 30 segundos.
+
+**Variáveis:** os exemplos abaixo usam as variáveis do modelo padrão. Se o modelo de vocês tiver outras
+(ex.: `sistema`, `acao`), nós enviamos o JSON exato do modelo, gerado na tela do IA Talk: os nomes em
+`variaveis` precisam ser iguais aos do modelo.
 
 **Corpo — envio para uma pessoa:**
 

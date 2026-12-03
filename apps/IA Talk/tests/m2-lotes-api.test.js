@@ -414,6 +414,18 @@ test('modelo editado depois do aceite: item guarda o texto e a versão; novo lot
   assert.deepEqual(prev.corpo, { texto: 'Oi Ana' });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mensagens WHERE conteudo = ?').get('Oi Ana').n, 0, 'prévia não envia');
   assert.ok(db.prepare("SELECT 1 FROM auditoria WHERE acao = 'modelo.alterado' AND resumo LIKE '%versão 1 → 2%'").get());
+
+  // Só as 10 últimas versões ficam na base; o item já enviado não depende delas. A última volta ao texto da v2.
+  const textoV2 = 'Protocolo {{protocolo}}: {{mensagem}}\n{{retorno}}';
+  for (let v = 3; v <= 12; v++) {
+    const s = await admin(A, `/modelos/${A.modelo}`, 'PUT', { texto: v < 12 ? `Protocolo {{protocolo}}: {{mensagem}} (v${v})\n{{retorno}}` : textoV2 });
+    assert.equal(s.corpo.versao, v);
+  }
+  const depois = (await admin(A, `/modelos/${A.modelo}`)).corpo;
+  assert.deepEqual(depois.versoes.map(v => v.versao), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3], 'ficam as 10 últimas');
+  assert.deepEqual(db.prepare('SELECT conteudo, modelo_versao FROM lote_itens WHERE id = ?').get(r1.corpo.itens[0].item_id),
+    { conteudo: '*Protocolo:* 7\n*Mensagem:* Antes', modelo_versao: 1 }, 'envio antigo guarda o próprio texto');
+  assert.ok(db.prepare("SELECT 1 FROM auditoria WHERE acao = 'modelo.alterado' AND resumo LIKE '%apagada(s), ficam as 10 últimas%'").get());
 });
 
 test('auditoria e limpeza: tela mostra o conteúdo; apagar o envio limpa o texto e os nomes do item', async () => {

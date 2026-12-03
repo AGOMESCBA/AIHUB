@@ -1210,7 +1210,10 @@ Cada token só consulta os lotes que ele mesmo enviou (o geral vê os da aplica�
   Opcional vazia: `remover_linha` tira a linha inteira; `deixar_em_branco` mantém o resto da linha.
 - Canal: um número **institucional** da empresa (individual nunca).
 - Mudar texto, variáveis ou canal gera uma **versão nova e imutável**. Cada item do lote guarda o código e a
-  versão usados; editar o modelo depois não muda o que já foi aceito.
+  versão usados; editar o modelo depois não muda o que já foi aceito. A base guarda só as **10 últimas
+  versões** de cada modelo (decisão do usuário, 2026-12-03): ao gravar uma nova, as anteriores a ela − 10 são
+  apagadas, com registro na auditoria. O item do lote não depende delas (guarda o texto montado e o número da
+  versão, sem chave estrangeira).
 - Situação `ativo | inativo`. Inativo: a API recusa itens desse modelo.
 - Modelos prontos do catálogo (`backend/mensageria/modelos-prontos.js`, hoje `msg_se_chamado`): a empresa
   cria com um clique, escolhendo o canal. Nada é gravado sozinho.

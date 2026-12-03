@@ -241,7 +241,7 @@
 
       <!-- Aba 5: versões (imutáveis) -->
       <div class="tlk-painel-aba" id="painel-versoes" role="tabpanel" aria-labelledby="aba-versoes" hidden>
-        <div class="tlk-secao-cab"><div><h2>Versões <button class="tlk-ajuda-btn" type="button" data-ajuda="versoes" title="Ajuda: Versões" aria-label="Ajuda: Versões">?</button></h2><p>Cada mudança de texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada.</p></div></div>
+        <div class="tlk-secao-cab"><div><h2>Versões <button class="tlk-ajuda-btn" type="button" data-ajuda="versoes" title="Ajuda: Versões" aria-label="Ajuda: Versões">?</button></h2><p>Cada mudança de texto, variáveis ou canal gera uma versão nova. Ficam as 10 últimas; cada envio guarda o próprio texto. Clique numa versão para ver o texto.</p></div></div>
         <div class="tlk-lista-bloco" id="lista-versoes"></div>
       </div>
     </div>
@@ -308,7 +308,7 @@
         </ul></div>`,
       como: 'A situação é calculada com as mesmas regras do envio, usando o número deste modelo. Exige também acesso a Canais. Cada autorização e revogação fica na auditoria.' },
     versoes: { titulo: 'Versões', objetivo: 'Histórico das mudanças do modelo.',
-      como: 'Mudar texto, variáveis ou canal gera uma versão nova. O que já foi enviado guarda a versão usada; nome, descrição e situação não geram versão.' },
+      como: 'Mudar texto, variáveis ou canal gera uma versão nova; nome, descrição e situação não geram. Ficam guardadas as 10 últimas: ao salvar a 11ª, a mais antiga sai. O que já foi enviado não depende delas, pois cada envio guarda o próprio texto (em Envios por API). Clique numa versão para ver o texto. Dica: ajuste e confira na Prévia antes de salvar, para não criar versões à toa.' },
   });
 
   const SE_VAZIA = { remover_linha: 'Remover a linha', deixar_em_branco: 'Deixar em branco' };
@@ -478,14 +478,23 @@
   }
   function contarTexto() { $('conta-texto').textContent = $('c-texto').value.length; }
 
+  // Versões: as 5 mais recentes à vista, o resto atrás de um botão; cada uma recolhida (a atual aberta).
+  const VERSOES_A_VISTA = 5;
+  let versoesTodasDe = null;   // id do modelo cujas versões anteriores foram abertas
   function renderizarVersoes() {
     const v = atual?.versoes || [];
-    $('lista-versoes').innerHTML = v.map((x) => `<div class="tlk-lista-item">
-      <div class="tlk-lista-item-info">
+    const todas = versoesTodasDe === atual?.id;
+    const visiveis = todas ? v : v.slice(0, VERSOES_A_VISTA);
+    const ocultas = v.length - visiveis.length;
+    $('lista-versoes').innerHTML = (visiveis.map((x) => `<details class="tlk-lista-item tlk-versao" data-versao="${x.versao}"${x.versao === atual.versao ? ' open' : ''}>
+      <summary class="tlk-lista-item-info">
         <div class="tlk-lista-item-titulo"><strong>Versão ${x.versao}</strong>${x.versao === atual.versao ? ' <span class="tlk-pill tlk-pill--ok">Atual</span>' : ''}</div>
         <div class="tlk-lista-item-sub">${esc(dataHora(x.criado_em))}${x.criado_por ? ` · ${esc(x.criado_por)}` : ''} · ${x.variaveis.length} variável(is)</div>
-        <pre class="tlk-previa-texto tlk-previa-texto--pequeno">${esc(x.texto)}</pre>
-      </div></div>`).join('') || '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Sem versões.</div></div>';
+      </summary>
+      <pre class="tlk-previa-texto tlk-previa-texto--pequeno">${esc(x.texto)}</pre>
+    </details>`).join('') || '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Sem versões.</div></div>')
+      + (ocultas > 0 ? `<div class="tlk-lista-item"><button class="btn btn-ghost btn-sm" type="button" id="btn-versoes-anteriores">Ver versões anteriores (${ocultas})</button></div>` : '');
+    $('btn-versoes-anteriores')?.addEventListener('click', () => { versoesTodasDe = atual.id; renderizarVersoes(); });
   }
 
   $('form-dados').addEventListener('submit', async (e) => {

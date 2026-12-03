@@ -23,6 +23,7 @@ const tokensModelo = require('../acesso/tokens-modelo');
 const { PRONTOS, pronto } = require('../mensageria/modelos-prontos');
 
 const CODIGO_GRUPO = /^[a-z0-9][a-z0-9_-]{1,59}$/;
+const VERSOES_GUARDADAS = 10;   // versões de um modelo mantidas na base; as mais antigas saem ao salvar uma nova
 const campos = (mapa) => erro('requisicao_invalida', 'Confira os campos destacados.', { campos: mapa });
 
 function criarRotasMensageria({ db }) {
@@ -141,15 +142,19 @@ function criarRotasMensageria({ db }) {
     const novaVersao = md.texto !== m.texto || vars !== m.variaveis || canalId !== m.canal_id;
     const versao = novaVersao ? m.versao + 1 : m.versao;
     const t = agora();
+    let apagadas = 0;
     db.transaction(() => {
       db.prepare(`UPDATE modelos_mensagem SET nome = ?, descricao = ?, situacao = ?, canal_id = ?, texto = ?, variaveis = ?, versao = ?, atualizado_por = ?, atualizado_em = ?
         WHERE id = ? AND empresa_id = ?`).run(nome, descricao, b.situacao ?? m.situacao, canalId, md.texto, vars, versao, req.contexto.usuarioId, t, m.id, m.empresa_id);
       if (novaVersao) {
         db.prepare('INSERT INTO modelo_versoes (modelo_id, versao, canal_id, texto, variaveis, criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(m.id, versao, canalId, md.texto, vars, req.contexto.usuarioId, t);
+        // Guarda só as últimas VERSOES_GUARDADAS (decisão do usuário). O envio não depende delas:
+        // lote_itens guarda o texto montado e o número da versão, sem chave estrangeira.
+        apagadas = db.prepare('DELETE FROM modelo_versoes WHERE modelo_id = ? AND versao <= ?').run(m.id, versao - VERSOES_GUARDADAS).changes;
       }
     })();
-    const mudou = [novaVersao && `versão ${m.versao} → ${versao}`, (b.situacao && b.situacao !== m.situacao) && `situação ${m.situacao} → ${b.situacao}`,
+    const mudou = [novaVersao && `versão ${m.versao} → ${versao}`, apagadas > 0 && `${apagadas} versão(ões) antiga(s) apagada(s), ficam as ${VERSOES_GUARDADAS} últimas`, (b.situacao && b.situacao !== m.situacao) && `situação ${m.situacao} → ${b.situacao}`,
       nome !== m.nome && 'nome', descricao !== m.descricao && 'descrição'].filter(Boolean);
     auditar(req, 'modelo.alterado', 'modelo', m.id, `Alterou o modelo ${m.codigo}: ${mudou.join(', ') || 'sem mudança'}`);
     res.json(modeloPublico(acharModelo(req, m.id)));

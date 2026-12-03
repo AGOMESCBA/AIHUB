@@ -122,7 +122,9 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     await page.click('#btn-salvar');
     await page.waitForFunction(() => /versão 2/.test(document.getElementById('sub-detalhe').textContent));
     await page.click('#aba-versoes');
-    assert.equal(await page.locator('#lista-versoes .tlk-lista-item').count(), 2);
+    assert.equal(await page.locator('#lista-versoes .tlk-versao').count(), 2);
+    assert.equal(await page.locator('#lista-versoes .tlk-versao[open]').count(), 1, 'só a atual vem aberta');
+    assert.equal(await page.$eval('#lista-versoes .tlk-versao[open]', (d) => d.dataset.versao), '2');
     const m = amb.db.prepare("SELECT situacao, versao FROM modelos_mensagem WHERE codigo = 'msg_se_chamado'").get();
     assert.deepEqual([m.situacao, m.versao], ['inativo', 2]);
     // Reativa para os próximos testes.
