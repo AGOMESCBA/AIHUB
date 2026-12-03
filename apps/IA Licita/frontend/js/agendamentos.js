@@ -144,26 +144,35 @@
           },
           cellClick: async (e, cell) => {
             const btn = e.target.closest('button[data-acao]');
-            if (!btn) return;
+            if (!btn || btn.disabled) return;
             const d = cell.getRow().getData();
             const acao = btn.dataset.acao;
-            if (acao === 'editar') {
-              abrirFormulario(d);
-            } else if (acao === 'toggle') {
-              await requisitar(`/agendamentos/${encodeURIComponent(d.id)}/status`, {
-                method: 'PATCH',
-                body: JSON.stringify({ ativo: !d.ativo }),
-              });
-              await carregar();
-            } else if (acao === 'executar') {
-              await requisitar(`/agendamentos/${encodeURIComponent(d.id)}/executar`, { method: 'POST' });
-              banner('ativo', `Execução iniciada para "${d.nome}". Acompanhe no Histórico de Execuções.`);
-            } else if (acao === 'historico') {
-              abrirHistorico(d.id);
-            } else if (acao === 'excluir') {
-              if (!window.confirm(`Excluir o agendamento "${d.nome}"?`)) return;
-              await requisitar(`/agendamentos/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
-              await carregar();
+            try {
+              if (acao === 'editar') {
+                abrirFormulario(d);
+              } else if (acao === 'toggle') {
+                btn.disabled = true;
+                await requisitar(`/agendamentos/${encodeURIComponent(d.id)}/status`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ ativo: !d.ativo }),
+                });
+                await carregar();
+              } else if (acao === 'executar') {
+                btn.disabled = true;
+                await requisitar(`/agendamentos/${encodeURIComponent(d.id)}/executar`, { method: 'POST' });
+                banner('ativo', `Execução iniciada para "${d.nome}". Acompanhe no Histórico de Execuções.`);
+              } else if (acao === 'historico') {
+                abrirHistorico(d.id);
+              } else if (acao === 'excluir') {
+                if (!window.confirm(`Excluir o agendamento "${d.nome}"?`)) return;
+                btn.disabled = true;
+                await requisitar(`/agendamentos/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
+                await carregar();
+              }
+            } catch (err) {
+              banner('erro', err.message || 'Não foi possível concluir a ação.');
+            } finally {
+              btn.disabled = false;
             }
           },
         },
@@ -366,13 +375,18 @@
       escopo_fontes: document.getElementById('aEscopo').value,
       fontes_ids: Array.from(fontesMarcadas),
     };
-    if (id) {
-      await requisitar(`/agendamentos/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
-    } else {
-      await requisitar('/agendamentos', { method: 'POST', body: JSON.stringify(payload) });
+    try {
+      if (id) {
+        await requisitar(`/agendamentos/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await requisitar('/agendamentos', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      mostrarVista('lista');
+      banner('ok', `Agendamento "${payload.nome}" salvo com sucesso.`);
+      await carregar();
+    } catch (err) {
+      window.alert(err.message || 'Erro ao salvar agendamento.');
     }
-    mostrarVista('lista');
-    await carregar();
   });
 
   document.getElementById('aModo').addEventListener('change', sincronizarCamposForm);
