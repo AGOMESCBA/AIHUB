@@ -20,7 +20,8 @@ async function lerPagina(url, buscar) {
       const artigo = JSON.parse(resposta.raw)?.article;
       if (typeof artigo?.body !== 'string' || !artigo.body.trim()) throw new Error('Artigo sem conteúdo.');
       const titulo = String(artigo.title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      return { ...resposta, finalUrl: url, raw: `<h1>${titulo}</h1><article>${artigo.body}</article>` };
+      const data = /^\d{4}-\d{2}-\d{2}/.test(artigo.created_at || '') ? artigo.created_at.slice(0, 10) : '';
+      return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${data}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
     } catch (_) { throw erroOriginal; }
   }
 }
@@ -83,7 +84,13 @@ function artigo(html, url) {
   if (limpar(principal).length < 500) principal = semScripts;
   const conteudo = limpar(principal);
   const todosLinks = links(principal, url);
-  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100 };
+  let publicadaEm = null;
+  for (const tag of semScripts.match(/<meta\b[^>]*>|<time\b[^>]*>/gi) || []) {
+    if (!/^<time\b/i.test(tag) && !/(?:article:published_time|datePublished|pubdate|publication_date)/i.test(tag)) continue;
+    const valor = (tag.match(/\b(?:content|datetime)\s*=\s*["']([^"']+)["']/i) || [])[1];
+    if (valor && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) { publicadaEm = valor.slice(0, 10); break; }
+  }
+  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm };
 }
 
 async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = {}) {
@@ -133,10 +140,16 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
     db.transaction(() => {
       conferirTrava();
       for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
+      // Registros já importados (inclusive exemplos anteriores) não precisam
+      // ser baixados novamente quando aparecem pela primeira vez na fila.
+      db.prepare(`UPDATE noticias_fila SET verificado_em=?, ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL
+        AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
+        .run(new Date().toISOString(), empresaId, fonte.id);
     })();
-    const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=?
+    const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
       ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
-    const paginas = [{ url: base, raw: origem.raw }];
+    const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
+    const paginas = origemJaRegistrada ? [] : [{ url: base, raw: origem.raw }];
     const falhasFila = [];
     for (const candidato of candidatos) {
       if (candidato.url === fonte.url) continue;
@@ -144,10 +157,10 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
       catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
     }
     const agora = new Date().toISOString();
-    const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
-      titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado
-      WHERE noticias_registros.hash <> excluded.hash`);
+    const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
+      titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado, publicada_em=COALESCE(excluded.publicada_em, noticias_registros.publicada_em)
+      WHERE noticias_registros.hash <> excluded.hash OR (excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em)`);
     const agenda = db.prepare('SELECT ativa, destinatarios_json, grupos_json FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
     const destinatarios = agenda?.ativa ? JSON.parse(agenda.destinatarios_json) : [];
     const grupos = agenda?.ativa ? JSON.parse(agenda.grupos_json) : [];
@@ -160,6 +173,12 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
       for (const pagina of paginas) {
         const a = artigo(pagina.raw, pagina.url);
+        // Fontes TOTVS podem misturar linhas de produto. Só registrar como
+        // Protheus quando a própria publicação trouxer essa identificação.
+        if (/totvs\s+protheus/i.test(fonte.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`)) {
+          if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
+          continue;
+        }
         if (!a.titulo || a.conteudo.length < 100) {
           erros.push(`${pagina.url}: conteúdo insuficiente.`);
           if (pagina.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, pagina.filaId);
@@ -168,7 +187,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
         if (a.limitado) erros.push(`${pagina.url}: texto ou links excederam o limite de armazenamento.`);
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
-        const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0).changes;
+        const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm).changes;
         total += alterado;
         if (alterado) {
           const registro = localizar.get(empresaId, fonte.id, a.url);

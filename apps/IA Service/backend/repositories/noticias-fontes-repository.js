@@ -48,8 +48,8 @@ function importarExemplos(empresaId) {
       if (!fonte) continue;
       const agora = new Date().toISOString();
       const hash = crypto.createHash('sha256').update(JSON.stringify([noticia.titulo, noticia.conteudo, noticia.links])).digest('hex');
-      noticiasIncluidas += db.prepare('INSERT OR IGNORE INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(empresaId, fonte.id, noticia.url, noticia.titulo, noticia.conteudo, JSON.stringify(noticia.links), hash, agora, agora).changes;
+      noticiasIncluidas += db.prepare('INSERT OR IGNORE INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, publicada_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(empresaId, fonte.id, noticia.url, noticia.titulo, noticia.conteudo, JSON.stringify(noticia.links), hash, agora, agora, noticia.publicadaEm || null).changes;
     }
     return { incluidos, noticiasIncluidas, fontes: listar(empresaId) };
   })();

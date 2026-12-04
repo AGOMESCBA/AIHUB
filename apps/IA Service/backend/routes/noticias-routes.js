@@ -21,10 +21,19 @@ module.exports = function registrarNoticias(app) {
   });
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
-      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.criado_em, r.atualizado_em, f.nome AS fonte, f.sistema
+      const offset = Math.max(0, Math.min(1000000, Number.parseInt(req.query?.offset, 10) || 0));
+      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.criado_em, r.atualizado_em, f.nome AS fonte, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
-        WHERE r.empresa_id=? ORDER BY r.atualizado_em DESC LIMIT 200`).all(req.svcEmpresaId);
+        WHERE r.empresa_id=? ORDER BY r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
       res.json(rows.map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })));
+    } catch (err) { tratar(res, err); }
+  });
+  app.put('/api/ia-service/noticias/registros/:id/situacao', acesso, (req, res) => {
+    if (typeof req.body?.ativa !== 'boolean' || !/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'Situação inválida.' });
+    try {
+      const resultado = database.getDB().prepare('UPDATE noticias_registros SET ativa=? WHERE empresa_id=? AND id=?').run(req.body.ativa ? 1 : 0, req.svcEmpresaId, Number(req.params.id));
+      if (!resultado.changes) return res.status(404).json({ error: 'Notícia não encontrada.' });
+      res.json({ ativa: req.body.ativa });
     } catch (err) { tratar(res, err); }
   });
   app.get('/api/ia-service/noticias/coletas', acessoColetas, (req, res) => {
@@ -37,7 +46,7 @@ module.exports = function registrarNoticias(app) {
       res.json(resultado);
     }
     catch (err) {
-      if (!err.status) return res.status(502).json({ error: 'Não foi possível concluir a coleta. Confira o histórico da fonte, o acesso ao site e os certificados do servidor.' });
+      if (!err.status) return res.status(502).json({ error: `Não foi possível concluir a coleta: ${String(err.message || 'falha de acesso').slice(0, 300)}. Confira o acesso à fonte e os certificados do servidor.` });
       tratar(res, err);
     }
   });

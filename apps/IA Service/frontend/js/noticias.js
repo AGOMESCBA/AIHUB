@@ -36,7 +36,8 @@
       });
       ajudaDialog.showModal();
     });
-    alvo.appendChild(botao);
+    if (controle && controle.parentElement === alvo && controle.type !== 'checkbox') alvo.insertBefore(botao, controle);
+    else alvo.appendChild(botao);
   });
   document.getElementById('ajuda-fechar').addEventListener('click', () => ajudaDialog.close());
   document.querySelectorAll('.lista-noticias').forEach(secao => {
@@ -59,6 +60,24 @@
   const agendaForm = document.getElementById('agenda');
   let gruposDisponiveis = [];
   let editando = null;
+  let fontesCarregadas = [], registrosCarregados = [];
+  let existemMais = false;
+  const filtroSistema = document.getElementById('filtro-sistema');
+  const filtroSituacao = document.getElementById('filtro-situacao');
+  const filtroTexto = document.getElementById('filtro-texto');
+  const filtroIdade = document.getElementById('filtro-idade');
+  const criterioDias = document.getElementById('criterio-dias');
+  if (criterioDias) {
+    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
+  }
+  function idadeNoticia(r) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '')) return 'sem-data';
+    const data = Date.parse(`${r.publicada_em}T00:00:00Z`);
+    if (!Number.isFinite(data)) return 'sem-data';
+    const hoje = new Date();
+    const dataHoje = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    return (dataHoje - data) / 86400000 > Number(criterioDias?.value || 90) ? 'antiga' : 'nova';
+  }
   async function api(url, options) {
     const r = await fetch(url, options);
     const corpo = await r.json();
@@ -74,7 +93,18 @@
   }
   async function carregar() {
     try {
-      const fontes = await api(base); lista.replaceChildren();
+      fontesCarregadas = await api(base); atualizarSistemas(); desenharFontes();
+    } catch (e) { mensagem.textContent = e.message; }
+  }
+  function atualizarSistemas() {
+    if (!filtroSistema) return;
+    const escolhido = filtroSistema.value;
+    const sistemas = [...new Set([...fontesCarregadas, ...registrosCarregados].map(item => item.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    filtroSistema.replaceChildren(new Option('Todos os sistemas', ''), ...sistemas.map(s => new Option(s, s)));
+    filtroSistema.value = sistemas.includes(escolhido) ? escolhido : '';
+  }
+  function desenharFontes() {
+      const fontes = fontesCarregadas.filter(f => !filtroSistema?.value || f.sistema === filtroSistema.value); lista.replaceChildren();
       if (!fontes.length) lista.append(texto('p', 'Nenhuma fonte cadastrada para esta empresa.', 'descricao'));
       for (const f of fontes) {
         const card = document.createElement('article'); card.className = 'cartao';
@@ -87,38 +117,29 @@
           form.elements.ativa.checked = Boolean(f.ativa);
           editor.showModal();
         });
-        const coletar = texto('button', 'Coletar agora', 'btn'); coletar.type = 'button';
+        const coletar = texto('button', 'Coletar agora', 'btn'); coletar.type = 'button'; coletar.title = 'Buscar publicações relacionadas nesta fonte';
         coletar.addEventListener('click', async () => {
           coletar.disabled = true; mensagem.textContent = 'Coleta em andamento. Isso pode levar alguns minutos.';
           try {
             const r = await api(`${base}/${f.id}/coletar`, { method: 'POST' });
             mensagem.textContent = `Coleta ${r.situacao}: ${r.total} registro(s) novo(s) ou atualizado(s), ${r.filaRestante} link(s) pendente(s), ${r.erros.length} aviso(s).`;
-          } catch (err) { mensagem.textContent = err.message; }
+            const resultado = document.getElementById('resultado-coleta');
+            if (resultado) {
+              resultado.replaceChildren(texto('strong', `${f.nome}: ${r.total} notícia(s) coletada(s).`));
+              resultado.append(texto('p', r.filaRestante ? `${r.filaRestante} página(s) aguardam a próxima coleta.` : 'A consulta desta fonte foi concluída.'));
+              if (r.erros.length) { const ul = document.createElement('ul'); r.erros.forEach(erro => ul.append(texto('li', erro))); resultado.append(texto('p', 'Páginas não lidas:'), ul); }
+              if (!r.total) resultado.append(texto('p', 'Nenhuma notícia nova encontrada. Publicações já importadas não são lidas novamente.'));
+            }
+          } catch (err) { mensagem.textContent = err.message; const resultado = document.getElementById('resultado-coleta'); if (resultado) resultado.textContent = `Não foi possível coletar ${f.nome}: ${err.message}`; }
           finally { coletar.disabled = false; await carregarRegistros(); }
         });
         card.append(link, texto('p', f.ativa ? 'Ativa' : 'Desligada', 'estado'), editar, coletar); lista.append(card);
       }
-    } catch (e) { mensagem.textContent = e.message; }
   }
   async function carregarRegistros() {
     try {
       const [registros, historico] = await Promise.all([api('/api/ia-service/noticias/registros'), api('/api/ia-service/noticias/coletas')]);
-      const area = document.getElementById('registros'); area.replaceChildren();
-      if (!registros.length) area.append(texto('p', 'Nenhum registro encontrado.', 'descricao'));
-      for (const r of registros) {
-        const card = document.createElement('article'); card.className = 'cartao';
-        const detalhes = document.createElement('details');
-        detalhes.append(texto('summary', 'Ver conteúdo e links'), texto('p', r.conteudo, 'descricao'));
-        for (const l of r.links) {
-          const url = enderecoSeguro(l.url); if (!url) continue;
-          const a = texto('a', l.titulo); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-          detalhes.append(a, document.createElement('br'));
-        }
-        const link = texto('a', 'Abrir publicação original'); const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        card.append(texto('div', `${r.sistema} · ${r.fonte}`, 'etiqueta'), texto('h2', r.titulo), link);
-        if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
-        card.append(detalhes); area.append(card);
-      }
+      registrosCarregados = registros; existemMais = registros.length === 200; atualizarSistemas(); desenharRegistros();
       const h = document.getElementById('historico'); h.replaceChildren();
       if (!historico.length) h.append(texto('p', 'Nenhuma coleta realizada.', 'descricao'));
       for (const r of historico) {
@@ -127,6 +148,62 @@
       }
     } catch (e) { mensagem.textContent = e.message; }
   }
+  function desenharRegistros() {
+      const area = document.getElementById('registros'); area.replaceChildren();
+      const termo = (filtroTexto?.value || '').trim().toLocaleLowerCase('pt-BR');
+      const registros = registrosCarregados.filter(r => (!/totvs\s+protheus/i.test(r.sistema) || /protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${r.titulo} ${r.url}`)) && (!filtroSistema?.value || r.sistema === filtroSistema.value) && (filtroSituacao?.value === 'todas' || (filtroSituacao?.value === 'inativas' ? r.ativa === 0 : r.ativa !== 0)) && (!filtroIdade?.value || filtroIdade.value === 'todas' || filtroIdade.value === idadeNoticia(r)) && (!termo || `${r.titulo} ${r.fonte} ${r.conteudo}`.toLocaleLowerCase('pt-BR').includes(termo)));
+      const total = document.getElementById('total-noticias'); if (total) total.textContent = `${registros.length} notícia(s) exibida(s)`;
+      const mais = document.getElementById('mais-noticias'); if (mais) mais.hidden = !existemMais;
+      const aviso = document.getElementById('aviso-limite'); if (aviso) aviso.hidden = !existemMais;
+      if (!registros.length) area.append(texto('p', 'Nenhuma notícia encontrada para os filtros selecionados.', 'descricao'));
+      for (const r of registros) {
+        const card = document.createElement('article'); card.className = 'cartao';
+        card.classList.add('cartao-noticia');
+        const detalhes = document.createElement('details');
+        detalhes.append(texto('summary', 'Conteúdo e documentos'), texto('p', r.conteudo, 'descricao'));
+        const documentos = document.createElement('div'); documentos.className = 'documentos';
+        documentos.append(texto('strong', 'Links e documentos da publicação'));
+        let quantidadeLinks = 0;
+        for (const l of r.links) {
+          const url = enderecoSeguro(l.url); if (!url) continue;
+          const a = texto('a', l.titulo); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          documentos.append(a); quantidadeLinks++;
+        }
+        if (!quantidadeLinks) documentos.append(texto('p', 'Nenhum documento ou link adicional encontrado. Consulte a publicação original.', 'estado'));
+        else documentos.append(texto('p', 'Os links abrem os documentos na fonte original.', 'estado'));
+        detalhes.append(documentos);
+        const link = texto('a', 'Abrir publicação original'); const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        const data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
+        const idade = { nova: 'Nova', antiga: 'Antiga', 'sem-data': 'Sem data' }[idadeNoticia(r)];
+        const metadados = texto('div', `${r.fonte} · ${data} · ${idade} · ${r.ativa === 0 ? 'Inativa' : 'Ativa'}`, 'metadados');
+        const acoes = document.createElement('div'); acoes.className = 'acoes';
+        const situacao = texto('button', r.ativa === 0 ? 'Reativar notícia' : 'Inativar notícia', 'btn'); situacao.type = 'button';
+        situacao.addEventListener('click', async () => {
+          situacao.disabled = true;
+          try { await api(`/api/ia-service/noticias/registros/${r.id}/situacao`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ativa: r.ativa === 0 }) }); r.ativa = r.ativa === 0 ? 1 : 0; mensagem.textContent = r.ativa ? 'Notícia reativada.' : 'Notícia inativada. Use o filtro de situação para encontrá-la.'; desenharRegistros(); }
+          catch (e) { mensagem.textContent = e.message; situacao.disabled = false; }
+        });
+        acoes.append(link, situacao);
+        card.append(texto('div', r.sistema, 'etiqueta'), texto('h2', r.titulo), metadados);
+        if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
+        card.append(detalhes, acoes); area.append(card);
+      }
+  }
+  filtroSistema?.addEventListener('change', () => { desenharFontes(); desenharRegistros(); });
+  filtroSituacao?.addEventListener('change', desenharRegistros);
+  filtroTexto?.addEventListener('input', desenharRegistros);
+  filtroIdade?.addEventListener('change', desenharRegistros);
+  criterioDias?.addEventListener('change', () => { try { localStorage.setItem('ias-noticias-idade-dias', criterioDias.value); } catch (_) { /* preferência opcional */ } desenharRegistros(); });
+  document.getElementById('mais-noticias')?.addEventListener('click', async e => {
+    const botao = e.currentTarget; botao.disabled = true;
+    try {
+      const proximos = await api(`/api/ia-service/noticias/registros?offset=${registrosCarregados.length}`);
+      const ids = new Set(registrosCarregados.map(r => r.id));
+      registrosCarregados.push(...proximos.filter(r => !ids.has(r.id)));
+      existemMais = proximos.length === 200; atualizarSistemas(); desenharRegistros();
+    } catch (err) { mensagem.textContent = err.message; }
+    finally { botao.disabled = false; }
+  });
   async function carregarAgenda() {
     try {
       const a = await api('/api/ia-service/noticias/agenda');

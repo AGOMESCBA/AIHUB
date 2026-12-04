@@ -1737,6 +1737,14 @@ const MIGRATIONS = [
     descricao: 'Identifica registros de notícias com conteúdo ou links truncados.',
     sql: `ALTER TABLE noticias_registros ADD COLUMN conteudo_limitado INTEGER NOT NULL DEFAULT 0 CHECK (conteudo_limitado IN (0, 1));`,
   },
+  {
+    version: 81,
+    descricao: 'Situação e data de publicação das notícias.',
+    sql: `
+      ALTER TABLE noticias_registros ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0, 1));
+      ALTER TABLE noticias_registros ADD COLUMN publicada_em TEXT;
+    `,
+  },
 ];
 
 module.exports = MIGRATIONS;

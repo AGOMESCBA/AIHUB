@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -29,6 +29,34 @@ test('coleta registra falha e libera trava', async () => {
   await assert.rejects(coleta.executar(3, fonte.id, { buscar: async () => { throw new Error('indisponível'); } }), /indisponível/);
   assert.equal(db.prepare('SELECT situacao FROM noticias_coletas WHERE empresa_id=3').get().situacao, 'erro');
   assert.equal(db.prepare('SELECT count(*) n FROM noticias_travas WHERE empresa_id=3').get().n, 0);
+});
+
+test('não baixa novamente notícia já coletada e preserva sua inativação', async () => {
+  const fonte = fontes.criar(301, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
+  const acessos = [];
+  const buscar = async url => {
+    acessos.push(url);
+    return { raw: url.endsWith('/') ? '<h1>Índice</h1><article>' + 'Texto '.repeat(25) + '<a href="/atualizacao">Atualização</a></article>' : '<meta property="article:published_time" content="2026-11-20T12:00:00Z"><h1>Atualização</h1><article>' + 'Conteúdo '.repeat(25) + '</article>' };
+  };
+  await coleta.executar(301, fonte.id, { buscar });
+  db.prepare("UPDATE noticias_registros SET ativa=0 WHERE empresa_id=301 AND url LIKE '%/atualizacao'").run();
+  acessos.length = 0;
+  await coleta.executar(301, fonte.id, { buscar });
+  assert.deepEqual(acessos, ['https://example.com/']);
+  const registro = db.prepare("SELECT ativa, publicada_em FROM noticias_registros WHERE empresa_id=301 AND url LIKE '%/atualizacao'").get();
+  assert.equal(registro.ativa, 0);
+  assert.equal(registro.publicada_em, '2026-11-20');
+});
+
+test('fonte Protheus não importa notícia de outro produto que mencione Protheus no texto', async () => {
+  const fonte = fontes.criar(302, { sistema: 'TOTVS Protheus', nome: 'Fonte', url: 'https://example.com/' });
+  const buscar = async url => ({ raw: url.endsWith('/')
+    ? '<h1>Índice de produtos</h1><article>' + 'Texto '.repeat(25) + '<a href="/atualizacao-rm">Atualização RM</a><a href="/atualizacao-protheus">Atualização Protheus</a></article>'
+    : url.includes('atualizacao-rm') ? '<h1>Atualização RM</h1><article>' + 'O menu também menciona Protheus. '.repeat(10) + '</article>'
+      : '<h1>Atualização Protheus</h1><article>' + 'Informação técnica. '.repeat(10) + '</article>' });
+  await coleta.executar(302, fonte.id, { buscar });
+  const registros = db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=302').all();
+  assert.deepEqual(registros.map(r => r.titulo), ['Atualização Protheus']);
 });
 
 test('agenda fica desligada por padrão e enfileira avisos por empresa sem repetir coleta', async () => {
@@ -122,6 +150,11 @@ test('rotas exigem rotina para leitura e administrador para configurar', async (
     const leitura = await chamar('get /api/ia-service/noticias/registros', comum);
     assert.equal(leitura.codigo, 200);
     assert.ok(leitura.corpo.every(r => r.fonte_id === fontes.listar(1)[0].id));
+    const registroId = leitura.corpo[0].id;
+    const rotaSituacao = 'put /api/ia-service/noticias/registros/:id/situacao';
+    assert.equal((await chamar(rotaSituacao, { ...comum, params: { id: String(registroId) }, body: { ativa: false } })).codigo, 200);
+    assert.equal((await chamar(rotaSituacao, { ...comum, svcEmpresaId: 2, params: { id: String(registroId) }, body: { ativa: true } })).codigo, 404);
+    assert.equal(db.prepare('SELECT ativa FROM noticias_registros WHERE id=?').get(registroId).ativa, 0);
     assert.equal((await chamar('get /api/ia-service/noticias/agenda', comum)).codigo, 403);
     permissoes.getRotinas = () => ['svc-noticias-agendamento'];
     assert.equal((await chamar('get /api/ia-service/noticias/agenda', comum)).codigo, 200);

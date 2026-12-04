@@ -8,6 +8,7 @@ db.exec(migracao.sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 74).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 78).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 79).sql);
+db.exec(require('../backend/database/migrations').find(m => m.version === 81).sql);
 database.getDB = () => db;
 const repo = require('../backend/repositories/noticias-fontes-repository');
 
