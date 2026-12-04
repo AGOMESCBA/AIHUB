@@ -488,4 +488,14 @@ module.exports = [
       CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs (schedule_id, inicio_em DESC);
     `,
   },
+  {
+    versao: 10,
+    descricao: 'Promove FIEAM (Amazonas) para API JSON direta (licitacoes.fieam.com.br)',
+    sql: `
+      UPDATE sources
+      SET tipo = 'api',
+          config_json = '{"base_url":"https://licitacoes.fieam.com.br/api/licitacoes/"}'
+      WHERE codigo = 'sistema_s_fieam_am';
+    `,
+  },
 ];

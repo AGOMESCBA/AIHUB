@@ -105,7 +105,7 @@ function normalizarItemSestSenat(bruto) {
   };
 }
 
-function normalizarItemSistemaS(bruto, { entidade = 'Sistema S', urlBase = '' } = {}) {
+function normalizarItemSistemaS(bruto, { entidade = 'Sistema S', urlBase = '', ufPadrao = null } = {}) {
   const empresasLista = Array.isArray(bruto.empresas) ? bruto.empresas.map((e) => e.nome).filter(Boolean) : [];
   const orgaoNome = empresasLista.length > 0 ? empresasLista.join(' / ') : (bruto.orgao || entidade);
   const titulo = String(bruto.titulo || '').trim();
@@ -138,7 +138,7 @@ function normalizarItemSistemaS(bruto, { entidade = 'Sistema S', urlBase = '' } 
     razao_social_orgao: String(orgaoNome),
     esfera: 'Sistema S',
     poder: 'Paraestatal',
-    uf: bruto.uf ? String(bruto.uf).toUpperCase() : null,
+    uf: bruto.uf ? String(bruto.uf).toUpperCase() : ufPadrao,
     municipio_ibge: null,
     municipio_nome: bruto.municipio || null,
     numero_processo: numero,
@@ -160,7 +160,14 @@ class ConectorSistemaS {
   /**
    * Coleta licitações abertas da API JSON oficial do Portal da Indústria (SESI / SENAI / IEL).
    */
-  async coletarPortalIndustriaApi({ baseUrl = 'https://www.portaldaindustria.com.br/api/licitacoes/', maxPaginas = 2, pageSize = 15 } = {}) {
+  async coletarPortalIndustriaApi({
+    baseUrl = 'https://www.portaldaindustria.com.br/api/licitacoes/',
+    entidade = 'SESI / SENAI (Portal da Indústria)',
+    urlSite = 'https://www.portaldaindustria.com.br/licitacoes/',
+    ufPadrao = null,
+    maxPaginas = 2,
+    pageSize = 15,
+  } = {}) {
     const itens = [];
     for (let page = 1; page <= maxPaginas; page += 1) {
       const sep = baseUrl.includes('?') ? '&' : '?';
@@ -169,13 +176,14 @@ class ConectorSistemaS {
         : `${baseUrl}${sep}status=A&current=1&pageSize=${pageSize}&page=${page}`;
       const { status, data } = await getJsonIpv4(url, { timeoutMs: 45000 });
       if (status < 200 || status >= 300 || !data) {
-        throw new Error(`Portal da Indústria retornou HTTP ${status}`);
+        throw new Error(`${entidade} retornou HTTP ${status}`);
       }
       const lista = Array.isArray(data.results) ? data.results : [];
       for (const bruto of lista) {
         itens.push(normalizarItemSistemaS(bruto, {
-          entidade: 'SESI / SENAI (Portal da Indústria)',
-          urlBase: 'https://www.portaldaindustria.com.br/licitacoes/',
+          entidade,
+          urlBase: urlSite,
+          ufPadrao,
         }));
       }
       if (!data.next || lista.length === 0) break;
@@ -238,6 +246,16 @@ class ConectorSistemaS {
     const alvo = String(url || '');
     if (alvo.includes('portaldaindustria.com.br')) {
       return this.coletarPortalIndustriaApi({ pageSize: Math.min(50, maxItens), maxPaginas: 2 });
+    }
+    if (alvo.includes('fieam.com.br') || alvo.includes('fieam.org.br')) {
+      return this.coletarPortalIndustriaApi({
+        baseUrl: 'https://licitacoes.fieam.com.br/api/licitacoes/',
+        entidade: 'FIEAM — SESI / SENAI / IEL Amazonas',
+        urlSite: 'https://licitacoes.fieam.com.br/',
+        ufPadrao: 'AM',
+        pageSize: 30,
+        maxPaginas: 2,
+      });
     }
     if (alvo.includes('scf3.sebrae.com.br')) {
       return this.coletarSebraeScfApi();

@@ -66,6 +66,18 @@ const PLATAFORMAS_CONHECIDAS = [
     descricao: 'API aberta de Diários Oficiais Municipais (OKBR).',
   },
   {
+    match: /fieam\.(com|org)\.br/i,
+    codigo: 'sistema_s_fieam_am',
+    nome: 'FIEAM — SESI / SENAI / IEL Amazonas',
+    tipo: 'api',
+    segmento: 'Sistema S',
+    entidade: 'Sistema S — Indústria',
+    regiao: 'Norte',
+    uf: 'AM',
+    url_sugerida: 'https://licitacoes.fieam.com.br/api/licitacoes/',
+    descricao: 'API JSON direta das licitações da FIEAM / SESI / SENAI / IEL Amazonas.',
+  },
+  {
     match: /bnccompras\.com/i,
     codigo: 'bnc_mural',
     nome: 'Portal BNC — Bolsa Nacional de Compras',
