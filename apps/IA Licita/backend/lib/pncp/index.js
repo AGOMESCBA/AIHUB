@@ -193,6 +193,36 @@ async function buscarArquivosPncp({ cnpj, ano, sequencial, urlOficial } = {}) {
     });
 }
 
+async function buscarItensPncp({ cnpj, ano, sequencial, urlOficial } = {}) {
+  let docCnpj = cnpj ? String(cnpj).replace(/\D/g, '') : '';
+  let docAno = ano;
+  let docSeq = sequencial;
+
+  if ((!docCnpj || !docAno || !docSeq) && urlOficial) {
+    const m = String(urlOficial).match(/pncp\.gov\.br\/app\/editais\/(\d{14})\/(\d{4})\/(\d+)/i);
+    if (m) {
+      docCnpj = docCnpj || m[1];
+      docAno = docAno || m[2];
+      docSeq = docSeq || m[3];
+    }
+  }
+  if (!docCnpj || !docAno || !docSeq) return [];
+
+  const endpoint = `https://pncp.gov.br/api/pncp/v1/orgaos/${docCnpj}/compras/${docAno}/${docSeq}/itens`;
+  const { status, data } = await getJsonIpv4(endpoint, { timeoutMs: 12000 });
+  if (status < 200 || status >= 300 || !Array.isArray(data)) return [];
+
+  return data.map((it) => ({
+    numero: it.numeroItem ?? it.numero ?? null,
+    descricao: String(it.descricao || '').trim(),
+    tipo: it.materialOuServicoNome || it.materialOuServico || '—',
+    quantidade: it.quantidade ?? null,
+    unidade: it.unidadeMedida || 'UN',
+    valor_unitario: it.valorUnitarioEstimado ?? null,
+    valor_total: it.valorTotal ?? null,
+  }));
+}
+
 module.exports = {
   PNCP_BASE_PADRAO,
   gerarHashCanonico,
@@ -200,5 +230,6 @@ module.exports = {
   normalizarContratacaoPncp,
   detectarRetificacao,
   buscarArquivosPncp,
+  buscarItensPncp,
   ConectorPncp,
 };

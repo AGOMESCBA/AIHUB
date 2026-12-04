@@ -932,6 +932,51 @@
   document.getElementById('btnDesligarTodas').addEventListener('click', () => alternarStatusLote(false));
   document.getElementById('btnColetarTodas').addEventListener('click', coletarTodasAtivas);
 
+  document.getElementById('btnDescobrirPortal').addEventListener('click', async () => {
+    const urlInput = document.getElementById('fUrlDescobrir');
+    const btn = document.getElementById('btnDescobrirPortal');
+    const bannerDesc = document.getElementById('bannerDescoberta');
+    const url = urlInput.value.trim();
+    if (!url) {
+      bannerDesc.className = 'lic-banner-coleta erro';
+      bannerDesc.innerHTML = '<div class="lic-banner-corpo"><span>Informe a URL do portal para analisar.</span></div>';
+      bannerDesc.hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Analisando portal...';
+    bannerDesc.className = 'lic-banner-coleta ativo';
+    bannerDesc.innerHTML = '<strong><span class="lic-spin">⟳</span></strong><div class="lic-banner-corpo"><span>Inspecionando página e procurando API JSON...</span></div>';
+    bannerDesc.hidden = false;
+
+    try {
+      const { sugestao } = await requisitar('/fontes/descobrir', {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
+      if (!document.getElementById('fId').value) {
+        document.getElementById('fCodigo').value = sugestao.codigo || '';
+      }
+      document.getElementById('fNome').value = sugestao.nome || '';
+      document.getElementById('fTipo').value = sugestao.tipo || 'scraper';
+      document.getElementById('fRegiao').value = sugestao.regiao || 'Nacional';
+      document.getElementById('fUf').value = sugestao.uf || 'BR';
+      document.getElementById('fUrl').value = sugestao.url_sugerida || url;
+      document.getElementById('fDescricao').value = sugestao.descricao || '';
+      if (sugestao.segmento) document.getElementById('fSegmento').value = sugestao.segmento;
+      if (sugestao.entidade) document.getElementById('fEntidade').value = sugestao.entidade;
+
+      bannerDesc.className = `lic-banner-coleta ${sugestao.possui_captcha ? 'erro' : 'ok'}`;
+      bannerDesc.innerHTML = `<strong>${sugestao.possui_captcha ? '⚠' : '✔'}</strong><div class="lic-banner-corpo"><div>${escaparHtml(sugestao.aviso)}</div></div>`;
+    } catch (err) {
+      bannerDesc.className = 'lic-banner-coleta erro';
+      bannerDesc.innerHTML = `<strong>⚠</strong><div class="lic-banner-corpo"><span>${escaparHtml(err.message)}</span></div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔍 Analisar e Preencher';
+    }
+  });
+
   document.getElementById('btnIncluirFonte').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarFonte').addEventListener('click', voltarParaLista);
   document.getElementById('btnCancelarFonte').addEventListener('click', voltarParaLista);

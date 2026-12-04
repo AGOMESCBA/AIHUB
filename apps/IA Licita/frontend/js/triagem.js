@@ -23,13 +23,27 @@
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
     storageKey: 'licita_triagem_group',
     allFields: [
+      { field: 'fonte_segmento', label: 'Segmento' },
+      { field: 'fonte_entidade', label: 'Entidade / Pilar' },
       { field: 'uf', label: 'UF' },
+      { field: 'municipio_nome', label: 'Município' },
       { field: 'status', label: 'Etapa' },
       { field: 'modalidade', label: 'Modalidade' },
       { field: 'perfil_nome', label: 'Perfil' },
     ],
     getTable: () => tabela,
   });
+
+  async function carregarSegmentosFiltro() {
+    try {
+      const { itens } = await requisitar('/segmentos');
+      const sel = document.getElementById('filtroSegmento');
+      const atual = sel.value;
+      sel.innerHTML = '<option value="">Todos segmentos</option>'
+        + (itens || []).filter((s) => s.ativo).map((s) => `<option value="${escaparHtml(s.nome)}">${escaparHtml(s.nome)}</option>`).join('');
+      if (atual) sel.value = atual;
+    } catch (_) {}
+  }
 
   function pillStatus(status) {
     const mapa = {
@@ -156,11 +170,15 @@
   async function carregarLista() {
     const qsBase = new URLSearchParams();
     const busca = document.getElementById('filtroBusca').value.trim();
+    const segmento = document.getElementById('filtroSegmento').value;
     const uf = document.getElementById('filtroUf').value;
+    const municipio = document.getElementById('filtroMunicipio').value.trim();
     const ret = document.getElementById('filtroRetificados').checked;
 
     if (busca) qsBase.set('busca', busca);
+    if (segmento) qsBase.set('segmento', segmento);
     if (uf) qsBase.set('uf', uf);
+    if (municipio) qsBase.set('municipio', municipio);
     if (ret) qsBase.set('somente_retificados', 'true');
 
     const qsAtivos = new URLSearchParams(qsBase);
@@ -329,11 +347,17 @@
     clearTimeout(buscaTimer);
     buscaTimer = setTimeout(carregarLista, 300);
   });
+  document.getElementById('filtroMunicipio').addEventListener('input', () => {
+    clearTimeout(buscaTimer);
+    buscaTimer = setTimeout(carregarLista, 300);
+  });
+  document.getElementById('filtroSegmento').addEventListener('change', carregarLista);
   document.getElementById('filtroUf').addEventListener('change', carregarLista);
   document.getElementById('filtroPrazo').addEventListener('change', aplicarFiltroLocal);
   document.getElementById('filtroRetificados').addEventListener('change', carregarLista);
   document.getElementById('btnAtualizar').addEventListener('click', carregarLista);
 
+  carregarSegmentosFiltro();
   carregarLista();
 
   if (typeof io === 'function') {

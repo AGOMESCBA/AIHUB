@@ -664,13 +664,25 @@ class LicitaRepositorio {
       conds.push('t.uf = ?');
       params.push(String(filtros.uf).toUpperCase());
     }
+    if (filtros.municipio) {
+      conds.push('t.municipio_nome LIKE ?');
+      params.push(`%${String(filtros.municipio).trim()}%`);
+    }
+    if (filtros.segmento) {
+      conds.push('s.segmento = ?');
+      params.push(String(filtros.segmento).trim());
+    }
+    if (filtros.entidade) {
+      conds.push('s.entidade = ?');
+      params.push(String(filtros.entidade).trim());
+    }
     if (filtros.somente_retificados === 'true' || filtros.somente_retificados === true) {
       conds.push('t.is_retificado = 1');
     }
     if (filtros.busca) {
-      conds.push('(t.objeto LIKE ? OR t.razao_social_orgao LIKE ?)');
+      conds.push('(t.objeto LIKE ? OR t.razao_social_orgao LIKE ? OR t.municipio_nome LIKE ? OR t.numero_processo LIKE ?)');
       const termo = `%${filtros.busca}%`;
-      params.push(termo, termo);
+      params.push(termo, termo, termo, termo);
     }
 
     const limite = Math.min(200, Math.max(1, Number(filtros.limite || 50)));
@@ -682,10 +694,12 @@ class LicitaRepositorio {
                 t.cnpj_orgao, t.razao_social_orgao, t.uf, t.municipio_nome,
                 t.numero_processo, t.ano, t.modalidade, t.objeto, t.valor_estimado,
                 t.valor_sigiloso, t.data_publicacao, t.data_abertura, t.url_oficial,
-                t.is_retificado, t.versao_edital
+                t.is_retificado, t.versao_edital,
+                s.segmento AS fonte_segmento, s.entidade AS fonte_entidade, s.nome AS fonte_nome
          FROM profile_matches m
          JOIN capture_profiles p ON p.id = m.profile_id
          JOIN tenders t ON t.id = m.tender_id
+         LEFT JOIN sources s ON s.id = t.source_id
          WHERE ${conds.join(' AND ')}
          ORDER BY COALESCE(m.ai_score, m.lexical_score) DESC, t.data_publicacao DESC
          LIMIT ?`

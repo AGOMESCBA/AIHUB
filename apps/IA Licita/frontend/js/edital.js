@@ -128,7 +128,39 @@
       </div>
     `;
 
+    renderizarItensEdital(item.itens_edital || []);
     renderizarQa(item.perguntas || []);
+  }
+
+  function renderizarItensEdital(lista) {
+    document.getElementById('cntItensEdital').textContent = String(lista.length);
+    const el = document.getElementById('listaItensEdital');
+    if (!lista.length) {
+      el.innerHTML = '<div class="lic-estado-vazio" style="min-height:160px;"><strong>Nenhum item estruturado encontrado</strong><span>Este portal não forneceu a tabela de itens pela API. Consulte os documentos PDF ao lado.</span></div>';
+      return;
+    }
+    el.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+        <thead>
+          <tr style="border-bottom:2px solid var(--border);text-align:left;color:var(--text-lo);font-size:11px;text-transform:uppercase;">
+            <th style="padding:8px 6px;">#</th>
+            <th style="padding:8px 6px;">Descrição do Item</th>
+            <th style="padding:8px 6px;">Qtd / Unid</th>
+            <th style="padding:8px 6px;">Valor Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lista.map((it) => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:8px 6px;font-weight:700;vertical-align:top;">${escaparHtml(it.numero ?? '—')}</td>
+              <td style="padding:8px 6px;color:var(--text-hi);line-height:1.45;">${escaparHtml(it.descricao)}<div><small style="color:var(--text-lo);">${escaparHtml(it.tipo || '')}</small></div></td>
+              <td style="padding:8px 6px;white-space:nowrap;vertical-align:top;">${escaparHtml(it.quantidade ?? '—')} ${escaparHtml(it.unidade || '')}</td>
+              <td style="padding:8px 6px;white-space:nowrap;font-weight:600;vertical-align:top;">${escaparHtml(formatarMoeda(it.valor_total, it.valor_total === null))}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
   }
 
   document.querySelectorAll('[data-aba-edital]').forEach((btn) => {
@@ -137,6 +169,7 @@
       btn.classList.add('ativo');
       const aba = btn.dataset.abaEdital;
       document.getElementById('abaEditalResumo').hidden = aba !== 'resumo';
+      document.getElementById('abaEditalItens').hidden = aba !== 'itens';
       document.getElementById('abaEditalQa').hidden = aba !== 'qa';
     });
   });

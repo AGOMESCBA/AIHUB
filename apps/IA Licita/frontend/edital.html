@@ -41,11 +41,16 @@
       <div class="lic-edital-pane">
         <div class="lic-tabs-pills" style="margin-bottom:12px;">
           <button class="lic-tab-pill ativo" type="button" data-aba-edital="resumo">Resumo &amp; Requisitos</button>
+          <button class="lic-tab-pill" type="button" data-aba-edital="itens">Itens / Lotes <span class="lic-tab-count" id="cntItensEdital">0</span></button>
           <button class="lic-tab-pill" type="button" data-aba-edital="qa">Perguntar ao Edital (IA)</button>
         </div>
 
         <div id="abaEditalResumo" style="overflow-y:auto;flex:1;">
           <div id="parecerDetalhado">Carregando parecer...</div>
+        </div>
+
+        <div id="abaEditalItens" hidden style="overflow-y:auto;flex:1;">
+          <div id="listaItensEdital">Carregando itens...</div>
         </div>
 
         <div id="abaEditalQa" class="lic-edital-qa-pane" hidden>

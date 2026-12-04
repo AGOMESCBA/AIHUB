@@ -9,7 +9,8 @@ const { exigirAutenticacao, exigirPapel, exigirRotina } = require('../acesso/mid
 const { verificarTicketHub, assinarSessaoCookie } = require('../acesso/ticket-hub');
 const config = require('../config');
 const { avaliarPerfil } = require('../lib/motor-lexico');
-const { buscarArquivosPncp } = require('../lib/pncp');
+const { buscarArquivosPncp, buscarItensPncp } = require('../lib/pncp');
+const { descobrirPortal } = require('../lib/descobridor-portal');
 const { gerarPromptPerguntaEdital, validarRespostaQa, chamarLLMJson } = require('../lib/ia-julgador');
 const { LicitaRepositorio } = require('../repositorios/licita-repo');
 const { verificarSaudeBanco } = require('../database');
@@ -136,6 +137,15 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     try {
       const resultado = repo.limparImportacoes(req.ctx, req.body || {});
       res.json(resultado);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/fontes/descobrir', exigirRotina('licita-fontes'), exigirPapel('admin', 'gestor'), async (req, res, next) => {
+    try {
+      const url = String(req.body?.url || '').trim();
+      if (!url) throw erro('requisicao_invalida', 'Informe a URL do portal para analisar.');
+      const sugestao = await descobrirPortal(url);
+      res.json({ sugestao });
     } catch (e) { next(e); }
   });
 
@@ -359,18 +369,27 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
   router.get('/matches/:id', async (req, res, next) => {
     try {
       const item = repo.obterMatchDetalhe(req.ctx, req.params.id);
-      if ((!item.anexos || item.anexos.length === 0) && item.url_oficial && /pncp\.gov\.br\/app\/editais\//i.test(item.url_oficial)) {
+      if (item.url_oficial && /pncp\.gov\.br\/app\/editais\//i.test(item.url_oficial)) {
+        if (!item.anexos || item.anexos.length === 0) {
+          try {
+            const encontrados = await buscarArquivosPncp({
+              cnpj: item.cnpj_orgao,
+              ano: item.ano,
+              urlOficial: item.url_oficial,
+            });
+            if (encontrados.length > 0) {
+              item.anexos = repo.registrarAnexosEdital(item.tender_id, encontrados);
+            }
+          } catch (_) {}
+        }
         try {
-          const encontrados = await buscarArquivosPncp({
+          item.itens_edital = await buscarItensPncp({
             cnpj: item.cnpj_orgao,
             ano: item.ano,
             urlOficial: item.url_oficial,
           });
-          if (encontrados.length > 0) {
-            item.anexos = repo.registrarAnexosEdital(item.tender_id, encontrados);
-          }
         } catch (_) {
-          // Não bloqueia o Raio-X se o PNCP oscilar
+          item.itens_edital = [];
         }
       }
       res.json({ item });
