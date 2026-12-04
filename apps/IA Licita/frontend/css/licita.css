@@ -202,6 +202,8 @@ body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidd
 .lic-qa-msg { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-base); margin-bottom: 10px; font-size: 13px; line-height: 1.55; }
 
 .lic-inbox-cheia { display: block; }
+.lic-inbox-lista[hidden],
+.lic-cards-grid[hidden] { display: none !important; }
 .lic-inbox-cheia .lic-inbox-lista { height: 74vh; }
 .lic-inbox-cheia .lic-inbox-lista .tabulator-header { display: block; }
 .lic-inbox-cheia .lic-inbox-lista .tabulator-cell { padding: 10px 12px !important; }

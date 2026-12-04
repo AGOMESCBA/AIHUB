@@ -192,6 +192,7 @@
 
     if (tabela) {
       tabela.replaceData(itens);
+      requestAnimationFrame(() => tabela.redraw());
       return;
     }
 
