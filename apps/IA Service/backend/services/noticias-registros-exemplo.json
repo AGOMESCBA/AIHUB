@@ -1,0 +1,23 @@
+[
+  {
+    "fonteUrl": "https://informa.totvs.com/rh/",
+    "url": "https://informa.totvs.com/rh/%F0%9F%9A%A8-2027-esta-chegando-voce-esta-preparado-para-o-que-vem-por-ai-9/",
+    "titulo": "2027 está chegando: preparação para mudanças legais",
+    "conteudo": "Exemplo preparado a partir da publicação TOTVS Informa de 02/12/2026, enviada pelo usuário. A notícia apresenta o evento Momento Legislação 2026, com agenda conceitual em 10/12 e foco nas linhas de produto em 11/12. Os temas incluem reforma tributária e mudanças trabalhistas. Consulte a publicação original para a programação completa.",
+    "links": [{ "titulo": "Publicação original da TOTVS", "url": "https://informa.totvs.com/rh/%F0%9F%9A%A8-2027-esta-chegando-voce-esta-preparado-para-o-que-vem-por-ai-9/" }]
+  },
+  {
+    "fonteUrl": "https://centraldeatendimento.totvs.com/hc/pt-br/articles/51306141373715-Novidades-dos-nossos-produtos-Releases",
+    "url": "https://centraldeatendimento.totvs.com/hc/pt-br/articles/58217135782931-Cross-Segmentos-Backoffice-Protheus-FIS-Arq-Magn%C3%A9ticos-Atualiza%C3%A7%C3%A3o-obrigat%C3%B3ria-de-artefatos-a-partir-de-07-12-2026",
+    "titulo": "Protheus: atualização obrigatória de artefatos a partir de 07/12/2026",
+    "conteudo": "Exemplo de registro preparado a partir da Central de Atendimento TOTVS. A publicação informa que patches expedidos a partir de 07/12/2026 exigem atualização de artefatos como pré-requisito. Consulte a fonte para conferir versões mínimas, regras e orientações completas.",
+    "links": [{ "titulo": "Publicação original da TOTVS", "url": "https://centraldeatendimento.totvs.com/hc/pt-br/articles/58217135782931-Cross-Segmentos-Backoffice-Protheus-FIS-Arq-Magn%C3%A9ticos-Atualiza%C3%A7%C3%A3o-obrigat%C3%B3ria-de-artefatos-a-partir-de-07-12-2026" }]
+  },
+  {
+    "fonteUrl": "https://documents.softexpert.com/pt_BR/release-notes/release-intro",
+    "url": "https://documents.softexpert.com/pt_BR/sesuite-223/gamification_2203",
+    "titulo": "SoftExpert Suite 2.2.3: novidades de Gamificação",
+    "conteudo": "Exemplo de registro preparado a partir dos release notes oficiais da SoftExpert. A versão apresenta jornadas de desafios, novos gatilhos, portal de gestão, alterações no menu de recompensas e integração pelo método SOAP updatePoints. Consulte a publicação para detalhes e requisitos.",
+    "links": [{ "titulo": "Release notes da SoftExpert", "url": "https://documents.softexpert.com/pt_BR/sesuite-223/gamification_2203" }, { "titulo": "Documentação técnica e guia de integração", "url": "https://documentation.softexpert.com/" }]
+  }
+]

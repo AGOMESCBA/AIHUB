@@ -641,7 +641,7 @@ test('API: só administrador; modo Serviço exige sinal; pausa, limite e config 
     sessao.role = 'admin';
     const p = await chamar('GET', '/painel?sistema=ia-service');
     assert.equal(p.status, 200);
-    assert.deepEqual(p.corpo.jobs.map(j => j.id), ['ia-service.jade-pa']);
+    assert.deepEqual(p.corpo.jobs.map(j => j.id), ['ia-service.jade-pa', 'ia-service.noticias']);
     assert.equal((await chamar('GET', '/painel?sistema=ia-command')).corpo.jobs.length, 0);
     assert.equal(p.corpo.modo, 'site');
 
@@ -886,13 +886,15 @@ test('filho real: cada linha vai ao log do serviço (stderr como erro), não dir
   const linhas = [];
   const h = iniciarFilhoReal({ moduloCatalogo: CATALOGO_TESTE, jobId: 'teste.loga', instancia: 'i1', origem: 'manual', aoLinha: (nivel, texto) => linhas.push([nivel, texto]) });
   await h.fim;
-  assert.deepEqual(linhas, [
+  // stdout e stderr são fluxos independentes; só há ordem garantida dentro de cada um.
+  assert.deepEqual(linhas.filter(([nivel]) => nivel === 'info'), [
     ['info', '[teste.loga i1] linha um'],
-    ['erro', '[teste.loga i1] linha de erro'],
     ['info', '[teste.loga i1] linha dois'],
-  ].filter(l => linhas.some(x => x[1] === l[1])));
-  assert.ok(linhas.some(([n, t]) => n === 'erro' && /linha de erro/.test(t)));
-  assert.ok(linhas.some(([n, t]) => n === 'info' && /linha dois/.test(t)));
+  ]);
+  assert.deepEqual(linhas.filter(([nivel]) => nivel === 'erro'), [
+    ['erro', '[teste.loga i1] linha de erro'],
+  ]);
+  assert.equal(linhas.length, 3);
 });
 
 test('serviço Windows: mensagens claras para os erros comuns', () => {

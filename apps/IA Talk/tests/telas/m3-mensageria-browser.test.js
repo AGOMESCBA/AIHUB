@@ -221,6 +221,27 @@ test('Prévia → Enviar teste (abaixo de Copiar JSON): pede para salvar o texto
     page.on('dialog', (d) => d.accept());
     await gerarPrevia(page);
     assert.ok(await page.isVisible('.tlk-json-acoes #btn-enviar-teste'), 'botão junto do Copiar JSON');
+    // JSON de retorno: terceira coluna, mesma linha e mesma altura; campos e quadros alinhados com o JSON de envio.
+    const caixa = (sel) => page.$eval(sel, (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height) }; });
+    const [pv, ja, jr] = [await caixa('#previa'), await caixa('#json-api'), await caixa('#json-retorno')];
+    assert.ok(pv.top === ja.top && ja.top === jr.top && pv.h === ja.h && ja.h === jr.h, `mesma linha e altura: ${JSON.stringify([pv, ja, jr])}`);
+    assert.equal((await caixa('#r-tipo')).top, (await caixa('#j-tipo')).top, 'Situação alinhada com Destino');
+    assert.equal((await caixa('#retorno-texto')).top, (await caixa('#json-texto')).top, 'quadros alinhados');
+    const envio = JSON.parse(await page.textContent('#json-texto'));
+    const aceito = JSON.parse(await page.textContent('#retorno-texto'));
+    assert.match(await page.inputValue('#r-http'), /202/);
+    assert.equal(aceito.desc_lote, envio.desc_lote);
+    assert.equal(aceito.itens[0].id_mensagem, envio.mensagens[0].id_mensagem);
+    assert.equal(aceito.itens[0].situacao, 'aceito');
+    await page.selectOption('#r-tipo', 'recusado');
+    const recusado = JSON.parse(await page.textContent('#retorno-texto'));
+    assert.match(await page.inputValue('#r-http'), /422/);
+    assert.equal(recusado.erro.codigo, 'requisicao_invalida', 'uma mensagem: o motivo dela é o erro principal');
+    assert.deepEqual(Object.values(recusado.itens[0].erro.campos), ['Obrigatória.']);
+    // Mesma estrutura do aceite (contratos §17.5): os mesmos campos, decide por "ok".
+    assert.deepEqual(Object.keys(recusado).sort(), Object.keys(aceito).sort());
+    assert.deepEqual([aceito.ok, recusado.ok], [true, false]);
+    assert.ok(await page.isHidden('#r-tipo-teste'), '"Último teste" só depois de um envio');
     // Texto alterado e não salvo: pede para salvar (o teste usa o modelo salvo).
     await page.click('#aba-dados');
     await page.fill('#c-texto', `${await page.inputValue('#c-texto')}\nLinha nova`);
@@ -240,11 +261,16 @@ test('Prévia → Enviar teste (abaixo de Copiar JSON): pede para salvar o texto
     assert.ok(await page.$('#resultado-teste [data-abrir-lote]'));
     const lote = amb.db.prepare('SELECT teste_usuario_id FROM lotes ORDER BY criado_em DESC LIMIT 1').get();
     assert.ok(lote.teste_usuario_id, 'lote marcado como teste pela tela');
+    // O retorno passa a mostrar a resposta REAL do teste (lote_id gerado, não EXEMPLO).
+    assert.equal(await page.inputValue('#r-tipo'), 'teste');
+    assert.match(JSON.parse(await page.textContent('#retorno-texto')).lote_id, /^lt_(?!EXEMPLO)/);
     // Recusa chega com o motivo (número sem DDI).
     await page.fill('#j-destino', '65999990011');
     await page.click('#btn-enviar-teste');
     await page.waitForSelector('#resultado-teste.tlk-teste-resultado--erro');
     assert.match(await page.textContent('#resultado-teste'), /Recusado/);
+    assert.equal(JSON.parse(await page.textContent('#retorno-texto')).erro.codigo, 'requisicao_invalida');
+    assert.match(await page.inputValue('#r-http'), /422/);
     assert.deepEqual(erros, []);
   } finally { await ctx.close(); }
 });

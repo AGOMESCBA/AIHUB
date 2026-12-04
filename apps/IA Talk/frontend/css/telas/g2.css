@@ -278,6 +278,16 @@ body.modo-terminal .tlk-aba {
 #painel-terminal.tlk-painel-aba {
   padding: 0;
 }
+/* Menu "Terminal ao vivo" (canais.html?vista=terminal): só o monitor, sem lista, barra do canal nem abas */
+body.modo-monitor #vista-lista,
+body.modo-monitor #vista-novo,
+body.modo-monitor .editor-bar,
+body.modo-monitor .tlk-abas { display: none !important; }
+body.modo-monitor .tlk-term-layout { height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+.tlk-term-empresas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 132px; overflow-y: auto; font-size: 12.5px; color: var(--text-hi); }
+.tlk-term-empresas li { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.tlk-term-empresas .tlk-term-empresas-vazio { color: var(--text-lo); }
+.tlk-term-card-emp { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tlk-term-layout {
   display: grid;
@@ -1108,9 +1118,6 @@ body.modo-terminal .tlk-aba {
   text-decoration: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  /* Texto completo (antes cortava em 4 linhas com "…" e parecia que a mensagem não tinha saído inteira). */
 }
 .tlk-log-texto:hover, .tlk-log-texto:focus-visible { text-decoration: underline; }

@@ -11,6 +11,8 @@
   const PATHS = {
     atualizar: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>',
     restaurar: '<path d="M3 12a9 9 0 1 0 2.64-6.36"/><polyline points="3 3 3 9 9 9"/>',
+    tela_cheia: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/>',
+    sair_tela_cheia: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/>',
     mais: '<path d="M12 5v14M5 12h14"/>',
     menos: '<path d="M5 12h14"/>',
     voltar: '<path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/>',

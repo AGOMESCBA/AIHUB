@@ -17,6 +17,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const config = require('./config');
 const { erro, middlewareErros } = require('./erros');
+const { formatarErroDoLote } = require('./mensageria/lotes');
 const { carregarSessao, ipDe } = require('./acesso/middleware');
 const { criarTransporteIaCommand, criarTransporteEmail, criarTransporteCanalTalk, emSequencia } = require('./acesso/envio-codigo');
 const { criarRotasPublicas, paginaDeErro } = require('./rotas/publico');
@@ -148,14 +149,14 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     legacyHeaders: false,
     keyGenerator: (req) => ipDe(req) || 'sem-ip', // sem a porta que o IIS anexa
     validate: { ip: false },
-    handler: (_req, res) => res.status(429).json({ erro: { codigo: 'limite_excedido', mensagem: 'Muitas requisições. Tente de novo em instantes.' } }),
+    handler: (req, res) => res.status(429).json(formatarErroDoLote(req, { erro: { codigo: 'limite_excedido', mensagem: 'Muitas requisições. Tente de novo em instantes.', repetir: 'tentar_depois' } })),
   }));
   // API v1: corpo em ISO-8859-1 declarado é decodificado; sem declaração, só UTF-8 válido (corpo-json.js).
   app.use(jsonLatino({ prefixo: config.API_V1, limite: '20mb' }));
   app.use(express.json({ limit: '20mb', verify: exigirUtf8({ prefixo: config.API_V1 }) }));
   // Erro na leitura do corpo (JSON malformado, grande demais, codificação) acontece antes das rotas:
   // sem isto a API devolvia a página HTML de erro do Express em vez do formato do contrato.
-  const errosDoCorpo = middlewareErros(log, { comRepetir: (req) => String(req.originalUrl || '').startsWith(config.API_V1) });
+  const errosDoCorpo = middlewareErros(log, { comRepetir: (req) => String(req.originalUrl || '').startsWith(config.API_V1), formatar: formatarErroDoLote });
   app.use((err, req, res, next) => (String(req.originalUrl || '').startsWith(`${config.BASE_PATH}/api`) ? errosDoCorpo(err, req, res, next) : next(err)));
   if (db) {
     app.use(carregarSessao(db));

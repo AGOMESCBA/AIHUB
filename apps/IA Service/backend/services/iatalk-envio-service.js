@@ -62,14 +62,14 @@ async function _resolverCanal(empresaId, cred) {
  * (mesma leitura reenviada não duplica). Devolve o mesmo resumo do envio a
  * grupos do IA Command ({ total, enviados, falhas }) e o detalhe por pessoa.
  */
-async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase } = {}) {
+async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase, origem = 'iaservice-jaade-pa' } = {}) {
   const cred = _credencial(empresaId);
   const canal = await _resolverCanal(empresaId, cred);
   const destinatarios = [];
   for (const p of pessoas) {
     const chave = `${chaveBase}-${p.telefone}`.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 128);
     try {
-      const r = await _chamar(cred.token, '/mensagens', { metodo: 'POST', chave, corpo: { canal, para: `+${p.telefone}`, tipo: 'texto', texto, metadados: { origem: 'iaservice-jaade-pa' } } });
+      const r = await _chamar(cred.token, '/mensagens', { metodo: 'POST', chave, corpo: { canal, para: `+${p.telefone}`, tipo: 'texto', texto, metadados: { origem } } });
       destinatarios.push({ nome: p.nome, telefone: p.telefone, mensagemId: r.id, estado: r.estado });
     } catch (err) {
       // Configuração ou IA Talk fora: ninguém vai receber; não insiste nos outros.

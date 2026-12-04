@@ -23,8 +23,8 @@ function _inCidr4(ip, base, bits) {
 }
 
 function _normalizeIPv6(ip) {
-  if (ip === '::1') return '::1';
-  return ip.toLowerCase();
+  try { return new URL(`http://[${ip}]/`).hostname.slice(1, -1).toLowerCase(); }
+  catch (_) { return String(ip).toLowerCase(); }
 }
 
 function isIpBloqueado(ip) {
@@ -40,6 +40,11 @@ function isIpBloqueado(ip) {
     ].some(([base, bits]) => _inCidr4(ip, base, bits));
   }
   const v6 = _normalizeIPv6(ip);
+  const mapeado = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(v6);
+  if (mapeado) {
+    const a = parseInt(mapeado[1], 16), b = parseInt(mapeado[2], 16);
+    return isIpBloqueado(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`);
+  }
   return v6 === '::1'
     || v6 === '::'
     || v6.startsWith('fc') || v6.startsWith('fd')
@@ -91,7 +96,13 @@ async function validarUrlSegura(url) {
 
 async function fetchTextoSeguro(url, opts = {}, _redirects = []) {
   const cfg = { ...DEFAULTS, ...opts };
-  const { parsed, enderecos } = await validarUrlSegura(url);
+  const destino = await validarUrlSegura(url);
+  const { parsed } = destino;
+  if (cfg.httpsApenas && (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port)) {
+    throw new Error('Redirecionamento para destino não permitido.');
+  }
+  const enderecos = cfg.somenteIPv4 ? destino.enderecos.filter(e => e.family === 4) : destino.enderecos;
+  if (!enderecos.length) throw new Error('Destino sem endereço IPv4 público.');
   const lib = parsed.protocol === 'https:' ? https : http;
   const redactedUrl = redigirUrl(parsed.toString());
 
@@ -142,7 +153,8 @@ async function fetchTextoSeguro(url, opts = {}, _redirects = []) {
           const prox = await fetchTextoSeguro(next, cfg, [..._redirects, redir]);
           if (!finalizado) {
             finalizado = true;
-            resolve({ ...prox, redirects: [..._redirects, redir, ...(prox.redirects || [])] });
+            clearTimeout(prazo);
+            resolve({ ...prox, redirects: prox.redirects || [..._redirects, redir] });
           }
           return;
         }

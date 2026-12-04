@@ -205,6 +205,7 @@ async function registrarNoCanal(empresaId, tipo, msg, deps = {}) {
 
 // Nome do envio a grupos no histórico do canal (só descrições conhecidas).
 const ROTULOS_GRUPO = {
+  iaservice_noticias: 'IA Service · notícias de sistemas',
   iaservice_jade_pa_falha: 'Jaade IA · aviso de PA não respondido',
   iaservice_jade_pa_sucesso: 'Jaade IA · aviso de PA respondido',
   iahub_jobs_alerta: 'IAHub · alerta do serviço de jobs',

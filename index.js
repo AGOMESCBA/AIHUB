@@ -626,6 +626,12 @@ require('./apps/IA Command/modules/routes')(app, { requireAuth, requireIaCommand
 // Banco proprio e exclusivo (ia-service.db) — nunca compartilha tabelas com o
 // IA Command. Ver IA_SERVICE_ANALISE_IAHUB_COMMAND.md e IA_SERVICE_ETAPA1_IMPLEMENTACAO.md.
 require('./apps/IA Service/backend/database').inicializarDB();
+try {
+  const resultadoCargaNoticias = require('./apps/IA Service/backend/services/noticias-carga-inicial').executar(require('./apps/IAHUB/backend/empresas/database').listar());
+  console.log('[IA Service] Carga inicial de notícias:', resultadoCargaNoticias.situacao);
+} catch (erro) {
+  console.error('[IA Service] Carga inicial de notícias não realizada:', erro.message);
+}
 // Habilitar o indexador em somente uma instância; a consulta tem opção própria.
 require('./apps/IA Service/backend/services/base-conhecimento-vetores-service').iniciarIndexacao();
 require('./apps/IA Service/backend/routes')(app, { requireAuth, requireIaService });

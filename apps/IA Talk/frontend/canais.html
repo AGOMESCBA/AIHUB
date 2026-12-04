@@ -131,6 +131,9 @@
   </section>
 
   <!-- ── Detalhe do canal (4 abas) ──────────────────────────────────── -->
+  <!-- Menu "Terminal ao vivo": sem canal para mostrar (nenhum cadastrado ou erro ao carregar) -->
+  <div id="monitor-vazio" hidden></div>
+
   <section id="vista-detalhe" hidden aria-labelledby="titulo-detalhe">
     <div class="editor-bar">
       <div class="editor-title">
@@ -527,6 +530,14 @@
 
             <div class="tlk-term-sep"></div>
 
+            <!-- Como o WhatsApp Services do IA Command: quem usa este número (⭐ = empresa padrão do login) -->
+            <div class="tlk-term-sec">
+              <div class="tlk-term-sec-lbl" id="term-empresas-titulo">Empresas neste canal</div>
+              <ul class="tlk-term-empresas" id="term-lista-empresas" aria-labelledby="term-empresas-titulo"></ul>
+            </div>
+
+            <div class="tlk-term-sep"></div>
+
             <div class="tlk-term-sec">
               <div class="tlk-term-sec-lbl">Log</div>
               <div class="tlk-term-log-btns">
@@ -638,6 +649,7 @@
 
   let canalAtual = null;
   let canaisCatalogo = [];
+  const MODO_MONITOR = new URLSearchParams(location.search).get('vista') === 'terminal';
   let observadorAbaGrupos = null; // §15: carrega os grupos só quando a aba é aberta
   let telaGruposAtual = null;     // componente de grupos do canal aberto (link ?grupo= abre direto)
   let observadorAbaRecebimento = null; // §16.1: carrega as ocorrências só quando a aba é aberta
@@ -997,10 +1009,13 @@
     }
     cont.innerHTML = lista.map((c) => {
       const ativo = canalAtual?.id === c.id;
-      const qtdEmp = (c.empresas_vinculadas || []).length;
+      const vinculos = c.empresas_vinculadas || [];
+      const qtdEmp = vinculos.length;
+      // Como o IA Command: uma empresa = o nome; várias = "🏢 N empresas" (a lista fica no painel e na dica).
+      const rotuloEmp = qtdEmp === 1 ? vinculos[0].nome : qtdEmp ? `🏢 ${qtdEmp} empresas` : 'Sem empresa';
       const fila = Number(c.fila_pendente || 0);
       const estadoTxt = ROTULO_ESTADO[c.estado] || c.estado || '—';
-      const dica = `${c.nome} — ${estadoTxt}${c.numero_mascarado ? ` (${c.numero_mascarado})` : ''}`;
+      const dica = `${c.nome} — ${estadoTxt}${c.numero_mascarado ? ` (${c.numero_mascarado})` : ''}${qtdEmp ? `\nEmpresas: ${vinculos.map((v) => v.nome).join(', ')}` : ''}`;
       return `
         <button type="button" class="tlk-term-card ${classeEstadoCard(c.estado)} ${ativo ? 'ativo' : ''}" data-term-canal="${esc(c.id)}" aria-current="${ativo ? 'true' : 'false'}" title="${esc(dica)}" aria-label="${esc(`Canal ${dica}`)}">
           <span class="tlk-term-dot tlk-term-dot--${classeDotEstado(c.estado)}" aria-hidden="true"></span>
@@ -1011,7 +1026,7 @@
             </div>
             <div class="tlk-term-card-num">${esc(c.numero_mascarado || 'Não cadastrado')}</div>
             <div class="tlk-term-card-meta">
-              <span>${qtdEmp} empresa(s)</span>
+              <span class="tlk-term-card-emp">${esc(rotuloEmp)}</span>
               <span>${fila > 0 ? `Fila: ${fila}` : 'Fila: 0'}</span>
             </div>
           </div>
@@ -1052,8 +1067,13 @@
     $('btn-term-reconectar').disabled = parado;
     $('btn-term-novo-qr').disabled = !c.capacidades?.qr || conectado;
 
-    const emps = (c.empresas_vinculadas || []).map((e) => e.nome);
+    const vinculos = c.empresas_vinculadas || [];
+    const emps = vinculos.map((e) => e.nome);
     $('term-info-empresas').textContent = emps.length ? `${emps.length} (${emps.slice(0, 2).join(', ')}${emps.length > 2 ? '…' : ''})` : '0';
+    $('term-empresas-titulo').textContent = vinculos.length > 1 ? `Canal compartilhado — ${vinculos.length} empresas` : 'Empresas neste canal';
+    $('term-lista-empresas').innerHTML = vinculos.length
+      ? vinculos.map((e) => `<li title="${e.padrao ? 'Empresa padrão deste número' : ''}"><span aria-hidden="true">${e.padrao ? '⭐' : '🏢'}</span> ${esc(e.nome)}${e.padrao ? ' <span class="sr-only">(padrão)</span>' : ''}</li>`).join('')
+      : '<li class="tlk-term-empresas-vazio">Nenhuma empresa vinculada.</li>';
     $('term-info-processo').textContent = parado
       ? 'Parado'
       : `${nomeProvedor(c.provedor)}${c.modo_teste ? ' · teste' : ''}`;
@@ -2266,8 +2286,39 @@
   });
   sincronizarAcoesCabecalhoCanal();
   criarTabela();
+  // Menu "Terminal ao vivo" (?vista=terminal): monitor como o WhatsApp Services do IA Command. Só o Terminal,
+  // sem lista nem abas; abre o último canal acompanhado (ou o primeiro) e troca pela lista de canais da esquerda.
+  const CHAVE_CANAL_MONITOR = 'talk_terminal_canal';
+  if (MODO_MONITOR) {
+    document.body.classList.add('modo-monitor');
+    $('term-lista-canais').addEventListener('click', (e) => {
+      const id = e.target.closest('button[data-term-canal]')?.dataset.termCanal;
+      if (id) { try { localStorage.setItem(CHAVE_CANAL_MONITOR, id); } catch (_) { /* sem armazenamento */ } }
+    });
+  }
+  async function abrirMonitor(idPedido) {
+    let lembrado = null;
+    try { lembrado = localStorage.getItem(CHAVE_CANAL_MONITOR); } catch (_) { /* sem armazenamento */ }
+    try {
+      canaisCatalogo = (await TalkApi.get('/canais', { limite: 100 }))?.itens || [];
+    } catch (err) {
+      TalkUI.estadoDoErro($('monitor-vazio'), err, () => abrirMonitor(idPedido));
+      $('monitor-vazio').hidden = false;
+      return;
+    }
+    const existe = (id) => id && canaisCatalogo.some((c) => c.id === id);
+    const id = [idPedido, lembrado, canaisCatalogo[0]?.id].find(existe);
+    if (!id) {
+      TalkUI.estado($('monitor-vazio'), 'vazio', { titulo: 'Nenhum canal cadastrado', texto: 'Cadastre um canal em Canais para acompanhar o Terminal ao vivo.' });
+      $('monitor-vazio').hidden = false;
+      return;
+    }
+    await abrirDetalhe(id, { manterAba: 'terminal' });
+  }
+
   carregarLista().then(async () => {
     const q = new URLSearchParams(location.search);
+    if (MODO_MONITOR) return abrirMonitor(q.get('id'));
     const id = q.get('id');
     const aba = q.get('aba') === 'terminal' ? 'terminal' : 'conexao';
     if (id) await abrirDetalhe(id, { manterAba: aba });

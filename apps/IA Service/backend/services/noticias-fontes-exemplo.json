@@ -1,0 +1,66 @@
+[
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS Informa — RH",
+    "url": "https://informa.totvs.com/rh/",
+    "exemplo": "https://informa.totvs.com/rh/%F0%9F%9A%A8-2027-esta-chegando-voce-esta-preparado-para-o-que-vem-por-ai-9/",
+    "observacao": "Acesso automático ainda não verificado; inclui o endereço informado pelo usuário.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "Protheus — novidades do release",
+    "url": "https://protheus-release.totvs.io/",
+    "observacao": "Portal oficial com documentação de melhorias, legislação e manutenção.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — novidades dos produtos",
+    "url": "https://centraldeatendimento.totvs.com/hc/pt-br/articles/51306141373715-Novidades-dos-nossos-produtos-Releases",
+    "observacao": "Índice oficial de releases das linhas de produto.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — Espaço Legislação",
+    "url": "https://espacolegislacao.totvs.com/",
+    "observacao": "Portal oficial de legislação; verificar o acesso e as páginas de interesse antes de ativar.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TDN — eSocial e entregas legais",
+    "url": "https://tdn.totvs.com/display/public/PROT/eSocial+%7C+Protheus+---+Entregas+Legais",
+    "observacao": "Documentação oficial de entregas legais; disponibilidade e links podem variar.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — novidades por versão",
+    "url": "https://documents.softexpert.com/pt_BR/release-notes/release-intro",
+    "observacao": "Índice oficial de novidades e requisitos por versão.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — documentação",
+    "url": "https://documentation.softexpert.com/",
+    "observacao": "Índice oficial com documentação técnica, release notes e boletim de correções.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — boletim de patches",
+    "url": "https://documentation.softexpert.com/pb/patchbulletin.html",
+    "observacao": "Boletim de correções indicado pela documentação; acesso automático ainda não verificado.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — notícias",
+    "url": "https://www.softexpert.com/pt-BR/noticias/",
+    "observacao": "Seção pública de notícias; verificar formato e disponibilidade antes da coleta.",
+    "ativa": false
+  }
+]

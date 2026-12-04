@@ -313,6 +313,12 @@ O IA Licita roda no serviço **IAHub-Licita** (127.0.0.1:3060) e vai **no mesmo 
 
 ## Regra única de publicação (vale para todos os agentes e apps)
 
+O atualizador unificado também copia o banco do IA Service e seus arquivos SQLite auxiliares para `C:\Web\backups\ia-service-*`, depois de parar os serviços e antes de extrair o pacote. Se a cópia falhar, a atualização é interrompida. Para retornar o banco, pare o IAHub e o IAHub-Jobs e restaure juntos os arquivos do mesmo backup; essa restauração reverte alterações posteriores ao backup.
+
+Na primeira atualização que introduz esse backup, o atualizador já instalado pode ser anterior a essa proteção. Antes de atualizar, garanta um backup consistente de `apps\IA Service\data\ia-service.db` e seus arquivos `-wal`/`-shm`, com IAHub e IAHub-Jobs parados, ou garanta que a versão revisada deste atualizador seja a que será executada. Não presumir que o script antigo executará a função nova.
+
+O atualizador não altera `AppEnvironmentExtra` dos serviços IAHub e IAHub-Jobs. Antes de usar a coleta de notícias, valide a versão do Node e a cadeia de certificados do servidor. Caso seja necessário usar `--use-system-ca`, confirme a compatibilidade da versão instalada e preserve as demais opções e variáveis existentes na configuração dos serviços; não desative a validação TLS.
+
 - **Um pacote só:** `deploy\0-gerar-pacote.ps1` gera o pacote do IAHub inteiro (todos os apps). No servidor, **um comando só**: `deploy\3-atualizar.ps1`. Não crie script de pacote ou de atualização por app.
 - **App novo com serviço próprio:** crie um `N-instalar-servico-<app>.ps1`, rodado uma vez por servidor, e ligue o app no `3-atualizar.ps1`:
   1. incluir o serviço na lista de parar e subir;

@@ -40,8 +40,16 @@
       id: 'base-conhecimento', label: 'Base de Conhecimento', icon: '🧠', defaultOpen: false,
       items: [
         { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
+        { id: 'svc-noticias', label: 'Notícias de Sistemas', href: '/app/ia-service/noticias.html', icon: '📰' },
         // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
         { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade · Primeiro Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
+      ],
+    },
+    {
+      id: 'agendamento', label: 'Agendamento', icon: '⏱', defaultOpen: false,
+      items: [
+        { id: 'svc-noticias-agendamento', label: 'Agendamento de Notícias', href: '/app/ia-service/noticias-agendamento.html', icon: '⏱' },
+        { id: 'svc-noticias-historico', rotina: 'svc-noticias-agendamento', label: 'Histórico de Notícias', href: '/app/ia-service/noticias-historico.html', icon: '◷' },
       ],
     },
     {

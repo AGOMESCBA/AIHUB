@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notícias de sistemas · IA Service</title>
+  <link rel="stylesheet" href="/css/iahub.css">
+  <style>
+    .cabecalho{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+    .cabecalho p,.descricao{color:var(--text-md);margin-top:6px}.cartoes{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+    .cartao{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow-sm);overflow-wrap:anywhere}
+    .cartao h2{font-size:16px;margin:8px 0}.etiqueta{font-size:11px;font-weight:700;color:var(--accent)}.estado{font-size:12px;color:var(--text-md)}
+    .acoes{display:flex;gap:8px;flex-wrap:wrap}.aviso{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px;margin-bottom:18px;color:#92400e}
+    input,textarea{display:block;width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;margin:5px 0 12px}dialog{border:1px solid var(--border);border-radius:10px;padding:24px;max-width:520px;width:90%}dialog::backdrop{background:#0f172a80}
+    .ajuda-campo{display:inline-grid;place-items:center;width:22px;height:22px;margin-left:6px;border:1px solid var(--border);border-radius:50%;background:white;color:var(--accent);font-weight:bold;cursor:pointer}
+    .lista-barra{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 0 12px}.lista-barra h2{margin:0}.lista-cheia{position:fixed;inset:0;z-index:1000;background:var(--bg-base);padding:20px;overflow:auto}
+    #ajuda-dialog h3{font-size:12px;color:var(--accent);text-transform:uppercase;margin:16px 0 4px}#ajuda-dialog p{color:var(--text-md);line-height:1.55}
+    body[data-visao="noticias"] .visao-agenda,body[data-visao="agenda"] .visao-noticias,body[data-visao="historico"] .visao-noticias,body[data-visao="agenda"] .visao-historico,body[data-visao="historico"] .visao-agenda{display:none}
+  </style>
+</head>
+<body data-visao="agenda"><div class="layout">
+  <nav class="sidebar" id="sidebar"><div class="sidebar-logo" onclick="toggleSidebar()"><div class="logo-icon">⚡</div><span class="logo-text">IA Service</span></div><div class="sidebar-nav"></div><div class="sidebar-footer"></div></nav>
+  <div class="main"><div class="topbar"><button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">☰</button><span class="topbar-title">Notícias de sistemas</span></div>
+    <main class="page-content"><div class="cabecalho"><div><h1 id="titulo-visao">Notícias de sistemas</h1><p>Fontes oficiais de atualizações, correções e legislação.</p></div><div class="acoes"><a class="btn" href="/iaservice/guia#noticias">Guia de notícias</a><button class="btn visao-noticias" id="exemplos">Importar exemplos</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
+      <div class="aviso visao-noticias">A coleta lê links relacionados em lotes e continua pelos links pendentes nas próximas execuções. Páginas indisponíveis, protegidas ou que exigem JavaScript podem não ser lidas. Documentos anexos são apresentados como links; seu conteúdo não é extraído. A coleta manual não envia mensagens imediatamente.</div>
+      <p id="mensagem" role="status"></p><section class="lista-noticias visao-noticias"><div class="lista-barra"><h2>Fontes</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="fontes" class="cartoes"></div></section>
+      <section class="cartao visao-agenda" style="margin-top:24px"><h2>Agendamento e avisos</h2>
+        <p class="descricao">O agendamento executa apenas fontes ativas. Os avisos para pessoas usam o IA Talk e os grupos usam listas cadastradas no IA Command.</p>
+        <form id="agenda"><label><input type="checkbox" name="ativa" style="display:inline;width:auto"> Agendamento ligado</label>
+          <label>Recorrência<select name="tipo" class="form-control"><option value="intervalo">Por intervalo</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></label>
+          <label>Intervalo em minutos (60 a 43200)<input name="intervaloMinutos" type="number" min="60" max="43200" required></label>
+          <label>Horários para recorrência por calendário, separados por vírgula<input name="horarios" placeholder="08:00, 14:00"></label>
+          <label>Dias da semana (0 = domingo, 6 = sábado), separados por vírgula<input name="dias" placeholder="1, 2, 3, 4, 5"></label>
+          <label>Dia do mês<input name="diaMes" type="number" min="1" max="31" value="1"></label>
+          <label>Fuso horário<input name="timezone" value="America/Manaus"></label>
+          <label>Destinatários, um por linha: nome; telefone com DDI e DDD<textarea name="destinatarios" rows="4" placeholder="Ana; 5592999999999"></textarea></label>
+          <fieldset><legend>Grupos de destinatários do IA Command</legend><div id="grupos">Carregando grupos...</div></fieldset>
+          <p class="descricao">Após falha de comunicação com o IA Command, um envio a grupos pode ficar incerto e não será repetido automaticamente. Confira o histórico de envios.</p>
+          <p id="proxima" class="estado"></p><button class="btn btn-primary">Salvar agendamento</button>
+        </form>
+      </section>
+      <section class="lista-noticias visao-noticias"><div class="lista-barra"><h2>Registros encontrados</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="registros" class="cartoes"></div></section>
+      <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de coletas</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="cartoes"></div></section>
+      <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de envios</h2><div class="acoes"><button class="btn" id="sincronizar-envios" type="button">Atualizar situação das mensagens</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="envios" class="cartoes"></div></section>
+    </main>
+  </div></div>
+  <dialog id="editor"><form id="form"><h2>Fonte de notícias</h2><label>Sistema<input name="sistema" maxlength="120" required></label><label>Nome<input name="nome" maxlength="200" required></label><label>URL HTTPS<input name="url" type="url" maxlength="2048" required></label><label>Observações<textarea name="observacao" maxlength="2000"></textarea></label><label><input type="checkbox" name="ativa" style="display:inline;width:auto"> Fonte ativa para agendamento</label><div class="acoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn btn-primary">Salvar</button></div></form></dialog>
+  <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
+  <script src="/js/auth.js"></script><script src="/app/ia-service/js/sidebar.js"></script><script src="/app/ia-service/js/noticias.js"></script>
+</body></html>

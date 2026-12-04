@@ -13,6 +13,8 @@
         { id: 'talk-painel', label: 'Painel', href: `${B}/painel.html`, icon: '📊', etapa: null },
         { id: 'talk-atendimento', label: 'Atendimento', href: `${B}/atendimento.html`, icon: '🎧', etapa: null },
         { id: 'talk-canais', label: 'Canais', href: `${B}/canais.html`, icon: '📱', etapa: null },
+        // Atalho para o monitor (como o WhatsApp Services do IA Command): mesma tela e mesma rotina de Canais.
+        { id: 'talk-terminal', rotina: 'talk-canais', label: 'Terminal ao vivo', href: `${B}/canais.html?vista=terminal`, icon: '🖥', etapa: null },
         { id: 'talk-mensagens', label: 'Histórico de mensagens', href: `${B}/mensagens.html`, icon: '💬', etapa: null },
         { id: 'talk-eventos', label: 'Eventos e webhooks', href: `${B}/eventos.html`, icon: '🔔', etapa: 'G3' },
       ],
@@ -43,7 +45,8 @@
   }
 
   function filtrarMenu(rotinas) {
-    return MENU.map(s => ({ ...s, items: s.items.filter(i => rotinas.includes(i.id)) })).filter(s => s.items.length);
+    // item.rotina: atalho que depende da rotina de outro item (ex.: Terminal ao vivo = talk-canais).
+    return MENU.map(s => ({ ...s, items: s.items.filter(i => rotinas.includes(i.rotina || i.id)) })).filter(s => s.items.length);
   }
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));

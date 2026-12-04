@@ -352,12 +352,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoteAceito' }
-        '400': { $ref: '#/components/responses/Erro' }
-        '401': { $ref: '#/components/responses/Erro' }
-        '403': { $ref: '#/components/responses/Erro' }
-        '409': { $ref: '#/components/responses/Erro' }
-        '422': { $ref: '#/components/responses/Erro' }
-        '429': { $ref: '#/components/responses/Limite' }
+        '400': { $ref: '#/components/responses/ErroLote' }
+        '401': { $ref: '#/components/responses/ErroLote' }
+        '403': { $ref: '#/components/responses/ErroLote' }
+        '409': { $ref: '#/components/responses/ErroLote' }
+        '422': { $ref: '#/components/responses/ErroLote' }
+        '429': { $ref: '#/components/responses/ErroLote' }
     get:
       tags: [Lotes]
       summary: Achar lotes pela referência do lote
@@ -504,6 +504,28 @@ components:
       description: 'Identificador de rastreio do sistema integrador (ex.: número do chamado ou pedido); ecoa nas consultas e eventos.'
       schema: { type: string, maxLength: 120, example: 'chamado-36901' }
   responses:
+    ErroLote:
+      description: >-
+        Erro do POST /lotes, na MESMA estrutura do 202 (decida por "ok"). Lote recusado (422) traz o motivo de
+        cada item em "itens" e, com uma mensagem só, o motivo dela direto em "erro" (com várias, erro.codigo = lote_recusado);
+        erro do pedido inteiro (token, JSON, chave, limite) vem com "itens" vazio e o motivo em "erro".
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LoteAceito' }
+          example:
+            ok: false
+            lote_id: null
+            desc_lote: SE-36901-3
+            criado_em: null
+            resumo: { itens: 1, aceitos: 0, recusados: 1 }
+            itens:
+              - indice: 0
+                id_mensagem: SE-36901-3
+                situacao: recusado
+                mensagem: 'Recusado: Confira os campos destacados.'
+                erro: { codigo: requisicao_invalida, mensagem: Confira os campos destacados., campos: { variaveis.cliente: Obrigatória. }, repetir: corrigir }
+            aviso: 'Nenhuma mensagem foi aceita neste pedido: nada foi enviado.'
+            erro: { codigo: requisicao_invalida, mensagem: Confira os campos destacados., campos: { variaveis.cliente: Obrigatória. }, repetir: corrigir }
     Erro:
       description: Erro no formato padronizado do IA Talk
       content:
@@ -733,10 +755,12 @@ components:
         repetir: { type: string, enum: [corrigir, tentar_depois, nao_repetir] }
     LoteAceito:
       type: object
+      description: Resposta do POST /lotes, igual no sucesso e no erro.
       properties:
-        lote_id: { type: string }
+        ok: { type: boolean, description: true = ao menos um item aceito (202); false = nada foi enviado. }
+        lote_id: { type: [string, 'null'] }
         desc_lote: { type: [string, 'null'] }
-        criado_em: { type: string, format: date-time }
+        criado_em: { type: [string, 'null'], format: date-time }
         resumo: { $ref: '#/components/schemas/ResumoLote' }
         itens:
           type: array
@@ -758,6 +782,10 @@ components:
                     tipo: { type: string, enum: [texto, imagem, documento, audio] }
                     estado: { $ref: '#/components/schemas/EstadoSaida' }
               erro: { $ref: '#/components/schemas/ErroItem' }
+        aviso: { type: string }
+        erro:
+          description: null no sucesso; no erro, o motivo do pedido (codigo, mensagem, campos, repetir).
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/ErroItem' }]
     LoteDetalhe:
       type: object
       properties:

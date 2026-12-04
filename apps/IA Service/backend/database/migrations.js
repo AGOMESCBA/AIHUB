@@ -1630,6 +1630,113 @@ const MIGRATIONS = [
       ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_sucesso TEXT DEFAULT NULL;
     `,
   },
+  {
+    version: 73,
+    descricao: 'Fontes de notícias de suporte por empresa.',
+    sql: `
+      CREATE TABLE IF NOT EXISTS noticias_fontes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id INTEGER NOT NULL,
+        sistema TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        url TEXT NOT NULL,
+        observacao TEXT NOT NULL DEFAULT '',
+        ativa INTEGER NOT NULL DEFAULT 0 CHECK (ativa IN (0, 1)),
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL,
+        UNIQUE (empresa_id, url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_fontes_empresa ON noticias_fontes (empresa_id, sistema, nome);
+    `,
+  },
+  {
+    version: 74,
+    descricao: 'Notícias de sistemas: registros e histórico de coletas.',
+    sql: `
+      CREATE TABLE IF NOT EXISTS noticias_coletas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL,
+        fonte_id INTEGER NOT NULL, inicio TEXT NOT NULL, fim TEXT,
+        situacao TEXT NOT NULL, mensagem TEXT NOT NULL DEFAULT '', total INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_coletas_empresa ON noticias_coletas (empresa_id, id DESC);
+      CREATE TABLE IF NOT EXISTS noticias_registros (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL,
+        fonte_id INTEGER NOT NULL, url TEXT NOT NULL, titulo TEXT NOT NULL,
+        conteudo TEXT NOT NULL, links_json TEXT NOT NULL, hash TEXT NOT NULL,
+        criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL,
+        UNIQUE (empresa_id, fonte_id, url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_registros_empresa ON noticias_registros (empresa_id, atualizado_em DESC);
+      CREATE TABLE IF NOT EXISTS noticias_travas (
+        empresa_id INTEGER NOT NULL, fonte_id INTEGER NOT NULL, dono TEXT NOT NULL,
+        expira_em TEXT NOT NULL, PRIMARY KEY (empresa_id, fonte_id)
+      );
+    `,
+  },
+  {
+    version: 75,
+    descricao: 'Agendamento de notícias por empresa.',
+    sql: `
+      CREATE TABLE IF NOT EXISTS noticias_agenda (
+        empresa_id INTEGER PRIMARY KEY, ativa INTEGER NOT NULL DEFAULT 0 CHECK (ativa IN (0,1)),
+        intervalo_minutos INTEGER NOT NULL DEFAULT 1440, proxima_em TEXT,
+        destinatarios_json TEXT NOT NULL DEFAULT '[]', atualizado_em TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS noticias_envios (
+        empresa_id INTEGER NOT NULL, registro_id INTEGER NOT NULL, hash TEXT NOT NULL, telefone TEXT NOT NULL,
+        situacao TEXT NOT NULL, mensagem_id TEXT, erro TEXT, atualizado_em TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, registro_id, hash, telefone)
+      );
+    `,
+  },
+  {
+    version: 76,
+    descricao: 'Avisos de notícias para grupos de destinatários do IA Command.',
+    sql: `
+      ALTER TABLE noticias_agenda ADD COLUMN grupos_json TEXT NOT NULL DEFAULT '[]';
+      CREATE TABLE IF NOT EXISTS noticias_envios_grupos (
+        empresa_id INTEGER NOT NULL, registro_id INTEGER NOT NULL, hash TEXT NOT NULL,
+        grupos_json TEXT NOT NULL, situacao TEXT NOT NULL, resultado TEXT, atualizado_em TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, registro_id, hash)
+      );
+    `,
+  },
+  {
+    version: 77,
+    descricao: 'Recorrências por calendário para notícias.',
+    sql: `
+      ALTER TABLE noticias_agenda ADD COLUMN schedule_tipo TEXT NOT NULL DEFAULT 'intervalo';
+      ALTER TABLE noticias_agenda ADD COLUMN schedule_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE noticias_agenda ADD COLUMN timezone TEXT NOT NULL DEFAULT 'America/Manaus';
+    `,
+  },
+  {
+    version: 78,
+    descricao: 'Controle da carga inicial de exemplos de notícias por empresa.',
+    sql: `
+      CREATE TABLE IF NOT EXISTS noticias_cargas_iniciais (
+        empresa_id INTEGER NOT NULL, identificador TEXT NOT NULL, situacao TEXT NOT NULL,
+        registrado_em TEXT NOT NULL, PRIMARY KEY (empresa_id, identificador)
+      );
+    `,
+  },
+  {
+    version: 79,
+    descricao: 'Fila persistente para percorrer links das fontes de notícias.',
+    sql: `
+      CREATE TABLE IF NOT EXISTS noticias_fila (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, fonte_id INTEGER NOT NULL,
+        url TEXT NOT NULL, descoberto_em TEXT NOT NULL, verificado_em TEXT, ultimo_erro TEXT,
+        UNIQUE (empresa_id, fonte_id, url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_fila_proxima ON noticias_fila (empresa_id, fonte_id, verificado_em, id);
+    `,
+  },
+  {
+    version: 80,
+    descricao: 'Identifica registros de notícias com conteúdo ou links truncados.',
+    sql: `ALTER TABLE noticias_registros ADD COLUMN conteudo_limitado INTEGER NOT NULL DEFAULT 0 CHECK (conteudo_limitado IN (0, 1));`,
+  },
 ];
 
 module.exports = MIGRATIONS;

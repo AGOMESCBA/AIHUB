@@ -88,7 +88,7 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     legacyHeaders: true,
     keyGenerator: (req) => req.aplicacao.quem,
     validate: false,
-    handler: (_req, res) => res.status(429).json({ erro: { codigo: 'limite_excedido', mensagem: `Limite de ${LIMITE_POR_MINUTO} pedidos por minuto. Aguarde o tempo indicado em Retry-After.`, repetir: 'tentar_depois' } }),
+    handler: (req, res) => res.status(429).json(lotes.formatarErroDoLote(req, { erro: { codigo: 'limite_excedido', mensagem: `Limite de ${LIMITE_POR_MINUTO} pedidos por minuto. Aguarde o tempo indicado em Retry-After.`, repetir: 'tentar_depois' } })),
   }));
 
   const exigirEscopo = (escopo) => (req, _res, next) => (req.aplicacao.escopos.includes(escopo)
@@ -272,7 +272,7 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   }
 
   r.use((req, _res, next) => next(erro('nao_encontrado', `Rota não encontrada: ${req.method} ${req.path}`)));
-  r.use(middlewareErros(log, { comRepetir: () => true }));
+  r.use(middlewareErros(log, { comRepetir: () => true, formatar: lotes.formatarErroDoLote }));
   return r;
 }
 

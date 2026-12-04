@@ -16,6 +16,9 @@
     .home-empty-icon { font-size:40px; opacity:.6; margin-bottom:4px; }
     .home-empty-title { font-size:18px; font-weight:800; color:var(--text-hi); }
     .home-empty-sub { font-size:13px; max-width:360px; line-height:1.5; }
+    .acessos {display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:20px}
+    .acesso-card {display:block;text-align:left;max-width:280px;padding:18px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);color:var(--text-hi);text-decoration:none;box-shadow:var(--shadow-sm)}
+    .acesso-card span {display:block;color:var(--text-md);font-size:13px;margin-top:6px}
   </style>
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
@@ -44,6 +47,7 @@
         <div class="home-empty-icon">⚡</div>
         <div class="home-empty-title">Selecione uma opção no menu</div>
         <div class="home-empty-sub">Escolha Radar de Chamados, Atendimentos ou Base Histórica no menu lateral para começar.</div>
+        <div class="acessos" id="acessos-noticias"></div>
       </div>
     </div>
   </div>
@@ -51,5 +55,22 @@
 
 <script src="/js/auth.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
+<script>
+  window._iahubRotinasReady.then(() => {
+    const rotinas = window._iahubRotinas;
+    const area = document.getElementById('acessos-noticias');
+    for (const item of [
+      ['svc-noticias', '/app/ia-service/noticias.html', 'Notícias de Sistemas', 'Consulte fontes e registros.'],
+      ['svc-noticias-agendamento', '/app/ia-service/noticias-agendamento.html', 'Agendamento de Notícias', 'Configure horários e destinatários.'],
+      ['svc-noticias-agendamento', '/app/ia-service/noticias-historico.html', 'Histórico de Notícias', 'Acompanhe coletas e envios.'],
+    ]) {
+      if (rotinas !== null && !rotinas?.includes(item[0])) continue;
+      const a = document.createElement('a'); a.className = 'acesso-card'; a.href = item[1];
+      const titulo = document.createElement('strong'); titulo.textContent = item[2];
+      const descricao = document.createElement('span'); descricao.textContent = item[3];
+      a.append(titulo, descricao); area.append(a);
+    }
+  });
+</script>
 </body>
 </html>

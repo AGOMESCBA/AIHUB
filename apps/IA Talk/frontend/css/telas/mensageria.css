@@ -30,13 +30,26 @@
 .tlk-tabela-simples th, .tlk-tabela-simples td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text-hi); }
 .tlk-tabela-simples th { color: var(--text-lo); font-weight: 700; }
 
-/* Prévia e JSON lado a lado, mesma largura e mesma altura; empilham em tela estreita */
-.tlk-previa-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; margin-top: 14px; }
+/* Prévia, JSON de envio e JSON de retorno na mesma linha, mesma largura e mesma altura.
+   Abaixo de 1200 px a prévia ocupa a linha de cima e os dois JSONs ficam lado a lado; no celular, empilham. */
+.tlk-previa-par { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; margin-top: 14px; }
+@media (max-width: 1199px) { .tlk-previa-par { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tlk-previa-par > #previa { grid-column: 1 / -1; } }
 .tlk-previa--par { margin-top: 0; max-width: none; min-width: 0; display: flex; flex-direction: column; }
 .tlk-previa--par[hidden] { display: none; }
 .tlk-previa--par > .tlk-previa-texto { flex: 1 1 auto; }
 .tlk-previa--par > .tlk-json-texto { max-height: 420px; overflow: auto; }
-@media (max-width: 900px) { .tlk-previa-par { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 759px) { .tlk-previa-par { grid-template-columns: minmax(0, 1fr); } }
+/* Simetria: as colunas dividem as mesmas 5 linhas (cabeçalho, destino/situação, resultado do teste, quadro, nota),
+   então cabeçalhos, campos e quadros começam na mesma altura nas três. Navegador sem subgrid: empilha como antes. */
+@supports (grid-template-rows: subgrid) {
+  .tlk-previa-par > .tlk-previa--par { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .tlk-previa-par > .tlk-previa--par > .tlk-json-cab, .tlk-previa-par > #previa > .tlk-previa-rotulo { grid-row: 1; }
+  .tlk-previa-par > .tlk-previa--par > .tlk-json-destino { grid-row: 2; }
+  .tlk-previa-par > .tlk-previa--par > .tlk-teste-resultado { grid-row: 3; }
+  .tlk-previa-par > .tlk-previa--par > .tlk-json-texto { grid-row: 4; }
+  .tlk-previa-par > .tlk-previa--par > .form-hint { grid-row: 5; }
+  .tlk-previa-par > #previa > .tlk-previa-texto { grid-row: 2 / span 4; }
+}
 
 /* JSON pronto para a API */
 .tlk-json-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -89,6 +102,7 @@
 .tlk-json-cab { align-items: flex-start; }
 .tlk-json-acoes { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .tlk-json-acoes .btn { min-width: 132px; justify-content: center; }
+.tlk-json-destino input[readonly] { background: var(--bg-base); color: var(--text-md); cursor: default; }
 .tlk-teste-resultado { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); border-left-width: 4px; font-size: 13px; color: var(--text-hi); background: var(--bg-card); }
 .tlk-teste-resultado[hidden] { display: none; }
 .tlk-teste-resultado ul { margin: 6px 0 0; padding-left: 18px; }

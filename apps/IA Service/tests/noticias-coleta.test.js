@@ -1,0 +1,326 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Database = require('better-sqlite3');
+const database = require('../backend/database');
+const db = new Database(':memory:');
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+database.getDB = () => db;
+const fontes = require('../backend/repositories/noticias-fontes-repository');
+const coleta = require('../backend/services/noticias-coleta-service');
+const agenda = require('../backend/services/noticias-agenda-service');
+const horarios = require('../backend/services/noticias-horarios');
+const cargaInicial = require('../backend/services/noticias-carga-inicial');
+
+test('coleta registra conteúdo e links, evita duplicação e isola empresas', async () => {
+  const fonte = fontes.criar(1, { sistema: 'Sistema', nome: 'Fonte', url: 'https://example.com/' });
+  const pagina = '<html><h1>Atualização</h1><article>' + 'Informação técnica. '.repeat(10) + '<a href="/manual.pdf">Manual</a></article></html>';
+  const buscar = async () => ({ raw: pagina });
+  const a = await coleta.executar(1, fonte.id, { buscar });
+  assert.equal(a.total, 1);
+  assert.equal((await coleta.executar(1, fonte.id, { buscar })).total, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=1').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=2').get().n, 0);
+  assert.equal(JSON.parse(db.prepare('SELECT links_json FROM noticias_registros').get().links_json)[0].url, 'https://example.com/manual.pdf');
+  await assert.rejects(coleta.executar(2, fonte.id, { buscar }), /não encontrada/);
+});
+
+test('coleta registra falha e libera trava', async () => {
+  const fonte = fontes.criar(3, { sistema: 'Sistema', nome: 'Falha', url: 'https://example.org/' });
+  await assert.rejects(coleta.executar(3, fonte.id, { buscar: async () => { throw new Error('indisponível'); } }), /indisponível/);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_coletas WHERE empresa_id=3').get().situacao, 'erro');
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_travas WHERE empresa_id=3').get().n, 0);
+});
+
+test('agenda fica desligada por padrão e enfileira avisos por empresa sem repetir coleta', async () => {
+  assert.equal(agenda.obter(7).ativa, false);
+  agenda.salvar(7, { ativa: true, intervaloMinutos: 1440, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: ['g1'] });
+  const fonte = fontes.criar(7, { sistema: 'Sistema', nome: 'Fonte', url: 'https://teste.example/' });
+  const pagina = '<h1>Novidade</h1><article>' + 'Informação. '.repeat(20) + '</article>';
+  const buscar = async () => ({ raw: pagina });
+  await coleta.executar(7, fonte.id, { buscar });
+  await coleta.executar(7, fonte.id, { buscar });
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios WHERE empresa_id=7').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios_grupos WHERE empresa_id=7').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios WHERE empresa_id=8').get().n, 0);
+});
+
+test('falha incerta em grupo não provoca reenvio automático', async () => {
+  let chamadas = 0;
+  const enviar = async () => { chamadas++; throw new Error('tempo esgotado'); };
+  const primeira = await agenda.enviarGruposPendentes(7, { enviar });
+  const segunda = await agenda.enviarGruposPendentes(7, { enviar });
+  assert.equal(primeira.erros.length, 1);
+  assert.equal(segunda.processados, 0);
+  assert.equal(chamadas, 1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_grupos WHERE empresa_id=7').get().situacao, 'incerto');
+});
+
+test('avisos aceitos pelo IA Talk não são enviados novamente', async () => {
+  agenda.salvar(9, { ativa: true, intervaloMinutos: 1440, destinatarios: [{ nome: 'Bia', telefone: '5592999999998' }], grupos: [] });
+  const fonte = fontes.criar(9, { sistema: 'Sistema', nome: 'Fonte', url: 'https://outra.example/' });
+  await coleta.executar(9, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' }) });
+  let chamadas = 0;
+  const enviar = async (_empresa, pessoas, _texto, opcoes) => {
+    chamadas++;
+    assert.match(opcoes.chaveBase, /^noticia-\d+-[a-f0-9]{64}$/);
+    return { destinatarios: [{ ...pessoas[0], mensagemId: 'msg-1' }] };
+  };
+  await agenda.enviarPendentes(9, { enviar });
+  await agenda.enviarPendentes(9, { enviar });
+  assert.equal(chamadas, 1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=9').get().situacao, 'aceita');
+});
+
+test('job respeita empresa, agenda desligada e alteração concorrente da configuração', async () => {
+  const job = require('../backend/jobs/noticias-job');
+  agenda.salvar(21, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: [] });
+  agenda.salvar(22, { ativa: false, intervaloMinutos: 60, destinatarios: [], grupos: [] });
+  agenda.salvar(23, { ativa: true, intervaloMinutos: 90, destinatarios: [], grupos: [] });
+  db.prepare("UPDATE noticias_agenda SET proxima_em='2000-01-01T00:00:00.000Z' WHERE empresa_id IN (21, 23)").run();
+  const instancias = job.instancias().filter(x => ['21', '22', '23'].includes(x.instancia));
+  assert.deepEqual(instancias.map(x => x.instancia), ['21', '23']);
+  assert.ok(instancias.every(x => x.devida));
+  const executarOriginal = agenda.executar;
+  agenda.executar = async id => {
+    assert.equal(id, 21);
+    agenda.salvar(21, { ativa: false, intervaloMinutos: 120, destinatarios: [], grupos: [] });
+    return { resultados: [], envios: { processados: 0, erros: [] } };
+  };
+  try { await job.executar('21', { origem: 'agendado' }); } finally { agenda.executar = executarOriginal; }
+  assert.equal(agenda.obter(21).ativa, false);
+  assert.equal(agenda.obter(21).proximaEm, null);
+  assert.equal(agenda.obter(23).proximaEm, '2000-01-01T00:00:00.000Z');
+});
+
+test('calendário respeita fuso, semana e último dia do mês', () => {
+  const comum = { timezone: 'America/Manaus', intervaloMinutos: 60 };
+  assert.equal(horarios.calcular({ ...comum, tipo: 'daily', horario: { times: ['08:00'] } }, new Date('2026-12-04T11:00:00Z')), '2026-12-04T12:00:00.000Z');
+  assert.equal(horarios.calcular({ ...comum, tipo: 'weekly', horario: { times: ['08:00'], weekdays: [1] } }, new Date('2026-12-04T13:00:00Z')), '2026-12-07T12:00:00.000Z');
+  assert.equal(horarios.calcular({ ...comum, tipo: 'monthly', horario: { times: ['08:00'], month_day: 31 } }, new Date('2027-02-01T00:00:00Z')), '2027-02-28T12:00:00.000Z');
+  assert.throws(() => horarios.validar('weekly', { times: ['08:00'], weekdays: [] }, 'America/Manaus'), /inválidos/);
+});
+
+test('rotas exigem rotina para leitura e administrador para configurar', async () => {
+  const permissoes = require('../../IAHUB/backend/permissoes/database');
+  const original = permissoes.getRotinas;
+  permissoes.getRotinas = () => ['svc-noticias'];
+  const rotas = new Map();
+  const app = {};
+  for (const metodo of ['get', 'post', 'put']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
+  require('../backend/routes/noticias-routes')(app);
+  async function chamar(chave, req) {
+    let codigo = 200, corpo;
+    const res = { status(c) { codigo = c; return this; }, json(v) { corpo = v; return this; } };
+    const handlers = rotas.get(chave);
+    async function executar(indice) { if (handlers[indice]) await handlers[indice](req, res, () => executar(indice + 1)); }
+    await executar(0);
+    return { codigo, corpo };
+  }
+  try {
+    const comum = { svcEmpresaId: 1, session: { user_id: 1, role: 'user' }, body: {} };
+    assert.equal((await chamar('post /api/ia-service/noticias/fontes/exemplos', comum)).codigo, 403);
+    const leitura = await chamar('get /api/ia-service/noticias/registros', comum);
+    assert.equal(leitura.codigo, 200);
+    assert.ok(leitura.corpo.every(r => r.fonte_id === fontes.listar(1)[0].id));
+    assert.equal((await chamar('get /api/ia-service/noticias/agenda', comum)).codigo, 403);
+    permissoes.getRotinas = () => ['svc-noticias-agendamento'];
+    assert.equal((await chamar('get /api/ia-service/noticias/agenda', comum)).codigo, 200);
+    assert.equal((await chamar('put /api/ia-service/noticias/agenda', { ...comum, body: { ativa: false, intervaloMinutos: 60, destinatarios: [], grupos: [] } })).codigo, 200);
+    assert.equal((await chamar('get /api/ia-service/noticias/registros', comum)).codigo, 403);
+    assert.equal((await chamar('get /api/ia-service/noticias/coletas', comum)).codigo, 200);
+    assert.equal((await chamar('post /api/ia-service/noticias/fontes/exemplos', comum)).codigo, 403);
+    permissoes.getRotinas = () => [];
+    assert.equal((await chamar('get /api/ia-service/noticias/registros', comum)).codigo, 403);
+    assert.equal((await chamar('put /api/ia-service/noticias/agenda', comum)).codigo, 403);
+  } finally { permissoes.getRotinas = original; }
+});
+
+test('fila continua após dez links e alcança todos sem misturar empresas', async () => {
+  const fonte = fontes.criar(41, { sistema: 'Sistema', nome: 'Índice', url: 'https://fila.example/' });
+  const indice = '<h1>Índice</h1><article>' + 'Texto técnico. '.repeat(10) + Array.from({ length: 25 }, (_, i) => `<a href="/atualizacao-${i}">Atualização ${i}</a>`).join('') + '</article>';
+  const buscar = async url => ({ raw: url === fonte.url ? indice : `<h1>${url}</h1><article>${'Conteúdo técnico. '.repeat(10)}</article>` });
+  const lotes = [];
+  for (let i = 0; i < 3; i++) lotes.push(await coleta.executar(41, fonte.id, { buscar }));
+  assert.deepEqual(lotes.map(x => x.filaRestante), [15, 5, 0]);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=41').get().n, 26);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_fila WHERE empresa_id=42').get().n, 0);
+});
+
+test('fila retoma links após falha e impede edição durante coleta', async () => {
+  const fonte = fontes.criar(44, { sistema: 'Sistema', nome: 'Índice', url: 'https://fila-falha.example/' });
+  const indice = '<h1>Índice</h1><article>' + 'Texto técnico. '.repeat(10) + '<a href="/atualizacao-1">Atualização</a></article>';
+  let falhar = true;
+  const buscar = async url => {
+    if (url === fonte.url) {
+      assert.throws(() => fontes.atualizar(44, fonte.id, { ...fonte, ativa: false }), /durante uma coleta/);
+      return { raw: indice };
+    }
+    if (falhar) throw new Error('temporariamente indisponível');
+    return { raw: '<h1>Atualização</h1><article>' + 'Texto técnico. '.repeat(10) + '</article>' };
+  };
+  const primeira = await coleta.executar(44, fonte.id, { buscar });
+  assert.equal(primeira.erros.length, 1);
+  falhar = false;
+  const segunda = await coleta.executar(44, fonte.id, { buscar });
+  assert.equal(segunda.total, 1);
+  assert.equal(db.prepare('SELECT ultimo_erro FROM noticias_fila WHERE empresa_id=44').get().ultimo_erro, null);
+});
+
+test('coleta restringe protocolo, segue configuração segura e não enfileira PDFs', async () => {
+  const fonte = fontes.criar(71, { sistema: 'SoftExpert', nome: 'Documentação', url: 'https://documentation.softexpert.com/' });
+  const visitados = [];
+  const buscar = async (url, opcoes) => {
+    assert.equal(opcoes.maxRedirects, 3); assert.equal(opcoes.httpsApenas, true); assert.equal(opcoes.somenteIPv4, true);
+    visitados.push(url);
+    if (url === fonte.url) return { finalUrl: 'https://documentation.softexpert.com/pt-br/', raw: '<h1>Índice</h1><article>' + 'Texto. '.repeat(30) + '<a href="https://documents.softexpert.com/atualizacao">Atualização</a><a href="/atualizacao.pdf">Atualização PDF</a><a href="https://softexpert.com.evil.example/atualizacao">Atualização falsa</a></article>' };
+    return { raw: '<h1>Atualização</h1><article>' + 'Detalhe. '.repeat(30) + '</article>' };
+  };
+  await coleta.executar(71, fonte.id, { buscar });
+  assert.equal(visitados.length, 2);
+  assert.equal(visitados[1], 'https://documents.softexpert.com/atualizacao');
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_fila WHERE empresa_id=71').get().n, 1);
+});
+
+test('coleta não grava se perder a trava durante acesso à fonte', async () => {
+  const fonte = fontes.criar(73, { sistema: 'X', nome: 'Y', url: 'https://trava.example/' });
+  await assert.rejects(coleta.executar(73, fonte.id, { buscar: async () => {
+    db.prepare("UPDATE noticias_travas SET dono='outro' WHERE empresa_id=73 AND fonte_id=?").run(fonte.id);
+    return { raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' };
+  } }), /trava da coleta expirou/);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=73').get().n, 0);
+  assert.equal(db.prepare('SELECT dono FROM noticias_travas WHERE empresa_id=73').get().dono, 'outro');
+});
+
+test('artigo público da Central TOTVS usa API oficial se HTML estiver bloqueado', async () => {
+  const url = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/123456-exemplo';
+  const fonte = fontes.criar(74, { sistema: 'TOTVS', nome: 'Central', url });
+  const visitados = [];
+  const buscar = async (destino, opcoes) => {
+    visitados.push(destino);
+    if (destino === url) throw new Error('HTTP 403');
+    assert.equal(opcoes.httpsApenas, true);
+    return { raw: JSON.stringify({ article: { title: 'Boletim técnico', body: '<p>' + 'Detalhe do boletim. '.repeat(10) + '</p>' } }) };
+  };
+  const resultado = await coleta.executar(74, fonte.id, { buscar });
+  assert.equal(resultado.total, 1);
+  assert.equal(visitados[1], 'https://centraldeatendimento.totvs.com/api/v2/help_center/pt-br/articles/123456.json');
+  assert.equal(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=74').get().titulo, 'Boletim técnico');
+});
+
+test('portal Protheus extrai referências estáticas sem executar JavaScript', async () => {
+  const fonte = fontes.criar(75, { sistema: 'TOTVS', nome: 'Portal', url: 'https://protheus-release.totvs.io/' });
+  const visitados = [];
+  const buscar = async (url, opcoes) => {
+    visitados.push(url);
+    if (url === fonte.url) return { raw: '<title>Portal</title><script src="/static/js/main.a123.js"></script>' };
+    if (url.endsWith('.js')) {
+      assert.deepEqual(opcoes.contentTypes, ['application/javascript', 'text/javascript']);
+      return { raw: 'const doc="https://tdn.totvs.com/pages/viewpage.action?pageId=123"; const proibido="https://evil.example/";' };
+    }
+    return { raw: '<title>Documento TOTVS</title><article>' + 'Detalhes oficiais. '.repeat(10) + '</article>' };
+  };
+  const resultado = await coleta.executar(75, fonte.id, { buscar });
+  assert.equal(resultado.total, 1);
+  assert.ok(visitados.includes('https://tdn.totvs.com/pages/viewpage.action?pageId=123'));
+  assert.ok(!visitados.some(url => url.includes('evil.example')));
+});
+
+test('recusas são terminais, entregas são consultadas e estados órfãos ficam incertos', async () => {
+  agenda.salvar(72, { ativa: true, intervaloMinutos: 1440, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: [] });
+  const fonte = fontes.criar(72, { sistema: 'X', nome: 'Y', url: 'https://envio.example/' });
+  await coleta.executar(72, fonte.id, { buscar: async () => ({ raw: '<h1>Nova</h1><article>' + 'detalhe '.repeat(40) + '</article>' }) });
+  let tentativas = 0;
+  await agenda.enviarPendentes(72, { enviar: async () => { tentativas++; return { destinatarios: [{ mensagemId: null, erro: 'Número recusado' }] }; } });
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=72').get().situacao, 'recusada');
+  await agenda.enviarPendentes(72, { enviar: async () => { tentativas++; return {}; } });
+  assert.equal(tentativas, 1);
+  db.prepare("UPDATE noticias_envios SET situacao='aceita', mensagem_id='m72' WHERE empresa_id=72").run();
+  await agenda.sincronizarEntregas(72, { consultar: async (_e, ids) => ({ [ids[0]]: { estado: 'entregue' } }) });
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=72').get().situacao, 'entregue');
+  db.prepare("INSERT INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) SELECT empresa_id, id, hash, '[\"g\"]', 'enviando', '2000-01-01T00:00:00.000Z' FROM noticias_registros WHERE empresa_id=72").run();
+  await agenda.enviarGruposPendentes(72, { enviar: async () => { throw new Error('não deveria enviar'); } });
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_grupos WHERE empresa_id=72').get().situacao, 'incerto');
+});
+
+test('endereços IPv4 mapeados em IPv6 obedecem às mesmas restrições', () => {
+  const web = require('../backend/services/safe-web-fetch-service');
+  for (const ip of ['::ffff:169.254.169.254', '::ffff:7f00:1', '0:0:0:0:0:ffff:0a00:1']) assert.equal(web.isIpBloqueado(ip), true, ip);
+  assert.equal(web.isIpBloqueado('::ffff:8.8.8.8'), false);
+});
+
+test('agenda pode ser desligada com grupos preservados quando IA Command está indisponível', async () => {
+  agenda.salvar(88, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: ['grupo-1'] });
+  const avisos = require('../backend/services/jade-pa-aviso-service');
+  const original = avisos.listarGrupos;
+  avisos.listarGrupos = async () => { throw new Error('serviço indisponível'); };
+  const rotas = new Map(), app = {};
+  for (const metodo of ['get', 'post', 'put']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
+  require('../backend/routes/noticias-routes')(app);
+  const req = { svcEmpresaId: 88, session: { role: 'admin' }, body: { ativa: false, intervaloMinutos: 60, destinatarios: [], grupos: ['grupo-1'] } };
+  let codigo = 200;
+  const res = { status(c) { codigo = c; return this; }, json() { return this; } };
+  const handlers = rotas.get('put /api/ia-service/noticias/agenda');
+  async function executar(i) { if (handlers[i]) await handlers[i](req, res, () => executar(i + 1)); }
+  try { await executar(0); } finally { avisos.listarGrupos = original; }
+  assert.equal(codigo, 200);
+  assert.equal(agenda.obter(88).ativa, false);
+  assert.deepEqual(agenda.obter(88).grupos, ['grupo-1']);
+});
+
+test('coleta com agenda desligada não enfileira destinatários', async () => {
+  agenda.salvar(89, { ativa: false, intervaloMinutos: 60, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: ['grupo-1'] });
+  const fonte = fontes.criar(89, { sistema: 'X', nome: 'Y', url: 'https://desligado.example/' });
+  await coleta.executar(89, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' }) });
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios WHERE empresa_id=89').get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios_grupos WHERE empresa_id=89').get().n, 0);
+});
+
+test('envios concorrentes a pessoas fazem uma única chamada e órfãos não são repetidos', async () => {
+  agenda.salvar(90, { ativa: true, intervaloMinutos: 60, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: [] });
+  const fonte = fontes.criar(90, { sistema: 'X', nome: 'Y', url: 'https://concorrente.example/' });
+  await coleta.executar(90, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' }) });
+  let liberar, chamadas = 0;
+  const espera = new Promise(resolve => { liberar = resolve; });
+  const enviar = async () => { chamadas++; await espera; return { destinatarios: [{ mensagemId: 'm90' }] }; };
+  const primeira = agenda.enviarPendentes(90, { enviar });
+  const segunda = agenda.enviarPendentes(90, { enviar });
+  liberar(); await Promise.all([primeira, segunda]);
+  assert.equal(chamadas, 1);
+  db.prepare("UPDATE noticias_envios SET situacao='enviando', mensagem_id=NULL, atualizado_em='2000-01-01T00:00:00.000Z' WHERE empresa_id=90").run();
+  await agenda.enviarPendentes(90, { enviar });
+  assert.equal(chamadas, 1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=90').get().situacao, 'incerto');
+});
+
+test('remoção de grupo e desativação impedem envio pendente', async () => {
+  agenda.salvar(91, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: ['g1'] });
+  const fonte = fontes.criar(91, { sistema: 'X', nome: 'Y', url: 'https://grupos.example/' });
+  await coleta.executar(91, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' }) });
+  agenda.salvar(91, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: [] });
+  let chamadas = 0;
+  await agenda.enviarGruposPendentes(91, { enviar: async () => { chamadas++; return { enviados: 1 }; } });
+  assert.equal(chamadas, 0);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_grupos WHERE empresa_id=91').get().situacao, 'cancelado');
+});
+
+test('falha total para grupo é registrada como erro', async () => {
+  agenda.salvar(92, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: ['g1'] });
+  const fonte = fontes.criar(92, { sistema: 'X', nome: 'Y', url: 'https://grupo-falha.example/' });
+  await coleta.executar(92, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'conteúdo '.repeat(40) + '</article>' }) });
+  const r = await agenda.enviarGruposPendentes(92, { enviar: async () => ({ total: 1, enviados: 0, falhas: [{ erro: 'falha' }] }) });
+  assert.equal(r.erros.length, 1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_grupos WHERE empresa_id=92').get().situacao, 'erro');
+});
+
+test('carga automática é única, restrita à J2A e preserva base já existente', () => {
+  const empresas = [{ id: 51, razao_social: 'J2A Consultoria' }, { id: 52, razao_social: 'J2A TESTE' }, { id: 53, razao_social: 'Outra empresa' }];
+  assert.equal(cargaInicial.executar(empresas).situacao, 'exemplos_inseridos');
+  assert.equal(fontes.listar(51).length, 9);
+  assert.equal(fontes.listar(52).length, 0);
+  assert.equal(fontes.listar(53).length, 0);
+  assert.equal(cargaInicial.executar(empresas).situacao, 'ja_verificada');
+  assert.equal(cargaInicial.executar([{ id: 61, razao_social: 'J2A Consultoria' }, { id: 62, razao_social: 'J2A Consultoria' }]).situacao, 'empresa_nao_identificada');
+  fontes.criar(63, { sistema: 'Existente', nome: 'Fonte', url: 'https://existente.example/' });
+  assert.equal(cargaInicial.executar([{ id: 63, razao_social: 'J2A Consultoria' }]).situacao, 'base_existente_preservada');
+  assert.equal(fontes.listar(63).length, 1);
+});

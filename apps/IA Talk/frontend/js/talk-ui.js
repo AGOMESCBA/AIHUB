@@ -224,14 +224,17 @@
       btn.type = 'button';
       btn.className = 'btn btn-ghost tlk-btn-expandir';
       btn.title = 'Expandir grade para tela cheia (Esc para sair)';
-      btn.textContent = '⛶ Tela cheia';
+      // Ícone SVG padrão do Talk (G10): sem caractere solto no botão.
+      const rotular = (ativo) => (!window.TalkIcones ? (btn.textContent = ativo ? 'Restaurar (Esc)' : 'Tela cheia') : window.TalkIcones.definirBotao(btn, { icone: ativo ? 'sair_tela_cheia' : 'tela_cheia', texto: ativo ? 'Restaurar (Esc)' : 'Tela cheia',
+        title: ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)', ariaLabel: ativo ? 'Restaurar a grade ao tamanho normal' : 'Expandir grade para tela cheia' }));
+      rotular(false);
       barra.appendChild(btn);
       grade.insertBefore(barra, grade.firstChild);
 
       const alternar = (forcarSair = false) => {
         const ativo = forcarSair ? false : !grade.classList.contains('tlk-grade-cheia');
         grade.classList.toggle('tlk-grade-cheia', ativo);
-        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        rotular(ativo);
         window.dispatchEvent(new Event('resize'));
       };
 

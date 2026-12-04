@@ -191,6 +191,23 @@
           <pre class="tlk-previa-texto tlk-json-texto" id="json-texto"></pre>
           <p class="form-hint">Mesmos valores da prévia. Envie com <code>Authorization: Bearer</code> + o token do modelo e uma <code>Idempotency-Key</code> nova a cada envio. Os campos <code>desc_lote</code> e <code>id_mensagem</code> são opcionais: troque pelo identificador do seu sistema.</p>
         </div>
+        <!-- JSON de retorno: o que a API devolve para o JSON ao lado (mesmo formato do Guia, contratos §17.5) -->
+        <div class="tlk-previa tlk-previa--par" id="json-retorno" hidden>
+          <div class="tlk-json-cab">
+            <div class="tlk-previa-rotulo">JSON de retorno (resposta da API) <button class="tlk-ajuda-btn" type="button" data-ajuda="json_retorno" title="Ajuda: JSON de retorno" aria-label="Ajuda: JSON de retorno">?</button></div>
+            <div class="tlk-json-acoes">
+            <button class="btn btn-ghost btn-sm" type="button" id="btn-copiar-retorno" title="Copiar JSON de retorno: copia a resposta de exemplo" aria-label="Copiar JSON de retorno: copia a resposta de exemplo"><span data-ico="copiar"></span> Copiar JSON</button>
+            </div>
+          </div>
+          <div class="tlk-json-destino">
+            <div class="tlk-campo"><div class="tlk-rotulo"><label for="r-tipo">Situação</label><button class="tlk-ajuda-btn" type="button" data-ajuda="json_situacao" title="Ajuda: Situação" aria-label="Ajuda: Situação">?</button></div>
+              <select class="form-control" id="r-tipo"><option value="aceito">Aceito</option><option value="recusado">Recusado</option><option value="teste" id="r-tipo-teste" hidden>Último teste (real)</option></select></div>
+            <div class="tlk-campo"><div class="tlk-rotulo"><label for="r-http">Código HTTP</label></div>
+              <input class="form-control" id="r-http" readonly tabindex="-1"></div>
+          </div>
+          <pre class="tlk-previa-texto tlk-json-texto" id="retorno-texto"></pre>
+          <p class="form-hint">Só <strong>HTTP 202</strong> é sucesso, e ainda assim confira <code>situacao</code> de cada item. Guarde o <code>lote_id</code>. Em erro, siga <code>erro.repetir</code>: <code>corrigir</code>, <code>tentar_depois</code> ou <code>nao_repetir</code>. Os IDs <code>lt_</code>, <code>lti_</code> e <code>msg_</code> são gerados pelo IA Talk.</p>
+        </div>
         </div>
       </div>
 
@@ -297,6 +314,11 @@
       como: 'Escolha o destino, copie e envie com os cabeçalhos Authorization: Bearer <token do modelo> e Idempotency-Key (uma chave nova a cada envio). desc_lote e id_mensagem são opcionais: troque pelo identificador do seu sistema.',
       html: '<div class="tlk-ajuda-secao"><b>Enviar teste</b><p>Manda este JSON <strong>de verdade</strong> pelo WhatsApp, pelo mesmo caminho da API (mesmas regras e recusas que o sistema de origem receberia), para o destino escolhido. Usa o modelo <strong>salvo</strong>: altere e salve antes. O resultado aparece logo abaixo do destino (aceito, ou recusado com o motivo). Com o número em modo de teste, só os números da lista de teste recebem e grupos não recebem. O envio fica em Envios por API como "Teste pela tela · seu nome" e na Auditoria.</p></div>',
       exemplo: 'curl.exe -X POST https://SEU-DOMINIO/app/ia-talk/api/v1/lotes -H "Authorization: Bearer tk_live_..." -H "Idempotency-Key: teste-0001" -H "Content-Type: application/json" --data-binary "@lote.json"' },
+    json_retorno: { titulo: 'JSON de retorno', objetivo: 'O que o IA Talk devolve para o JSON ao lado: serve para o analista do sistema de origem (ex.: SoftExpert) saber o que ler na resposta.',
+      como: 'Escolha a situação e copie. Só HTTP 202 é sucesso; mesmo assim confira "situacao" de cada item (aceito ou recusado). Guarde o lote_id no chamado. Em erro, registre erro.mensagem e siga erro.repetir: corrigir (dado errado), tentar_depois (mesma Idempotency-Key e mesmo corpo) ou nao_repetir (avisar o responsável pelo IA Talk). lt_, lti_ e msg_ são gerados pelo IA Talk a cada envio.',
+      html: '<div class="tlk-ajuda-secao"><b>Aceito não é entregue</b><p>"aceito" quer dizer que entrou na fila. Para saber se chegou, consulte <code>GET /v1/lotes/{lote_id}</code> ou veja em Envios por API.</p></div>' },
+    json_situacao: { titulo: 'Situação', objetivo: 'Qual resposta mostrar como exemplo.',
+      como: 'Aceito: HTTP 202. Recusado: HTTP 422, com o motivo de exemplo (variável obrigatória faltando; sem variável obrigatória, canal parado). Depois de um Enviar teste aparece "Último teste (real)", com a resposta que o IA Talk devolveu de verdade.' },
     json_destino: { titulo: 'Destino', objetivo: 'Para quem vai a mensagem: uma pessoa (telefone) ou um grupo corporativo (código do grupo).',
       como: 'Pessoa: o JSON sai com destino.tipo "telefone". Grupo: sai com destino.tipo "grupo"; o grupo precisa estar pronto para a API e com este modelo autorizado (aba Grupos).' },
     json_numero: { titulo: 'Número ou código do grupo', objetivo: 'O valor do destino que vai no JSON.',
@@ -473,7 +495,9 @@
     $('alerta-previa').hidden = true;
     $('previa').hidden = true;
     $('json-api').hidden = true;
+    $('json-retorno').hidden = true;
     $('resultado-teste').hidden = true;
+    ultimoTeste = null; $('r-tipo-teste').hidden = true; $('r-tipo').value = 'aceito';
     TalkUI.limparErros($('form-dados'));
     atual = null; tokens = []; tokensVistos.clear();
     if (id) {
@@ -581,7 +605,7 @@
     const problema = problemaDoModelo($('c-texto').value, lerVariaveis());
     if (problema) {
       $('alerta-previa').textContent = `${problema} (aba Texto e variáveis)`;
-      $('alerta-previa').hidden = false; $('previa').hidden = true; $('json-api').hidden = true;
+      $('alerta-previa').hidden = false; $('previa').hidden = true; $('json-api').hidden = true; $('json-retorno').hidden = true;
       return;
     }
     try {
@@ -590,12 +614,14 @@
       $('previa').hidden = false;
       montarJson();
       $('json-api').hidden = false;
+      $('json-retorno').hidden = false;
     } catch (err) {
       const extras = err.campos ? Object.entries(err.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
       $('alerta-previa').textContent = extras ? `${err.message} ${extras}` : err.message;
       $('alerta-previa').hidden = false;
       $('previa').hidden = true;
       $('json-api').hidden = true;
+      $('json-retorno').hidden = true;
     }
   });
 
@@ -635,7 +661,50 @@
       }],
     };
     $('json-texto').textContent = JSON.stringify(corpo, null, 2);
+    montarRetorno();
   }
+
+  // JSON de retorno no formato da API (Guia, contratos §17.5), com o desc_lote/id_mensagem do JSON ao lado.
+  // lote_id, item_id e o id do envio são gerados pelo IA Talk: aqui ficam como EXEMPLO.
+  // "Último teste" mostra o corpo real devolvido pelo Enviar teste (igual ao da API).
+  let ultimoTeste = null;
+  function montarRetorno() {
+    const pedido = JSON.parse($('json-texto').textContent);
+    const item = pedido.mensagens[0];
+    const tipo = $('r-tipo').value;
+    let http; let corpo;
+    if (tipo === 'teste' && ultimoTeste) {
+      ({ http, corpo } = ultimoTeste);
+    } else if (tipo === 'recusado') {
+      // Com variável obrigatória: o erro mais comum (variável faltando). Sem nenhuma: canal parado.
+      const obrigatoria = lerVariaveis().find((v) => v.obrigatoria);
+      const erroItem = obrigatoria
+        ? { codigo: 'requisicao_invalida', mensagem: 'Confira os campos destacados.', campos: { [`variaveis.${obrigatoria.nome}`]: 'Obrigatória.' }, repetir: 'corrigir' }
+        : { codigo: 'canal_desconectado', mensagem: 'O canal está parado. Conecte-o antes de enviar.', repetir: 'tentar_depois' };
+      http = 'HTTP 422 · nenhuma mensagem aceita';
+      corpo = {
+        ok: false, lote_id: null, desc_lote: pedido.desc_lote, criado_em: null,
+        resumo: { itens: 1, aceitos: 0, recusados: 1 },
+        itens: [{ indice: 0, id_mensagem: item.id_mensagem, situacao: 'recusado', mensagem: `Recusado: ${erroItem.mensagem}`, erro: erroItem }],
+        aviso: 'Nenhuma mensagem foi aceita neste pedido: nada foi enviado.',
+        erro: erroItem, // uma mensagem só: o motivo dela é o erro principal (contratos §17.5)
+      };
+    } else {
+      http = 'HTTP 202 Accepted · sucesso';
+      corpo = {
+        ok: true, lote_id: 'lt_EXEMPLO', desc_lote: pedido.desc_lote, criado_em: new Date().toISOString(),
+        resumo: { itens: 1, aceitos: 1, recusados: 0 },
+        itens: [{ indice: 0, id_mensagem: item.id_mensagem, situacao: 'aceito', item_id: 'lti_EXEMPLO',
+          mensagem: 'Aceito para envio: 1 envio na fila.', envios: [{ id: 'msg_EXEMPLO', parte: 1, tipo: 'texto', estado: 'aceita' }] }],
+        aviso: 'Aceito para envio. Isto não confirma a entrega: acompanhe em GET /v1/lotes/{lote_id}.',
+        erro: null,
+      };
+    }
+    $('r-http').value = http;
+    $('retorno-texto').textContent = JSON.stringify(corpo, null, 2);
+  }
+  $('r-tipo').addEventListener('change', montarRetorno);
+  $('btn-copiar-retorno').addEventListener('click', () => copiarTexto($('retorno-texto').textContent, 'JSON de retorno'));
   $('j-tipo').addEventListener('change', () => {
     const grupo = $('j-tipo').value === 'grupo';
     $('j-destino-rotulo').textContent = grupo ? 'Código do grupo (Canais → Grupos corporativos)' : 'Número com DDI e DDD';
@@ -676,13 +745,19 @@
     try {
       const r = await TalkApi.post(`/modelos/${encodeURIComponent(atual.id)}/enviar-teste`,
         { destino: item.destino, variaveis: item.variaveis, id_mensagem: item.id_mensagem, desc_lote: JSON.parse($('json-texto').textContent).desc_lote });
-      const itens = r.ok ? r.resultado.itens : (r.erro.detalhe?.itens || []);
+      // r.resultado é o mesmo corpo que a API devolveria (estrutura única do POST /v1/lotes).
+      ultimoTeste = { http: `HTTP ${r.http}${r.http === 202 ? ' Accepted' : ''} · resposta real do teste`, corpo: r.resultado };
+      $('r-tipo-teste').hidden = false;
+      $('r-tipo').value = 'teste';
+      montarRetorno();
+      const itens = r.resultado.itens;
       const linhas = itens.map((it) => `<li>${it.situacao === 'aceito' ? '✔' : '✖'} ${esc(it.mensagem)}</li>`).join('');
-      if (r.ok && r.resultado.resumo.aceitos) {
+      if (r.resultado.ok) {
         mostrarResultadoTeste('ok', `<strong>Aceito para envio.</strong> Confira no celular e em <a href="#" data-abrir-lote="${esc(r.resultado.lote_id)}">Envios por API</a> (aparece como "Teste pela tela").${linhas ? `<ul>${linhas}</ul>` : ''}`);
       } else {
-        const campos = r.erro?.campos ? Object.entries(r.erro.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
-        mostrarResultadoTeste('erro', `<strong>Recusado.</strong> ${esc(r.erro?.mensagem || '')}${campos ? ` ${esc(campos)}` : ''}${linhas ? `<ul>${linhas}</ul>` : ''}`);
+        const e = r.resultado.erro;
+        const campos = e.campos ? Object.entries(e.campos).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
+        mostrarResultadoTeste('erro', `<strong>Recusado.</strong> ${esc(e.mensagem)}${campos ? ` ${esc(campos)}` : ''}${linhas ? `<ul>${linhas}</ul>` : ''}`);
       }
     } catch (err) {
       mostrarResultadoTeste('erro', esc(err.message));

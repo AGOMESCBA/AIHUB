@@ -71,6 +71,7 @@ function padrao() {
   if (!_padrao) {
     _padrao = montar([
       require('../../apps/IA Service/backend/jobs/jade-pa-job'),
+      require('../../apps/IA Service/backend/jobs/noticias-job'),
     ]);
   }
   return _padrao;

@@ -122,6 +122,48 @@ test('estrutura: chave obrigatória, lista vazia, acima do limite e campo fora d
   assert.equal((await http_('/api/v1/lotes', { metodo: 'POST', corpo: { mensagens: [item] }, chave: 'estrut-0004' })).status, 401);
 });
 
+test('estrutura única: aceite, lote recusado e erro do pedido inteiro têm os mesmos campos (decide por "ok")', async () => {
+  const CAMPOS = ['aviso', 'criado_em', 'desc_lote', 'erro', 'itens', 'lote_id', 'ok', 'resumo'];
+  const item = { id_mensagem: 'EST-1', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' };
+  const aceito = await lote(A, [item], 'unica-0001', { corpo: { desc_lote: 'EST-1', mensagens: [item] } });
+  assert.equal(aceito.status, 202);
+  assert.deepEqual(Object.keys(aceito.corpo).sort(), CAMPOS);
+  assert.deepEqual([aceito.corpo.ok, aceito.corpo.erro, aceito.corpo.desc_lote], [true, null, 'EST-1']);
+
+  const ruim = { ...item, canal: 'cn_a_parado' };
+  const recusado = await lote(A, [ruim], 'unica-0002', { corpo: { desc_lote: 'EST-2', mensagens: [ruim] } });
+  assert.equal(recusado.status, 422);
+  assert.deepEqual(Object.keys(recusado.corpo).sort(), CAMPOS);
+  assert.deepEqual([recusado.corpo.ok, recusado.corpo.lote_id, recusado.corpo.desc_lote], [false, null, 'EST-2']);
+  assert.deepEqual(recusado.corpo.resumo, { itens: 1, aceitos: 0, recusados: 1 });
+  assert.deepEqual([recusado.corpo.itens[0].id_mensagem, recusado.corpo.itens[0].situacao], ['EST-1', 'recusado']);
+  // Uma mensagem só: o motivo dela é o erro principal (o sistema de origem lê só erro.codigo).
+  assert.deepEqual(recusado.corpo.erro, recusado.corpo.itens[0].erro);
+  assert.equal(recusado.corpo.erro.codigo, 'canal_desconectado');
+  assert.equal(recusado.corpo.erro.detalhe, undefined, 'itens só na raiz, como no aceite');
+  // Várias mensagens: erro principal "lote_recusado" e o motivo de cada uma no seu item.
+  const varios = await lote(A, [ruim, { ...ruim, id_mensagem: 'EST-1b' }], 'unica-0005');
+  assert.equal(varios.status, 422);
+  assert.deepEqual([varios.corpo.erro.codigo, varios.corpo.resumo.recusados], ['lote_recusado', 2]);
+
+  // Pedido inteiro: sem chave (400), sem token (401), JSON quebrado (400): itens vazio e o motivo em erro.
+  const semChave = await lote(A, [item], undefined, { corpo: { desc_lote: 'EST-3', mensagens: [item] } });
+  const semToken = await http_('/api/v1/lotes', { metodo: 'POST', corpo: { mensagens: [item] }, chave: 'unica-0003' });
+  const quebrado = await fetch(`${base}/api/v1/lotes`, { method: 'POST', body: '{"mensagens": [',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${A.token}`, 'Idempotency-Key': 'unica-0004' } });
+  for (const [status, esperado, corpo] of [[semChave.status, 400, semChave.corpo], [semToken.status, 401, semToken.corpo], [quebrado.status, 400, await quebrado.json()]]) {
+    assert.equal(status, esperado);
+    assert.deepEqual(Object.keys(corpo).sort(), CAMPOS, JSON.stringify(corpo));
+    assert.equal(corpo.ok, false);
+    assert.deepEqual([corpo.itens, corpo.resumo.itens], [[], 0]);
+    assert.ok(corpo.erro.codigo && corpo.erro.mensagem && corpo.erro.repetir);
+  }
+  assert.equal(semChave.corpo.desc_lote, 'EST-3');
+  assert.equal(semToken.corpo.erro.codigo, 'nao_autenticado');
+  // As outras rotas da API v1 seguem com { erro }.
+  assert.deepEqual(Object.keys((await http_('/api/v1/lotes/lt_nao_existe', { token: A.token })).corpo), ['erro']);
+});
+
 test('modelo para uma pessoa: texto montado sem a linha opcional, versão registrada, envio até "lida"', async () => {
   const r = await lote(A, [{ id_mensagem: 'origem-001', modelo: 'aviso_geral', destino: { tipo: 'telefone', numero: CLIENTE },
     variaveis: { protocolo: '36901', mensagem: 'Sua solicitação foi atualizada.' } }], 'pessoa-0001');
@@ -150,8 +192,8 @@ test('modelo para uma pessoa: texto montado sem a linha opcional, versão regist
 test('lote com pessoa, grupo e item inválido: aceite parcial com erro identificável por item', async () => {
   const semAutorizacao = await lote(A, [{ canal: 'cn_a', destino: { tipo: 'grupo', id: 'cwg_a' }, texto: 'Oi grupo' }], 'grupo-0001');
   assert.equal(semAutorizacao.status, 422, 'grupo não liberado para a API');
-  assert.equal(semAutorizacao.corpo.erro.detalhe.itens[0].erro.codigo, 'sem_permissao');
-  assert.equal(semAutorizacao.corpo.erro.detalhe.itens[0].erro.repetir, 'nao_repetir');
+  assert.equal(semAutorizacao.corpo.itens[0].erro.codigo, 'sem_permissao');
+  assert.equal(semAutorizacao.corpo.itens[0].erro.repetir, 'nao_repetir');
   assert.equal(semAutorizacao.corpo.erro.repetir, 'nao_repetir', 'lote recusado herda o repetir do único motivo');
 
   assert.equal((await admin(A, '/grupos-integracao/cwg_a', 'PUT', { api_liberado: true })).status, 400, 'liberar exige código');
@@ -163,8 +205,8 @@ test('lote com pessoa, grupo e item inválido: aceite parcial com erro identific
   // Liberado (chave geral) não basta: a aplicação precisa estar autorizada no grupo (§17.4).
   const semApp = await lote(A, [{ canal: 'cn_a', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, texto: 'x' }], 'grupo-0002');
   assert.equal(semApp.status, 422, 'liberado, mas a aplicação não foi autorizada no grupo');
-  assert.equal(semApp.corpo.erro.detalhe.itens[0].erro.codigo, 'sem_permissao');
-  assert.ok(semApp.corpo.erro.detalhe.itens[0].erro.campos['destino.codigo']);
+  assert.equal(semApp.corpo.itens[0].erro.codigo, 'sem_permissao');
+  assert.ok(semApp.corpo.itens[0].erro.campos['destino.codigo']);
   assert.equal((await admin(A, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { aplicacao_id: A.app })).status, 201);
 
   const r = await lote(A, [
@@ -208,8 +250,8 @@ test('autorização por aplicação: outra aplicação da mesma empresa e outra 
   const paraGrupo = [{ canal: 'cn_a', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, texto: 'Outra aplicação' }];
   const negado = await lote(tk2, paraGrupo, 'aut-app-0001');
   assert.equal(negado.status, 422, 'mesma empresa, mesmo canal, aplicação não autorizada');
-  assert.equal(negado.corpo.erro.detalhe.itens[0].erro.codigo, 'sem_permissao');
-  assert.match(negado.corpo.erro.detalhe.itens[0].erro.mensagem, /aplicação está autorizad/);
+  assert.equal(negado.corpo.itens[0].erro.codigo, 'sem_permissao');
+  assert.match(negado.corpo.itens[0].erro.mensagem, /aplicação está autorizad/);
   // Token geral usando um modelo continua sendo a aplicação: autorizar o modelo não libera a aplicação.
   const viaModelo = await lote(tk2, [{ modelo: 'aviso_geral', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, variaveis: { protocolo: '9', mensagem: 'x' } }], 'aut-app-0002');
   assert.equal(viaModelo.status, 422);
@@ -222,7 +264,7 @@ test('autorização por aplicação: outra aplicação da mesma empresa e outra 
   assert.equal((await admin(A, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { aplicacao_id: A.app, modelo_id: A.modelo })).status, 400);
   assert.equal((await admin(A, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { aplicacao_id: B.app })).status, 404, 'aplicação de outra empresa');
   assert.equal((await admin(B, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { aplicacao_id: B.app })).status, 404, 'grupo de outra empresa');
-  assert.equal((await lote(B, [{ canal: 'cn_b', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, texto: 'x' }], 'aut-app-0003')).corpo.erro.detalhe.itens[0].erro.codigo, 'nao_encontrado');
+  assert.equal((await lote(B, [{ canal: 'cn_b', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, texto: 'x' }], 'aut-app-0003')).corpo.itens[0].erro.codigo, 'nao_encontrado');
   assert.throws(() => db.prepare(`INSERT INTO grupo_api_autorizacoes (id, conversa_whatsapp_id, empresa_id, aplicacao_id, concedida_em)
     VALUES ('gaa_x', 'cwg_a', ?, ?, ?)`).run(A.id, B.app, agoraIso()), /credencial_fora_da_empresa/, 'o banco recusa credencial de outra empresa');
   // Autorizada, a segunda aplicação passa; a lista do grupo mostra as duas.
@@ -245,7 +287,7 @@ test('autorização por modelo: token do modelo só alcança o grupo com o model
   const item = [{ modelo: 'aviso_grupo', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, variaveis: { protocolo: '7', mensagem: 'Pelo modelo' } }];
   const negado = await lote(tk, item, 'aut-mod-0001');
   assert.equal(negado.status, 422, 'a aplicação ERP está autorizada, mas isso não vale para o token do modelo');
-  assert.match(negado.corpo.erro.detalhe.itens[0].erro.mensagem, /o modelo está autorizad/);
+  assert.match(negado.corpo.itens[0].erro.mensagem, /o modelo está autorizad/);
   const aut = await admin(A, '/grupos-integracao/cwg_a/autorizacoes', 'POST', { modelo_id: md.id });
   assert.equal(aut.status, 201);
   const ok = await lote(tk, item, 'aut-mod-0002');
@@ -354,7 +396,7 @@ test('canal parado, envio desligado e URL interna: item recusado com o código d
     { canal: 'cn_b', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'canal de outra empresa' },
   ], 'canais-0001');
   assert.equal(r.status, 422);
-  assert.deepEqual(r.corpo.erro.detalhe.itens.map(i => i.erro.codigo), ['canal_desconectado', 'envio_desligado', 'destino_bloqueado', 'canal_nao_autorizado']);
+  assert.deepEqual(r.corpo.itens.map(i => i.erro.codigo), ['canal_desconectado', 'envio_desligado', 'destino_bloqueado', 'canal_nao_autorizado']);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM lotes WHERE chave = ?').get('canais-0001').n, 0, 'nada gravado');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM midias WHERE direcao = 'saida' AND id NOT IN (SELECT midia_id FROM mensagens WHERE midia_id IS NOT NULL)").get().n, 0, 'nenhum arquivo órfão');
 });
@@ -389,7 +431,7 @@ test('isolamento: modelo, grupo e lote de outra empresa não existem para a apli
     { canal: 'cn_b', destino: { tipo: 'grupo', codigo: 'grupo_suporte' }, texto: 'x' },
   ], 'iso-0001');
   assert.equal(r.status, 422);
-  assert.deepEqual(r.corpo.erro.detalhe.itens.map(i => i.erro.codigo), ['nao_encontrado', 'nao_encontrado', 'nao_encontrado']);
+  assert.deepEqual(r.corpo.itens.map(i => i.erro.codigo), ['nao_encontrado', 'nao_encontrado', 'nao_encontrado']);
   const deA = db.prepare('SELECT id FROM lotes WHERE empresa_id = ? LIMIT 1').get(A.id).id;
   assert.equal((await consultar(B, deA)).status, 404);
   assert.equal((await admin(B, `/lotes/${deA}`)).status, 404);
@@ -458,7 +500,7 @@ test('rotinas: sem talk-modelos/talk-envios-api a tela recusa; fila cheia recusa
   db.transaction(() => { for (let i = 0; i < LIMITES.filaPorCanal; i += 1) ins.run(`msg_fila_${i}`, A.id, t, t); })();
   const r = await lote(A, [{ canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'cheia' }], 'fila-0001');
   assert.equal(r.status, 422);
-  assert.equal(r.corpo.erro.detalhe.itens[0].erro.codigo, 'fila_cheia');
+  assert.equal(r.corpo.itens[0].erro.codigo, 'fila_cheia');
   db.prepare("DELETE FROM mensagens WHERE id LIKE 'msg_fila_%'").run();
 });
 
@@ -780,8 +822,10 @@ test('Enviar teste pela Prévia: envia pelo caminho da API como "Teste pela tela
     const falta = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: { protocolo: '9' } });
     assert.equal(falta.status, 200);
     assert.equal(falta.corpo.ok, false);
-    assert.equal(falta.corpo.erro.codigo, 'lote_recusado');
-    assert.match(falta.corpo.erro.detalhe.itens[0].mensagem, /Recusado/);
+    assert.equal(falta.corpo.http, 422);
+    assert.equal(falta.corpo.resultado.erro.codigo, 'requisicao_invalida', 'mesmo corpo da API: motivo da única mensagem');
+    assert.ok(falta.corpo.resultado.erro.campos['variaveis.mensagem']);
+    assert.match(falta.corpo.resultado.itens[0].mensagem, /Recusado/);
     const semDdi = await testar(A, A.modelo, { destino: { tipo: 'telefone', numero: '65999990010' }, variaveis: vars });
     assert.equal(semDdi.corpo.ok, false);
     const grupo = await testar(A, A.modelo, { destino: { tipo: 'grupo', codigo: 'nao_existe' }, variaveis: vars });

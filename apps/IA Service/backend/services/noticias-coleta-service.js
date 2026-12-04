@@ -1,0 +1,195 @@
+'use strict';
+
+const crypto = require('crypto');
+const database = require('../database');
+const fontes = require('../repositories/noticias-fontes-repository');
+const web = require('./safe-web-fetch-service');
+
+const LIMITE_PAGINAS = 10;
+const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 12000, maxBytes: 1000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
+const RELEVANCIA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri/i;
+async function lerPagina(url, buscar) {
+  try { return await buscar(url, OPCOES); }
+  catch (erroOriginal) {
+    const u = new URL(url);
+    const m = u.hostname === 'centraldeatendimento.totvs.com' && /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/articles\/(\d+)/i.exec(u.pathname);
+    if (!m) throw erroOriginal;
+    const api = `https://centraldeatendimento.totvs.com/api/v2/help_center/${m[1].toLowerCase()}/articles/${m[2]}.json`;
+    try {
+      const resposta = await buscar(api, { ...OPCOES, contentTypes: ['application/json'] });
+      const artigo = JSON.parse(resposta.raw)?.article;
+      if (typeof artigo?.body !== 'string' || !artigo.body.trim()) throw new Error('Artigo sem conteúdo.');
+      const titulo = String(artigo.title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return { ...resposta, finalUrl: url, raw: `<h1>${titulo}</h1><article>${artigo.body}</article>` };
+    } catch (_) { throw erroOriginal; }
+  }
+}
+function hostPermitido(origem, destino) {
+  if (origem === destino) return true;
+  const pertence = (host, dominios) => dominios.some(d => host === d || host.endsWith(`.${d}`));
+  return [['totvs.com', 'totvs.io'], ['softexpert.com']].some(grupo => pertence(origem, grupo) && pertence(destino, grupo));
+}
+async function linksProtheusEstaticos(html, base, buscar) {
+  const origem = new URL(base);
+  if (origem.hostname !== 'protheus-release.totvs.io') return [];
+  const script = /<script\b[^>]*\bsrc\s*=\s*["']([^"']*\/static\/js\/main\.[a-z0-9]+\.js)["']/i.exec(html);
+  if (!script) throw new Error('Portal Protheus exige JavaScript e não foi encontrado um arquivo de referências compatível.');
+  const urlScript = new URL(script[1], base);
+  if (urlScript.protocol !== 'https:' || urlScript.hostname !== origem.hostname || urlScript.port || urlScript.username || urlScript.password) throw new Error('Arquivo de referências do portal Protheus não permitido.');
+  const bundle = await buscar(urlScript.href, { ...OPCOES, maxBytes: 2000000, contentTypes: ['application/javascript', 'text/javascript'] });
+  const urls = new Set();
+  for (const m of bundle.raw.matchAll(/https:\/\/(?:tdn\.totvs\.com|centraldeatendimento\.totvs\.com)\/[a-zA-Z0-9%_./?=&+\-#]+/g)) {
+    try {
+      const u = new URL(m[0]); u.hash = '';
+      if (!/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)$/i.test(u.pathname)) urls.add(u.href);
+    } catch (_) { /* URL inválida no código público */ }
+  }
+  if (!urls.size) throw new Error('O arquivo público do portal Protheus não trouxe referências reconhecíveis.');
+  return [...urls].map(url => ({ url, titulo: 'Referência oficial Protheus' }));
+}
+
+function limpar(s) {
+  return String(s || '').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&mdash;/gi, '—').replace(/&ndash;/gi, '–')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function links(html, base) {
+  const saida = [];
+  const encontrados = new Set();
+  const re = /<a\b[^>]*\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi;
+  for (const m of String(html).matchAll(re)) {
+    try {
+      const u = new URL(m[2].replace(/&amp;/gi, '&'), base);
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) continue;
+      u.hash = '';
+      const titulo = limpar(m[3]).slice(0, 300);
+      if (!titulo || encontrados.has(u.href) || u.href.length > 2048) continue;
+      encontrados.add(u.href); saida.push({ titulo, url: u.href });
+    } catch (_) { /* link inválido */ }
+  }
+  return saida;
+}
+
+function artigo(html, url) {
+  const semScripts = String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ');
+  const og = (semScripts.match(/<meta\b(?=[^>]*(?:property|name)=["']og:title["'])[^>]*\bcontent=["']([^"']*)["'][^>]*>/i) || [])[1];
+  const titulo = limpar(og || (semScripts.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i) || semScripts.match(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i) || [])[1]);
+  let principal = (semScripts.match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i) || semScripts.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i) || [])[1] || semScripts;
+  if (limpar(principal).length < 500) principal = semScripts;
+  const conteudo = limpar(principal);
+  const todosLinks = links(principal, url);
+  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100 };
+}
+
+async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = {}) {
+  const fonte = fontes.listar(empresaId).find(f => f.id === Number(fonteId));
+  if (!fonte) throw Object.assign(new Error('Fonte não encontrada.'), { status: 404 });
+  const db = database.getDB();
+  const dono = crypto.randomUUID();
+  const inicio = new Date();
+  const trava = db.prepare(`INSERT INTO noticias_travas (empresa_id, fonte_id, dono, expira_em) VALUES (?, ?, ?, ?)
+    ON CONFLICT(empresa_id, fonte_id) DO UPDATE SET dono=excluded.dono, expira_em=excluded.expira_em
+    WHERE noticias_travas.expira_em < ?`).run(empresaId, fonte.id, dono, new Date(inicio.getTime() + 5 * 60000).toISOString(), inicio.toISOString());
+  if (!trava.changes) throw Object.assign(new Error('Já existe uma coleta em andamento para esta fonte.'), { status: 409 });
+  const fonteAtual = fontes.listar(empresaId).find(f => f.id === fonte.id);
+  if (!fonteAtual || fonteAtual.url !== fonte.url) {
+    db.prepare('DELETE FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND dono=?').run(empresaId, fonte.id, dono);
+    throw Object.assign(new Error('A fonte foi alterada. Atualize a página e tente novamente.'), { status: 409 });
+  }
+  const id = Number(db.prepare("INSERT INTO noticias_coletas (empresa_id, fonte_id, inicio, situacao) VALUES (?, ?, ?, 'executando')").run(empresaId, fonte.id, inicio.toISOString()).lastInsertRowid);
+  const conferirTrava = () => {
+    const atual = db.prepare('SELECT dono, expira_em FROM noticias_travas WHERE empresa_id=? AND fonte_id=?').get(empresaId, fonte.id);
+    if (!atual || atual.dono !== dono || atual.expira_em <= new Date().toISOString()) throw Object.assign(new Error('A trava da coleta expirou; tente novamente.'), { status: 409 });
+  };
+  const renovacao = setInterval(() => {
+    try {
+      const agora = new Date();
+      db.prepare('UPDATE noticias_travas SET expira_em=? WHERE empresa_id=? AND fonte_id=? AND dono=? AND expira_em>?')
+        .run(new Date(agora.getTime() + 5 * 60000).toISOString(), empresaId, fonte.id, dono, agora.toISOString());
+    } catch (_) { /* a checagem transacional impedirá gravação sem trava */ }
+  }, 60000);
+  renovacao.unref?.();
+  const erros = [];
+  let total = 0;
+  try {
+    const origem = await lerPagina(fonte.url, buscar);
+    const base = origem.finalUrl || fonte.url;
+    const host = new URL(base).hostname;
+    const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+    const encontrados = links(semNavegacao, base).filter(l => {
+      const u = new URL(l.url);
+      return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
+    });
+    if (host === 'protheus-release.totvs.io') {
+      try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }
+      catch (err) { erros.push(err.message); }
+    }
+    const incluirFila = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
+    db.transaction(() => {
+      conferirTrava();
+      for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
+    })();
+    const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=?
+      ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
+    const paginas = [{ url: base, raw: origem.raw }];
+    const falhasFila = [];
+    for (const candidato of candidatos) {
+      if (candidato.url === fonte.url) continue;
+      try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); }
+      catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+    }
+    const agora = new Date().toISOString();
+    const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
+      titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado
+      WHERE noticias_registros.hash <> excluded.hash`);
+    const agenda = db.prepare('SELECT ativa, destinatarios_json, grupos_json FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
+    const destinatarios = agenda?.ativa ? JSON.parse(agenda.destinatarios_json) : [];
+    const grupos = agenda?.ativa ? JSON.parse(agenda.grupos_json) : [];
+    const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
+    const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
+    const localizar = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
+    const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=? WHERE empresa_id=? AND fonte_id=? AND id=?');
+    db.transaction(() => {
+      conferirTrava();
+      for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
+      for (const pagina of paginas) {
+        const a = artigo(pagina.raw, pagina.url);
+        if (!a.titulo || a.conteudo.length < 100) {
+          erros.push(`${pagina.url}: conteúdo insuficiente.`);
+          if (pagina.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, pagina.filaId);
+          continue;
+        }
+        if (a.limitado) erros.push(`${pagina.url}: texto ou links excederam o limite de armazenamento.`);
+        const linksJson = JSON.stringify(a.links);
+        const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
+        const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0).changes;
+        total += alterado;
+        if (alterado) {
+          const registro = localizar.get(empresaId, fonte.id, a.url);
+          for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
+          if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora);
+        }
+        if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
+      }
+    })();
+    const filaRestante = db.prepare('SELECT count(*) AS total FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL').get(empresaId, fonte.id).total;
+    const situacao = erros.length ? 'aviso' : filaRestante ? 'em_lotes' : 'concluida';
+    const mensagens = [...erros, ...(filaRestante ? [`${filaRestante} link(s) aguardam as próximas coletas.`] : [])];
+    db.prepare('UPDATE noticias_coletas SET fim=?, situacao=?, mensagem=?, total=? WHERE id=? AND empresa_id=?').run(new Date().toISOString(), situacao, mensagens.join('\n').slice(0, 5000), total, id, empresaId);
+    return { id, situacao, total, erros, limitePaginas: LIMITE_PAGINAS, filaRestante };
+  } catch (err) {
+    db.prepare("UPDATE noticias_coletas SET fim=?, situacao='erro', mensagem=? WHERE id=? AND empresa_id=?").run(new Date().toISOString(), String(err.message).slice(0, 5000), id, empresaId);
+    throw err;
+  } finally {
+    clearInterval(renovacao);
+    db.prepare('DELETE FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND dono=?').run(empresaId, fonte.id, dono);
+  }
+}
+
+module.exports = { executar, artigo, links, limpar, OPCOES };

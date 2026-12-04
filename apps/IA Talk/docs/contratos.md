@@ -1308,16 +1308,24 @@ Cabeçalho obrigatório `Idempotency-Key`, com registro próprio desta rota. Cor
   senão o texto sai antes, sozinho. Cada parte é uma mensagem da fila. Uma parte só sai depois que o WhatsApp
   aceitou a anterior; se uma parte falhar ou ficar `desconhecida`, as seguintes do item não saem.
 - **Aceite parcial:** cada item é aceito ou recusado sozinho. Com pelo menos um aceito → **202**. Nenhum aceito →
-  **422** `lote_recusado` com `erro.detalhe.itens`, e nada fica gravado (pode corrigir e repetir com a mesma chave).
+  **422** `lote_recusado` com os itens em `itens` (raiz), e nada fica gravado (pode corrigir e repetir com a mesma chave).
   Erro de estrutura (chave ausente, lista vazia ou grande demais, campo fora do contrato) → 400 para o lote inteiro.
 - **Idempotência:** a chave vale 24 h por credencial (token geral = aplicação; token do modelo = o próprio token).
   Mesma chave e mesmo corpo → a mesma resposta, com `Idempotent-Replayed: true`, sem novo envio e sem baixar
   arquivos de novo. Mesma chave e corpo diferente → 409 `idempotencia_conflito`. Vencidas as 24 h, a chave é liberada.
 
+**Estrutura única (2026-12-04):** toda resposta do `POST /v1/lotes` — 202 e qualquer erro (400, 401, 403, 409, 422,
+429, 5xx) — tem os mesmos campos: `ok`, `lote_id`, `desc_lote`, `criado_em`, `resumo`, `itens`, `aviso`, `erro`.
+Sucesso: `ok: true`, `erro: null`. Erro: `ok: false`, `lote_id`/`criado_em` nulos, `erro { codigo, mensagem, campos?, repetir }`;
+lote recusado traz os itens em `itens` (não há mais `erro.detalhe.itens`); erro do pedido inteiro vem com `itens: []` e
+`resumo` zerado. Com **uma mensagem só**, o `erro` principal é o motivo dela (`erro.codigo` = o código do item);
+com várias, `erro.codigo` = `lote_recusado`. Os códigos HTTP não mudam. As outras rotas da v1 seguem com `{ erro }`. O "Enviar teste" da Prévia
+devolve `{ ok, http, resultado }`, onde `resultado` é exatamente esse corpo.
+
 Resposta 202 (resumida):
 
 ```json
-{ "lote_id": "lt_…", "desc_lote": "SE-RODADA-0930", "criado_em": "…",
+{ "ok": true, "lote_id": "lt_…", "desc_lote": "SE-RODADA-0930", "criado_em": "…",
   "resumo": { "itens": 2, "aceitos": 1, "recusados": 1 },
   "itens": [
     { "indice": 0, "id_mensagem": "SE-36901-1", "situacao": "aceito", "item_id": "lti_…", "mensagem": "…",

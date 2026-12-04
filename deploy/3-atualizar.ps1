@@ -252,10 +252,6 @@ function Start-IaHubServices {
         $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if (!$svc) { continue }
 
-        if ($serviceName -eq $SERVICE_NAME -or $serviceName -eq $JOBS_SERVICE_NAME) {
-            Invoke-Nssm -Arguments @("set", $serviceName, "AppEnvironmentExtra", "NODE_OPTIONS=--use-system-ca")
-        }
-
         if ($svc.Status -eq "Running") {
             Write-Host "      ${serviceName}: RODANDO" -ForegroundColor Green
             continue
@@ -374,6 +370,23 @@ function Backup-IaLicita {
     Write-Host "      Backup do IA Licita: $destino" -ForegroundColor Green
 }
 
+# IA Service usa SQLite no processo principal e no IAHub-Jobs. Copiar somente
+# depois da parada dos dois, antes de extrair o pacote e executar migracoes.
+function Backup-IaService {
+    $pastaDados = Join-Path $PROJECT_PATH "apps\IA Service\data"
+    $bancos = @(Get-ChildItem -LiteralPath $pastaDados -File -Filter "ia-service.db*" -ErrorAction SilentlyContinue)
+    if ($bancos.Count -eq 0) {
+        Write-Host "      IA Service sem banco neste servidor; backup ignorado." -ForegroundColor Gray
+        return
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $pastaDados "ia-service.db"))) { throw "Arquivos auxiliares do IA Service encontrados sem banco principal. Atualizacao interrompida." }
+    $destino = Join-Path $BACKUP_ROOT ("ia-service-{0}-{1}" -f (Get-Date -Format "yyyyMMdd_HHmmss"), [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $destino -Force | Out-Null
+    foreach ($arq in $bancos) { Copy-Item -LiteralPath $arq.FullName -Destination $destino -Force -ErrorAction Stop }
+    if (!(Test-Path -LiteralPath (Join-Path $destino "ia-service.db"))) { throw "Backup do IA Service falhou. Atualizacao interrompida antes de extrair o pacote." }
+    Write-Host "      Backup do IA Service: $destino" -ForegroundColor Green
+}
+
 # Depois de subir: o IA Licita precisa responder com a versao do pacote e banco ok.
 function Confirm-IaLicitaVersao {
     $svc = Get-Service -Name $LICITA_SERVICE_NAME -ErrorAction SilentlyContinue
@@ -443,6 +456,8 @@ $talkDbPath = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
 $hadTalkDb  = Test-Path -LiteralPath $talkDbPath
 $licitaDbPath = Join-Path $PROJECT_PATH "apps\IA Licita\data\ia-licita.db"
 $hadLicitaDb  = Test-Path -LiteralPath $licitaDbPath
+$serviceDbPath = Join-Path $PROJECT_PATH "apps\IA Service\data\ia-service.db"
+$hadServiceDb = Test-Path -LiteralPath $serviceDbPath
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Cyan
@@ -460,6 +475,7 @@ Backup-IaTalk
 # ── 1. Parar o servico ────────────────────────────────────────
 Stop-IaHubServices
 Backup-IaLicita
+Backup-IaService
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
 Write-Host "[2/5] Gerando backup dos fontes atuais..." -ForegroundColor Yellow
@@ -525,6 +541,9 @@ if ($hadTalkDb -and !(Test-Path -LiteralPath $talkDbPath)) {
 }
 if ($hadLicitaDb -and !(Test-Path -LiteralPath $licitaDbPath)) {
     throw "ERRO CRITICO: banco do IA Licita existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-licita-* antes de iniciar."
+}
+if ($hadServiceDb -and !(Test-Path -LiteralPath $serviceDbPath)) {
+    throw "ERRO CRITICO: banco do IA Service existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-service-* antes de iniciar."
 }
 
 # Contrato de escrita no SoftExpert (Jaade no Primeiro Atendimento).

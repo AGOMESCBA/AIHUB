@@ -45,11 +45,17 @@ function secoesDoMenu(arquivo) {
 const adm = fs.readFileSync(path.join(RAIZ, 'apps/IA Administracao/frontend/administracao.html'), 'utf8');
 const base = literal(adm, 'const _USU_ROTINAS_BASE');
 
-assert.deepStrictEqual(base.map(g => g.id), Object.keys(SISTEMAS), 'um grupo por sistema com menu');
-for (const grupo of base) {
+assert.deepStrictEqual(base.map(g => g.id), [...Object.keys(SISTEMAS), 'ia-licita'], 'um grupo por sistema com menu');
+for (const grupo of base.filter(g => SISTEMAS[g.id])) {
   const menu = secoesDoMenu(SISTEMAS[grupo.id]);
   const tela = grupo.secoes.map(sec => sec.itens.map(i => i.id));
   assert.deepStrictEqual(tela, menu, `${grupo.label}: rotinas da tela de permissões diferentes do menu`);
 }
+
+// O IA Licita usa links HTML em vez do array MENU dos demais aplicativos.
+const shellLicita = fs.readFileSync(path.join(RAIZ, 'apps/IA Licita/frontend/shell.html'), 'utf8');
+const rotinasLicita = [...shellLicita.matchAll(/data-rotina="(licita-[^"]+)"/g)].map(m => m[1]);
+const grupoLicita = base.find(g => g.id === 'ia-licita');
+assert.deepStrictEqual(grupoLicita.secoes.flatMap(s => s.itens.map(i => i.id)), rotinasLicita, 'IA Licita: rotinas da tela de permissões diferentes do menu');
 
 console.log('rotinas-espelho-menu.test.js: OK');

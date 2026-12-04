@@ -61,11 +61,12 @@ function corpoErro(err, { comRepetir = false } = {}) {
 // Último middleware das rotas de API. Erro não previsto vira 500 sem detalhe
 // técnico na resposta (o detalhe vai só para o log, sem dado sensível).
 // comRepetir(req): true quando a resposta é da API v1 (ver corpoErro).
-function middlewareErros(log = console, { comRepetir = () => false } = {}) {
+// formatar(req, corpo): troca a estrutura do erro numa rota que tem a sua (POST /v1/lotes).
+function middlewareErros(log = console, { comRepetir = () => false, formatar = (_req, corpo) => corpo } = {}) {
   // eslint-disable-next-line no-unused-vars
   return (err, req, res, _next) => {
     const opcoes = { comRepetir: comRepetir(req) };
-    const responder = (status, e) => res.status(status).json(corpoErro(e, opcoes));
+    const responder = (status, e) => res.status(status).json(formatar(req, corpoErro(e, opcoes)));
     if (err instanceof ErroTalk) return responder(err.status, err);
     if (err?.type === 'entity.parse.failed') return responder(400, erro('requisicao_invalida', 'O corpo da requisição não é um JSON válido.'));
     if (err?.type === 'charset.unsupported' || err?.type === 'encoding.unsupported') {

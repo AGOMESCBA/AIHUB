@@ -224,6 +224,7 @@ function respostaInicial(db, loteId) {
   const itens = db.prepare('SELECT * FROM lote_itens WHERE lote_id = ? ORDER BY indice').all(loteId);
   const envios = db.prepare('SELECT m.id, m.parte, m.tipo, m.lote_item_id FROM mensagens m JOIN lote_itens i ON i.id = m.lote_item_id WHERE i.lote_id = ? ORDER BY m.parte').all(loteId);
   return {
+    ok: true,
     ...resumoDoLote(lote),
     itens: itens.map(it => (it.situacao === 'recusado' ? resumoItemRecusado(it) : {
       indice: it.indice, id_mensagem: it.referencia_externa, situacao: 'aceito', item_id: it.id,
@@ -231,8 +232,39 @@ function respostaInicial(db, loteId) {
       envios: envios.filter(e => e.lote_item_id === it.id).map(e => ({ id: e.id, parte: e.parte, tipo: e.tipo, estado: 'aceita' })),
     })),
     aviso: 'Aceito para envio. Isto não confirma a entrega: acompanhe em GET /v1/lotes/{lote_id}.',
+    erro: null,
   };
 }
+
+/**
+ * Erro do POST /v1/lotes na mesma estrutura do aceite (contratos §17.5): o sistema de origem lê um formato só
+ * e decide por "ok". Lote recusado traz os itens (vindos de erro.detalhe.itens); erro do pedido inteiro
+ * (token, JSON, chave, limite) vem com itens vazio e resumo zerado.
+ * @param {{codigo:string, mensagem:string, campos?:object, detalhe?:object, repetir?:string}} e corpo do erro (corpoErro)
+ * @param {object} [pedido] corpo recebido, só para devolver o desc_lote quando o erro não o traz
+ */
+function respostaDeErro(e, pedido) {
+  const itens = Array.isArray(e.detalhe?.itens) ? e.detalhe.itens : [];
+  const { detalhe, ...semItens } = e;
+  const desc = detalhe?.desc_lote ?? pedido?.desc_lote;
+  // Uma mensagem só (caso do SoftExpert): o motivo dela sobe para o "erro" principal, e o sistema de origem
+  // lê sempre erro.codigo/mensagem/campos. Com várias, fica "lote_recusado" e cada motivo no seu item.
+  const principal = itens.length === 1 && itens[0].erro ? itens[0].erro : (Array.isArray(detalhe?.itens) ? semItens : e);
+  return {
+    ok: false, lote_id: null,
+    desc_lote: typeof desc === 'string' && desc.length <= LIMITES.referencia ? desc : null,
+    criado_em: null,
+    resumo: { itens: itens.length, aceitos: 0, recusados: itens.length },
+    itens,
+    aviso: 'Nenhuma mensagem foi aceita neste pedido: nada foi enviado.',
+    erro: principal,
+  };
+}
+
+// Só o POST /v1/lotes usa a estrutura única; as outras rotas da API v1 seguem com { erro }.
+const ehEnvioDeLote = (req) => req.method === 'POST' && /\/v1\/lotes\/?$/.test(String(req.originalUrl || '').split('?')[0]);
+/** Para middlewareErros e limites: troca { erro } pela estrutura do lote quando o pedido é POST /v1/lotes. */
+const formatarErroDoLote = (req, corpo) => (ehEnvioDeLote(req) ? respostaDeErro(corpo.erro, req.body) : corpo);
 
 /**
  * Recebe um lote da API v1. Lança ErroTalk para erro do pedido inteiro.
@@ -416,4 +448,4 @@ function detalheDoLote(db, lote, { comConteudo = false } = {}) {
   };
 }
 
-module.exports = { LIMITES, receberLote, detalheDoLote, resumoDoLote, resultadoDoItem, planejarPartes, criarBaixador };
+module.exports = { LIMITES, receberLote, detalheDoLote, resumoDoLote, resultadoDoItem, planejarPartes, criarBaixador, respostaDeErro, formatarErroDoLote };

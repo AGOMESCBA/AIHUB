@@ -106,19 +106,48 @@ Pode usar o **mesmo valor** em `Idempotency-Key`, `desc_lote` e `id_mensagem`. N
 
 Todo erro traz o campo `repetir`: `corrigir`, `tentar_depois` ou `nao_repetir`.
 
+**A resposta tem sempre a mesma estrutura**, com sucesso ou com erro: `ok`, `lote_id`, `desc_lote`, `criado_em`, `resumo`, `itens`, `aviso` e `erro`. Basta olhar `ok`:
+`true` = aceito (guarde o `lote_id`); `false` = nada foi enviado (registre `erro.mensagem` e a `mensagem` de cada item; siga `erro.repetir`).
+Em erro do pedido inteiro (token, JSON, chave, limite), `itens` vem vazio e o motivo fica em `erro`.
+
 Exemplo de 202:
 
 ```json
 {
+  "ok": true,
   "lote_id": "lt_…",
   "desc_lote": "SE-36901-3",
+  "criado_em": "2026-12-04T12:40:47.512Z",
   "resumo": { "itens": 1, "aceitos": 1, "recusados": 0 },
   "itens": [
     { "indice": 0, "id_mensagem": "SE-36901-3", "situacao": "aceito", "item_id": "lti_…",
+      "mensagem": "Aceito para envio: 1 envio na fila.",
       "envios": [{ "id": "msg_…", "parte": 1, "tipo": "texto", "estado": "aceita" }] }
-  ]
+  ],
+  "aviso": "Aceito para envio. Isto não confirma a entrega: acompanhe em GET /v1/lotes/{lote_id}.",
+  "erro": null
 }
 ```
+
+Exemplo de 422 (mesma estrutura):
+
+```json
+{
+  "ok": false,
+  "lote_id": null,
+  "desc_lote": "SE-36901-3",
+  "criado_em": null,
+  "resumo": { "itens": 1, "aceitos": 0, "recusados": 1 },
+  "itens": [
+    { "indice": 0, "id_mensagem": "SE-36901-3", "situacao": "recusado", "mensagem": "Recusado: Confira os campos destacados.",
+      "erro": { "codigo": "requisicao_invalida", "mensagem": "Confira os campos destacados.", "campos": { "variaveis.cliente": "Obrigatória." }, "repetir": "corrigir" } }
+  ],
+  "aviso": "Nenhuma mensagem foi aceita neste pedido: nada foi enviado.",
+  "erro": { "codigo": "requisicao_invalida", "mensagem": "Confira os campos destacados.", "campos": { "variaveis.cliente": "Obrigatória." }, "repetir": "corrigir" }
+}
+```
+
+Com **uma mensagem por envio**, o motivo vem direto em `erro`: leia sempre `erro.codigo`, `erro.mensagem` e `erro.campos`.
 
 **Repetir é seguro:** se a chamada der timeout, repita com a mesma `Idempotency-Key` e o mesmo corpo (vale por 24 h). O IA Talk devolve a resposta original e **não** manda a mensagem de novo.
 

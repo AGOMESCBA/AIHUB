@@ -10,7 +10,7 @@
 
 const crypto = require('crypto');
 const express = require('express');
-const { erro, repetirDe } = require('../erros');
+const { erro, corpoErro } = require('../erros');
 const { novoId, agora } = require('../ids');
 const auditoria = require('../repositorios/auditoria');
 const { escopo } = require('../repositorios/base');
@@ -103,7 +103,7 @@ function criarRotasMensageria({ db, despachante = null }) {
     const agoraMs = Date.now();
     const recentes = (testesRecentes.get(usuario) || []).filter(t => agoraMs - t < 60_000);
     if (recentes.length >= TESTES_POR_MINUTO) {
-      return res.json({ ok: false, erro: { codigo: 'limite_excedido', mensagem: `Limite de ${TESTES_POR_MINUTO} testes por minuto. Aguarde um pouco.`, repetir: 'tentar_depois' } });
+      return res.json({ ok: false, http: 429, resultado: lotes.respostaDeErro({ codigo: 'limite_excedido', mensagem: `Limite de ${TESTES_POR_MINUTO} testes por minuto. Aguarde um pouco.`, repetir: 'tentar_depois' }) });
     }
     testesRecentes.set(usuario, [...recentes, agoraMs]);
     const b = req.body || {};
@@ -118,11 +118,12 @@ function criarRotasMensageria({ db, despachante = null }) {
       const r2 = await lotes.receberLote(db, app, { corpo, chave: `tela-${crypto.randomBytes(12).toString('base64url')}` });
       setImmediate(() => despachante?.acordar());
       auditar(req, 'modelo.teste_enviado', 'modelo', m.id, `Enviou teste do modelo ${m.codigo} (versão ${m.versao}) para ${destinoTxt}: ${r2.corpo.resumo.aceitos ? 'aceito' : 'recusado'}`);
-      res.json({ ok: true, resultado: r2.corpo });
+      res.json({ ok: true, http: r2.status, resultado: r2.corpo });
     } catch (e) {
       if (e?.name !== 'ErroTalk') throw e;
       auditar(req, 'modelo.teste_enviado', 'modelo', m.id, `Teste do modelo ${m.codigo} para ${destinoTxt} recusado: ${e.codigo}`);
-      res.json({ ok: false, erro: { codigo: e.codigo, mensagem: e.message, ...(e.campos ? { campos: e.campos } : {}), ...(e.detalhe ? { detalhe: e.detalhe } : {}), repetir: e.repetir || repetirDe(e.codigo) } });
+      // Mesmo corpo que o sistema de origem receberia da API (estrutura única do POST /v1/lotes).
+      res.json({ ok: false, http: e.status, resultado: lotes.respostaDeErro(corpoErro(e, { comRepetir: true }).erro, corpo) });
     }
   })().catch(next));
 

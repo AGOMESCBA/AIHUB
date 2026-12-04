@@ -171,6 +171,42 @@ test('G2 canais.html: lista mascarada, QR, atuação híbrida e 5 abas', async (
   }
 });
 
+test('Menu "Terminal ao vivo": item com a rotina de Canais, monitor sem lista/abas, empresas do canal e último canal lembrado', async () => {
+  const { ctx, page, erros } = await novaPagina();
+  try {
+    // Menu: atalho logo abaixo de Canais, liberado pela mesma rotina (talk-canais).
+    await page.goto(`${baseUrl}/shell.html`, { waitUntil: 'networkidle' });
+    const link = await page.waitForSelector('#sidebar a[data-rotina="talk-terminal"]');
+    assert.match(await link.getAttribute('href'), /canais\.html\?vista=terminal$/);
+    assert.match(await link.textContent(), /Terminal ao vivo/);
+    assert.deepEqual(await page.evaluate(() => {
+      const comCanais = window.TalkMenu.MENU.flatMap((s) => s.items).filter((i) => (i.rotina || i.id) === 'talk-canais').map((i) => i.id);
+      return comCanais;
+    }), ['talk-canais', 'talk-terminal']);
+
+    // Monitor: só o Terminal (sem lista, barra do canal nem abas), já num canal.
+    await page.goto(`${baseUrl}/canais.html?vista=terminal`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#painel-terminal:not([hidden])');
+    assert.ok(await page.evaluate(() => document.body.classList.contains('modo-monitor')));
+    for (const sel of ['#vista-lista', '.editor-bar', '.tlk-abas']) assert.equal(await page.isVisible(sel), false, `${sel} escondido no monitor`);
+    assert.notEqual((await page.textContent('#term-ctrl-nome')).trim(), '—');
+    // Empresas do canal: lista no painel (como o WhatsApp Services) e nome no cartão da esquerda.
+    assert.ok((await page.$$('#term-lista-empresas li')).length >= 1);
+    assert.match(await page.textContent('#term-lista-empresas'), /\S/);
+    assert.ok(!(await page.textContent('#term-lista-canais')).includes('empresa(s)'), 'cartão mostra o nome ou "N empresas"');
+
+    // Troca pelo cartão e lembra o canal: ao voltar pelo menu, abre o mesmo.
+    const outro = await page.$$eval('#term-lista-canais [data-term-canal]', (bs) => bs.map((b) => b.dataset.termCanal).find((id, i) => i > 0));
+    assert.ok(outro, 'o simulado tem mais de um canal');
+    await page.click(`#term-lista-canais [data-term-canal="${outro}"]`);
+    await page.waitForSelector(`#term-lista-canais [data-term-canal="${outro}"].ativo`);
+    await page.goto(`${baseUrl}/canais.html?vista=terminal`, { waitUntil: 'networkidle' });
+    await page.waitForSelector(`#term-lista-canais [data-term-canal="${outro}"].ativo`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sem rolagem horizontal');
+    assert.deepEqual(erros.filter((m) => !/socket\.io/.test(m)), []);
+  } finally { await ctx.close(); }
+});
+
 test('G1 regressão aplicacoes.html: cabeçalho atualiza contagem de tokens ativos ao gerar e revogar', async () => {
   const { ctx, page, erros } = await novaPagina();
   try {
