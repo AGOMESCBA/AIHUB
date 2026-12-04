@@ -279,9 +279,14 @@ class ProcessadorLicita {
       }
 
       if (ehNovo || ehRetificado) {
+        const aberturaMs = item.data_abertura ? new Date(item.data_abertura).getTime() : NaN;
+        const jaVencido = Number.isFinite(aberturaMs) && aberturaMs < Date.now();
         for (const perfil of perfis) {
           const av = avaliarPerfil(item, perfil);
-          const status = av.aprovado ? 'pendente_ia' : 'descartado_regras';
+          const status = !av.aprovado ? 'descartado_regras' : (jaVencido ? 'vencido' : 'pendente_ia');
+          const motivoDescarte = !av.aprovado
+            ? av.motivo_descarte
+            : (jaVencido ? 'edital_encerrado_na_captura' : null);
           const matchId = criarId('mtc');
           const resInsert = this.db
             .prepare(
@@ -289,9 +294,9 @@ class ProcessadorLicita {
                (id, empresa_id, tender_id, profile_id, lexical_score, matched_terms_json, status, motivo_descarte)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
             )
-            .run(matchId, perfil.empresa_id, tenderId, perfil.id, av.lexical_score, JSON.stringify(av.matched_terms), status, av.motivo_descarte);
+            .run(matchId, perfil.empresa_id, tenderId, perfil.id, av.lexical_score, JSON.stringify(av.matched_terms), status, motivoDescarte);
 
-          if (resInsert.changes > 0 && av.aprovado) {
+          if (resInsert.changes > 0 && av.aprovado && !jaVencido) {
             this.emitirEvento(perfil.empresa_id, ehRetificado ? 'edital:retificado' : 'edital:novo', {
               match_id: matchId,
               tender_id: tenderId,

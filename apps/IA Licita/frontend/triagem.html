@@ -16,6 +16,7 @@
         <h1 class="head-title">Editais Captados <span class="head-count" id="totalMatches"></span></h1>
       </div>
       <div class="head-actions">
+        <button class="btn btn-ghost" id="btnAlternarModo" type="button" title="Alternar entre Tabela Ampla e Cards de Leitura Direta">▤ Cards</button>
         <button class="btn btn-ghost" id="btn-grupo" type="button">+ Agrupar</button>
         <button class="btn btn-primary" id="btnAtualizar" type="button">↻ Atualizar</button>
       </div>
@@ -28,6 +29,7 @@
       <button class="lic-tab-pill" type="button" data-status="pendente_ia">Aguardando IA <span class="lic-tab-count" id="cntPendentes">0</span></button>
       <button class="lic-tab-pill" type="button" data-status="favorito">Favoritos <span class="lic-tab-count" id="cntFavoritos">0</span></button>
       <button class="lic-tab-pill" type="button" data-status="aprovado_kanban">No Funil <span class="lic-tab-count" id="cntKanban">0</span></button>
+      <button class="lic-tab-pill" type="button" data-status="vencido">Vencidos / Encerrados <span class="lic-tab-count" id="cntVencidos">0</span></button>
       <button class="lic-tab-pill" type="button" data-status="descartado_regras|descartado_usuario">Descartados <span class="lic-tab-count" id="cntDescartados">0</span></button>
     </div>
 
@@ -58,19 +60,16 @@
       <div id="dz"></div>
     </div>
 
-    <!-- Inbox Split-View: Lista rica à esquerda + Inspeção completa à direita -->
-    <section class="lic-inbox-split">
-      <div class="lic-inbox-lista">
+    <!-- Lista 100% + Gaveta Ampla de Leitura -->
+    <section class="lic-inbox-cheia">
+      <div class="lic-inbox-lista" id="areaListaTabela">
         <div id="gradeMatches"></div>
       </div>
-
-      <aside class="lic-raiox-painel" id="painelRaioX">
-        <div class="lic-estado-vazio">
-          <strong>Selecione um edital na lista</strong>
-          <span>Clique em qualquer linha ao lado (ou use as setas ↑ / ↓) para ver o objeto completo, baixar anexos PDF e tomar sua decisão.</span>
-        </div>
-      </aside>
+      <div class="lic-cards-grid" id="listaCardsEditais" hidden></div>
     </section>
+
+    <div class="lic-drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <aside class="lic-drawer-painel" id="painelRaioX" hidden aria-label="Detalhes do Edital"></aside>
   </main>
 
   <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>

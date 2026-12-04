@@ -658,7 +658,7 @@ class LicitaRepositorio {
         params.push(...lista);
       }
     } else {
-      conds.push("m.status != 'descartado_regras'");
+      conds.push("m.status NOT IN ('descartado_regras', 'vencido')");
     }
     if (filtros.uf) {
       conds.push('t.uf = ?');

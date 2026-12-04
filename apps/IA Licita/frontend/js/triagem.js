@@ -1,10 +1,11 @@
 'use strict';
 
-// J2A Consultoria — Inbox moderna de Editais Captados (Abas por etapa + Lista rica + Painel de Inspeção).
+// J2A Consultoria — Inbox Ampla de Editais Captados (Tabela 100% / Cards + Gaveta Ampla + Aba Vencidos).
 
 (() => {
   const { escaparHtml, formatarMoeda, formatarData, requisitar } = window.LicitaUI;
   const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+  const MODO_KEY = 'licita_triagem_modo_visao';
 
   const selectUf = document.getElementById('filtroUf');
   UFS.forEach((uf) => {
@@ -19,6 +20,14 @@
   let statusAtivo = '';
   let todosItensBrutos = [];
   let itensVisiveis = [];
+  let modoVisao = 'tabela';
+  let drawerAberto = false;
+  let drawerExpandido = false;
+
+  try {
+    const salvo = localStorage.getItem(MODO_KEY);
+    if (salvo === 'cards' || salvo === 'tabela') modoVisao = salvo;
+  } catch (_) {}
 
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
     storageKey: 'licita_triagem_group',
@@ -51,6 +60,7 @@
       aprovado_kanban: ['lic-pill--info', 'No Funil'],
       favorito: ['lic-pill--aviso', 'Favorito'],
       pendente_ia: ['lic-pill--neutro', 'Aguardando IA'],
+      vencido: ['lic-pill--aviso', 'Vencido / Encerrado'],
       descartado_regras: ['lic-pill--erro', 'Descartado'],
       descartado_usuario: ['lic-pill--erro', 'Descartado'],
     };
@@ -81,83 +91,214 @@
     return true;
   }
 
-  function atualizarContadores(ativos, descartados) {
+  function atualizarContadores(ativos, vencidos, descartados) {
     const fila = ativos.filter((i) => i.status !== 'descartado_usuario');
     document.getElementById('cntFila').textContent = String(fila.length);
     document.getElementById('cntQualificados').textContent = String(ativos.filter((i) => i.status === 'qualificado').length);
     document.getElementById('cntPendentes').textContent = String(ativos.filter((i) => i.status === 'pendente_ia').length);
     document.getElementById('cntFavoritos').textContent = String(ativos.filter((i) => i.status === 'favorito').length);
     document.getElementById('cntKanban').textContent = String(ativos.filter((i) => i.status === 'aprovado_kanban').length);
+    document.getElementById('cntVencidos').textContent = String(vencidos.length);
     document.getElementById('cntDescartados').textContent = String(descartados.length);
+  }
+
+  function atualizarBotaoModo() {
+    const btn = document.getElementById('btnAlternarModo');
+    const areaTabela = document.getElementById('areaListaTabela');
+    const areaCards = document.getElementById('listaCardsEditais');
+    const btnGrupo = document.getElementById('btn-grupo');
+    if (modoVisao === 'cards') {
+      btn.textContent = '☰ Tabela';
+      areaTabela.hidden = true;
+      areaCards.hidden = false;
+      if (btnGrupo) btnGrupo.disabled = true;
+    } else {
+      btn.textContent = '▤ Cards';
+      areaTabela.hidden = false;
+      areaCards.hidden = true;
+      if (btnGrupo) btnGrupo.disabled = false;
+    }
+  }
+
+  function fecharDrawer() {
+    drawerAberto = false;
+    document.getElementById('drawerBackdrop').hidden = true;
+    const painel = document.getElementById('painelRaioX');
+    painel.hidden = true;
+    painel.classList.remove('expandida');
+    drawerExpandido = false;
+  }
+
+  function renderizarCards(itens) {
+    const cont = document.getElementById('listaCardsEditais');
+    if (!itens.length) {
+      cont.innerHTML = '<div class="lic-estado-vazio"><strong>Nenhum edital encontrado</strong><span>Ajuste os filtros ou selecione outra etapa acima.</span></div>';
+      return;
+    }
+    cont.innerHTML = itens.map((d) => {
+      const ret = d.is_retificado ? '<span class="lic-pill lic-pill--aviso">Retificado</span>' : '';
+      const aderencia = d.ai_score !== null && d.ai_score !== undefined
+        ? `IA: <strong>${d.ai_score}%</strong>`
+        : `Filtro: <strong>${d.lexical_score || 0} pts</strong>`;
+      return `
+        <article class="lic-card-edital ${d.id === matchSelecionadoId ? 'ativo' : ''}" data-id="${escaparHtml(d.id)}">
+          <div class="lic-edital-row-top">
+            <div class="lic-edital-orgao" style="flex:1;min-width:220px;">
+              <span class="lic-uf-badge">${escaparHtml(d.uf || 'BR')}</span>
+              <span>${escaparHtml(d.razao_social_orgao)}</span>
+            </div>
+            <div class="lic-edital-badges">
+              ${ret}
+              ${badgePrazo(d.data_abertura)}
+              ${pillStatus(d.status)}
+            </div>
+          </div>
+          <div class="lic-objeto-box">${escaparHtml(d.objeto)}</div>
+          <div class="lic-edital-row-meta" style="justify-content:space-between;">
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <span><strong>${escaparHtml(d.numero_processo)}/${escaparHtml(d.ano || '')}</strong> · ${escaparHtml(d.modalidade || '')}</span>
+              <span>Fonte: <strong>${escaparHtml(d.fonte_nome || d.fonte_entidade || '—')}</strong></span>
+              <span>Valor: <strong>${escaparHtml(formatarMoeda(d.valor_estimado, d.valor_sigiloso))}</strong></span>
+              <span>Abertura: <strong>${escaparHtml(formatarData(d.data_abertura))}</strong></span>
+              <span>${aderencia}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-primary" type="button" data-card-decisao="aprovar_kanban" data-id="${escaparHtml(d.id)}">✓ Funil</button>
+              <button class="btn btn-ghost" type="button" data-card-decisao="descartar" data-id="${escaparHtml(d.id)}">✕ Descartar</button>
+              <button class="btn btn-ghost" type="button" data-card-abrir="${escaparHtml(d.id)}">Ler Completo ⤢</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    cont.querySelectorAll('button[data-card-abrir]').forEach((btn) => {
+      btn.addEventListener('click', () => carregarRaioX(btn.dataset.cardAbrir, true));
+    });
+    cont.querySelectorAll('button[data-card-decisao]').forEach((btn) => {
+      btn.addEventListener('click', () => decidir(btn.dataset.id, btn.dataset.cardDecisao));
+    });
   }
 
   function montarTabela(itens) {
     itensVisiveis = itens;
     document.getElementById('totalMatches').textContent = `(${itens.length})`;
+    atualizarBotaoModo();
+
+    if (modoVisao === 'cards') {
+      renderizarCards(itens);
+      return;
+    }
 
     if (tabela) {
       tabela.replaceData(itens);
-      if (itens.length > 0 && !itens.some((i) => i.id === matchSelecionadoId)) {
-        carregarRaioX(itens[0].id);
-      }
       return;
     }
 
     tabela = new Tabulator('#gradeMatches', {
       data: itens,
       layout: 'fitColumns',
-      height: '72vh',
+      height: '74vh',
       selectableRows: 1,
       groupBy: gp ? gp.getActiveFields() : [],
       groupStartOpen: true,
       placeholder: 'Nenhum edital encontrado nesta etapa com os filtros atuais.',
       columns: [
         {
-          title: 'Edital',
+          title: 'UF',
+          field: 'uf',
+          width: 64,
+          hozAlign: 'center',
+          formatter: (c) => `<span class="lic-uf-badge">${escaparHtml(c.getValue() || 'BR')}</span>`,
+        },
+        {
+          title: 'Órgão & Objeto',
           field: 'objeto',
-          groupable: false,
+          minWidth: 340,
+          widthGrow: 3,
           formatter: (cell) => {
             const d = cell.getRow().getData();
-            const ret = d.is_retificado ? '<span class="lic-pill lic-pill--aviso">Retificado</span>' : '';
+            const ret = d.is_retificado ? ' <span class="lic-pill lic-pill--aviso">Retificado</span>' : '';
+            return `
+              <div class="lic-edital-card-row">
+                <div class="lic-edital-orgao" style="white-space:normal;">${escaparHtml(d.razao_social_orgao)}${ret}</div>
+                <div class="lic-edital-obj">${escaparHtml(d.objeto)}</div>
+              </div>
+            `;
+          },
+        },
+        {
+          title: 'Processo / Fonte',
+          field: 'numero_processo',
+          width: 190,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `
+              <div style="font-size:12px;">
+                <div style="font-weight:700;color:var(--text-hi);">${escaparHtml(d.numero_processo)}/${escaparHtml(d.ano || '')}</div>
+                <div style="color:var(--text-lo);">${escaparHtml(d.modalidade || '')}</div>
+                <div style="color:var(--text-md);margin-top:2px;">${escaparHtml(d.fonte_nome || d.fonte_entidade || '')}</div>
+              </div>
+            `;
+          },
+        },
+        {
+          title: 'Valor',
+          field: 'valor_estimado',
+          width: 135,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `<strong style="font-size:12.5px;">${escaparHtml(formatarMoeda(d.valor_estimado, d.valor_sigiloso))}</strong>`;
+          },
+        },
+        {
+          title: 'Abertura / Prazo',
+          field: 'data_abertura',
+          width: 155,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            return `
+              <div style="font-size:12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                ${badgePrazo(d.data_abertura)}
+                <span style="color:var(--text-lo);">${escaparHtml(formatarData(d.data_abertura))}</span>
+              </div>
+            `;
+          },
+        },
+        {
+          title: 'Etapa / Aderência',
+          field: 'status',
+          width: 165,
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
             const aderencia = d.ai_score !== null && d.ai_score !== undefined
               ? `IA: <strong>${d.ai_score}%</strong>`
               : `Filtro: <strong>${d.lexical_score || 0} pts</strong>`;
             return `
-              <div class="lic-edital-card-row">
-                <div class="lic-edital-row-top">
-                  <div class="lic-edital-orgao">
-                    <span class="lic-uf-badge">${escaparHtml(d.uf || 'BR')}</span>
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escaparHtml(d.razao_social_orgao)}</span>
-                  </div>
-                  <div class="lic-edital-badges">
-                    ${ret}
-                    ${badgePrazo(d.data_abertura)}
-                    ${pillStatus(d.status)}
-                  </div>
-                </div>
-                <div class="lic-edital-obj">${escaparHtml(d.objeto)}</div>
-                <div class="lic-edital-row-meta">
-                  <span>${escaparHtml(d.numero_processo)}/${escaparHtml(d.ano || '')} · ${escaparHtml(d.modalidade || '')}</span>
-                  <span>Valor: <strong>${escaparHtml(formatarMoeda(d.valor_estimado, d.valor_sigiloso))}</strong></span>
-                  <span>${aderencia}</span>
-                  <span>${escaparHtml(d.perfil_nome || '')}</span>
-                </div>
+              <div style="font-size:12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                ${pillStatus(d.status)}
+                <span style="color:var(--text-lo);">${aderencia}</span>
               </div>
             `;
           },
+        },
+        {
+          title: 'Ler',
+          field: 'id',
+          width: 92,
+          headerSort: false,
+          hozAlign: 'right',
+          formatter: () => `<button class="btn btn-ghost" type="button" style="height:28px;padding:0 10px;font-size:12px;">Abrir ⤢</button>`,
         },
       ],
     });
 
     tabela.on('rowClick', (_e, row) => {
-      carregarRaioX(row.getData().id);
+      carregarRaioX(row.getData().id, true);
     });
     if (gp) {
       gp.refresh();
       gp.applyToTable();
-    }
-    if (itens.length > 0 && !matchSelecionadoId) {
-      carregarRaioX(itens[0].id);
     }
   }
 
@@ -182,20 +323,26 @@
     if (ret) qsBase.set('somente_retificados', 'true');
 
     const qsAtivos = new URLSearchParams(qsBase);
+    const qsVenc = new URLSearchParams(qsBase);
+    qsVenc.set('status', 'vencido');
     const qsDesc = new URLSearchParams(qsBase);
     qsDesc.set('status', 'descartado_regras|descartado_usuario');
 
     try {
-      const [resAtivos, resDesc] = await Promise.all([
+      const [resAtivos, resVenc, resDesc] = await Promise.all([
         requisitar(`/matches?${qsAtivos.toString()}`),
+        requisitar(`/matches?${qsVenc.toString()}`),
         requisitar(`/matches?${qsDesc.toString()}`),
       ]);
       const ativos = resAtivos.itens || [];
+      const vencidos = resVenc.itens || [];
       const descartados = resDesc.itens || [];
-      atualizarContadores(ativos, descartados);
+      atualizarContadores(ativos, vencidos, descartados);
 
       if (!statusAtivo) {
         todosItensBrutos = ativos.filter((i) => i.status !== 'descartado_usuario');
+      } else if (statusAtivo === 'vencido') {
+        todosItensBrutos = vencidos;
       } else if (statusAtivo === 'descartado_regras|descartado_usuario') {
         todosItensBrutos = descartados;
       } else {
@@ -203,22 +350,35 @@
       }
       aplicarFiltroLocal();
     } catch (err) {
-      document.getElementById('painelRaioX').innerHTML = `<div class="lic-estado-vazio"><strong>Erro ao carregar</strong><span>${escaparHtml(err.message)}</span></div>`;
+      if (drawerAberto) {
+        document.getElementById('painelRaioX').innerHTML = `<div class="lic-estado-vazio"><strong>Erro ao carregar</strong><span>${escaparHtml(err.message)}</span></div>`;
+      }
     }
   }
 
-  async function carregarRaioX(id) {
+  async function carregarRaioX(id, abrirGaveta = true) {
     matchSelecionadoId = id;
     if (tabela) {
       tabela.deselectRow();
       const row = tabela.getRows().find((r) => r.getData().id === id);
       if (row) row.select();
     }
+
     const painel = document.getElementById('painelRaioX');
-    painel.innerHTML = '<div class="lic-estado-vazio"><strong>Carregando detalhes do edital...</strong></div>';
+    const backdrop = document.getElementById('drawerBackdrop');
+    if (abrirGaveta) {
+      drawerAberto = true;
+      backdrop.hidden = false;
+      painel.hidden = false;
+    }
+    painel.innerHTML = '<div class="lic-drawer-body"><div class="lic-estado-vazio"><strong>Carregando detalhes do edital...</strong></div></div>';
 
     try {
       const { item } = await requisitar(`/matches/${encodeURIComponent(id)}`);
+      const idx = itensVisiveis.findIndex((i) => i.id === id);
+      const temAnterior = idx > 0;
+      const temProximo = idx >= 0 && idx < itensVisiveis.length - 1;
+
       const termos = (item.matched_terms || [])
         .map((t) => `<span class="tag-termo">${escaparHtml(t)}</span>`)
         .join('');
@@ -244,53 +404,75 @@
         : `<p style="font-size:12.5px;color:var(--text-lo);margin:0;">Nenhum anexo armazenado.${item.url_oficial ? ' Clique em <strong>Portal ↗</strong> para acessar os documentos na origem.' : ''}</p>`;
 
       painel.innerHTML = `
-        <div class="lic-card-title" style="align-items:flex-start;">
-          <div>
-            <span style="font-size:15.5px;font-weight:800;color:var(--text-hi);">${escaparHtml(item.razao_social_orgao)}</span>
-            <div style="font-size:12px;color:var(--text-lo);margin-top:2px;">${escaparHtml(item.perfil_nome || 'Perfil padrão')} · CNPJ ${escaparHtml(item.cnpj_orgao || 'N/I')}</div>
+        <div class="lic-drawer-hdr">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
+              <span class="lic-uf-badge">${escaparHtml(item.uf || 'BR')}</span>
+              <span style="font-size:12px;color:var(--text-lo);">${escaparHtml(item.perfil_nome || 'Perfil padrão')} · CNPJ ${escaparHtml(item.cnpj_orgao || 'N/I')}</span>
+              ${badgePrazo(item.data_abertura)}
+              ${pillStatus(item.status)}
+            </div>
+            <div style="font-size:16px;font-weight:800;color:var(--text-hi);line-height:1.3;">${escaparHtml(item.razao_social_orgao)}</div>
           </div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
-            ${badgePrazo(item.data_abertura)}
-            ${pillStatus(item.status)}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-shrink:0;">
+            <button class="btn btn-ghost" type="button" id="btnDrawerAnt" ${temAnterior ? '' : 'disabled'} style="height:30px;padding:0 10px;font-size:12px;">← Anterior</button>
+            <button class="btn btn-ghost" type="button" id="btnDrawerProx" ${temProximo ? '' : 'disabled'} style="height:30px;padding:0 10px;font-size:12px;">Próximo →</button>
+            <button class="btn btn-ghost" type="button" id="btnDrawerExpandir" style="height:30px;padding:0 10px;font-size:12px;">${drawerExpandido ? '⤡ Reduzir' : '⤢ 90% Tela'}</button>
+            <button class="btn btn-ghost" type="button" id="btnDrawerFechar" title="Fechar (Esc)" style="height:30px;padding:0 10px;font-size:13px;font-weight:800;">✕</button>
           </div>
         </div>
 
-        <div class="lic-acoes-row" style="margin:10px 0 12px;">
-          <button class="btn btn-primary" type="button" data-decisao="aprovar_kanban">✓ Aprovar p/ Funil</button>
-          <button class="btn btn-ghost" type="button" data-decisao="favoritar">★ Favoritar</button>
-          <button class="btn btn-ghost" type="button" data-decisao="descartar">✕ Descartar</button>
-          <button class="btn btn-ghost" type="button" id="btnLadoALado">📄 Analisar &amp; IA</button>
-          ${item.url_oficial ? `<a class="btn btn-ghost" href="${escaparHtml(item.url_oficial)}" target="_blank" rel="noopener">Portal ↗</a>` : ''}
+        <div class="lic-drawer-body">
+          <div class="lic-acoes-row" style="margin-bottom:14px;">
+            <button class="btn btn-primary" type="button" data-decisao="aprovar_kanban">✓ Aprovar p/ Funil</button>
+            <button class="btn btn-ghost" type="button" data-decisao="favoritar">★ Favoritar</button>
+            <button class="btn btn-ghost" type="button" data-decisao="descartar">✕ Descartar</button>
+            <button class="btn btn-ghost" type="button" id="btnLadoALado">📄 Analisar &amp; IA (Tela Dedicada)</button>
+            ${item.url_oficial ? `<a class="btn btn-ghost" href="${escaparHtml(item.url_oficial)}" target="_blank" rel="noopener">Portal ↗</a>` : ''}
+          </div>
+
+          <div class="lic-meta-grid">
+            <div><span>Processo / Modalidade</span><strong>${escaparHtml(item.numero_processo)}/${escaparHtml(item.ano)} · ${escaparHtml(item.modalidade)}</strong></div>
+            <div><span>Localidade</span><strong>${escaparHtml(item.municipio_nome || '—')} / ${escaparHtml(item.uf || '—')}</strong></div>
+            <div><span>Valor Estimado</span><strong>${escaparHtml(formatarMoeda(item.valor_estimado, item.valor_sigiloso))}</strong></div>
+            <div><span>Abertura</span><strong>${escaparHtml(formatarData(item.data_abertura))}</strong></div>
+          </div>
+
+          ${item.motivo_descarte ? `<div class="alerta-vermelho" style="margin-top:12px;"><strong>Motivo da classificação:</strong> ${escaparHtml(item.motivo_descarte)}</div>` : ''}
+
+          <div class="lic-raiox-secao">
+            <h4>Objeto Completo</h4>
+            <div class="lic-objeto-box">${escaparHtml(item.objeto)}</div>
+          </div>
+
+          <div class="lic-raiox-secao">
+            <h4>Anexos e Edital (${(item.anexos || []).length})</h4>
+            <div>${anexosHtml}</div>
+          </div>
+
+          <div class="lic-raiox-secao">
+            <h4>Palavras-chave encontradas (${escaparHtml(item.lexical_score || 0)} pts)</h4>
+            <div>${termos || '<em style="color:var(--text-lo);font-size:12.5px;">Nenhum termo do perfil encontrado neste objeto.</em>'}</div>
+          </div>
+
+          ${alertas ? `<div class="lic-raiox-secao"><h4>Alertas Críticos</h4>${alertas}</div>` : ''}
+
+          ${item.ai_analysis?.parecer_executivo ? `<div class="lic-raiox-secao"><h4>Parecer da IA (Nota ${escaparHtml(item.ai_score ?? '—')}%)</h4><p style="font-size:13.5px;line-height:1.6;color:var(--text-md);margin:0;">${escaparHtml(item.ai_analysis.parecer_executivo)}</p></div>` : ''}
         </div>
-
-        <div class="lic-meta-grid">
-          <div><span>Processo / Modalidade</span><strong>${escaparHtml(item.numero_processo)}/${escaparHtml(item.ano)} · ${escaparHtml(item.modalidade)}</strong></div>
-          <div><span>Localidade</span><strong>${escaparHtml(item.municipio_nome || '—')} / ${escaparHtml(item.uf || '—')}</strong></div>
-          <div><span>Valor Estimado</span><strong>${escaparHtml(formatarMoeda(item.valor_estimado, item.valor_sigiloso))}</strong></div>
-          <div><span>Abertura</span><strong>${escaparHtml(formatarData(item.data_abertura))}</strong></div>
-        </div>
-
-        ${item.motivo_descarte ? `<div class="alerta-vermelho" style="margin-top:10px;"><strong>Motivo da classificação:</strong> ${escaparHtml(item.motivo_descarte)}</div>` : ''}
-
-        <div class="lic-raiox-secao">
-          <h4>Objeto Completo</h4>
-          <div class="lic-objeto-box">${escaparHtml(item.objeto)}</div>
-        </div>
-
-        <div class="lic-raiox-secao">
-          <h4>Anexos e Edital (${(item.anexos || []).length})</h4>
-          <div>${anexosHtml}</div>
-        </div>
-
-        <div class="lic-raiox-secao">
-          <h4>Palavras-chave encontradas (${escaparHtml(item.lexical_score || 0)} pts)</h4>
-          <div>${termos || '<em style="color:var(--text-lo);font-size:12.5px;">Nenhum termo do perfil encontrado neste objeto.</em>'}</div>
-        </div>
-
-        ${alertas ? `<div class="lic-raiox-secao"><h4>Alertas Críticos</h4>${alertas}</div>` : ''}
-
-        ${item.ai_analysis?.parecer_executivo ? `<div class="lic-raiox-secao"><h4>Parecer da IA (Nota ${escaparHtml(item.ai_score ?? '—')}%)</h4><p style="font-size:13px;line-height:1.55;color:var(--text-md);margin:0;">${escaparHtml(item.ai_analysis.parecer_executivo)}</p></div>` : ''}
       `;
+
+      document.getElementById('btnDrawerFechar').addEventListener('click', fecharDrawer);
+      document.getElementById('btnDrawerExpandir').addEventListener('click', () => {
+        drawerExpandido = !drawerExpandido;
+        painel.classList.toggle('expandida', drawerExpandido);
+        document.getElementById('btnDrawerExpandir').textContent = drawerExpandido ? '⤡ Reduzir' : '⤢ 90% Tela';
+      });
+      document.getElementById('btnDrawerAnt').addEventListener('click', () => {
+        if (temAnterior) carregarRaioX(itensVisiveis[idx - 1].id, true);
+      });
+      document.getElementById('btnDrawerProx').addEventListener('click', () => {
+        if (temProximo) carregarRaioX(itensVisiveis[idx + 1].id, true);
+      });
 
       painel.querySelectorAll('button[data-decisao]').forEach((btn) => {
         btn.addEventListener('click', () => decidir(item.id, btn.dataset.decisao));
@@ -305,7 +487,7 @@
         }
       });
     } catch (err) {
-      painel.innerHTML = `<div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div>`;
+      painel.innerHTML = `<div class="lic-drawer-body"><div class="lic-estado-vazio"><strong>Erro</strong><span>${escaparHtml(err.message)}</span></div></div>`;
     }
   }
 
@@ -315,10 +497,25 @@
       body: JSON.stringify({ decisao }),
     });
     await carregarLista();
-    if (statusAtivo === '' || statusAtivo.includes(decisao)) {
-      await carregarRaioX(id);
+    if (drawerAberto) {
+      const aindaVisivel = itensVisiveis.some((i) => i.id === id);
+      if (aindaVisivel) {
+        await carregarRaioX(id, true);
+      } else if (itensVisiveis.length > 0) {
+        await carregarRaioX(itensVisiveis[0].id, true);
+      } else {
+        fecharDrawer();
+      }
     }
   }
+
+  document.getElementById('drawerBackdrop').addEventListener('click', fecharDrawer);
+
+  document.getElementById('btnAlternarModo').addEventListener('click', () => {
+    modoVisao = modoVisao === 'tabela' ? 'cards' : 'tabela';
+    try { localStorage.setItem(MODO_KEY, modoVisao); } catch (_) {}
+    aplicarFiltroLocal();
+  });
 
   document.getElementById('tabsStatus').addEventListener('click', (e) => {
     const btn = e.target.closest('.lic-tab-pill');
@@ -327,10 +524,15 @@
     btn.classList.add('ativo');
     statusAtivo = btn.dataset.status || '';
     matchSelecionadoId = null;
+    fecharDrawer();
     carregarLista();
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drawerAberto) {
+      fecharDrawer();
+      return;
+    }
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     if (!itensVisiveis.length) return;
@@ -339,7 +541,7 @@
     const prox = e.key === 'ArrowDown'
       ? Math.min(itensVisiveis.length - 1, idx + 1)
       : Math.max(0, idx <= 0 ? 0 : idx - 1);
-    carregarRaioX(itensVisiveis[prox].id);
+    carregarRaioX(itensVisiveis[prox].id, drawerAberto);
   });
 
   let buscaTimer = null;

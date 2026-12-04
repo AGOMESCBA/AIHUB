@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const STATUS_MATCH = Object.freeze([
   'pendente_ia',
   'descartado_regras',
+  'vencido',
   'qualificado',
   'aprovado_kanban',
   'descartado_usuario',

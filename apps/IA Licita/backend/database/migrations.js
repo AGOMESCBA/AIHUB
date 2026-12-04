@@ -511,4 +511,20 @@ module.exports = [
          '{"base_url":"https://licitacoes.sistemafibra.org.br/api/licitacoes/"}', '{}', 'pausado');
     `,
   },
+  {
+    versao: 12,
+    descricao: 'Enquadra editais já vencidos fora de Na Fila (status = vencido)',
+    sql: `
+      UPDATE profile_matches
+      SET status = 'vencido',
+          motivo_descarte = COALESCE(motivo_descarte, 'edital_encerrado_na_captura'),
+          atualizado_em = datetime('now')
+      WHERE status IN ('pendente_ia', 'qualificado')
+        AND tender_id IN (
+          SELECT id FROM tenders
+          WHERE data_abertura IS NOT NULL
+            AND datetime(data_abertura) < datetime('now')
+        );
+    `,
+  },
 ];
