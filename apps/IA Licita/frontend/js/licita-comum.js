@@ -159,7 +159,7 @@ window.LicitaUI = (() => {
   }
 
   function iniciarExpandirGrades() {
-    document.querySelectorAll('.grade').forEach((grade) => {
+    document.querySelectorAll('.grade, .lic-inbox-lista').forEach((grade) => {
       if (grade.querySelector('.lic-grade-barra')) return;
       const barra = document.createElement('div');
       barra.className = 'lic-grade-barra';

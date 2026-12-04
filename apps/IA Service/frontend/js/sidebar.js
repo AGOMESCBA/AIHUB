@@ -227,8 +227,58 @@
   window.toggleSection = toggleSection;
   window.MENU = MENU;
 
+  function iniciarExpandirGrades() {
+    if (!document.getElementById('iasvc-grade-expandir-css')) {
+      const style = document.createElement('style');
+      style.id = 'iasvc-grade-expandir-css';
+      style.textContent = `
+        .iasvc-grade-box { position: relative; display: flex; flex-direction: column; }
+        .iasvc-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
+        .iasvc-btn-expandir { height: 26px; padding: 0 9px; font-size: 11.5px; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-md); cursor: pointer; font-family: inherit; }
+        .iasvc-btn-expandir:hover { background: var(--bg-hover); color: var(--text-hi); border-color: var(--accent); }
+        .iasvc-grade-box.iasvc-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius, 10px); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); overflow: hidden; }
+        .iasvc-grade-box.iasvc-grade-cheia > .table-wrap,
+        .iasvc-grade-box.iasvc-grade-cheia > .tabela-wrap { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow: auto !important; }
+      `;
+      document.head.appendChild(style);
+    }
+
+    document.querySelectorAll('.table-wrap, .tabela-wrap').forEach((wrap) => {
+      if (wrap.closest('.iasvc-grade-box')) return;
+      const box = document.createElement('div');
+      box.className = 'iasvc-grade-box';
+      wrap.parentNode.insertBefore(box, wrap);
+      box.appendChild(wrap);
+
+      const barra = document.createElement('div');
+      barra.className = 'iasvc-grade-barra';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'iasvc-btn-expandir';
+      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
+      btn.textContent = '⛶ Tela cheia';
+      barra.appendChild(btn);
+      box.insertBefore(barra, wrap);
+
+      const alternar = (forcarSair = false) => {
+        const ativo = forcarSair ? false : !box.classList.contains('iasvc-grade-cheia');
+        box.classList.toggle('iasvc-grade-cheia', ativo);
+        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        window.dispatchEvent(new Event('resize'));
+      };
+
+      btn.addEventListener('click', () => alternar(false));
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && box.classList.contains('iasvc-grade-cheia')) {
+          alternar(true);
+        }
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
     await (window._iahubRotinasReady || Promise.resolve(null));
     init();
+    iniciarExpandirGrades();
   });
 })();

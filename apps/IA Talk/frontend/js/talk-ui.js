@@ -215,5 +215,38 @@
     abrirAjuda(btn.dataset.ajuda);
   });
 
-  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda };
+  function iniciarExpandirGrades() {
+    document.querySelectorAll('.grade').forEach((grade) => {
+      if (grade.querySelector('.tlk-grade-barra')) return;
+      const barra = document.createElement('div');
+      barra.className = 'tlk-grade-barra';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-ghost tlk-btn-expandir';
+      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
+      btn.textContent = '⛶ Tela cheia';
+      barra.appendChild(btn);
+      grade.insertBefore(barra, grade.firstChild);
+
+      const alternar = (forcarSair = false) => {
+        const ativo = forcarSair ? false : !grade.classList.contains('tlk-grade-cheia');
+        grade.classList.toggle('tlk-grade-cheia', ativo);
+        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        window.dispatchEvent(new Event('resize'));
+      };
+
+      btn.addEventListener('click', () => alternar(false));
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && grade.classList.contains('tlk-grade-cheia')) {
+          alternar(true);
+        }
+      });
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    iniciarExpandirGrades();
+  });
+
+  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades };
 })();

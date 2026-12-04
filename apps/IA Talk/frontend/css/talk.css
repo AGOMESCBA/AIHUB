@@ -195,3 +195,10 @@ body.tlk-pagina { background: var(--bg-base); overflow-y: auto; }
 .tlk-ico-giro { display: inline-block; }
 .tlk-btn-girando .tlk-ico-giro { animation: tlk-girar .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .tlk-btn-girando .tlk-ico-giro { animation-duration: 2.4s; } }
+
+/* ── Expandir Grade para Tela Cheia ───────────────────────────────────── */
+.grade { position: relative; }
+.tlk-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
+.tlk-btn-expandir { height: 26px !important; padding: 0 9px !important; font-size: 11.5px !important; font-weight: 700; }
+.grade.tlk-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); display: flex; flex-direction: column; overflow: hidden; }
+.grade.tlk-grade-cheia .tabulator { height: calc(100vh - 60px) !important; max-height: none !important; flex: 1; }
