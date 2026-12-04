@@ -36,7 +36,7 @@ test('G9 guia.html: seção Canais descreve Terminal em 3 colunas, passo a passo
   try {
     await page.goto(`${baseUrl}/guia.html`, { waitUntil: 'networkidle' });
     const txtCanais = await page.textContent('#canais');
-    assert.match(txtCanais, /Terminal ao vivo/i);
+    assert.match(txtCanais, /Monitor de WhatsApp/i);
     assert.match(txtCanais, /três colunas/i);
     assert.match(txtCanais, /WhatsApp → Aparelhos conectados → Conectar aparelho/);
     assert.match(txtCanais, /se renova sozinho/i);

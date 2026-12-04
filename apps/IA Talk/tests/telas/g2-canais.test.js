@@ -178,7 +178,7 @@ test('Menu "Terminal ao vivo": item com a rotina de Canais, monitor sem lista/ab
     await page.goto(`${baseUrl}/shell.html`, { waitUntil: 'networkidle' });
     const link = await page.waitForSelector('#sidebar a[data-rotina="talk-terminal"]');
     assert.match(await link.getAttribute('href'), /canais\.html\?vista=terminal$/);
-    assert.match(await link.textContent(), /Terminal ao vivo/);
+    assert.match(await link.textContent(), /Monitor de WhatsApp/);
     assert.deepEqual(await page.evaluate(() => {
       const comCanais = window.TalkMenu.MENU.flatMap((s) => s.items).filter((i) => (i.rotina || i.id) === 'talk-canais').map((i) => i.id);
       return comCanais;

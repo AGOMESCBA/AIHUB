@@ -131,7 +131,7 @@
   </section>
 
   <!-- ── Detalhe do canal (4 abas) ──────────────────────────────────── -->
-  <!-- Menu "Terminal ao vivo": sem canal para mostrar (nenhum cadastrado ou erro ao carregar) -->
+  <!-- Menu "Monitor de WhatsApp": sem canal para mostrar (nenhum cadastrado ou erro ao carregar) -->
   <div id="monitor-vazio" hidden></div>
 
   <section id="vista-detalhe" hidden aria-labelledby="titulo-detalhe">
@@ -162,7 +162,7 @@
     <div class="tlk-cartao">
       <div class="tlk-abas" role="tablist" aria-label="Seções do canal">
         <button class="tlk-aba" type="button" role="tab" id="aba-conexao" aria-controls="painel-conexao" aria-selected="true">Conexão</button>
-        <button class="tlk-aba" type="button" role="tab" id="aba-terminal" aria-controls="painel-terminal" aria-selected="false">Terminal ao vivo</button>
+        <button class="tlk-aba" type="button" role="tab" id="aba-terminal" aria-controls="painel-terminal" aria-selected="false">Monitor de WhatsApp</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-atuacao" aria-controls="painel-atuacao" aria-selected="false">Atuação no atendimento</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-grupos" aria-controls="painel-grupos" aria-selected="false">Grupos corporativos</button>
         <button class="tlk-aba" type="button" role="tab" id="aba-recebimento" aria-controls="painel-recebimento" aria-selected="false">Recebimento</button>
@@ -440,7 +440,7 @@
         </div>
       </div>
 
-      <!-- Aba 2: Terminal ao vivo (layout 3 colunas borda-a-borda no modelo whatsapp-services) -->
+      <!-- Aba 2: Monitor de WhatsApp (layout 3 colunas borda-a-borda no modelo whatsapp-services) -->
       <div class="tlk-painel-aba" id="painel-terminal" role="tabpanel" aria-labelledby="aba-terminal" hidden>
         <div class="tlk-term-layout" id="term-layout">
           <!-- Esquerda: lista compacta de canais (recolhível para faixa de ~56 px com bolinhas) -->
@@ -482,7 +482,7 @@
               <button class="btn btn-ghost btn-sm" type="button" id="btn-retomar-rolagem" title="Ir para o fim e retomar: desce até a linha mais recente e reativa a auto-rolagem" aria-label="Ir para o fim e retomar: desce até a linha mais recente e reativa a auto-rolagem"><span data-ico="seta_baixo"></span> Ir para o fim e retomar</button>
             </div>
 
-            <div class="tlk-terminal" id="terminal" role="log" aria-live="polite" aria-label="Terminal ao vivo do canal"></div>
+            <div class="tlk-terminal" id="terminal" role="log" aria-live="polite" aria-label="Monitor de WhatsApp do canal"></div>
           </section>
 
           <!-- Direita: cartão único de estado + ações + monitor + log (sem rolagem) -->
@@ -1144,8 +1144,8 @@
     qualquer: 'A API pode enviar para qualquer número. O envio de teste da tela continua usando a lista.',
   };
   const DICAS_RECEBIMENTO = {
-    teste: 'Só as mensagens dos números da lista aparecem no Terminal; das demais fica só a contagem.',
-    todos: 'Todas as mensagens que chegam no número aparecem no Terminal, inclusive as de outros sistemas que usam o mesmo número.',
+    teste: 'Só as mensagens dos números da lista aparecem no Monitor de WhatsApp; das demais fica só a contagem.',
+    todos: 'Todas as mensagens que chegam no número aparecem no Monitor de WhatsApp, inclusive as de outros sistemas que usam o mesmo número.',
   };
   const DICAS_USO = {
     integracao: 'Só API: mensagens recebidas não viram conversa na Central.',
@@ -1372,7 +1372,7 @@
   function textoConfirmacaoRegras(c, envio, recebimento) {
     const partes = [];
     if (envio === 'qualquer' && c.envio_modo !== 'qualquer') partes.push('a API poderá enviar mensagens para qualquer número a partir deste canal');
-    if (recebimento === 'todos' && c.recebimento_modo !== 'todos') partes.push('todas as mensagens que chegam no número passarão a aparecer no Terminal, inclusive conversas de outros sistemas que usam o mesmo número');
+    if (recebimento === 'todos' && c.recebimento_modo !== 'todos') partes.push('todas as mensagens que chegam no número passarão a aparecer no Monitor de WhatsApp, inclusive conversas de outros sistemas que usam o mesmo número');
     return partes.length ? `Atenção: ${partes.join('; e ')}. A mudança fica registrada na auditoria.` : '';
   }
 
@@ -1769,7 +1769,7 @@
       : '<span class="form-hint">Nenhum tipo de mídia habilitado.</span>';
   }
 
-  // ── Terminal ao vivo ────────────────────────────────────────────────
+  // ── Monitor de WhatsApp ────────────────────────────────────────────────
   function atualizarBotaoAutoScroll() {
     const btn = $('btn-autoscroll');
     btn.setAttribute('aria-pressed', String(autoScroll));
@@ -2286,7 +2286,7 @@
   });
   sincronizarAcoesCabecalhoCanal();
   criarTabela();
-  // Menu "Terminal ao vivo" (?vista=terminal): monitor como o WhatsApp Services do IA Command. Só o Terminal,
+  // Menu "Monitor de WhatsApp" (?vista=terminal): monitor como o WhatsApp Services do IA Command. Só o Terminal,
   // sem lista nem abas; abre o último canal acompanhado (ou o primeiro) e troca pela lista de canais da esquerda.
   const CHAVE_CANAL_MONITOR = 'talk_terminal_canal';
   if (MODO_MONITOR) {
@@ -2309,7 +2309,7 @@
     const existe = (id) => id && canaisCatalogo.some((c) => c.id === id);
     const id = [idPedido, lembrado, canaisCatalogo[0]?.id].find(existe);
     if (!id) {
-      TalkUI.estado($('monitor-vazio'), 'vazio', { titulo: 'Nenhum canal cadastrado', texto: 'Cadastre um canal em Canais para acompanhar o Terminal ao vivo.' });
+      TalkUI.estado($('monitor-vazio'), 'vazio', { titulo: 'Nenhum canal cadastrado', texto: 'Cadastre um canal em Canais para acompanhar o Monitor de WhatsApp.' });
       $('monitor-vazio').hidden = false;
       return;
     }
