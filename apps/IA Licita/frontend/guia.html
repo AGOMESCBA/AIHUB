@@ -136,30 +136,46 @@
     </section>
 
     <section id="passo-3">
-      <h2>Passo 3 — Ligar Fontes, Cadastrar Novas APIs e Coletar (<code>Fontes e Conectores</code>)</h2>
+      <h2>Passo 3 — Segmentos, Fontes, Descoberta Automática e Coleta (<code>Fontes e Conectores</code>)</h2>
       <ol>
-        <li>No menu lateral, clique em <strong>Configuração › Fontes e Conectores</strong>.</li>
-        <li>Use a barra de pesquisa (<strong>Região</strong>, <strong>Pilar / Entidade</strong>, <strong>Situação</strong>) ou clique em <strong>+ Mostrar agrupamento</strong> para organizar a grade por <em>Região → Pilar / Entidade → UF</em>.</li>
-        <li>Por padrão, todas as fontes nascem <strong>Desligadas</strong>. Já estão pré-cadastradas as fontes nacionais e da <strong>Região Norte (AC, AM, AP, PA, RO, RR, TO)</strong> nos 3 pilares:
+        <li><strong>Segmentos:</strong> antes ou depois de cadastrar fontes, você pode organizar suas verticais de negócio em <strong>Configuração › Segmentos</strong> (ex.: <em>Sistema S</em>, <em>Governo / Público</em>, <em>Agro</em>).</li>
+        <li>No menu lateral, clique em <strong>Configuração › Fontes e Conectores</strong>. Use os filtros por coluna (<strong>Segmento</strong>, <strong>Região</strong>, <strong>Pilar / Entidade</strong>, <strong>Status</strong>), clique em <strong>Tela cheia</strong> para expandir a grade ou em <strong>+ Mostrar agrupamento</strong> para agrupar os portais.</li>
+        <li>Já vêm pré-cadastradas fontes nacionais e da <strong>Região Norte (AC, AM, AP, PA, RO, RR, TO)</strong>:
           <ul>
-            <li><strong>Sistema S — Indústria:</strong> Portal da Indústria Nacional (API JSON oficial) + Federações do Norte (<code>FIEAC</code>, <code>FIEAM</code>, <code>FIEAP</code>, <code>FIEPA Redes</code>, <code>FIERO</code>, <code>FIER</code>, <code>FIETO / SESI-TO</code>).</li>
+            <li><strong>Sistema S — Indústria:</strong> Portal da Indústria Nacional (API JSON oficial) + Federações do Norte (<code>FIEAC</code>, <code>FIEAM</code> com API direta, <code>FIEAP</code>, <code>FIEPA Redes</code>, <code>FIERO</code>, <code>FIER</code>, <code>FIETO / SESI-TO</code>).</li>
             <li><strong>Sistema S — Comércio:</strong> <code>Fecomércio / SESC / SENAC</code> dos estados do Norte.</li>
-            <li><strong>Sistema S — Serviços:</strong> <code>SEST / SENAT</code> Nacional, <code>SEBRAE SCF</code> e portais estaduais <code>SEBRAE</code> do Norte.</li>
-            <li><strong>Governo / Público:</strong> <code>PNCP</code>, <code>Compras.gov.br</code> e <code>Querido Diário</code>.</li>
+            <li><strong>Sistema S — Serviços:</strong> <code>SEST / SENAT</code> Nacional (API JSON), <code>SEBRAE SCF</code> (API JSON) e portais estaduais <code>SEBRAE</code> do Norte.</li>
+            <li><strong>Governo / Público:</strong> <code>PNCP</code>, <code>Compras.gov.br</code> (API Dados Abertos) e <code>Querido Diário</code> (Diários Oficiais Municipais).</li>
           </ul>
         </li>
-        <li>Para cadastrar uma nova fonte ou API agregadora paga, clique em <strong>+ Incluir Fonte</strong> e preencha o formulário guiado (passos 1 a 9).</li>
-        <li>Na linha da fonte desejada (ex.: <strong>Sistema S — Portal da Indústria</strong>), clique em <strong>Ligar</strong> (status fica <em>Ativo</em>) e em seguida clique no botão azul <strong>Coletar</strong>. Aguarde de <strong>5 a 15 segundos</strong> para o worker processar.</li>
+        <li><strong>Descoberta Automática de Portais:</strong> para cadastrar um portal novo sem precisar inspecionar código manualmente, clique em <strong>+ Incluir Fonte</strong>, cole o endereço da página de licitações no bloco <strong>✨ Descoberta Automática de Portal</strong> e clique em <strong>🔍 Analisar e Preencher</strong>. O sistema abre a página em navegador headless, intercepta chamadas XHR/Fetch para detectar se existe <strong>API JSON aberta</strong> (ex.: <code>licitacoes.fieam.com.br</code>) ou sugere modo <strong>Scraper</strong> (ou alerta em caso de bloqueio por CAPTCHA), preenchendo os campos automaticamente.</li>
+        <li><strong>Coleta e Acompanhamento:</strong> você pode ligar/desligar fontes individualmente ou usar os botões de lote (<strong>Ligar Todas</strong>, <strong>Desligar Todas</strong>, <strong>Coletar Ativas</strong>). Durante a coleta, um painel em tempo real exibe o progresso por fonte. O ícone de histórico (🕒) em cada linha mostra as execuções anteriores, erros detalhados e os editais encontrados naquela execução. Se precisar reiniciar os testes, use <strong>Limpar Base</strong> para remover os editais e logs mantendo as fontes e perfis configurados.</li>
       </ol>
     </section>
 
     <section id="passo-4">
-      <h2>Passo 4 — Conferir os Editais Encontrados (<code>Triagem de Editais</code>)</h2>
+      <h2>Passo 4 — Conferir e Analisar os Editais (<code>Editais Captados</code> &amp; <code>Análise do Edital</code>)</h2>
       <ol>
-        <li>No menu lateral, clique em <strong>Captação &amp; Análise › Triagem de Editais</strong> e clique em <strong>Atualizar</strong> (canto superior direito).</li>
-        <li>Na grade à esquerda, use os blocos colapsáveis de <strong>Indicadores</strong> e <strong>Pesquisa e Filtros</strong>, as caixinhas de filtro em cada coluna ou <strong>+ Mostrar agrupamento</strong> para agrupar por <em>UF</em>, <em>Status</em> ou <em>Perfil</em>.</li>
-        <li>Clique em qualquer linha da grade para abrir o <strong>Raio-X</strong> à direita com os termos encontrados destacados, alertas críticos e ações rápidas (<strong>Aprovar p/ Análise</strong>, <strong>Favoritar</strong>, <strong>Descartar</strong>).</li>
-        <li>Clique em <strong>Checagem Lado a Lado</strong> para abrir uma nova aba com os anexos à esquerda e o parecer + <strong>Pergunte ao Edital</strong> (com citação de arquivo e página) à direita.</li>
+        <li>No menu lateral, clique em <strong>Captação &amp; Análise › Editais Captados</strong> (Inbox de Triagem).</li>
+        <li>Use as abas rápidas no topo (<strong>Na Fila</strong>, <strong>Qualificados</strong>, <strong>Aguardando IA</strong>, <strong>Favoritos</strong>, <strong>No Funil</strong>, <strong>Descartados</strong>), a busca textual por objeto/órgão/processo/município e os filtros por <strong>Segmento</strong>, <strong>UF</strong>, <strong>Fonte</strong>, <strong>Perfil</strong> ou <strong>Prazo de Abertura</strong>. O botão <strong>Tela cheia</strong> expande a visualização da grade.</li>
+        <li>Ao clicar em qualquer edital, o painel <strong>Raio-X</strong> à direita exibe o objeto completo, motivo da classificação automática, termos encontrados, anexos identificados e botões de decisão rápida (<strong>Aprovar p/ Funil</strong>, <strong>Favoritar</strong>, <strong>Descartar</strong>, <strong>Portal ↗</strong> e <strong>Analisar &amp; IA</strong>).</li>
+        <li>Ao clicar em <strong>Analisar &amp; IA</strong>, uma nova aba abre a tela dedicada de <strong>Análise do Edital</strong>:
+          <ul>
+            <li><strong>Documentos e Anexos:</strong> lista automática dos arquivos do PNCP / portal com visualização e download direto.</li>
+            <li><strong>Itens / Lotes:</strong> exibe os itens e valores unitários/totais capturados do edital (com carregamento automático via PNCP quando aplicável).</li>
+            <li><strong>Resumo e Parecer IA + Perguntar ao Edital:</strong> gera análise de aderência, alertas críticos e permite fazer perguntas específicas ao documento com citação de origem.</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <section id="passo-5">
+      <h2>Passo 5 — Automatizar a Busca em Segundo Plano (<code>Agendamentos</code>)</h2>
+      <ol>
+        <li>No menu lateral, clique em <strong>Configuração › Agendamentos</strong> e clique em <strong>+ Novo Agendamento</strong>.</li>
+        <li>Defina um nome (ex.: <em>Varredura Diária Sistema S + PNCP</em>), escolha a frequência em <strong>Vezes por dia / Intervalo</strong> (ex.: a cada 6 horas, 4 vezes por dia ou 1 vez ao dia) e selecione quais fontes ativas participam da rotina (ou deixe todas as fontes ativas selecionadas).</li>
+        <li>Com o agendamento ligado, o motor interno (<code>agendador.js</code>) executa automaticamente em segundo plano no servidor, busca os novos editais, aplica os <strong>Perfis de Busca</strong> (termos obrigatórios, desejáveis e negativos) e abastece a Inbox de <strong>Editais Captados</strong> sem intervenção manual.</li>
+        <li>Na própria tela de <strong>Agendamentos</strong> você acompanha a última execução, a próxima execução prevista, pode disparar manualmente com <strong>Executar Agora</strong> e consultar o histórico de rodadas (sucessos, falhas e quantidade de editais captados).</li>
       </ol>
     </section>
 

@@ -102,6 +102,12 @@
   }
 
   iniciarAjudaCampos({
+    fUrlDescobrir: {
+      titulo: 'Descoberta Automática de Portal',
+      objetivo: 'Analisa a página de licitações informada usando navegador headless e interceptação de rede para descobrir se o portal consome uma API JSON pública ou se exige leitura direta (Scraper HTML).',
+      como: 'Cole a URL exata onde a lista de editais aparece no site e clique em "Analisar e Preencher". O sistema testa a página, preenche automaticamente o Tipo (API ou Scraper), URL Base, Endpoint, Caminho da lista, Mapeamento JSON ou Seletor CSS e avisa se houver bloqueio por CAPTCHA.',
+      exemplo: 'https://www.fieam.com.br/sesiportal/Licitacao/Edital',
+    },
     fSegmento: {
       titulo: 'Segmento',
       objetivo: 'Agrupa as fontes por vertical de negócio (ex.: Sistema S, Agro, Governo / Público), gerenciadas na tela Segmentos.',

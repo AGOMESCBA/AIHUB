@@ -113,7 +113,10 @@
 
       <div class="lic-card">
         <div id="blocoDescobertaPortal" style="padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-base);margin-bottom:14px;">
-          <div style="font-size:12.5px;font-weight:800;color:var(--text-hi);margin-bottom:4px;">✨ Descoberta Automática de Portal</div>
+          <div class="lic-label-row" style="margin-bottom:4px;">
+            <span style="font-size:12.5px;font-weight:800;color:var(--text-hi);">✨ Descoberta Automática de Portal</span>
+            <button class="lic-help-btn" type="button" data-ajuda="fUrlDescobrir" title="Ajuda sobre a Descoberta Automática">?</button>
+          </div>
           <p style="font-size:12px;color:var(--text-md);margin:0 0 8px;">Cole o endereço da página de licitações de qualquer portal. O sistema analisa o site, detecta se existe API JSON aberta e preenche os campos abaixo automaticamente.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <input class="form-control" id="fUrlDescobrir" type="url" placeholder="https://portal-de-licitacoes.org.br/editais" style="flex:1;min-width:260px;" />
