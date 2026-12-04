@@ -6,6 +6,23 @@ const { gerarHashCanonico } = require('../pncp');
 const { normalizarTexto } = require('../motor-lexico');
 const { getJsonIpv4, postJsonIpv4 } = require('../http-ipv4');
 
+const PORTAIS_INDUSTRIA_API = [
+  {
+    match: ['fieam.com.br', 'fieam.org.br'],
+    baseUrl: 'https://licitacoes.fieam.com.br/api/licitacoes/',
+    entidade: 'FIEAM — SESI / SENAI / IEL Amazonas',
+    urlSite: 'https://licitacoes.fieam.com.br/',
+    ufPadrao: 'AM',
+  },
+  {
+    match: ['sistemafibra.org.br'],
+    baseUrl: 'https://licitacoes.sistemafibra.org.br/api/licitacoes/',
+    entidade: 'FIBRA — SESI / SENAI / IEL Distrito Federal',
+    urlSite: 'https://licitacoes.sistemafibra.org.br/',
+    ufPadrao: 'DF',
+  },
+];
+
 function parseDotNetDate(valor) {
   if (!valor) return null;
   const m = String(valor).match(/\/Date\((-?\d+)\)\//);
@@ -247,12 +264,13 @@ class ConectorSistemaS {
     if (alvo.includes('portaldaindustria.com.br')) {
       return this.coletarPortalIndustriaApi({ pageSize: Math.min(50, maxItens), maxPaginas: 2 });
     }
-    if (alvo.includes('fieam.com.br') || alvo.includes('fieam.org.br')) {
+    const portalDireto = PORTAIS_INDUSTRIA_API.find((p) => p.match.some((m) => alvo.includes(m)));
+    if (portalDireto) {
       return this.coletarPortalIndustriaApi({
-        baseUrl: 'https://licitacoes.fieam.com.br/api/licitacoes/',
-        entidade: 'FIEAM — SESI / SENAI / IEL Amazonas',
-        urlSite: 'https://licitacoes.fieam.com.br/',
-        ufPadrao: 'AM',
+        baseUrl: portalDireto.baseUrl,
+        entidade: portalDireto.entidade,
+        urlSite: portalDireto.urlSite,
+        ufPadrao: portalDireto.ufPadrao,
         pageSize: 30,
         maxPaginas: 2,
       });

@@ -498,4 +498,17 @@ module.exports = [
       WHERE codigo = 'sistema_s_fieam_am';
     `,
   },
+  {
+    versao: 11,
+    descricao: 'Cadastra FIBRA (Distrito Federal) com API JSON direta (licitacoes.sistemafibra.org.br)',
+    sql: `
+      INSERT OR IGNORE INTO sources
+        (id, codigo, nome, tipo, ativo, entidade, regiao, uf, segmento, descricao_didatica, config_json, checkpoint_json, ultimo_status)
+      VALUES
+        ('fnt_co_fibra', 'sistema_s_fibra_df', 'FIBRA — SESI / SENAI / IEL Distrito Federal', 'api', 0,
+         'Sistema S — Indústria', 'Centro-Oeste', 'DF', 'Sistema S',
+         'API JSON direta das licitações da FIBRA / SESI / SENAI / IEL no Distrito Federal.',
+         '{"base_url":"https://licitacoes.sistemafibra.org.br/api/licitacoes/"}', '{}', 'pausado');
+    `,
+  },
 ];

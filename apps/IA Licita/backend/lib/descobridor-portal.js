@@ -78,6 +78,18 @@ const PLATAFORMAS_CONHECIDAS = [
     descricao: 'API JSON direta das licitações da FIEAM / SESI / SENAI / IEL Amazonas.',
   },
   {
+    match: /sistemafibra\.org\.br/i,
+    codigo: 'sistema_s_fibra_df',
+    nome: 'FIBRA — SESI / SENAI / IEL Distrito Federal',
+    tipo: 'api',
+    segmento: 'Sistema S',
+    entidade: 'Sistema S — Indústria',
+    regiao: 'Centro-Oeste',
+    uf: 'DF',
+    url_sugerida: 'https://licitacoes.sistemafibra.org.br/api/licitacoes/',
+    descricao: 'API JSON direta das licitações da FIBRA / SESI / SENAI / IEL Distrito Federal.',
+  },
+  {
     match: /bnccompras\.com/i,
     codigo: 'bnc_mural',
     nome: 'Portal BNC — Bolsa Nacional de Compras',
