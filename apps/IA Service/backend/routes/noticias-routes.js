@@ -126,6 +126,7 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   }
   app.post('/api/ia-service/noticias/agendas', acessoAgenda, salvarAgenda);
+  app.get('/api/ia-service/noticias/agendas/fontes', acessoAgenda, (req,res) => { try { res.json(fontes.listar(req.svcEmpresaId).map(({id,sistema,nome,ativa})=>({id,sistema,nome,ativa}))); } catch(err) { tratar(res,err); } });
   app.put('/api/ia-service/noticias/agendas/:id', acessoAgenda, salvarAgenda);
   app.get('/api/ia-service/noticias/modelos-iatalk', acessoAgenda, async (req,res) => {
     try { res.set('Cache-Control','no-store').json(await require('../services/iatalk-envio-service').listarModelosNoticias(req.svcEmpresaId)); }
@@ -146,7 +147,7 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/noticias-teste', acessoAgenda, (req,res) => {
-    try { agendas.obter(req.svcEmpresaId,Number(req.params.id)); res.json(database.getDB().prepare('SELECT r.id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId)); } catch(err) { tratar(res,err); }
+    try { const agenda=agendas.obter(req.svcEmpresaId,Number(req.params.id)), selecao=agenda.fontesIds===null?null:JSON.stringify(agenda.fontesIds); const rows=database.getDB().prepare('SELECT r.id,r.fonte_id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 AND (? IS NULL OR r.fonte_id IN (SELECT value FROM json_each(?))) ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId,selecao,selecao); res.json(rows); } catch(err) { tratar(res,err); }
   });
   app.post('/api/ia-service/noticias/agendas/:id/testar-noticia', acessoAgenda, async (req,res) => {
     try { const id=Number(req.params.id), noticia=Number(req.body?.registroId); if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(noticia)||noticia<1) return res.status(400).json({error:'Agendamento ou notícia inválida.'}); res.json(await agendas.testarNoticia(req.svcEmpresaId,id,noticia)); } catch(err) { tratar(res,err); }

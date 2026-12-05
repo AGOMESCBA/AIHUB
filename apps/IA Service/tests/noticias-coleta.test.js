@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -13,6 +13,31 @@ const coleta = require('../backend/services/noticias-coleta-service');
 const agenda = require('../backend/services/noticias-agenda-service');
 const horarios = require('../backend/services/noticias-horarios');
 const cargaInicial = require('../backend/services/noticias-carga-inicial');
+
+test('fontes por agenda isolam sistemas na coleta, na fila e no teste',async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=12002;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  try {
+    const fa=fontes.criar(empresa,{sistema:'Protheus',nome:'Protheus',url:'https://fonte-a.example/',ativa:true}),fb=fontes.criar(empresa,{sistema:'SoftExpert',nome:'SoftExpert',url:'https://fonte-b.example/',ativa:true});
+    const base={nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkGrupos:[],talkModelo:true,destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}]};
+    const a=svc.salvar(empresa,null,{...base,fontesIds:[fa.id]}), b=svc.salvar(empresa,null,{...base,nome:'Outra',fontesIds:[fb.id]}), todas=svc.salvar(empresa,null,{...base,nome:'Todas',fontesIds:[]});
+    assert.equal(todas.fontesIds,null);
+    assert.throws(()=>svc.salvar(empresa,null,{...base,fontesIds:[999999]}),e=>e.status===400);
+    const buscar=async()=>({raw:'<h1>Notícia</h1><article>'+('Conteúdo de notícia. '.repeat(15))+'</article>'});
+    await coleta.executar(empresa,fa.id,{buscar}); await coleta.executar(empresa,fb.id,{buscar});
+    const filas=db.prepare('SELECT e.agenda_id,r.fonte_id FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? ORDER BY e.agenda_id,r.fonte_id').all(empresa);
+    assert.deepEqual(filas.filter(x=>x.agenda_id===a.id).map(x=>x.fonte_id),[fa.id]);
+    assert.deepEqual(filas.filter(x=>x.agenda_id===b.id).map(x=>x.fonte_id),[fb.id]);
+    assert.equal(filas.filter(x=>x.agenda_id===todas.id).length,2);
+    const noticiaB=db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=? AND fonte_id=?').get(empresa,fb.id);
+    await assert.rejects(()=>svc.testarNoticia(empresa,a.id,noticiaB.id),/fonte desta notícia/);
+    svc.salvar(empresa,a.id,{...base,fontesIds:[fb.id]});
+    fontes.alterarSituacaoEmLote(empresa,false); let enviados=0;
+    await svc.executar(empresa,a.id,{enviarModelo:async()=>{enviados++;return {mensagemId:'msg_teste'};},consultar:async()=>({})});
+    assert.equal(enviados,0);
+    assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).situacao,'cancelado');
+  } finally {numeros.listar=original;}
+});
 
 test('período por empresa e autorização da fonte controlam coleta e fila de envio',async()=>{
   const politica=require('../backend/services/noticias-politica'), svc=require('../backend/services/noticias-agendas-service');

@@ -14,7 +14,7 @@ function listarPessoas(empresa) {
 }
 
 function converter(r) {
-  return { id:r.id, nome:r.nome, ativa:!!r.ativa, intervaloMinutos:r.intervalo_minutos, proximaEm:r.proxima_em, destinatarios:JSON.parse(r.destinatarios_json), grupos:JSON.parse(r.grupos_json), talkModelo:!!r.talk_modelo, modeloCodigo:r.modelo_codigo || 'msg_iaservice_noticia', talkGrupos:JSON.parse(r.talk_grupos_json), tipo:r.schedule_tipo, horario:JSON.parse(r.schedule_json), timezone:r.timezone };
+  return { id:r.id, nome:r.nome, ativa:!!r.ativa, intervaloMinutos:r.intervalo_minutos, proximaEm:r.proxima_em, destinatarios:JSON.parse(r.destinatarios_json), grupos:JSON.parse(r.grupos_json), talkModelo:!!r.talk_modelo, modeloCodigo:r.modelo_codigo || 'msg_iaservice_noticia', talkGrupos:JSON.parse(r.talk_grupos_json), tipo:r.schedule_tipo, horario:JSON.parse(r.schedule_json), timezone:r.timezone, fontesIds:r.fontes_ids_json===null?null:JSON.parse(r.fontes_ids_json) };
 }
 function listar(empresa) { return database.getDB().prepare(`SELECT a.*,
   (SELECT situacao FROM noticias_agenda_execucoes e WHERE e.empresa_id=a.empresa_id AND e.agenda_id=a.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status
@@ -24,6 +24,10 @@ function salvar(empresa,id,dados) {
   const nome=String(dados.nome || '').trim().slice(0,120), minutos=Number(dados.intervaloMinutos);
   if (!nome || typeof dados.ativa !== 'boolean' || !Number.isInteger(minutos) || minutos<60 || minutos>43200) throw new Error('Nome ou intervalo inválido.');
   const modeloCodigo=String(dados.modeloCodigo || (id ? obter(empresa,id).modeloCodigo : 'msg_iaservice_noticia'));
+  const selecaoFontes=dados.fontesIds===undefined?(id?obter(empresa,id).fontesIds:null):dados.fontesIds;
+  const fontesIds=Array.isArray(selecaoFontes)&&selecaoFontes.length===0?null:selecaoFontes;
+  if(fontesIds!==null && (!Array.isArray(fontesIds)||!fontesIds.length||fontesIds.length>500||fontesIds.some(x=>!Number.isSafeInteger(x)||x<1)||new Set(fontesIds).size!==fontesIds.length)) throw Object.assign(new Error('Selecione ao menos uma fonte válida ou escolha todas.'),{status:400});
+  if(fontesIds!==null) { const conhecidas=new Set(fontes.listar(empresa).map(f=>f.id)); if(fontesIds.some(x=>!conhecidas.has(x))) throw Object.assign(new Error('Selecione apenas fontes cadastradas nesta empresa.'),{status:400}); }
   if (!/^[a-z][a-z0-9_]{1,59}$/.test(modeloCodigo)) throw new Error('Código do modelo inválido.');
   if (!Array.isArray(dados.destinatarios) || dados.destinatarios.length>30 || !Array.isArray(dados.grupos) || dados.grupos.length>30 || !Array.isArray(dados.talkGrupos) || dados.talkGrupos.length>30 || typeof dados.talkModelo !== 'boolean') throw new Error('Destinatários inválidos.');
   if (dados.grupos.some(g=>typeof g!=='string'||!g.startsWith('talk:'))) throw Object.assign(new Error('Selecione somente listas do IA Talk.'),{status:400});
@@ -43,14 +47,16 @@ function salvar(empresa,id,dados) {
     throw new Error('Destinatário inválido: selecione um número autorizado ativo desta empresa.');
   });
   const calendario=horarios.validar(dados.tipo,dados.horario||{},dados.timezone), proxima=dados.ativa?horarios.calcular({tipo:dados.tipo,intervaloMinutos:minutos,...calendario}):null, agora=new Date().toISOString();
-  const valores=[nome,dados.ativa?1:0,minutos,proxima,JSON.stringify(destinatarios),JSON.stringify([...new Set(dados.grupos)]),dados.tipo,JSON.stringify(calendario.horario),calendario.timezone,dados.talkModelo?'msg_iaservice_noticia':'',JSON.stringify([...new Set(dados.talkGrupos)]),agora,modeloCodigo];
-  const db=database.getDB(); if(id) { obter(empresa,id); db.prepare('UPDATE noticias_agendas SET nome=?,ativa=?,intervalo_minutos=?,proxima_em=?,destinatarios_json=?,grupos_json=?,schedule_tipo=?,schedule_json=?,timezone=?,talk_modelo=?,talk_grupos_json=?,atualizado_em=?,modelo_codigo=? WHERE empresa_id=? AND id=? AND excluida=0').run(...valores,empresa,id); }
-  else id=Number(db.prepare('INSERT INTO noticias_agendas (nome,ativa,intervalo_minutos,proxima_em,destinatarios_json,grupos_json,schedule_tipo,schedule_json,timezone,talk_modelo,talk_grupos_json,atualizado_em,modelo_codigo,empresa_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...valores,empresa).lastInsertRowid);
+  const valores=[nome,dados.ativa?1:0,minutos,proxima,JSON.stringify(destinatarios),JSON.stringify([...new Set(dados.grupos)]),dados.tipo,JSON.stringify(calendario.horario),calendario.timezone,dados.talkModelo?'msg_iaservice_noticia':'',JSON.stringify([...new Set(dados.talkGrupos)]),agora,modeloCodigo,fontesIds===null?null:JSON.stringify(fontesIds)];
+  const db=database.getDB(); if(id) { obter(empresa,id); db.prepare('UPDATE noticias_agendas SET nome=?,ativa=?,intervalo_minutos=?,proxima_em=?,destinatarios_json=?,grupos_json=?,schedule_tipo=?,schedule_json=?,timezone=?,talk_modelo=?,talk_grupos_json=?,atualizado_em=?,modelo_codigo=?,fontes_ids_json=? WHERE empresa_id=? AND id=? AND excluida=0').run(...valores,empresa,id); }
+  else id=Number(db.prepare('INSERT INTO noticias_agendas (nome,ativa,intervalo_minutos,proxima_em,destinatarios_json,grupos_json,schedule_tipo,schedule_json,timezone,talk_modelo,talk_grupos_json,atualizado_em,modelo_codigo,fontes_ids_json,empresa_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...valores,empresa).lastInsertRowid);
   return obter(empresa,id);
 }
 function enfileirar(db, empresa, registro, hash, agora) {
   const inserir=db.prepare("INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,atualizado_em) VALUES (?,?,?,?,?,?,?,'pendente',?)");
-  for (const a of listar(empresa).filter(x=>x.ativa)) { for (const d of a.destinatarios) inserir.run(empresa,a.id,registro,hash,'pessoa',d.telefone,d.nome,agora); for (const g of a.grupos.filter(x=>x.startsWith('talk:'))) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora); }
+  const noticia=db.prepare('SELECT fonte_id FROM noticias_registros WHERE empresa_id=? AND id=?').get(empresa,registro);
+  if(!noticia) return;
+  for (const a of listar(empresa).filter(x=>x.ativa && (x.fontesIds===null || x.fontesIds.includes(noticia.fonte_id)))) { for (const d of a.destinatarios) inserir.run(empresa,a.id,registro,hash,'pessoa',d.telefone,d.nome,agora); for (const g of a.grupos.filter(x=>x.startsWith('talk:'))) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora); }
 }
 function excluir(empresa,id) {
   obter(empresa,id);
@@ -93,15 +99,15 @@ async function executar(empresa,id, deps={}) {
     const configuracao=obter(empresa,id);
     if(!configuracao.destinatarios.length&&!configuracao.grupos.length) observacoes.push('Nenhum destinatário configurado. Edite a agenda e selecione pessoas autorizadas ou listas.');
     if(configuracao.grupos.some(g=>!g.startsWith('talk:'))) observacoes.push('Existem listas antigas do IA Command. Cadastre novas listas no IA Talk e selecione-as na agenda; as listas antigas não serão enviadas.');
-    const fontesAtivas=fontes.listar(empresa).filter(x=>x.ativa);
-    if (!fontesAtivas.length) observacoes.push('Nenhuma fonte está ativa para o agendamento. Ative uma fonte na tela de notícias.');
+    const fontesAtivas=fontes.listar(empresa).filter(x=>x.ativa && (configuracao.fontesIds===null||configuracao.fontesIds.includes(x.id)));
+    if (!fontesAtivas.length) observacoes.push('Nenhuma fonte selecionada está ativa para este agendamento. Confira a seleção e ative as fontes na tela de notícias.');
     for(const fonte of fontesAtivas) { if(!obter(empresa,id).ativa) break; try { const r=await coleta.executar(empresa,fonte.id); fontesConsultadas++; const notas=[...(r.erros||[]),...(r.antigasIgnoradas?[`${r.antigasIgnoradas} notícia(s) fora do período de ${r.periodoDias} dias.`]:[]),...(r.semDataAguardando?[`${r.semDataAguardando} notícia(s) sem data aguardam autorização da fonte para envio.`]:[])]; fontesDetalhes.push({nome:fonte.nome,situacao:r.situacao,total:r.total,pendentes:r.filaRestante,erros:notas}); erros.push(...(r.erros||[])); if(r.semDataAguardando) observacoes.push(`${fonte.nome}: ${r.semDataAguardando} notícia(s) sem data aguardam autorização da fonte para envio.`); } catch(e) { fontesDetalhes.push({nome:fonte.nome,situacao:'erro',erros:[e.message]}); erros.push(e.message); } }
     db.prepare("UPDATE noticias_agenda_envios SET situacao='incerto',erro='Envio interrompido; confira antes de reenviar.',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND situacao='enviando' AND atualizado_em<?").run(new Date().toISOString(),empresa,id,new Date(Date.now()-300000).toISOString());
     const politica=require('./noticias-politica'), prazo=politica.obter(empresa).periodoDias;
     const bloqueados=db.prepare("SELECT e.rowid,r.publicada_em,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='bloqueado_politica'").all(empresa,id);
     const liberar=db.prepare("UPDATE noticias_agenda_envios SET situacao='pendente',erro=NULL,atualizado_em=? WHERE rowid=? AND empresa_id=? AND agenda_id=? AND situacao='bloqueado_politica'");
     for(const b of bloqueados) if(politica.avaliar(b.publicada_em,prazo,!!b.enviar_sem_data)==='permitida') liberar.run(new Date().toISOString(),b.rowid,empresa,id);
-    const pendentes=db.prepare("SELECT e.*,r.titulo,r.url,r.publicada_em,r.hash AS hash_atual,f.sistema,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100").all(empresa,id);
+    const pendentes=db.prepare("SELECT e.*,r.fonte_id,r.titulo,r.url,r.publicada_em,r.hash AS hash_atual,f.sistema,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100").all(empresa,id);
     if (!pendentes.length) { observacoes.push('Não havia notícias pendentes de envio para esta agenda. Notícias já processadas não são reenviadas automaticamente.'); const cancelados=db.prepare("SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=? AND situacao='cancelado' AND erro='Removida da fila pelo usuário.'").get(empresa,id).n; if(cancelados) observacoes.push(`${cancelados} envio(s) foram removidos da fila e não serão reenviados. Para testar, use Testar com notícia existente.`); }
     const claim=db.prepare("UPDATE noticias_agenda_envios SET situacao='enviando',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='pendente'");
     const fim=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,mensagem_id=?,erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='enviando'");
@@ -113,6 +119,7 @@ async function executar(empresa,id, deps={}) {
       const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
       const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`;
       const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,p.tipo,p.nome||p.destino,!a.talkModelo?texto:null);
+      if(a.fontesIds!==null&&!a.fontesIds.includes(p.fonte_id)) { const motivo='A fonte desta notícia não está selecionada neste agendamento.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
       const elegibilidade=politica.avaliar(p.publicada_em,prazo,!!p.enviar_sem_data);
       if(elegibilidade!=='permitida') { const motivo=elegibilidade==='sem_data'?'Notícia sem data: autorize o envio sem data na fonte.':`Notícia fora do período de ${prazo} dias configurado para coleta.`; fim.run('bloqueado_politica',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'bloqueado_politica',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
       const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?pessoaAtiva:p.tipo==='grupo_talk'?false:p.destino.startsWith('talk:')&&a.talkModelo&&a.grupos.includes(p.destino));
@@ -128,8 +135,9 @@ async function executar(empresa,id, deps={}) {
 }
 async function testarNoticia(empresa,id,registroId,deps={}) {
   const db=database.getDB(), agenda=obter(empresa,id);
-  const noticia=db.prepare('SELECT r.id,r.titulo,r.url,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.id=? AND r.ativa=1').get(empresa,registroId);
+  const noticia=db.prepare('SELECT r.id,r.fonte_id,r.titulo,r.url,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.id=? AND r.ativa=1').get(empresa,registroId);
   if (!noticia) throw Object.assign(new Error('Notícia ativa não encontrada nesta empresa.'),{status:404});
+  if(agenda.fontesIds!==null&&!agenda.fontesIds.includes(noticia.fonte_id)) throw Object.assign(new Error('A fonte desta notícia não está selecionada neste agendamento.'),{status:400});
   if (!agenda.destinatarios.length && !agenda.grupos.length) throw Object.assign(new Error('Configure destinatários antes de testar.'),{status:400});
   const autorizados=listarPessoas(empresa), inicio=new Date().toISOString();
   const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,?,?,'executando',?)").run(empresa,id,inicio,JSON.stringify({teste:true,noticia:noticia.titulo})).lastInsertRowid);

@@ -1837,6 +1837,11 @@ const MIGRATIONS = [
       ALTER TABLE noticias_registros ADD COLUMN aguarda_data INTEGER NOT NULL DEFAULT 0 CHECK (aguarda_data IN (0,1));
       ALTER TABLE noticias_fila ADD COLUMN ignorado_periodo INTEGER NOT NULL DEFAULT 0 CHECK (ignorado_periodo IN (0,1));`,
   },
+  {
+    version: 89,
+    descricao: 'Fontes selecionadas por agendamento de notícias.',
+    sql: `ALTER TABLE noticias_agendas ADD COLUMN fontes_ids_json TEXT DEFAULT NULL;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

@@ -42,6 +42,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/registros/limpar') return route.fulfill({json:{removidas:2}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/noticias-teste') return route.fulfill({json:[{id:2,sistema:'SoftExpert',titulo:'Notícia existente'}]});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/testar-noticia') { testeEnviado=route.request().postDataJSON(); return route.fulfill({json:{processados:1}}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/fontes') return route.fulfill({json:[{id:10,sistema:'TOTVS Protheus',nome:'Fonte Protheus',ativa:1},{id:11,sistema:'SoftExpert Suite',nome:'Fonte SoftExpert',ativa:1}]});
       if (url.pathname === '/api/ia-service/noticias/agendas') {
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
@@ -177,6 +178,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
     await page.locator('#fechar-ajuda').click();
     await page.getByRole('button', { name: /Novo agendamento/ }).click();
+    await page.locator('#aba-fontes').click();
+    assert.equal(await page.getByLabel('Fonte Protheus').isChecked(),false);
+    await page.getByLabel('Fonte Protheus').check();
+    assert.equal(await page.getByLabel('Fonte SoftExpert').isChecked(),false);
+    await page.locator('#aba-agenda').click();
     await page.locator('#agenda [name=nome]').fill('Avisos de suporte');
     assert.equal(await page.locator('#agenda [name=timezone]').inputValue(), 'America/Manaus');
     await page.selectOption('#agenda [name=timezone]', 'America/Sao_Paulo');
@@ -225,6 +231,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(agendaEnviada.talkModelo, true);
     assert.equal(agendaEnviada.modeloCodigo, 'modelo_equipe');
     assert.deepEqual(agendaEnviada.talkGrupos, []);
+    assert.deepEqual(agendaEnviada.fontesIds,[10]);
     await page.getByRole('button', {name:/Fila de envios Avisos de suporte/}).click();
     assert.match(await page.locator('#fila-titulo').textContent(),/Avisos de suporte/);
     await page.getByLabel('Selecionar Notícia pendente para Ana').check();
