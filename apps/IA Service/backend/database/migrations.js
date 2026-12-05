@@ -1824,6 +1824,11 @@ const MIGRATIONS = [
     CREATE INDEX idx_noticias_execucao_entregas ON noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,id);
     CREATE INDEX idx_noticias_execucao_mensagem ON noticias_agenda_execucao_entregas (empresa_id,mensagem_id);`,
   },
+  {
+    version: 87,
+    descricao: 'Texto das mensagens no histórico de entregas de notícias.',
+    sql: `ALTER TABLE noticias_agenda_execucao_entregas ADD COLUMN texto TEXT;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

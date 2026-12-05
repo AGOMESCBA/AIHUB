@@ -218,7 +218,7 @@ const ROTULOS_GRUPO = {
  * Número em mais de um grupo recebe uma vez. Falha de um número não impede os
  * outros; quem chamou decide pelo total enviado.
  */
-async function enviarGrupoServicoExterno({ empresaId, grupoIds = [], texto, finalidadeEnvio = 'servico_externo', referencia = '' }, deps = {}) {
+async function enviarGrupoServicoExterno({ empresaId, grupoIds = [], texto, finalidadeEnvio = 'servico_externo', referencia = '', incluirDetalhes = false }, deps = {}) {
   const grupos = deps.recipientGroups || recipientGroups;
   const enviarFn = deps.enviarTextoFn || enviarTextoServicoExterno;
   const registrar = deps.registrarFn || ((tipo, msg) => registrarNoCanal(Number(empresaId), tipo, msg, deps));
@@ -234,24 +234,27 @@ async function enviarGrupoServicoExterno({ empresaId, grupoIds = [], texto, fina
   const nomesGrupos = (grupos.buscarGruposPorIds?.(Number(empresaId), grupoIds) || []).map(g => g.nome).join(', ') || 'grupos indisponíveis';
   if (!membros.length) {
     await registrar('warning', `⚠️ ${rotulo}: nenhum número com acesso à empresa nos grupos ${nomesGrupos}; mensagem não enviada.`);
-    return { total: 0, enviados: 0, falhas: [] };
+    return { total: 0, enviados: 0, falhas: [], ...(incluirDetalhes ? { destinatarios: [] } : {}) };
   }
   await registrar('info', `📣 ${rotulo}: enviando aos grupos ${nomesGrupos} (${membros.length} número(s)).`);
   const falhas = [];
+  const destinatarios = [];
   let enviados = 0;
   for (const m of membros) {
     try {
       const r = await enviarFn({ empresaId: Number(empresaId), numero: m.numero, texto, finalidadeEnvio }, deps);
       enviados++;
+      if (incluirDetalhes) destinatarios.push({ nome: m.nome || contato(m.numero), situacao: 'enviado' });
       if (!r?.registrado) await registrar('success', `✅ ${rotulo} → ${contato(m.numero)}`);
     } catch (err) {
       falhas.push({ nome: m.nome || null, erro: err.message });
+      if (incluirDetalhes) destinatarios.push({ nome: m.nome || contato(m.numero), situacao: 'erro', erro: err.message });
       await registrar('error', `❌ ${rotulo} → ${contato(m.numero)}: ${err.message}`);
     }
   }
   await registrar(enviados === membros.length ? 'success' : enviados ? 'warning' : 'error',
     `${enviados === membros.length ? '✅' : enviados ? '⚠️' : '❌'} ${rotulo}: entregue a ${enviados} de ${membros.length} número(s).`);
-  return { total: membros.length, enviados, falhas };
+  return { total: membros.length, enviados, falhas, ...(incluirDetalhes ? { destinatarios } : {}) };
 }
 
 // Os consumidores (IA Service, Jaade, IAHub-Jobs) chamam 127.0.0.1 direto. O
@@ -325,7 +328,7 @@ function registrarRotaServicoExterno(app) {
       return res.status(400).json({ error: 'empresaId, grupoIds e texto sao obrigatorios.' });
     }
     try {
-      res.json({ ok: true, ...(await enviarGrupoServicoExterno({ empresaId, grupoIds, texto, finalidadeEnvio: req.body?.finalidadeEnvio, referencia: req.body?.referencia })) });
+      res.json({ ok: true, ...(await enviarGrupoServicoExterno({ empresaId, grupoIds, texto, finalidadeEnvio: req.body?.finalidadeEnvio, referencia: req.body?.referencia, incluirDetalhes: req.body?.finalidadeEnvio === 'iaservice_noticias' && req.body?.incluirDetalhes === true })) });
     } catch (err) {
       res.status(err.statusCode || 500).json({ error: err.message });
     }

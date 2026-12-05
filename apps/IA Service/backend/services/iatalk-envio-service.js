@@ -113,6 +113,12 @@ async function situacaoDasMensagens(empresaId, ids) {
   return saida;
 }
 
+async function detalheMensagem(empresaId, id) {
+  const { token } = _credencial(empresaId);
+  const mensagem = await _chamar(token, `/mensagens/${encodeURIComponent(id)}`);
+  return { id: mensagem.id, estado: mensagem.estado, texto: typeof mensagem.texto === 'string' ? mensagem.texto : null };
+}
+
 /** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */
 function mascarar(telefone) {
   const d = String(telefone || '').replace(/\D/g, '');
@@ -120,4 +126,4 @@ function mascarar(telefone) {
   return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
 }
 
-module.exports = { listarCanais, listarModelosNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, mascarar };
+module.exports = { listarCanais, listarModelosNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, mascarar };

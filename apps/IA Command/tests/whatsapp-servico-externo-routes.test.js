@@ -145,6 +145,13 @@ function canal(id, porta) {
       assert.deepStrictEqual(enviadosGrupo.map(p => p.numero), ['5511999990001', '5511999990004']);
       assert.ok(enviadosGrupo.every(p => p.empresaId === 5 && p.texto === 'aviso' && p.finalidadeEnvio === 'iaservice_jade_pa_sucesso'));
 
+      const detalhado = await enviarGrupoServicoExterno(
+        { empresaId: 5, grupoIds: ['g1'], texto: 'aviso', finalidadeEnvio: 'iaservice_noticias', incluirDetalhes: true },
+        { recipientGroups, enviarTextoFn, registrarFn: async () => {}, formatarContatoFn }
+      );
+      assert.deepStrictEqual(detalhado.destinatarios.map(d => [d.nome,d.situacao]), [['Ana','enviado'],['Bruno','erro'],['Caio','enviado']]);
+      assert.ok(detalhado.destinatarios.every(d => !('numero' in d)));
+
       const vazio = await enviarGrupoServicoExterno(
         { empresaId: 5, grupoIds: ['g9'], texto: 'aviso', finalidadeEnvio: 'iaservice_jade_pa_falha' },
         { recipientGroups: { listarMembrosAtivosDosGrupos: () => [] }, enviarTextoFn, registrarFn }

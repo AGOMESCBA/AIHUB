@@ -57,14 +57,20 @@ function excluir(empresa,id) {
 async function enviarLista(empresa, grupo, texto, referencia) {
   const segredo=String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET||process.env.SVC_WHATSAPP_OTP_SECRET||'').trim(); if(!segredo) throw new Error('Envio a listas não configurado no IA Command.');
   const base=process.env.IA_COMMAND_INTERNAL_URL||`http://127.0.0.1:${process.env.PORT||3000}`;
-  const r=await fetch(`${base.replace(/\/$/,'')}/api/ia-command/whatsapp/enviar-grupo-servico-externo`,{method:'POST',headers:{'Content-Type':'application/json','x-servico-externo-secret':segredo},body:JSON.stringify({empresaId:empresa,grupoIds:[grupo],texto,finalidadeEnvio:'iaservice_noticias',referencia}),signal:AbortSignal.timeout(120000)});
-  const body=await r.json().catch(()=>({})); if(!r.ok) { const e=new Error(body.error||`IA Command respondeu HTTP ${r.status}.`); e.status=r.status; throw e; } if(!body.enviados||body.falhas?.length) { const falhas=(body.falhas||[]).map(f=>`${f.nome||'Destinatário'}: ${f.erro}`).join('; '); throw new Error(`Lista: ${body.enviados||0} de ${body.total||0} envio(s) confirmado(s). ${falhas}`.trim()); } return body;
+  const r=await fetch(`${base.replace(/\/$/,'')}/api/ia-command/whatsapp/enviar-grupo-servico-externo`,{method:'POST',headers:{'Content-Type':'application/json','x-servico-externo-secret':segredo},body:JSON.stringify({empresaId:empresa,grupoIds:[grupo],texto,finalidadeEnvio:'iaservice_noticias',referencia,incluirDetalhes:true}),signal:AbortSignal.timeout(120000)});
+  const body=await r.json().catch(()=>({})); if(!r.ok) { const e=new Error(body.error||`IA Command respondeu HTTP ${r.status}.`); e.status=r.status; throw e; } if(!body.enviados||body.falhas?.length) { const falhas=(body.falhas||[]).map(f=>`${f.nome||'Destinatário'}: ${f.erro}`).join('; '); const e=new Error(`Lista: ${body.enviados||0} de ${body.total||0} envio(s) confirmado(s). ${falhas}`.trim()); e.resultadoLista=body; throw e; } return body;
 }
-function iniciarDetalhe(db,empresa,agenda,exec,registro,noticia,tipo,destinatario) {
-  return Number(db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,atualizado_em) VALUES (?,?,?,?,?,?,?,'enviando',?)").run(empresa,agenda,exec,registro,noticia,tipo,destinatario,new Date().toISOString()).lastInsertRowid);
+function iniciarDetalhe(db,empresa,agenda,exec,registro,noticia,tipo,destinatario,texto=null) {
+  return Number(db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,atualizado_em,texto) VALUES (?,?,?,?,?,?,?,'enviando',?,?)").run(empresa,agenda,exec,registro,noticia,tipo,destinatario,new Date().toISOString(),texto).lastInsertRowid);
 }
 function finalizarDetalhe(db,empresa,detalheId,situacao,mensagemId,detalhe) {
   db.prepare('UPDATE noticias_agenda_execucao_entregas SET situacao=?,mensagem_id=?,detalhe=?,atualizado_em=? WHERE empresa_id=? AND id=?').run(situacao,mensagemId||null,detalhe||null,new Date().toISOString(),empresa,detalheId);
+}
+function registrarDestinatariosLista(db,empresa,agenda,exec,registro,noticia,lista,texto,resultado) {
+  for(const pessoa of resultado?.destinatarios||[]) {
+    const detalheId=iniciarDetalhe(db,empresa,agenda,exec,registro,noticia,'pessoa_lista',`${pessoa.nome} · ${lista}`,texto);
+    finalizarDetalhe(db,empresa,detalheId,pessoa.situacao==='enviado'?'enviado':'erro',null,pessoa.erro||'Envio processado pelo IA Command; confirmação de leitura não disponível.');
+  }
 }
 async function executar(empresa,id, deps={}) {
   const db=database.getDB(), inicio=new Date().toISOString();
@@ -85,13 +91,14 @@ async function executar(empresa,id, deps={}) {
       const pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
       const pessoaAtiva=p.tipo!=='pessoa' || (pessoa && listarPessoas(empresa).some(x=>x.telefone===p.destino && (!pessoa.id || x.id===String(pessoa.id))));
       const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
-      const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,p.tipo,p.nome||p.destino);
+      const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`;
+      const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,p.tipo,p.nome||p.destino,p.tipo==='lista_command'||!a.talkModelo?texto:null);
       const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?pessoaAtiva:p.tipo==='grupo_talk'?false:a.grupos.includes(p.destino));
       if(!permitido) { const motivo=p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':'Destinatário removido, inativo ou notícia alterada.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); continue; }
-      try { const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`, chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
-        if(p.tipo==='lista_command') { const lista=await (deps.enviarLista||enviarLista)(empresa,p.destino,texto,`notícia #${p.registro_id}`); fim.run('enviado',null,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) confirmado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
+      try { const chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
+        if(p.tipo==='lista_command') { const lista=await (deps.enviarLista||enviarLista)(empresa,p.destino,texto,`notícia #${p.registro_id}`); registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,texto,lista); fim.run('enviado',null,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) processado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
         else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,sistema:p.sistema,url:p.url},chaveId,a.modeloCodigo); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.'); } processados++;
-      } catch(e) { const situacao=e.status>=400&&e.status<500?'recusada':'incerto'; fim.run(situacao,null,String(e.message).slice(0,1000),new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,situacao,null,String(e.message).slice(0,1000)); erros.push(e.message); if(situacao==='incerto') break; }
+      } catch(e) { if(p.tipo==='lista_command') registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,texto,e.resultadoLista); const situacao=e.status>=400&&e.status<500?'recusada':'incerto'; fim.run(situacao,null,String(e.message).slice(0,1000),new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,situacao,null,String(e.message).slice(0,1000)); erros.push(e.message); if(situacao==='incerto') break; }
     }
     try { await sincronizar(empresa, deps.consultar || talk.situacaoDasMensagens); } catch(e) { erros.push(`Não foi possível atualizar entregas: ${e.message}`); }
   } catch(e) { erros.push(e.message); }
@@ -105,8 +112,9 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
   const autorizados=listarPessoas(empresa), inicio=new Date().toISOString();
   const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,?,?,'executando',?)").run(empresa,id,inicio,JSON.stringify({teste:true,noticia:noticia.titulo})).lastInsertRowid);
   const observacoes=[], erros=[]; let processados=0;
+  const textoTeste=`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`;
   for (const pessoa of agenda.destinatarios) {
-    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'pessoa',pessoa.nome);
+    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'pessoa',pessoa.nome,agenda.talkModelo?null:textoTeste);
     if (!autorizados.some(p=>p.telefone===pessoa.telefone && (!pessoa.id || p.id===String(pessoa.id)))) { erros.push(`${pessoa.nome}: número não está autorizado ou está inativo.`); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,'Número não autorizado ou inativo.'); continue; }
     try {
       const chave=`teste-noticia-${exec}-${crypto.randomBytes(12).toString('hex')}`;
@@ -118,9 +126,9 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
     } catch(e) { erros.push(`${pessoa.nome}: ${e.message}. Confira o IA Talk antes de repetir.`); finalizarDetalhe(db,empresa,detalheId,e.status>=400&&e.status<500?'recusada':'incerto',null,e.message); }
   }
   for (const grupo of agenda.grupos) {
-    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'lista_command',grupo);
-    try { const lista=await (deps.enviarLista||enviarLista)(empresa,grupo,`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`,`teste notícia #${noticia.id}`); processados++; observacoes.push(`Lista ${grupo}: envio aceito.`); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) confirmado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
-    catch(e) { erros.push(`Lista ${grupo}: ${e.message}. Confira antes de repetir.`); finalizarDetalhe(db,empresa,detalheId,'incerto',null,e.message); }
+    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'lista_command',grupo,textoTeste);
+    try { const lista=await (deps.enviarLista||enviarLista)(empresa,grupo,textoTeste,`teste notícia #${noticia.id}`); registrarDestinatariosLista(db,empresa,id,exec,noticia.id,noticia.titulo,grupo,textoTeste,lista); processados++; observacoes.push(`Lista ${grupo}: envio aceito.`); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) processado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
+    catch(e) { registrarDestinatariosLista(db,empresa,id,exec,noticia.id,noticia.titulo,grupo,textoTeste,e.resultadoLista); erros.push(`Lista ${grupo}: ${e.message}. Confira antes de repetir.`); finalizarDetalhe(db,empresa,detalheId,'incerto',null,e.message); }
   }
   const situacao=erros.length?'aviso':'concluida', resumo={teste:true,noticia:noticia.titulo,fontes:0,processados,erros,observacoes};
   db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify(resumo),empresa,exec);

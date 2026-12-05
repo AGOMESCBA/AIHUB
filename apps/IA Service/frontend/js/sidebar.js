@@ -49,7 +49,6 @@
       id: 'agendamento', label: 'Agendamento', icon: '⏱', defaultOpen: false,
       items: [
         { id: 'svc-noticias-agendamento', label: 'Agendamento de Notícias', href: '/app/ia-service/noticias-agendamento.html', icon: '⏱' },
-        { id: 'svc-noticias-historico', rotina: 'svc-noticias-agendamento', label: 'Histórico de Notícias', href: '/app/ia-service/noticias-historico.html', icon: '◷' },
       ],
     },
     {

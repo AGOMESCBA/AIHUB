@@ -56,7 +56,7 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/coletas', acessoColetas, (req, res) => {
-    try { res.json(database.getDB().prepare('SELECT * FROM noticias_coletas WHERE empresa_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId)); }
+    try { res.json(database.getDB().prepare('SELECT c.*,f.nome AS fonte,f.sistema FROM noticias_coletas c LEFT JOIN noticias_fontes f ON f.id=c.fonte_id AND f.empresa_id=c.empresa_id WHERE c.empresa_id=? ORDER BY c.id DESC LIMIT 100').all(req.svcEmpresaId)); }
     catch (err) { tratar(res, err); }
   });
   app.post(`${base}/:id/coletar`, acesso, admin, async (req, res) => {
@@ -81,11 +81,14 @@ module.exports = function registrarNoticias(app) {
   });
   app.get('/api/ia-service/noticias/fila-pendente', acessoAgenda, (req,res) => {
     try {
-      const itens=database.getDB().prepare(`SELECT e.agenda_id,a.nome AS agenda,a.ativa AS agenda_ativa,e.registro_id,r.titulo,f.sistema,e.tipo,e.nome,e.destino,e.atualizado_em
+      const agendaId=req.query?.agenda_id ? Number(req.query.agenda_id) : null;
+      if(agendaId!==null && (!Number.isSafeInteger(agendaId)||agendaId<1)) return res.status(400).json({error:'Agendamento inválido.'});
+      if(agendaId!==null) agendas.obter(req.svcEmpresaId,agendaId);
+      const itens=database.getDB().prepare(`SELECT e.rowid AS fila_id,e.agenda_id,a.nome AS agenda,a.ativa AS agenda_ativa,e.registro_id,r.titulo,f.sistema,e.tipo,e.nome,e.destino,e.atualizado_em
         FROM noticias_agenda_envios e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id AND a.id=e.agenda_id
         JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id
         JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
-        WHERE e.empresa_id=? AND e.situacao='pendente' AND a.excluida=0 ORDER BY e.atualizado_em,e.registro_id LIMIT 501`).all(req.svcEmpresaId);
+        WHERE e.empresa_id=? AND e.situacao='pendente' AND a.excluida=0 AND (? IS NULL OR e.agenda_id=?) ORDER BY e.atualizado_em,e.registro_id LIMIT 501`).all(req.svcEmpresaId,agendaId,agendaId);
       res.set('Cache-Control','no-store').json({itens:itens.slice(0,500).map(({destino,...item})=>({...item,lista_id:item.tipo==='lista_command'?destino:null})),mais:itens.length>500});
     } catch(err) { tratar(res,err); }
   });
@@ -128,8 +131,30 @@ module.exports = function registrarNoticias(app) {
   app.post('/api/ia-service/noticias/agendas/:id/testar-noticia', acessoAgenda, async (req,res) => {
     try { const id=Number(req.params.id), noticia=Number(req.body?.registroId); if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(noticia)||noticia<1) return res.status(400).json({error:'Agendamento ou notícia inválida.'}); res.json(await agendas.testarNoticia(req.svcEmpresaId,id,noticia)); } catch(err) { tratar(res,err); }
   });
+  app.post('/api/ia-service/noticias/fila-pendente/remover', acessoAgenda, (req,res) => {
+    try {
+      const ids=req.body?.ids, agendaId=Number(req.body?.agendaId);
+      if(!Number.isSafeInteger(agendaId)||agendaId<1||!Array.isArray(ids)||!ids.length||ids.length>500||ids.some(id=>!Number.isSafeInteger(id)||id<1)) return res.status(400).json({error:'Seleção de pendências inválida.'});
+      agendas.obter(req.svcEmpresaId,agendaId);
+      const db=database.getDB(), atualizar=db.prepare("UPDATE noticias_agenda_envios SET situacao='cancelado',erro='Removida da fila pelo usuário.',atualizado_em=? WHERE rowid=? AND empresa_id=? AND agenda_id=? AND situacao='pendente'");
+      const removidas=db.transaction(()=>[...new Set(ids)].reduce((n,id)=>n+atualizar.run(new Date().toISOString(),id,req.svcEmpresaId,agendaId).changes,0)).immediate();
+      res.json({removidas,naoRemovidas:new Set(ids).size-removidas});
+    } catch(err) { tratar(res,err); }
+  });
   app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
-    try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT registro_id,tipo,nome,situacao,mensagem_id,erro,atualizado_em FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }
+    try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT e.registro_id,e.tipo,e.nome,e.destino,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,r.titulo AS noticia FROM noticias_agenda_envios e LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND e.agenda_id=? ORDER BY e.atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id).map(({destino,...e})=>({...e,lista_id:e.tipo==='lista_command'?destino:null})); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }
+  });
+  app.get('/api/ia-service/noticias/agendas/:id/execucoes/:execucao/mensagens', acessoAgenda, async (req,res) => {
+    try {
+      const empresa=req.svcEmpresaId,id=Number(req.params.id),execucao=Number(req.params.execucao); agendas.obter(empresa,id);
+      const db=database.getDB(), linha=db.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? AND id=?').get(empresa,id,execucao);
+      if(!linha) return res.status(404).json({error:'Execução não encontrada.'});
+      const ids=new Set(db.prepare('SELECT mensagem_id FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id=? AND mensagem_id IS NOT NULL').all(empresa,id,execucao).map(x=>x.mensagem_id));
+      try { const resumo=JSON.parse(linha.resumo); for(const obs of resumo.observacoes||[]) for(const m of String(obs).matchAll(/\((msg_[A-Za-z0-9_-]+)\)/g)) ids.add(m[1]); } catch(_) { /* histórico sem JSON */ }
+      const talk=require('../services/iatalk-envio-service'), mensagens=[];
+      for(const msg of [...ids].slice(0,30)) { try { mensagens.push(await talk.detalheMensagem(empresa,msg)); } catch(_) { mensagens.push({id:msg,indisponivel:true}); } }
+      res.set('Cache-Control','no-store').json({mensagens});
+    } catch(err) { tratar(res,err); }
   });
   app.put('/api/ia-service/noticias/agenda', acessoAgenda, async (req, res) => {
     try {

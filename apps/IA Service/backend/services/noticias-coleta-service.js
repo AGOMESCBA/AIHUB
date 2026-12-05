@@ -91,6 +91,22 @@ function artigo(html, url) {
     const valor = (tag.match(/\b(?:content|datetime)\s*=\s*["']([^"']+)["']/i) || [])[1];
     if (valor && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) { publicadaEm = valor.slice(0, 10); break; }
   }
+  if (!publicadaEm) {
+    const procurarData = item => {
+      if (!item || typeof item !== 'object') return null;
+      if (Array.isArray(item)) { for (const valor of item) { const data = procurarData(valor); if (data) return data; } return null; }
+      const tipos = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+      if (tipos.some(t => typeof t === 'string' && /(?:^|\/)(?:NewsArticle|Article|TechArticle|BlogPosting|Report)$/i.test(t))) {
+        const valor = item.datePublished;
+        if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) return valor.slice(0, 10);
+      }
+      return procurarData(item['@graph']);
+    };
+    for (const bloco of String(html).matchAll(/<script\b(?=[^>]*\btype\s*=\s*["']application\/ld\+json["'])[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+      try { publicadaEm = procurarData(JSON.parse(bloco[1])); } catch (_) { /* dados estruturados invalidos */ }
+      if (publicadaEm) break;
+    }
+  }
   return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm };
 }
 

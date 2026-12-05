@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -194,6 +194,10 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   assert.equal(detalhesTeste.destinatario,'Ana'); assert.equal(detalhesTeste.situacao,'aceita'); assert.equal(detalhesTeste.mensagem_id,'teste-manual');
   await service.sincronizar(501,async()=>({'teste-manual':{estado:'entregue'},'teste-501':{estado:'entregue'}}));
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_execucao_entregas WHERE id=?').get(detalhesTeste.id).situacao,'entregue');
+  db.prepare('UPDATE noticias_agendas SET grupos_json=? WHERE empresa_id=? AND id=?').run(JSON.stringify(['lideres']),501,a.id);
+  await service.testarNoticia(501,a.id,noticia.id,{enviarModelo:async()=>({mensagemId:'teste-mais'}),enviarLista:async()=>({total:2,enviados:1,destinatarios:[{nome:'Maria',situacao:'enviado'},{nome:'João',situacao:'erro',erro:'Falhou'}]})});
+  const membros=db.prepare("SELECT destinatario,situacao,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=501 AND agenda_id=? AND tipo='pessoa_lista' ORDER BY id").all(a.id);
+  assert.deepEqual(membros.map(x=>x.situacao),['enviado','erro']); assert.match(membros[0].destinatario,/Maria/); assert.match(membros[0].texto,/Notícia de sistema/);
   await assert.rejects(()=>service.testarNoticia(502,a.id,noticia.id),/não encontrado/);
   } finally { numeros.listar = listarOriginal; }
 });
@@ -224,6 +228,16 @@ test('fila pendente mostra somente a empresa e não expõe telefones', async () 
   const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
   async function consultar(empresa) { let resposta,status=200; const req={svcEmpresaId:empresa,session:{role:'admin'}},res={set(){return this;},status(n){status=n;return this;},json(v){resposta=v;return this;}}; const hs=rotas.get('get /api/ia-service/noticias/fila-pendente'); async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));} await passo(0); assert.equal(status,200); return resposta; }
   const a=await consultar(501), b=await consultar(502); assert.equal(a.itens.length,1); assert.equal(a.itens[0].nome,'Bia'); assert.equal(a.itens[0].destino,undefined); assert.equal(b.itens.length,0);
+});
+
+test('mensagens do histórico respeitam a empresa e consultam somente IDs registrados', async () => {
+  const talk=require('../backend/services/iatalk-envio-service'), original=talk.detalheMensagem, consultados=[];
+  talk.detalheMensagem=async(empresa,id)=>{consultados.push([empresa,id]);return {id,estado:'entregue',texto:'Texto do aviso'};};
+  const agenda=db.prepare('SELECT id FROM noticias_agendas WHERE empresa_id=501 ORDER BY id LIMIT 1').get().id;
+  const exec=db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (501,?,'2026-12-01','concluida',?)").run(agenda,JSON.stringify({teste:true,observacoes:['Ana: IA Talk aceitou a mensagem (msg_legado); confira a entrega.']})).lastInsertRowid;
+  const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
+  async function consultar(empresa) { let codigo=200,corpo; const req={svcEmpresaId:empresa,session:{role:'admin'},params:{id:String(agenda),execucao:String(exec)}},res={set(){return this;},status(s){codigo=s;return this;},json(v){corpo=v;return this;}}; const hs=rotas.get('get /api/ia-service/noticias/agendas/:id/execucoes/:execucao/mensagens'); async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));} await passo(0); return {codigo,corpo}; }
+  try { assert.equal((await consultar(502)).codigo,404); const r=await consultar(501); assert.equal(r.corpo.mensagens[0].texto,'Texto do aviso'); assert.deepEqual(consultados,[[501,'msg_legado']]); } finally { talk.detalheMensagem=original; }
 });
 
 test('migração preserva agenda e situações de entrega anteriores', () => {
@@ -539,4 +553,34 @@ test('carga automática é única, restrita à J2A e preserva base já existente
   fontes.criar(63, { sistema: 'Existente', nome: 'Fonte', url: 'https://existente.example/' });
   assert.equal(cargaInicial.executar([{ id: 63, razao_social: 'J2A Consultoria' }]).situacao, 'base_existente_preservada');
   assert.equal(fontes.listar(63).length, 1);
+});
+
+
+test('fila permite cancelar somente pendencias da empresa e agenda, preservando a deduplicacao', async () => {
+  const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(metodo+' '+url,h); require('../backend/routes/noticias-routes')(app);
+  async function chamar(metodo,url,empresa,body={},query={}) {let resposta,status=200;const req={svcEmpresaId:empresa,session:{role:'admin'},body,query},res={set(){return this;},status(n){status=n;return this;},json(v){resposta=v;return this;}};const hs=rotas.get(metodo+' '+url);async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));}await passo(0);return {status,resposta};}
+  const rota='/api/ia-service/noticias/fila-pendente', fila=await chamar('get',rota,501); assert.equal(fila.resposta.itens.length,1);
+  const item=fila.resposta.itens[0], outro=await chamar('post',rota+'/remover',502,{agendaId:item.agenda_id,ids:[item.fila_id]}); assert.equal(outro.status,404);
+  const filtrada=await chamar('get',rota,501,{}, {agenda_id:String(item.agenda_id)}); assert.equal(filtrada.resposta.itens.length,1);
+  const removido=await chamar('post',rota+'/remover',501,{agendaId:item.agenda_id,ids:[item.fila_id]}); assert.equal(removido.resposta.removidas,1);
+  const repetido=await chamar('post',rota+'/remover',501,{agendaId:item.agenda_id,ids:[item.fila_id]}); assert.equal(repetido.resposta.naoRemovidas,1);
+  const registro=db.prepare('SELECT * FROM noticias_agenda_envios WHERE rowid=?').get(item.fila_id); assert.equal(registro.situacao,'cancelado');
+  const service=require('../backend/services/noticias-agendas-service'); service.enfileirar(db,501,registro.registro_id,registro.hash,new Date().toISOString()); assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE rowid=?').get(item.fila_id).situacao,'cancelado');
+});
+
+
+test('historico identifica fonte da mesma empresa e preserva coleta sem fonte', async () => {
+  const routes=new Map(),app={}; for(const method of ['get','post','put','delete']) app[method]=(url,...handlers)=>routes.set(method+' '+url,handlers); require('../backend/routes/noticias-routes')(app);
+  const source=fontes.criar(919,{sistema:'Protheus',nome:'Fonte oficial',url:'https://example.com/'});
+  db.prepare("INSERT INTO noticias_coletas (empresa_id,fonte_id,inicio,situacao,total) VALUES (?,?,?,'erro',0)").run(919,source.id,new Date().toISOString());
+  db.prepare("INSERT INTO noticias_coletas (empresa_id,fonte_id,inicio,situacao,total) VALUES (?,?,?,'erro',0)").run(920,source.id,new Date().toISOString());
+  async function consultar(empresa){let result;const req={svcEmpresaId:empresa,session:{role:'admin'}},res={status(){return this;},json(v){result=v;return this;}};const hs=routes.get('get /api/ia-service/noticias/coletas');async function next(i){if(hs[i])await hs[i](req,res,()=>next(i+1));}await next(0);return result;}
+  assert.equal((await consultar(919))[0].fonte,'Fonte oficial'); assert.equal((await consultar(920))[0].fonte,null);
+});
+
+
+test('extrai data de publicacao de artigo em JSON-LD sem confundir atualizacao', () => {
+  const artigo=coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Organization',datePublished:'2000-01-01'},{'@type':'NewsArticle',datePublished:'2026-12-03T10:30:00-04:00',dateModified:'2026-12-05'}]})+'</script><title>Noticia</title><article>Texto</article>','https://example.com/');
+  assert.equal(artigo.publicadaEm,'2026-12-03');
+  assert.equal(coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@type':'Article',dateModified:'2026-12-05'})+'</script><h1>Teste</h1>','https://example.com/').publicadaEm,null);
 });

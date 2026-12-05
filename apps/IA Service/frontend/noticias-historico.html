@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Notícias de sistemas · IA Service</title>
+  <title>Histórico de coletas · IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <style>
     .cabecalho{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
@@ -13,6 +13,7 @@
     input,textarea{display:block;width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;margin:5px 0 12px}dialog{border:1px solid var(--border);border-radius:10px;padding:24px;max-width:520px;width:90%}dialog::backdrop{background:#0f172a80}
     .ajuda-campo{display:inline-grid;place-items:center;width:22px;height:22px;margin-left:6px;border:1px solid var(--border);border-radius:50%;background:white;color:var(--accent);font-weight:bold;cursor:pointer}
     .lista-barra{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 0 12px}.lista-barra h2{margin:0}.lista-cheia{position:fixed;inset:0;z-index:1000;background:var(--bg-base);padding:20px;overflow:auto}
+    .historico-painel{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow:hidden}.historico-barra{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border);flex-wrap:wrap}.historico-barra h2{font-size:17px;margin:0}.historico-tabela{width:100%;border-collapse:collapse;text-align:left}.historico-tabela th,.historico-tabela td{padding:14px 18px;border-bottom:1px solid var(--border);vertical-align:top}.historico-tabela th{font-size:12px;color:var(--text-md);background:var(--bg-base);text-transform:uppercase}.historico-tabela tr:last-child td{border-bottom:0}.historico-scroll{overflow:auto}.historico-situacao{display:inline-block;border-radius:20px;padding:4px 10px;background:#e2e8f0;font-size:12px;font-weight:700}.historico-situacao.concluida{background:#dcfce7;color:#15803d}.historico-situacao.aviso{background:#fef3c7;color:#92400e;margin:0;border:0}.historico-situacao.erro{background:#fee2e2;color:#b91c1c}.historico-detalhe summary{cursor:pointer;color:var(--accent);font-weight:600}.historico-detalhe p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:480px;color:var(--text-md)}
     #ajuda-dialog h3{font-size:12px;color:var(--accent);text-transform:uppercase;margin:16px 0 4px}#ajuda-dialog p{color:var(--text-md);line-height:1.55}
     body[data-visao="noticias"] .visao-agenda,body[data-visao="agenda"] .visao-noticias,body[data-visao="historico"] .visao-noticias,body[data-visao="agenda"] .visao-historico,body[data-visao="historico"] .visao-agenda{display:none}
   </style>
@@ -20,7 +21,7 @@
 <body data-visao="historico"><div class="layout">
   <nav class="sidebar" id="sidebar"><div class="sidebar-logo" onclick="toggleSidebar()"><div class="logo-icon">⚡</div><span class="logo-text">IA Service</span></div><div class="sidebar-nav"></div><div class="sidebar-footer"></div></nav>
   <div class="main"><div class="topbar"><button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">☰</button><span class="topbar-title">Notícias de sistemas</span></div>
-    <main class="page-content"><div class="cabecalho"><div><h1 id="titulo-visao">Notícias de sistemas</h1><p>Fontes oficiais de atualizações, correções e legislação.</p></div><div class="acoes"><a class="btn" href="/iaservice/guia#noticias" target="_blank" rel="noopener noreferrer">Guia de notícias ↗</a><button class="btn visao-noticias" id="exemplos">Importar exemplos</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
+    <main class="page-content"><div class="cabecalho"><div><h1 id="titulo-visao">Notícias de sistemas</h1><p>Consulte as buscas realizadas, os resultados e os avisos de cada fonte.</p></div><div class="acoes"><a class="btn" href="/app/ia-service/noticias.html">← Voltar para notícias</a><a class="btn" href="/iaservice/guia#noticias" target="_blank" rel="noopener noreferrer">Guia de notícias ↗</a><button class="btn visao-noticias" id="exemplos">Importar exemplos</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
       <div class="aviso visao-noticias">A coleta lê links relacionados em lotes e continua pelos links pendentes nas próximas execuções. Páginas indisponíveis, protegidas ou que exigem JavaScript podem não ser lidas. Documentos anexos são apresentados como links; seu conteúdo não é extraído. A coleta manual não envia mensagens imediatamente.</div>
       <p id="mensagem" role="status"></p><section class="lista-noticias visao-noticias"><div class="lista-barra"><h2>Fontes</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="fontes" class="cartoes"></div></section>
       <section class="cartao visao-agenda" style="margin-top:24px"><h2>Agendamento e avisos</h2>
@@ -41,8 +42,8 @@
         </form>
       </section>
       <section class="lista-noticias visao-noticias"><div class="lista-barra"><h2>Registros encontrados</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="registros" class="cartoes"></div></section>
-      <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de coletas</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="cartoes"></div></section>
-      <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de envios</h2><div class="acoes"><button class="btn" id="sincronizar-envios" type="button">Atualizar situação das mensagens</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="envios" class="cartoes"></div></section>
+      <section class="lista-noticias visao-historico historico-painel"><div class="historico-barra"><div><h2>Coletas realizadas</h2><span class="estado">Até 100 coletas mais recentes</span></div><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="historico-scroll" aria-live="polite"></div></section>
+      <div hidden><button id="sincronizar-envios" type="button"></button><div id="envios"></div></div>
     </main>
   </div></div>
   <dialog id="editor"><form id="form"><h2>Fonte de notícias</h2><label>Sistema<input name="sistema" maxlength="120" required></label><label>Nome<input name="nome" maxlength="200" required></label><label>URL HTTPS<input name="url" type="url" maxlength="2048" required></label><label>Observações<textarea name="observacao" maxlength="2000"></textarea></label><label><input type="checkbox" name="ativa" style="display:inline;width:auto"> Fonte ativa para agendamento</label><div class="acoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn btn-primary">Salvar</button></div></form></dialog>

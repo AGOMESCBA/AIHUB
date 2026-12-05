@@ -1,6 +1,6 @@
 (function () {
   const visao = document.body.dataset.visao || 'noticias';
-  if (visao !== 'noticias') document.getElementById('titulo-visao').textContent = visao === 'agenda' ? 'Agendamento de notícias' : 'Histórico de notícias';
+  if (visao !== 'noticias') document.getElementById('titulo-visao').textContent = visao === 'agenda' ? 'Agendamento de notícias' : 'Histórico de coletas';
   const ajudas = {
     'form.sistema': ['Sistema', 'Identifica o produto monitorado.', 'Informe o nome do sistema.', 'TOTVS Protheus'],
     'form.nome': ['Nome da fonte', 'Identifica o portal na lista.', 'Use um nome descritivo.', 'Central de Atendimento TOTVS'],
@@ -154,6 +154,11 @@
       }
     } catch (e) { mensagem.textContent = e.message; }
   }
+  function atualizarBotaoSistemas() {
+    const botao=document.getElementById('alternar-sistemas'); if(!botao)return;
+    const grupos=[...document.querySelectorAll('#registros .grupo-noticias')], todosAbertos=grupos.length>0&&grupos.every(g=>g.open);
+    botao.disabled=grupos.length===0; botao.textContent=todosAbertos?'▾ Recolher sistemas':'▸ Expandir sistemas'; botao.setAttribute('aria-expanded',String(todosAbertos));
+  }
   function desenharRegistros() {
       const area = document.getElementById('registros'); area.replaceChildren();
       const termo = (filtroTexto?.value || '').trim().toLocaleLowerCase('pt-BR');
@@ -164,7 +169,7 @@
       if (!registros.length) area.append(texto('p', 'Nenhuma notícia encontrada para os filtros selecionados.', 'descricao'));
       const secoes=new Map();
       for (const r of registros) {
-        if(!secoes.has(r.sistema)) { const grupo=document.createElement('details'); grupo.className='grupo-noticias'; grupo.open=gruposNoticias.get(r.sistema)!==false; const quantidade=registros.filter(item=>item.sistema===r.sistema).length; grupo.append(texto('summary',`${r.sistema} · ${quantidade} notícia(s)`)); const grade=document.createElement('div'); grade.className='cartoes'; grupo.append(grade); grupo.addEventListener('toggle',()=>gruposNoticias.set(r.sistema,grupo.open)); secoes.set(r.sistema,grade); area.append(grupo); }
+        if(!secoes.has(r.sistema)) { const grupo=document.createElement('details'); grupo.className='grupo-noticias'; grupo.open=gruposNoticias.get(r.sistema)!==false; const quantidade=registros.filter(item=>item.sistema===r.sistema).length; grupo.append(texto('summary',`${r.sistema} · ${quantidade} notícia(s)`)); const grade=document.createElement('div'); grade.className='cartoes'; grupo.append(grade); grupo.addEventListener('toggle',()=>{gruposNoticias.set(r.sistema,grupo.open);atualizarBotaoSistemas();}); secoes.set(r.sistema,grade); area.append(grupo); }
         const card = document.createElement('article'); card.className = 'cartao';
         card.classList.add('cartao-noticia');
         const detalhes = document.createElement('details');
@@ -198,12 +203,12 @@
         if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
         card.append(detalhes, acoes); secoes.get(r.sistema).append(card);
       }
+      atualizarBotaoSistemas();
   }
   filtroSistema?.addEventListener('change', () => { desenharFontes(); desenharRegistros(); });
   filtroSituacao?.addEventListener('change', desenharRegistros);
   filtroTexto?.addEventListener('input', desenharRegistros);
-  document.getElementById('expandir-sistemas')?.addEventListener('click',()=>document.querySelectorAll('#registros .grupo-noticias').forEach(g=>{g.open=true;}));
-  document.getElementById('recolher-sistemas')?.addEventListener('click',()=>document.querySelectorAll('#registros .grupo-noticias').forEach(g=>{g.open=false;}));
+  document.getElementById('alternar-sistemas')?.addEventListener('click',()=>{const grupos=[...document.querySelectorAll('#registros .grupo-noticias')], abrir=!grupos.every(g=>g.open); for(const g of grupos)g.open=abrir; atualizarBotaoSistemas();});
   filtroIdade?.addEventListener('change', desenharRegistros);
   criterioDias?.addEventListener('change', () => { try { localStorage.setItem('ias-noticias-idade-dias', criterioDias.value); } catch (_) { /* preferência opcional */ } desenharRegistros(); });
   document.getElementById('mais-noticias')?.addEventListener('click', async e => {
@@ -269,7 +274,7 @@
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
-    const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label><input type="checkbox" name="todas"> Limpar todas as notícias</label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
+    const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
   });
   function painelResultado(titulo) { const area=document.getElementById('resultado-coleta'), detalhes=document.createElement('details'), fechar=texto('button','Fechar','btn pequeno'); detalhes.open=true; detalhes.append(texto('summary',titulo)); fechar.type='button'; fechar.addEventListener('click',()=>{area.replaceChildren();mensagem.textContent='';}); area.replaceChildren(fechar,detalhes); return detalhes; }
@@ -308,15 +313,20 @@
     } catch (err) { mensagem.textContent = err.message; editor.close(); }
   };
   if (visao === 'noticias') { carregar(); carregarRegistros(); }
-  else {
-    carregarAgenda();
-    if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {
-      const area = document.getElementById('historico'); area.replaceChildren();
-      if (!historico.length) area.append(texto('p', 'Nenhuma coleta realizada.', 'descricao'));
-      for (const r of historico) {
-        const card = document.createElement('article'); card.className = 'cartao';
-        card.append(texto('strong', `${r.situacao} · ${r.total} registro(s)`), texto('p', r.inicio, 'estado'), texto('p', r.mensagem, 'descricao')); area.append(card);
-      }
-    }).catch(e => { mensagem.textContent = e.message; });
-  }
+  else if (visao === 'agenda') carregarAgenda();
+  else if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {
+    const area=document.getElementById('historico'); area.replaceChildren();
+    if (!historico.length) { area.append(texto('p','Nenhuma coleta realizada.','descricao')); return; }
+    const tabela=document.createElement('table'); tabela.className='historico-tabela';
+    const head=document.createElement('thead'), cab=document.createElement('tr');
+    for(const nome of ['Data e hora','Sistema','Fonte','Situa\u00e7\u00e3o','Not\u00edcias','Detalhes']) cab.append(texto('th',nome)); head.append(cab); tabela.append(head);
+    const corpo=document.createElement('tbody');
+    for(const r of historico) {
+      const linha=document.createElement('tr'), data=new Date(r.inicio), dataFormatada=Number.isNaN(data.getTime())?'Data indispon\u00edvel':new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(data);
+      for(const valor of [dataFormatada,r.sistema||'Sistema indispon\u00edvel',r.fonte||'Fonte removida ou indispon\u00edvel']) linha.append(texto('td',valor));
+      const situacao=document.createElement('td'), classe=['concluida','aviso','erro'].includes(r.situacao)?r.situacao:'', rotulo={concluida:'Conclu\u00edda',aviso:'Com aviso',erro:'Erro',executando:'Em andamento'}[r.situacao]||r.situacao; situacao.append(texto('span',rotulo,'historico-situacao '+classe)); linha.append(situacao,texto('td',String(r.total??0)));
+      const detalhes=document.createElement('td'); if(r.mensagem) {const box=document.createElement('details');box.className='historico-detalhe';box.append(texto('summary','Ver detalhes'));let orientacao='';if(/HTTP 403/i.test(r.mensagem))orientacao='A fonte recusou o acesso. Confira se a p\u00e1gina exige permiss\u00e3o ou bloqueia a consulta autom\u00e1tica.';else if(/timeout|tempo esgotado/i.test(r.mensagem))orientacao='A fonte demorou para responder. Tente novamente e confira a disponibilidade do portal.';if(orientacao)box.append(texto('p',orientacao));box.append(texto('p',r.mensagem));detalhes.append(box);}else detalhes.textContent='Sem avisos'; linha.append(detalhes); corpo.append(linha);
+    }
+    tabela.append(corpo);area.append(tabela);
+  }).catch(e => { mensagem.textContent = e.message; });
 })();

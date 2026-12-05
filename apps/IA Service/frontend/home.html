@@ -62,7 +62,6 @@
     for (const item of [
       ['svc-noticias', '/app/ia-service/noticias.html', 'Notícias de Sistemas', 'Consulte fontes e registros.'],
       ['svc-noticias-agendamento', '/app/ia-service/noticias-agendamento.html', 'Agendamento de Notícias', 'Configure horários e destinatários.'],
-      ['svc-noticias-agendamento', '/app/ia-service/noticias-historico.html', 'Histórico de Notícias', 'Acompanhe coletas e envios.'],
     ]) {
       if (rotinas !== null && !rotinas?.includes(item[0])) continue;
       const a = document.createElement('a'); a.className = 'acesso-card'; a.href = item[1];
