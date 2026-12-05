@@ -240,6 +240,13 @@ test('API: só administrador; erros por campo; teste e auditoria', async () => {
     const tela = await chamar('GET', `?empresa_id=${EMP}`);
     assert.equal(tela.status, 200);
     assert.ok(tela.corpo.grupos.length && tela.corpo.parametros.length);
+    const tokenTalk = 'tk_live_exemploDoTokenDaAplicacao1234567890abcdefgh';
+    await chamar('PUT', '', { empresaId: EMP, alteracoes: { 'iatalk.envio.token': tokenTalk } });
+    sessao.role = 'user';
+    assert.equal((await chamar('POST', '/revelar-token-iatalk', { empresaId: EMP })).status, 403);
+    sessao.role = 'admin';
+    assert.equal((await chamar('POST', '/revelar-token-iatalk', { empresaId: EMP })).corpo.valor, tokenTalk);
+    assert.ok(auditoria.some(a => a.acao === 'parametro_token_iatalk_visualizado' && !String(a.detalhes).includes(tokenTalk)));
     const ruim = await chamar('PUT', '', { empresaId: EMP, alteracoes: { 'alertas.email.ativo': true } });
     assert.equal(ruim.status, 400);
     assert.ok(ruim.corpo.erros['alertas.email.smtp_host']);

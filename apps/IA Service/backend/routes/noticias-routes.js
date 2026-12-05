@@ -75,6 +75,30 @@ module.exports = function registrarNoticias(app) {
   }
   app.post('/api/ia-service/noticias/agendas', acessoAgenda, salvarAgenda);
   app.put('/api/ia-service/noticias/agendas/:id', acessoAgenda, salvarAgenda);
+  app.get('/api/ia-service/noticias/modelos-iatalk', acessoAgenda, async (req,res) => {
+    try { res.set('Cache-Control','no-store').json(await require('../services/iatalk-envio-service').listarModelosNoticias(req.svcEmpresaId)); }
+    catch(err) { res.status(502).json({error:`Não foi possível consultar modelos no IA Talk: ${err.message}`}); }
+  });
+  app.delete('/api/ia-service/noticias/agendas/:id', acessoAgenda, (req,res) => {
+    try { const id=Number(req.params.id); if(!Number.isSafeInteger(id)||id<1) return res.status(400).json({error:'Agendamento inválido.'}); agendas.excluir(req.svcEmpresaId,id); res.json({ok:true}); } catch(err) { tratar(res,err); }
+  });
+  app.post('/api/ia-service/noticias/agendas/:id/executar', acessoAgenda, (req,res) => {
+    try {
+      const id=Number(req.params.id); if(!Number.isSafeInteger(id)||id<1) return res.status(400).json({error:'Agendamento inválido.'});
+      const agendamento=agendas.obter(req.svcEmpresaId,id);
+      if(!agendamento.ativa) return res.status(400).json({error:'Ative o agendamento antes de executar.'});
+      const jobs=require('../../../../modules/jobs/repositorio');
+      if(!jobs.estadoServico().ativo) return res.status(503).json({error:'O serviço IAHUB-Jobs está parado ou indisponível.'});
+      const pedidoId=jobs.criarPedido('ia-service.noticias',`${req.svcEmpresaId}:${id}`,{solicitadoPor:req.session?.user || 'usuário IA Service'});
+      res.json({pedidoId});
+    } catch(err) { tratar(res,err); }
+  });
+  app.get('/api/ia-service/noticias/agendas/:id/noticias-teste', acessoAgenda, (req,res) => {
+    try { agendas.obter(req.svcEmpresaId,Number(req.params.id)); res.json(database.getDB().prepare('SELECT r.id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId)); } catch(err) { tratar(res,err); }
+  });
+  app.post('/api/ia-service/noticias/agendas/:id/testar-noticia', acessoAgenda, async (req,res) => {
+    try { const id=Number(req.params.id), noticia=Number(req.body?.registroId); if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(noticia)||noticia<1) return res.status(400).json({error:'Agendamento ou notícia inválida.'}); res.json(await agendas.testarNoticia(req.svcEmpresaId,id,noticia)); } catch(err) { tratar(res,err); }
+  });
   app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
     try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT registro_id,tipo,nome,situacao,mensagem_id,erro,atualizado_em FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id); res.json({execucoes,entregas}); } catch(err) { tratar(res,err); }
   });

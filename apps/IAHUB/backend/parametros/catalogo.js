@@ -162,7 +162,7 @@ const PARAMETROS = [
   // ── IA Talk ────────────────────────────────────────────────────────────
   {
     chave: 'iatalk.envio.token', grupo: 'iatalk', secao: 'envio', titulo: 'Token da aplicação', tipo: 'segredo', padrao: '',
-    descricao: 'Chave da aplicação do IA Talk que envia as mensagens. Fica gravada cifrada e nunca volta para a tela; em branco mantém a atual.',
+    descricao: 'Chave da aplicação do IA Talk que envia as mensagens. Fica gravada cifrada; administradores podem visualizá-la pelo olho, com registro em auditoria. Em branco mantém a atual.',
     exemplos: ['tk_live_exemploDoTokenDaAplicacao1234567890abcdefgh'],
     ajuda: [
       'No IA Talk, abra Aplicações e crie uma aplicação para o IA Service (ex.: "IA Service — avisos").',

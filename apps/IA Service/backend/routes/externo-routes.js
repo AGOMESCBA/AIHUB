@@ -62,6 +62,14 @@ module.exports = function registrarRotasExterno(app) {
   require('./chat-interno-routes')(app);
   require('./analise-log-routes')(app, '/api/ia-service-externo');
 
+  // A empresa vem exclusivamente da sessão externa validada acima.
+  app.get('/api/ia-service-externo/noticias', (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(require('../repositories/noticias-chat-repository').listar(req.svcEmpresaId, req.query?.offset));
+    } catch (err) { _handleErro(res, err); }
+  });
+
   // Identidade da sessão externa — usado para exibir o badge fixo de
   // empresa/consultor no cabeçalho do chat (ver radar.html) e, agora, para
   // saber se o telefone tem OUTRAS empresas disponíveis (2026-09, troca de

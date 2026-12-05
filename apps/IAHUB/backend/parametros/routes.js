@@ -33,6 +33,19 @@ function registrar(app, { requireAuth, requireAdmin }) {
 
   app.get(BASE, guarda, semCache, rota((req) => store.paraTela(_empresa(req.query.empresa_id))));
 
+  app.post(`${BASE}/revelar-token-iatalk`, guarda, semCache, rota((req) => {
+    const empresaId = _empresa(req.body?.empresaId);
+    const valor = store.valores(empresaId)['iatalk.envio.token'] || '';
+    registrarAuditoria({ usuario: req.session?.user || 'desconhecido', acao: 'parametro_token_iatalk_visualizado', ip: req.ip, empresa_id: empresaId, detalhes: 'Visualização do token da aplicação IA Talk.' });
+    return { valor };
+  }));
+
+  app.post(`${BASE}/testar-iatalk`, guarda, semCache, rota(async (req) => {
+    const empresaId = _empresa(req.body?.empresaId);
+    const canais = await require('../../../IA Service/backend/services/iatalk-envio-service').listarCanais(empresaId);
+    return { quantidade: canais.length };
+  }));
+
   app.put(BASE, guarda, rota((req) => {
     const empresaId = _empresa(req.body?.empresaId);
     const usuario = req.session?.user || 'desconhecido';

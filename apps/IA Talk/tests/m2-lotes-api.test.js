@@ -112,6 +112,20 @@ test.beforeEach(() => {
   db.prepare("UPDATE mensagens SET estado = 'falhou' WHERE canal_id = 'cn_a' AND estado IN ('aceita', 'aguardando')").run();
 });
 
+test('modelos de notícias respeitam empresa, canal autorizado e variáveis compatíveis', async () => {
+  const variaveis=['sistema','titulo','url'].map(nome=>({nome,obrigatoria:true}));
+  const criar=(e,codigo,canal_id)=>admin(e,'/modelos','POST',{codigo,nome:codigo,canal_id,texto:'{{sistema}} {{titulo}} {{url}}',variaveis});
+  assert.equal((await criar(A,'noticia_alfa','cn_a')).status,201);
+  assert.equal((await criar(B,'noticia_beta','cn_b')).status,201);
+  canal(A,'cn_a_nao_autorizado');
+  assert.equal((await criar(A,'noticia_restrita','cn_a_nao_autorizado')).status,201);
+  const resposta=await http_('/api/v1/modelos-noticias',{token:A.token});
+  assert.equal(resposta.status,200);
+  assert.deepEqual(resposta.corpo.itens.map(x=>x.codigo),['noticia_alfa']);
+  assert.deepEqual((await http_('/api/v1/modelos-noticias',{token:B.token})).corpo.itens.map(x=>x.codigo),['noticia_beta']);
+  assert.equal((await http_('/api/v1/modelos-noticias')).status,401);
+});
+
 test('estrutura: chave obrigatória, lista vazia, acima do limite e campo fora do contrato recusam o lote inteiro', async () => {
   const item = { canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Oi' };
   assert.equal((await lote(A, [item])).status, 400);

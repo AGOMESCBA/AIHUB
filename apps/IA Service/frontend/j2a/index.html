@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/iaservice/assets/retorno-softexpert.css">
   <link rel="stylesheet" href="/iaservice/assets/detalhes-tecnicos.css">
   <link rel="stylesheet" href="/iaservice/assets/chat-interno.css">
+  <link rel="stylesheet" href="/iaservice/assets/noticias-chat.css">
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
 </head>
@@ -118,6 +119,7 @@
           <button class="nav-item" data-panel-tab="conversation">Chamados</button>
           <button class="nav-item" data-panel-tab="details">Detalhes</button>
           <button class="nav-item" data-panel-tab="risk">Radar de Chamados</button>
+          <button class="nav-item" type="button" data-panel-tab="news">Notícias</button>
           <button class="nav-item" type="button" data-panel-tab="pending-evaluations">Avaliações pendentes <span id="pending-evaluations-count"></span></button>
           <details class="topbar-menu more-menu">
             <summary class="nav-item">Mais</summary>
@@ -126,6 +128,7 @@
               <button class="nav-item" type="button" role="menuitem" data-panel-tab="trail">Trilha de Investigação</button>
               <button class="nav-item" type="button" role="menuitem" data-panel-tab="knowledge">Base de Conhecimento</button>
               <button class="nav-item nav-item-mobile" type="button" role="menuitem" data-panel-tab="pending-evaluations">Avaliações pendentes</button>
+              <button class="nav-item nav-news-mobile" type="button" role="menuitem" data-panel-tab="news">Notícias</button>
             </div>
           </details>
         </nav>
@@ -336,6 +339,9 @@
             <section id="panel-pending-evaluations" class="tab-panel">
               <div id="pending-evaluations-content" class="section-stack"></div>
             </section>
+            <section id="panel-news" class="tab-panel" aria-label="Notícias de sistemas">
+              <div id="news-content" class="news-view"></div>
+            </section>
             <section id="panel-risk" class="tab-panel">
               <div class="risk-toolbar">
                 <div class="segmented">
@@ -449,6 +455,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/iaservice/assets/chat-interno.js"></script>
   <script src="/iaservice/assets/analise-logs.js"></script>
+  <script src="/iaservice/assets/noticias-chat.js"></script>
   <script src="/iaservice/assets/radar.js"></script>
 </body>
 </html>

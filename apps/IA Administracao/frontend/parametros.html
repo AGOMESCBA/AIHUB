@@ -185,6 +185,7 @@
       <div><label class="rot-campo" for="empresa">Empresa</label><select id="empresa" class="form-control"></select></div>
       <div><label class="rot-campo" for="busca">Buscar</label><input id="busca" class="form-control" type="search" placeholder="Nome, descrição ou chave…" autocomplete="off"></div>
       <div><label class="rot-campo">&nbsp;</label><button class="btn btn-ghost" type="button" id="btn-historico" style="height:38px">🕘 Histórico</button></div>
+      <div><label class="rot-campo">&nbsp;</label><button class="btn btn-primary" type="button" id="btn-salvar-topo" style="height:38px">Salvar alterações</button></div>
       <div><label class="rot-campo">&nbsp;</label><a class="btn btn-ghost" id="btn-guia" href="/iahub/guia-jobs#e3-1" target="_blank" rel="noopener" style="height:38px;display:inline-flex;align-items:center" title="Guia de uso: Jobs e Parâmetros por Empresa">❔ Guia</a></div>
     </div>
     <div class="filtros" id="filtros">
@@ -424,7 +425,7 @@
     }
     if (p.tipo === 'segredo') {
       const ph = segredoDefinido(p) && !rascunho.has(p.chave) ? '•••••••• definido — digite para trocar' : 'Digite o valor';
-      return `<div class="linha-input"><input id="${id}" type="password" class="form-control" data-campo="${esc(p.chave)}" value="${esc(rascunho.get(p.chave) || '')}" placeholder="${esc(ph)}" autocomplete="new-password" spellcheck="false"><button type="button" class="btn btn-ghost" data-ver="${id}" title="Mostrar o que você digitou">👁</button></div>`;
+      return `<div class="linha-input"><input id="${id}" type="password" class="form-control" data-campo="${esc(p.chave)}" value="${esc(rascunho.get(p.chave) || '')}" placeholder="${esc(ph)}" autocomplete="new-password" spellcheck="false"><button type="button" class="btn btn-ghost" data-ver="${id}" title="Mostrar token" aria-label="Mostrar token">👁</button></div>${p.chave === 'iatalk.envio.token' ? '<button type="button" class="btn btn-ghost" data-testar-iatalk>Testar conexão com IA Talk</button><div class="teste-res" id="teste-iatalk" role="status"></div>' : ''}`;
     }
     if (p.tipo === 'emails') {
       const texto = Array.isArray(v) ? v.join('\n') : String(v ?? '');
@@ -505,6 +506,7 @@
   $('conteudo').addEventListener('input', (ev) => {
     const el = ev.target.closest('[data-campo]');
     if (!el || el.type === 'radio' || el.type === 'checkbox') return;
+    delete el.dataset.revelado;
     definir(el.dataset.campo, lerCampo(el));
     // Texto: atualiza selos e erro sem perder o cursor.
     redesenharCartao(el.dataset.campo);
@@ -535,7 +537,25 @@
       return;
     }
     const ver = t.closest('[data-ver]');
-    if (ver) { const inp = $(ver.dataset.ver); inp.type = inp.type === 'password' ? 'text' : 'password'; return; }
+    if (ver) {
+      const inp = $(ver.dataset.ver), chave = inp.dataset.campo;
+      if (inp.type === 'text') { if (inp.dataset.revelado === '1') { inp.value = ''; delete inp.dataset.revelado; } inp.type = 'password'; ver.title = 'Mostrar token'; return; }
+      if (chave === 'iatalk.envio.token' && !inp.value && porChave(chave).definido && !restaurar.has(chave)) {
+        ver.disabled = true;
+        try { const empresaSolicitada = empresaId; const r = await api('/revelar-token-iatalk', { method:'POST', body:JSON.stringify({empresaId}) }); if (empresaSolicitada !== empresaId || !inp.isConnected) return; inp.value = r.valor; inp.dataset.revelado = '1'; }
+        catch (err) { toast(err.message, true); return; } finally { ver.disabled = false; }
+      }
+      inp.type = 'text'; ver.title = 'Ocultar token'; return;
+    }
+    const testeTalk = t.closest('[data-testar-iatalk]');
+    if (testeTalk) {
+      const resultado = $('teste-iatalk');
+      if (dados.parametros.some(sujo)) { resultado.textContent = 'Salve as alterações antes de testar.'; return; }
+      testeTalk.disabled = true; resultado.textContent = 'Testando conexão…';
+      try { const r = await api('/testar-iatalk', {method:'POST',body:JSON.stringify({empresaId})}); resultado.textContent = `Token aceito. ${r.quantidade} canal(is) autorizado(s). O teste não envia mensagem.`; }
+      catch (err) { resultado.textContent = `Não foi possível validar: ${err.message}`; }
+      finally { testeTalk.disabled = false; } return;
+    }
     const rest = t.closest('[data-restaurar]');
     if (rest) { rascunho.delete(rest.dataset.restaurar); restaurar.add(rest.dataset.restaurar); desenhar(); return; }
     const desf = t.closest('[data-desfazer]');
@@ -591,6 +611,7 @@
       return;
     }
     $('btn-salvar').disabled = true;
+    $('btn-salvar-topo').disabled = true;
     try {
       const r = await api('', { method: 'PUT', body: JSON.stringify({ empresaId, alteracoes: Object.fromEntries(rascunho), restaurar: [...restaurar] }) });
       rascunho.clear();
@@ -606,9 +627,11 @@
       desenhar();
     } finally {
       $('btn-salvar').disabled = false;
+      $('btn-salvar-topo').disabled = false;
     }
   }
   $('btn-salvar').addEventListener('click', salvar);
+  $('btn-salvar-topo').addEventListener('click', salvar);
   $('btn-descartar').addEventListener('click', () => { rascunho.clear(); restaurar.clear(); errosServidor = {}; desenhar(); });
   document.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's' && dados?.parametros.some(sujo)) { ev.preventDefault(); salvar(); }

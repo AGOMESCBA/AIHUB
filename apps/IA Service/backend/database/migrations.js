@@ -1807,6 +1807,11 @@ const MIGRATIONS = [
         WHERE situacao='pendente';
     `,
   },
+  {
+    version: 85,
+    descricao: 'Modelo de mensagem do IA Talk por agendamento de notícias.',
+    sql: `ALTER TABLE noticias_agendas ADD COLUMN modelo_codigo TEXT NOT NULL DEFAULT 'msg_iaservice_noticia';`,
+  },
 ];
 
 module.exports = MIGRATIONS;

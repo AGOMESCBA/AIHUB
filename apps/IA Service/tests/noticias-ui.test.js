@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado; const agendasTeste = [];
     const consultas = [];
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -29,11 +29,16 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/coletas' || url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [] });
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
       if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
+      if (url.pathname === '/api/ia-service/noticias/modelos-iatalk') return route.fulfill({json:[{codigo:'modelo_equipe',nome:'Notícias da equipe'}]});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/noticias-teste') return route.fulfill({json:[{id:2,sistema:'SoftExpert',titulo:'Notícia existente'}]});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/testar-noticia') { testeEnviado=route.request().postDataJSON(); return route.fulfill({json:{processados:1}}); }
       if (url.pathname === '/api/ia-service/noticias/agendas') {
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
       }
       if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; return route.fulfill({json:{pedidoId:42}}); }
       if (url.pathname === '/api/ia-service/noticias/agenda') {
         if (route.request().method() === 'PUT') agendaEnviada = route.request().postDataJSON();
         return route.fulfill({ json: { ativa: false, intervaloMinutos: 1440, tipo: 'intervalo', horario: {}, timezone: 'America/Manaus', destinatarios: [], grupos: [], proximaEm: null } });
@@ -97,6 +102,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByLabel('Bia 5592888888888').count(), 0);
     await page.getByLabel('Ana 5592999999999').check();
     await page.locator('#agenda [name=talkModelo]').check();
+    await page.selectOption('#modelo-codigo','modelo_equipe');
     assert.equal(await page.getByRole('heading', { name: 'Grupos do WhatsApp' }).count(), 0);
     await page.getByRole('button', { name: /Salvar/ }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Agendamento salvo'));
@@ -104,12 +110,28 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.deepEqual(agendaEnviada.horario.weekdays, [1]);
     assert.equal(agendaEnviada.timezone, 'America/Sao_Paulo');
     assert.equal(agendaEnviada.talkModelo, true);
+    assert.equal(agendaEnviada.modeloCodigo, 'modelo_equipe');
     assert.deepEqual(agendaEnviada.talkGrupos, []);
+    await page.getByRole('button', {name:/Ativar Avisos de suporte/}).click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('ativado'));
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button', {name:/Executar agora Avisos de suporte/}).click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('Execução solicitada'));
+    assert.equal(execucaoSolicitada,1);
+    await page.getByRole('button', {name:/Testar com notícia existente Avisos de suporte/}).click();
+    assert.equal(await page.getByLabel('Notícia para teste').inputValue(),'2');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:'Enviar teste'}).click();
+    await page.waitForFunction(()=>document.querySelector('#historico-conteudo').textContent.includes('concluida'));
+    assert.deepEqual(testeEnviado,{registroId:2});
+    await page.locator('#fechar-historico').click();
+    await page.getByRole('button', {name:/Pausar Avisos de suporte/}).click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('pausado'));
     await page.getByRole('button', { name: /Histórico/ }).click();
     await page.waitForFunction(() => document.querySelector('#historico-conteudo').textContent.includes('concluida'));
     assert.match(await page.locator('#historico-conteudo').textContent(), /concluida/);
     assert.match(await page.locator('#historico-conteudo').textContent(), /Ana.*entregue/);
-    await page.getByRole('button', { name: 'Fechar', exact:true }).click();
+    await page.locator('#fechar-historico').click();
     agendasTeste[0].timezone = 'Europe/Lisbon';
     await page.getByRole('button', { name: /Atualizar/, exact:false }).click();
     await page.getByRole('button', { name: /Editar/ }).click();

@@ -301,6 +301,12 @@
   }
 
   const ext = (path) => `/api/ia-service-externo${path}`;
+  const noticiasChat = window.IaNoticiasChat.criar({ alvo: $('news-content'), buscar: async offset => {
+    const token = state.token;
+    const resultado = await request(ext(`/noticias?offset=${offset}`));
+    if (token !== state.token) throw new Error('A sessão foi alterada.');
+    return resultado;
+  } });
 
   // Queda de conexão durante a pesquisa (proxy, Wi-Fi, VPN) não é falha da pesquisa:
   // o servidor segue trabalhando e grava a resposta (achado real, #036996, 2026-11-18:
@@ -577,6 +583,7 @@
   // dar F5). Mantem so token/preferencias de tema, que sao do dispositivo,
   // nao da sessao.
   function _resetEstadoDoChat() {
+    noticiasChat.limpar();
     pendenciasAvaliacao = [];
     avaliacoesParaAtualizar = [];
     metricasAvaliacoes = null;
@@ -2716,6 +2723,7 @@
     'pending-evaluations': 'Avaliações pendentes',
     conversation: 'Chamados',
     risk: 'Radar de Chamados',
+    news: 'Notícias',
     evidence: 'Evidências',
     trail: 'Trilha de Investigação',
     details: 'Detalhes',
@@ -2773,24 +2781,24 @@
     if (panel !== 'conversation') detalhesTecnicos?.close(false);
     state.activePanel = panel;
     document.querySelectorAll('[data-panel-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.panelTab === panel));
-    ['conversation', 'evidence', 'knowledge', 'trail', 'details', 'risk', 'logs', 'pending-evaluations'].forEach((name) => {
+    ['conversation', 'evidence', 'knowledge', 'trail', 'details', 'risk', 'logs', 'pending-evaluations', 'news'].forEach((name) => {
       const el = $(`panel-${name}`);
       if (el) el.classList.toggle('active', name === panel);
     });
     // Radar de Chamados lista todos os chamados: cabecalho e descricao do
     // chamado selecionado nao se aplicam e so tomam espaco da grade.
-    $('case-view').classList.toggle('modo-radar', panel === 'risk' || panel === 'pending-evaluations');
+    $('case-view').classList.toggle('modo-radar', panel === 'risk' || panel === 'pending-evaluations' || panel === 'news');
     $('case-view').classList.toggle('modo-logs', panel === 'logs');
     // O Radar nao depende de chamado selecionado: sem chamado aberto, mostra a
     // area do Radar no lugar do "Selecione um chamado" (antes ficava vazia).
     if (!state.selected) {
-      $('case-view').hidden = panel !== 'risk' && panel !== 'logs' && panel !== 'pending-evaluations';
-      $('empty-state').hidden = panel === 'risk' || panel === 'logs' || panel === 'pending-evaluations';
+      $('case-view').hidden = panel !== 'risk' && panel !== 'logs' && panel !== 'pending-evaluations' && panel !== 'news';
+      $('empty-state').hidden = panel === 'risk' || panel === 'logs' || panel === 'pending-evaluations' || panel === 'news';
     }
     // No Radar e na Analise de Logs a Fila tambem recolhe, para a tela usar a
     // largura toda (logs so dependem do chamado ja selecionado). Nao grava
     // preferencia: ao sair, volta ao que o usuario deixou salvo.
-    $('radar-layout').classList.toggle('queue-collapsed', panel === 'risk' || panel === 'logs' || filaRecolhidaSalva());
+    $('radar-layout').classList.toggle('queue-collapsed', panel === 'risk' || panel === 'logs' || panel === 'news' || filaRecolhidaSalva());
     if (panel === 'risk' && $('retorno-btn')?.getAttribute('aria-expanded') === 'true') retornoPanel?.close();
     // Registrar retorno exige chamado aberto: some do menu ⋯ no Radar.
     if ($('retorno-btn')) $('retorno-btn').hidden = panel === 'risk';
@@ -2809,6 +2817,7 @@
       rotuloEl.hidden = !rotulo || panel === 'conversation';
     }
     if (panel === 'risk') loadRisk();
+    if (panel === 'news') noticiasChat.carregar();
     if (panel === 'logs') analiseLogs?.abrir();
     if (panel === 'knowledge') renderKnowledge();
     if (panel === 'pending-evaluations') carregarAvaliacoesPendentes().catch(err => { $('pending-evaluations-content').textContent = `Não foi possível carregar as avaliações: ${err.message}`; });
@@ -3141,7 +3150,7 @@
     document.querySelectorAll('[data-panel-tab]').forEach((btn) => btn.addEventListener('click', () => {
       setPanel(btn.dataset.panelTab);
       closeTopbarMenus();
-      if (btn.dataset.panelTab === 'logs') setMobileTarget('more');
+      if (btn.dataset.panelTab === 'logs' || btn.dataset.panelTab === 'news') setMobileTarget('more');
       else if (state.selected && state.mobileTarget === 'queue') setMobileTarget('conversation');
     }));
     document.querySelectorAll('[data-knowledge-tab]').forEach((btn) => btn.addEventListener('click', () => {

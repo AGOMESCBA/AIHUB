@@ -94,6 +94,18 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   const exigirEscopo = (escopo) => (req, _res, next) => (req.aplicacao.escopos.includes(escopo)
     ? next() : next(erro('sem_permissao', `A aplicação não tem o escopo ${escopo}.`)));
 
+  r.get('/modelos-noticias', exigirEscopo('mensagens:enviar'), (req, res) => {
+    const itens = db.prepare(`SELECT m.codigo,m.nome,m.variaveis FROM modelos_mensagem m
+      JOIN aplicacao_canais ac ON ac.canal_id=m.canal_id AND ac.aplicacao_id=?
+      JOIN canais c ON c.id=m.canal_id
+      WHERE m.empresa_id=? AND m.situacao='ativo' AND c.tipo_numero!='individual'
+        AND (c.empresa_dona_id=? OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id=c.id AND ce.empresa_id=?))
+      ORDER BY m.nome,m.codigo`).all(req.aplicacao.aplicacaoId,req.aplicacao.empresaId,req.aplicacao.empresaId,req.aplicacao.empresaId)
+      .filter(m=>{ try { const nomes=JSON.parse(m.variaveis).map(v=>v.nome).sort(); return nomes.length===3 && nomes.join(',')==='sistema,titulo,url'; } catch (_) { return false; } })
+      .map(({codigo,nome})=>({codigo,nome}));
+    res.set('Cache-Control','no-store').json({itens});
+  });
+
   const exigirCanal = (req, canalId) => {
     const ok = db.prepare(`SELECT c.tipo_numero FROM aplicacao_canais ac
       JOIN canais c ON c.id = ac.canal_id WHERE ac.aplicacao_id = ? AND ac.canal_id = ?

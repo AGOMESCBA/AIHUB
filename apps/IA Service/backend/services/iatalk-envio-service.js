@@ -45,6 +45,10 @@ async function listarCanais(empresaId) {
   const { token } = _credencial(empresaId);
   return (await _chamar(token, '/canais')).itens || [];
 }
+async function listarModelosNoticias(empresaId) {
+  const { token } = _credencial(empresaId);
+  return (await _chamar(token, '/modelos-noticias')).itens || [];
+}
 
 /** Canal do parâmetro; em branco, o único canal da aplicação. */
 async function _resolverCanal(empresaId, cred) {
@@ -82,9 +86,9 @@ async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase, origem 
 }
 
 /** Envia um item pelo modelo do IA Talk para telefone ou grupo autorizado. */
-async function enviarNoticiaModelo(empresaId, destino, noticia, chave) {
+async function enviarNoticiaModelo(empresaId, destino, noticia, chave, modeloCodigo = 'msg_iaservice_noticia') {
   const { token } = _credencial(empresaId);
-  const corpo = { desc_lote: `noticia-${noticia.id}`, mensagens: [{ id_mensagem: `noticia-${noticia.id}`, modelo: 'msg_iaservice_noticia', destino, variaveis: { sistema: noticia.sistema, titulo: noticia.titulo, url: noticia.url } }] };
+  const corpo = { desc_lote: `noticia-${noticia.id}`, mensagens: [{ id_mensagem: `noticia-${noticia.id}`, modelo: modeloCodigo, destino, variaveis: { sistema: noticia.sistema, titulo: noticia.titulo, url: noticia.url } }] };
   const r = await _chamar(token, '/lotes', { metodo: 'POST', chave, corpo });
   const item = r.itens?.[0];
   const mensagemId = item?.envios?.[0]?.id;
@@ -116,4 +120,4 @@ function mascarar(telefone) {
   return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
 }
 
-module.exports = { listarCanais, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, mascarar };
+module.exports = { listarCanais, listarModelosNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, mascarar };

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -171,7 +171,7 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   numeros.listar = empresa => empresa === 501 ? [{id:'ana',nome:'Ana',numero:'5592999999999',situacao:'ativo'},{id:'bia',nome:'Bia',numero:'5592888888888',situacao:'ativo'}] : [];
   try {
   const base={nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[]};
-  const a=service.salvar(501,null,{...base,destinatarios:[{nome:'Ana',telefone:'5592999999999'}]});
+  const a=service.salvar(501,null,{...base,modeloCodigo:'minha_noticia',destinatarios:[{nome:'Ana',telefone:'5592999999999'}]});
   const b=service.salvar(501,null,{...base,nome:'Outra equipe',destinatarios:[{nome:'Bia',telefone:'5592888888888'}]});
   assert.throws(()=>service.obter(502,a.id),/não encontrado/);
   const fonte=fontes.criar(501,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
@@ -185,6 +185,12 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE agenda_id=?').get(b.id).situacao,'pendente');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE empresa_id=501 AND agenda_id=?').get(a.id).n,1);
   assert.equal((await service.sincronizar(501,async()=>({'teste-501':{estado:'entregue'}}))).atualizadas,1);
+  const noticia=db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=501 LIMIT 1').get();
+  const teste=await service.testarNoticia(501,a.id,noticia.id,{enviarModelo:async(_empresa,_destino,_noticia,_chave,modelo)=>{assert.equal(modelo,'minha_noticia');return {mensagemId:'teste-manual'};}});
+  assert.equal(teste.processados,1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE agenda_id=?').get(a.id).situacao,'entregue');
+  assert.equal(JSON.parse(db.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE empresa_id=501 AND agenda_id=? ORDER BY id DESC').get(a.id).resumo).teste,true);
+  await assert.rejects(()=>service.testarNoticia(502,a.id,noticia.id),/não encontrado/);
   } finally { numeros.listar = listarOriginal; }
 });
 
@@ -253,13 +259,34 @@ test('agendas não aceitam nem enviam novos grupos do WhatsApp', async () => {
   assert.equal(db.prepare("SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=506 AND tipo='grupo_talk'").get().situacao,'cancelado');
 });
 
+test('execução manual e exclusão respeitam a empresa e o estado do serviço', async () => {
+  const service=require('../backend/services/noticias-agendas-service');
+  const jobs=require('../../../modules/jobs/repositorio');
+  const permissoes=require('../backend/services/rotina-permissao');
+  const estadoOriginal=jobs.estadoServico, criarOriginal=jobs.criarPedido, rotinasOriginal=permissoes.getRotinas;
+  const base={nome:'Manual',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:false,talkGrupos:[],destinatarios:[]};
+  const agenda=service.salvar(507,null,base); let pedido;
+  jobs.estadoServico=()=>({ativo:true}); jobs.criarPedido=(job,instancia,opcoes)=>{pedido={job,instancia,opcoes};return 23;}; permissoes.getRotinas=()=>['svc-noticias-agendamento'];
+  try {
+    const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
+    async function chamar(rota,empresa) { let status=200,corpo; const req={svcEmpresaId:empresa,session:{user_id:1,role:'admin'},params:{id:String(agenda.id)},body:{}}; const res={status(s){status=s;return this;},json(c){corpo=c;return this;}}; const handlers=rotas.get(rota); async function passo(i){if(handlers[i]) await handlers[i](req,res,()=>passo(i+1));} await passo(0); return {status,corpo}; }
+    assert.equal((await chamar('post /api/ia-service/noticias/agendas/:id/executar',508)).status,404);
+    assert.equal((await chamar('post /api/ia-service/noticias/agendas/:id/executar',507)).corpo.pedidoId,23);
+    assert.equal(pedido.instancia,`507:${agenda.id}`);
+    jobs.estadoServico=()=>({ativo:false}); assert.equal((await chamar('post /api/ia-service/noticias/agendas/:id/executar',507)).status,503);
+    assert.equal((await chamar('delete /api/ia-service/noticias/agendas/:id',508)).status,404);
+    assert.equal((await chamar('delete /api/ia-service/noticias/agendas/:id',507)).corpo.ok,true);
+    assert.throws(()=>service.obter(507,agenda.id),/não encontrado/);
+  } finally { jobs.estadoServico=estadoOriginal; jobs.criarPedido=criarOriginal; permissoes.getRotinas=rotinasOriginal; }
+});
+
 test('rotas exigem rotina para leitura e administrador para configurar', async () => {
   const permissoes = require('../../IAHUB/backend/permissoes/database');
   const original = permissoes.getRotinas;
   permissoes.getRotinas = () => ['svc-noticias'];
   const rotas = new Map();
   const app = {};
-  for (const metodo of ['get', 'post', 'put']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
+  for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
   require('../backend/routes/noticias-routes')(app);
   async function chamar(chave, req) {
     let codigo = 200, corpo;
@@ -412,7 +439,7 @@ test('agenda pode ser desligada com grupos preservados quando IA Command está i
   const original = avisos.listarGrupos;
   avisos.listarGrupos = async () => { throw new Error('serviço indisponível'); };
   const rotas = new Map(), app = {};
-  for (const metodo of ['get', 'post', 'put']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
+  for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
   require('../backend/routes/noticias-routes')(app);
   const req = { svcEmpresaId: 88, session: { role: 'admin' }, body: { ativa: false, intervaloMinutos: 60, destinatarios: [], grupos: ['grupo-1'] } };
   let codigo = 200;
