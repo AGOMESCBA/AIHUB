@@ -21,7 +21,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/noticias-historico.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-historico.html')) });
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
-      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [{ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false }] });
+      if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas' || url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [] });
@@ -34,6 +35,9 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     });
     await page.goto('https://test.invalid/noticias.html');
     await page.waitForSelector('#registros article');
+    await page.getByRole('button', { name: 'Coletar todos' }).click();
+    await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
+    assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
     assert.equal(await page.locator('#registros article h2').first().textContent(), noticia.titulo);
     assert.equal(await page.locator('#registros img').count(), 0);
     assert.equal(await page.locator('#registros article').first().locator('a[href]').count(), 0);
@@ -68,14 +72,25 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.waitForFunction(() => document.querySelector('#agenda [name=intervaloMinutos]').value === '1440');
+    await page.getByRole('button', { name: /Como configurar o WhatsApp/ }).click();
+    assert.equal(await page.locator('#ajuda-whatsapp').isVisible(), true);
+    assert.match(await page.locator('#ajuda-whatsapp').textContent(), /Parâmetros por Empresa/);
+    assert.match(await page.locator('#ajuda-whatsapp').textContent(), /autorize a aplicação/i);
+    assert.equal(await page.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
+    await page.locator('#fechar-ajuda-whatsapp').click();
+    assert.equal(await page.locator('#ajuda-whatsapp').isVisible(), false);
     await page.getByRole('button', { name: 'Ajuda: Recorrência' }).click();
     assert.equal(await page.locator('#ajuda-dialog').isVisible(), true);
     assert.match(await page.locator('#ajuda-conteudo').textContent(), /Como preencher/);
     await page.getByRole('button', { name: 'Entendi' }).click();
     await page.locator('#agenda [name=destinatarios]').fill('Ana; 5592999999999');
+    await page.locator('#agenda [name=talkModelo]').check();
+    await page.locator('#agenda [name=talkGrupos]').fill('noticias_suporte');
     await page.getByRole('button', { name: 'Salvar agendamento' }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Agendamento salvo'));
     assert.deepEqual(agendaEnviada.destinatarios, [{ nome: 'Ana', telefone: ' 5592999999999' }]);
+    assert.equal(agendaEnviada.talkModelo, true);
+    assert.deepEqual(agendaEnviada.talkGrupos, ['noticias_suporte']);
     consultas.length = 0;
     await page.goto('https://test.invalid/noticias-historico.html');
     await page.waitForFunction(() => document.querySelector('#historico').textContent.includes('Nenhuma coleta'));

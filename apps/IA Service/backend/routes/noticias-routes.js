@@ -77,7 +77,8 @@ module.exports = function registrarNoticias(app) {
       const pessoas = db.prepare('SELECT registro_id, situacao, mensagem_id, erro, atualizado_em, telefone FROM noticias_envios WHERE empresa_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId)
         .map(({ telefone, ...item }) => ({ ...item, nome: nomes.get(telefone) || 'Destinatário removido', telefone: require('../services/iatalk-envio-service').mascarar(telefone) }));
       const grupos = db.prepare('SELECT registro_id, situacao, resultado, atualizado_em FROM noticias_envios_grupos WHERE empresa_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId);
-      res.json({ pessoas, grupos });
+      const gruposTalk = db.prepare('SELECT registro_id, grupo_codigo AS nome, situacao, mensagem_id, erro, atualizado_em FROM noticias_envios_talk_grupos WHERE empresa_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId);
+      res.json({ pessoas, grupos, gruposTalk });
     } catch (err) { tratar(res, err); }
   });
   app.post('/api/ia-service/noticias/envios/sincronizar', acessoAgenda, async (req, res) => {

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -57,6 +57,41 @@ test('fonte Protheus não importa notícia de outro produto que mencione Protheu
   await coleta.executar(302, fonte.id, { buscar });
   const registros = db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=302').all();
   assert.deepEqual(registros.map(r => r.titulo), ['Atualização Protheus']);
+});
+
+test('modelo do IA Talk envia notícias para pessoa e grupo e acompanha entrega sem repetir', async () => {
+  const empresa = 303;
+  const fonte = fontes.criar(empresa, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
+  agenda.salvar(empresa, { ativa: true, intervaloMinutos: 60, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: [], talkModelo: true, talkGrupos: ['noticias_suporte'] });
+  await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: '<h1>Novidade</h1><article>' + 'Conteúdo técnico. '.repeat(12) + '</article>' }) });
+  const destinos = [];
+  const enviarModelo = async (empresaId, destino, noticia, chave) => {
+    assert.equal(empresaId, empresa); assert.equal(noticia.sistema, 'SoftExpert Suite'); assert.ok(chave);
+    destinos.push(destino); return { mensagemId: destino.tipo === 'grupo' ? 'msg-grupo' : 'msg-pessoa' };
+  };
+  await agenda.enviarPendentes(empresa, { enviarModelo });
+  await agenda.enviarPendentes(empresa, { enviarModelo });
+  assert.deepEqual(destinos, [{ tipo: 'telefone', numero: '+5592999999999' }, { tipo: 'grupo', codigo: 'noticias_suporte' }]);
+  await agenda.sincronizarEntregas(empresa, { consultar: async () => ({ 'msg-pessoa': { estado: 'entregue' }, 'msg-grupo': { estado: 'enviada' } }) });
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=?').get(empresa).situacao, 'entregue');
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).situacao, 'enviada');
+});
+
+test('grupos do IA Talk não repetem envio incerto e recusam códigos inválidos', async () => {
+  const empresa = 304;
+  const fonte = fontes.criar(empresa, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
+  const dados = { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: [], talkModelo: true, talkGrupos: ['grupo_suporte'] };
+  assert.throws(() => agenda.salvar(empresa, { ...dados, talkGrupos: ['grupo com espaços'] }), /inválida/);
+  assert.throws(() => agenda.salvar(empresa, { ...dados, talkModelo: false }), /Ative o modelo/);
+  agenda.salvar(empresa, dados);
+  await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: '<h1>Notícia</h1><article>' + 'Atualização. '.repeat(20) + '</article>' }) });
+  let tentativas = 0;
+  const enviar = async () => { tentativas++; throw new Error('Conexão interrompida'); };
+  await agenda.enviarGruposTalkPendentes(empresa, { enviar });
+  await agenda.enviarGruposTalkPendentes(empresa, { enviar });
+  assert.equal(tentativas, 1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).situacao, 'incerto');
+  assert.deepEqual(agenda.salvar(empresa, { ...dados, talkModelo: undefined, talkGrupos: undefined }).talkGrupos, ['grupo_suporte']);
 });
 
 test('agenda fica desligada por padrão e enfileira avisos por empresa sem repetir coleta', async () => {

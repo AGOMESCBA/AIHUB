@@ -33,6 +33,8 @@
           <label>Dia do mês<input name="diaMes" type="number" min="1" max="31" value="1"></label>
           <label>Fuso horário<input name="timezone" value="America/Manaus"></label>
           <label>Destinatários, um por linha: nome; telefone com DDI e DDD<textarea name="destinatarios" rows="4" placeholder="Ana; 5592999999999"></textarea></label>
+          <label><input type="checkbox" name="talkModelo" style="display:inline;width:auto"> Usar o modelo de notícia do IA Talk para envios individuais e grupos WhatsApp</label>
+          <label>Grupos do WhatsApp no IA Talk, um código de integração por linha<textarea name="talkGrupos" rows="3" placeholder="noticias_suporte"></textarea></label>
           <fieldset><legend>Grupos de destinatários do IA Command</legend><div id="grupos">Carregando grupos...</div></fieldset>
           <p class="descricao">Após falha de comunicação com o IA Command, um envio a grupos pode ficar incerto e não será repetido automaticamente. Confira o histórico de envios.</p>
           <p id="proxima" class="estado"></p><button class="btn btn-primary">Salvar agendamento</button>

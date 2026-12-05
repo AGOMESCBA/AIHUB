@@ -551,6 +551,24 @@ test('Guia: os JSONs do exemplo do SoftExpert (data-exemplo-lote) são aceitos e
   assert.deepEqual(comPdf.map(x => x.tipo), ['documento'], 'texto vai como legenda do PDF');
 });
 
+test('modelo pronto de notícias aceita pessoa e grupo autorizado pela aplicação', async () => {
+  const opcoes = (await admin(A, '/modelos/opcoes')).corpo;
+  assert.ok(opcoes.prontos.some(x => x.codigo === 'msg_iaservice_noticia'));
+  const criado = await admin(A, '/modelos', 'POST', { pronto: 'msg_iaservice_noticia', canal_id: 'cn_a' });
+  assert.equal(criado.status, 201, JSON.stringify(criado.corpo));
+  const autorizacao = await admin(A, '/grupos-integracao/cwg_alfa/autorizacoes', 'POST', { aplicacao_id: A.app });
+  assert.equal(autorizacao.status, 201, JSON.stringify(autorizacao.corpo));
+  const variaveis = { sistema: 'TOTVS Protheus', titulo: 'Atualização fiscal', url: 'https://exemplo.com/noticia' };
+  const corpo = { mensagens: [
+    { id_mensagem: 'noticia-pessoa', modelo: 'msg_iaservice_noticia', destino: { tipo: 'telefone', numero: CLIENTE }, variaveis },
+    { id_mensagem: 'noticia-grupo', modelo: 'msg_iaservice_noticia', destino: { tipo: 'grupo', codigo: 'suporte_cliente_alfa' }, variaveis },
+  ] };
+  const resposta = await http_('/api/v1/lotes', { metodo: 'POST', token: A.token, chave: 'noticias-modelo-0001', corpo });
+  assert.equal(resposta.status, 202, JSON.stringify(resposta.corpo));
+  assert.equal(resposta.corpo.resumo.aceitos, 2);
+  assert.ok(resposta.corpo.itens.every(item => item.envios[0].id));
+});
+
 test('codificação: ISO-8859-1 declarado chega com acentos certos; ISO-8859-1 sem declarar é recusado (nunca vai corrompido)', async () => {
   const json = JSON.stringify({ mensagens: [{ id_mensagem: 'latin', canal: 'cn_a', destino: { tipo: 'telefone', numero: CLIENTE }, texto: 'Usuário: João — ação concluída' }] });
   const enviar = (ct, chave) => fetch(`${base}/api/v1/lotes`, { method: 'POST', body: Buffer.from(json.replace('—', '-'), 'latin1'),

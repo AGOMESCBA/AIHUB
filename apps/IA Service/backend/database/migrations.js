@@ -1745,6 +1745,19 @@ const MIGRATIONS = [
       ALTER TABLE noticias_registros ADD COLUMN publicada_em TEXT;
     `,
   },
+  {
+    version: 82,
+    descricao: 'Envio de notícias por modelo e grupos do IA Talk.',
+    sql: `
+      ALTER TABLE noticias_agenda ADD COLUMN talk_modelo TEXT NOT NULL DEFAULT '';
+      ALTER TABLE noticias_agenda ADD COLUMN talk_grupos_json TEXT NOT NULL DEFAULT '[]';
+      CREATE TABLE noticias_envios_talk_grupos (
+        empresa_id INTEGER NOT NULL, registro_id INTEGER NOT NULL, hash TEXT NOT NULL,
+        grupo_codigo TEXT NOT NULL, situacao TEXT NOT NULL, mensagem_id TEXT, erro TEXT, atualizado_em TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, registro_id, hash, grupo_codigo)
+      );
+    `,
+  },
 ];
 
 module.exports = MIGRATIONS;

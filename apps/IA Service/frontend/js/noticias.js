@@ -15,6 +15,8 @@
     'agenda.diaMes': ['Dia do mês', 'Define o dia da recorrência mensal.', 'Informe um número de 1 a 31.', '15'],
     'agenda.timezone': ['Fuso horário', 'Define o fuso usado para calcular o agendamento.', 'Use um identificador de fuso reconhecido pelo servidor.', 'America/Manaus'],
     'agenda.destinatarios': ['Destinatários', 'Define as pessoas que recebem avisos pelo IA Talk.', 'Informe uma pessoa por linha: nome; telefone com DDI e DDD.', 'Ana; 5592999999999'],
+    'agenda.talkModelo': ['Modelo do IA Talk', 'Usa o modelo de notícia para mensagens individuais e grupos do WhatsApp.', 'Crie o modelo pronto Notícia de sistema no IA Talk e autorize o canal e a aplicação.', 'Modelo msg_iaservice_noticia.'],
+    'agenda.talkGrupos': ['Grupos do WhatsApp', 'Define grupos corporativos que recebem notícias pelo IA Talk.', 'Informe um código de integração por linha e autorize a aplicação no grupo.', 'noticias_suporte'],
     'agenda.grupos': ['Grupos de destinatários', 'Seleciona listas cadastradas no IA Command.', 'Marque as listas que devem receber os avisos.', 'Cada pessoa da lista recebe sua própria mensagem.']
   };
   const ajudaDialog = document.getElementById('ajuda-dialog');
@@ -40,6 +42,8 @@
     else alvo.appendChild(botao);
   });
   document.getElementById('ajuda-fechar').addEventListener('click', () => ajudaDialog.close());
+  document.getElementById('abrir-ajuda-whatsapp')?.addEventListener('click', () => document.getElementById('ajuda-whatsapp').showModal());
+  document.getElementById('fechar-ajuda-whatsapp')?.addEventListener('click', () => document.getElementById('ajuda-whatsapp').close());
   document.querySelectorAll('.lista-noticias').forEach(secao => {
     const botao = secao.querySelector('.expandir');
     function alternar(ativo) {
@@ -215,6 +219,8 @@
       agendaForm.elements.diaMes.value = a.horario.month_day || 1;
       agendaForm.elements.timezone.value = a.timezone;
       agendaForm.elements.destinatarios.value = a.destinatarios.map(d => `${d.nome}; ${d.telefone}`).join('\n');
+      agendaForm.elements.talkModelo.checked = !!a.talkModelo;
+      agendaForm.elements.talkGrupos.value = (a.talkGrupos || []).join('\n');
       const area = document.getElementById('grupos'); area.replaceChildren();
       try {
         gruposDisponiveis = await api('/api/ia-service/noticias/grupos');
@@ -232,7 +238,7 @@
       const areaEnvios = document.getElementById('envios'); areaEnvios.replaceChildren();
       for (const [tipo, itens] of Object.entries(envios)) for (const item of itens) {
         const card = document.createElement('article'); card.className = 'cartao';
-        card.append(texto('strong', `${tipo} · notícia #${item.registro_id} · ${item.situacao}`), texto('p', item.nome ? `${item.nome} · ${item.telefone}` : '', 'descricao'), texto('p', item.resultado || item.erro || '', 'descricao'), texto('p', item.atualizado_em, 'estado')); areaEnvios.append(card);
+        card.append(texto('strong', `${tipo} · notícia #${item.registro_id} · ${item.situacao}`), texto('p', [item.nome, item.telefone].filter(Boolean).join(' · '), 'descricao'), texto('p', item.resultado || item.erro || '', 'descricao'), texto('p', item.atualizado_em, 'estado')); areaEnvios.append(card);
       }
     } catch (e) { mensagem.textContent = e.message; }
   }
@@ -243,7 +249,9 @@
       const destinatarios = linhas.map(linha => { const [nome, telefone] = linha.split(';'); return { nome, telefone }; });
       const grupos = gruposDisponiveis ? [...document.querySelectorAll('#grupos input:checked')].map(cb => cb.value) : JSON.parse(agendaForm.dataset.gruposAnteriores || '[]');
       const horario = { times: agendaForm.elements.horarios.value.split(',').map(s => s.trim()).filter(Boolean), weekdays: agendaForm.elements.dias.value.split(',').map(s => s.trim()).filter(Boolean).map(Number), month_day: Number(agendaForm.elements.diaMes.value) };
-      await api('/api/ia-service/noticias/agenda', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ativa: agendaForm.elements.ativa.checked, intervaloMinutos: Number(agendaForm.elements.intervaloMinutos.value), tipo: agendaForm.elements.tipo.value, timezone: agendaForm.elements.timezone.value, horario, destinatarios, grupos }) });
+      const talkModelo = agendaForm.elements.talkModelo.checked;
+      const talkGrupos = agendaForm.elements.talkGrupos.value.split('\n').map(s => s.trim()).filter(Boolean);
+      await api('/api/ia-service/noticias/agenda', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ativa: agendaForm.elements.ativa.checked, intervaloMinutos: Number(agendaForm.elements.intervaloMinutos.value), tipo: agendaForm.elements.tipo.value, timezone: agendaForm.elements.timezone.value, horario, destinatarios, grupos, talkModelo, talkGrupos }) });
       mensagem.textContent = 'Agendamento salvo.'; await carregarAgenda();
     } catch (err) { mensagem.textContent = err.message; }
   };
@@ -252,6 +260,26 @@
     catch (e) { mensagem.textContent = e.message; }
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
+  document.getElementById('coletar-todos')?.addEventListener('click', async e => {
+    const botao = e.currentTarget;
+    if (!fontesCarregadas.length) { mensagem.textContent = 'Nenhuma fonte cadastrada para coletar.'; return; }
+    botao.disabled = true;
+    const resultado = document.getElementById('resultado-coleta'); resultado.replaceChildren(texto('strong', 'Coleta de todas as fontes'));
+    const listaResultados = document.createElement('ul'); resultado.append(listaResultados);
+    const listaFontes = [...fontesCarregadas]; let total = 0, avisos = 0;
+    try {
+      for (const [i, fonte] of listaFontes.entries()) {
+        mensagem.textContent = `Coletando fonte ${i + 1} de ${listaFontes.length}: ${fonte.nome}.`;
+        try {
+          const r = await api(`${base}/${fonte.id}/coletar`, { method: 'POST' });
+          total += r.total; avisos += r.erros.length;
+          listaResultados.append(texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.erros.length ? ` Avisos: ${r.erros.join(' | ')}` : ''}`));
+        } catch (err) { avisos++; listaResultados.append(texto('li', `${fonte.nome}: ${err.message}`)); }
+      }
+      mensagem.textContent = `Coleta concluída: ${total} registro(s) novo(s) ou atualizado(s), ${avisos} aviso(s). A coleta manual não envia mensagens imediatamente.`;
+      await carregarRegistros();
+    } finally { botao.disabled = false; }
+  });
   document.getElementById('cancelar').onclick = () => editor.close();
   document.getElementById('exemplos').onclick = async () => {
     try { const r = await api(base + '/exemplos', { method: 'POST' }); mensagem.textContent = `${r.incluidos} fonte(s) e ${r.noticiasIncluidas} registro(s) de exemplo cadastrados.`; await carregar(); await carregarRegistros(); }

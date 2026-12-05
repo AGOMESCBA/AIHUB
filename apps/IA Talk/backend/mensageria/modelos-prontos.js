@@ -7,6 +7,17 @@
 
 const PRONTOS = Object.freeze([
   Object.freeze({
+    codigo: 'msg_iaservice_noticia',
+    nome: 'Notícia de sistema',
+    descricao: 'Notícias e atualizações coletadas pelo IA Service para pessoas ou grupos autorizados.',
+    texto: '📰 *NOVIDADE NO SEU SISTEMA*\n\n🔹 *Sistema:* {{sistema}}\n\n📌 *{{titulo}}*\n\nAcesse a publicação oficial para conferir os detalhes e documentos disponíveis:\n🔗 {{url}}\n\n_IA Service · Informação para sua equipe_',
+    variaveis: Object.freeze([
+      { nome: 'sistema', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Sistema relacionado à notícia.', exemplo: 'TOTVS Protheus' },
+      { nome: 'titulo', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Título da notícia.', exemplo: 'Atualização de rotina fiscal' },
+      { nome: 'url', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Endereço da publicação original.', exemplo: 'https://exemplo.com/noticia' },
+    ].map(Object.freeze)),
+  }),
+  Object.freeze({
     codigo: 'msg_se_chamado',
     nome: 'Chamado do SoftExpert',
     descricao: 'Aviso de abertura, andamento ou retorno de chamado enviado pelo SoftExpert à pessoa ou ao grupo do cliente.',

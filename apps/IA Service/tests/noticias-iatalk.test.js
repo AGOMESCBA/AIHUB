@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const parametros = require('../../IAHUB/backend/parametros/store');
+const talk = require('../backend/services/iatalk-envio-service');
+
+test('envio ao IA Talk usa contrato de lote e modelo para grupo', async () => {
+  const originalValores = parametros.valores, originalFetch = global.fetch;
+  let chamada;
+  parametros.valores = () => ({ 'iatalk.envio.token': 'token-teste' });
+  global.fetch = async (url, opcoes) => {
+    chamada = { url, opcoes, corpo: JSON.parse(opcoes.body) };
+    return { ok: true, status: 202, json: async () => ({ lote_id: 'lt_1', itens: [{ situacao: 'aceito', envios: [{ id: 'msg_1' }] }] }) };
+  };
+  try {
+    const resultado = await talk.enviarNoticiaModelo(1, { tipo: 'grupo', codigo: 'suporte' }, { id: 7, sistema: 'TOTVS Protheus', titulo: 'Atualização', url: 'https://exemplo.com/noticia' }, 'chave-unica');
+    assert.equal(resultado.mensagemId, 'msg_1');
+    assert.match(chamada.url, /\/api\/v1\/lotes$/);
+    assert.equal(chamada.opcoes.headers['Idempotency-Key'], 'chave-unica');
+    assert.deepEqual(chamada.corpo.mensagens[0], { id_mensagem: 'noticia-7', modelo: 'msg_iaservice_noticia', destino: { tipo: 'grupo', codigo: 'suporte' }, variaveis: { sistema: 'TOTVS Protheus', titulo: 'Atualização', url: 'https://exemplo.com/noticia' } });
+  } finally { parametros.valores = originalValores; global.fetch = originalFetch; }
+});
