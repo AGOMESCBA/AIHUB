@@ -238,7 +238,7 @@
       const areaEnvios = document.getElementById('envios'); areaEnvios.replaceChildren();
       for (const [tipo, itens] of Object.entries(envios)) for (const item of itens) {
         const card = document.createElement('article'); card.className = 'cartao';
-        card.append(texto('strong', `${tipo} · notícia #${item.registro_id} · ${item.situacao}`), texto('p', [item.nome, item.telefone].filter(Boolean).join(' · '), 'descricao'), texto('p', item.resultado || item.erro || '', 'descricao'), texto('p', item.atualizado_em, 'estado')); areaEnvios.append(card);
+        card.append(texto('strong', `${item.tipo || tipo} · notícia #${item.registro_id} · ${item.situacao}`), texto('p', [item.agenda_nome, item.nome, item.telefone].filter(Boolean).join(' · '), 'descricao'), texto('p', item.resultado || item.erro || '', 'descricao'), texto('p', item.atualizado_em, 'estado')); areaEnvios.append(card);
       }
     } catch (e) { mensagem.textContent = e.message; }
   }

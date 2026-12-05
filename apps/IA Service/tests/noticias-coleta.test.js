@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -136,23 +136,25 @@ test('avisos aceitos pelo IA Talk não são enviados novamente', async () => {
 
 test('job respeita empresa, agenda desligada e alteração concorrente da configuração', async () => {
   const job = require('../backend/jobs/noticias-job');
-  agenda.salvar(21, { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: [] });
-  agenda.salvar(22, { ativa: false, intervaloMinutos: 60, destinatarios: [], grupos: [] });
-  agenda.salvar(23, { ativa: true, intervaloMinutos: 90, destinatarios: [], grupos: [] });
-  db.prepare("UPDATE noticias_agenda SET proxima_em='2000-01-01T00:00:00.000Z' WHERE empresa_id IN (21, 23)").run();
-  const instancias = job.instancias().filter(x => ['21', '22', '23'].includes(x.instancia));
-  assert.deepEqual(instancias.map(x => x.instancia), ['21', '23']);
+  const service = require('../backend/services/noticias-agendas-service');
+  const base = { nome:'Teste', tipo:'intervalo', timezone:'America/Manaus', horario:{}, talkModelo:false, talkGrupos:[], destinatarios:[], grupos:[] };
+  const a = service.salvar(21, null, { ...base, ativa:true, intervaloMinutos:60 });
+  service.salvar(22, null, { ...base, ativa:false, intervaloMinutos:60 });
+  const c = service.salvar(23, null, { ...base, ativa:true, intervaloMinutos:90 });
+  db.prepare("UPDATE noticias_agendas SET proxima_em='2000-01-01T00:00:00.000Z' WHERE empresa_id IN (21, 23)").run();
+  const instancias = job.instancias().filter(x => /^(21|22|23):/.test(x.instancia));
+  assert.deepEqual(instancias.map(x => x.instancia), [`21:${a.id}`, `23:${c.id}`]);
   assert.ok(instancias.every(x => x.devida));
-  const executarOriginal = agenda.executar;
-  agenda.executar = async id => {
-    assert.equal(id, 21);
-    agenda.salvar(21, { ativa: false, intervaloMinutos: 120, destinatarios: [], grupos: [] });
-    return { resultados: [], envios: { processados: 0, erros: [] } };
+  const executarOriginal = service.executar;
+  service.executar = async (empresa,id) => {
+    assert.equal(empresa, 21); assert.equal(id, a.id);
+    service.salvar(21, a.id, { ...base, ativa:false, intervaloMinutos:120 });
+    return { fontes:0, processados:0, erros:[] };
   };
-  try { await job.executar('21', { origem: 'agendado' }); } finally { agenda.executar = executarOriginal; }
-  assert.equal(agenda.obter(21).ativa, false);
-  assert.equal(agenda.obter(21).proximaEm, null);
-  assert.equal(agenda.obter(23).proximaEm, '2000-01-01T00:00:00.000Z');
+  try { await job.executar(`21:${a.id}`, { origem: 'agendado' }); } finally { service.executar = executarOriginal; }
+  assert.equal(service.obter(21,a.id).ativa, false);
+  assert.equal(service.obter(21,a.id).proximaEm, null);
+  assert.equal(service.obter(23,c.id).proximaEm, '2000-01-01T00:00:00.000Z');
 });
 
 test('calendário respeita fuso, semana e último dia do mês', () => {
@@ -161,6 +163,50 @@ test('calendário respeita fuso, semana e último dia do mês', () => {
   assert.equal(horarios.calcular({ ...comum, tipo: 'weekly', horario: { times: ['08:00'], weekdays: [1] } }, new Date('2026-12-04T13:00:00Z')), '2026-12-07T12:00:00.000Z');
   assert.equal(horarios.calcular({ ...comum, tipo: 'monthly', horario: { times: ['08:00'], month_day: 31 } }, new Date('2027-02-01T00:00:00Z')), '2027-02-28T12:00:00.000Z');
   assert.throws(() => horarios.validar('weekly', { times: ['08:00'], weekdays: [] }, 'America/Manaus'), /inválidos/);
+});
+
+test('agendas independentes mantêm filas, horários e históricos isolados por empresa', async () => {
+  const service = require('../backend/services/noticias-agendas-service');
+  const base={nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[]};
+  const a=service.salvar(501,null,{...base,destinatarios:[{nome:'Ana',telefone:'5592999999999'}]});
+  const b=service.salvar(501,null,{...base,nome:'Outra equipe',destinatarios:[{nome:'Bia',telefone:'5592888888888'}]});
+  assert.throws(()=>service.obter(502,a.id),/não encontrado/);
+  const fonte=fontes.criar(501,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
+  await coleta.executar(501,fonte.id,{buscar:async()=>({raw:'<h1>Novidade</h1><article>'+ 'Conteúdo técnico. '.repeat(15)+'</article>'})});
+  const filas=db.prepare('SELECT agenda_id,destino,situacao FROM noticias_agenda_envios WHERE empresa_id=501 ORDER BY agenda_id').all();
+  assert.deepEqual(filas.map(x=>x.agenda_id),[a.id,b.id]);
+  db.prepare('UPDATE noticias_fontes SET ativa=0 WHERE id=?').run(fonte.id);
+  const enviados=[];
+  const resultado=await service.executar(501,a.id,{enviarModelo:async(_empresa,destino)=>{enviados.push(destino.numero);return {mensagemId:'teste-501'};},consultar:async()=>({'teste-501':{estado:'aceita'}})});
+  assert.deepEqual(enviados,['+5592999999999']); assert.equal(resultado.processados,1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE agenda_id=?').get(b.id).situacao,'pendente');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE empresa_id=501 AND agenda_id=?').get(a.id).n,1);
+  assert.equal((await service.sincronizar(501,async()=>({'teste-501':{estado:'entregue'}}))).atualizadas,1);
+});
+
+test('migração preserva agenda e situações de entrega anteriores', () => {
+  const banco = new Database(':memory:');
+  try {
+    for (const v of [73,74,75,76,77,78,79,80,81,82]) banco.exec(require('../backend/database/migrations').find(m=>m.version===v).sql);
+    banco.prepare("INSERT INTO noticias_agenda (empresa_id,ativa,intervalo_minutos,destinatarios_json,atualizado_em) VALUES (9,1,60,?,?)").run(JSON.stringify([{nome:'Ana',telefone:'5592999999999'}]),new Date().toISOString());
+    banco.prepare("INSERT INTO noticias_envios (empresa_id,registro_id,hash,telefone,situacao,mensagem_id,atualizado_em) VALUES (9,4,'hash','5592999999999','entregue','mensagem',?)").run(new Date().toISOString());
+    banco.exec(require('../backend/database/migrations').find(m=>m.version===83).sql);
+    const a=banco.prepare('SELECT * FROM noticias_agendas WHERE empresa_id=9').get();
+    const e=banco.prepare('SELECT * FROM noticias_agenda_envios WHERE empresa_id=9').get();
+    assert.equal(a.ativa,1); assert.equal(e.agenda_id,a.id); assert.equal(e.situacao,'entregue'); assert.equal(e.mensagem_id,'mensagem'); assert.equal(e.nome,'Ana');
+  } finally { banco.close(); }
+});
+
+test('falha incerta em agenda não repete entrega a lista do IA Command', async () => {
+  const service=require('../backend/services/noticias-agendas-service');
+  const a=service.salvar(503,null,{nome:'Lista',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:['lista-1'],talkModelo:false,talkGrupos:[],destinatarios:[]});
+  const fonte=fontes.criar(503,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
+  await coleta.executar(503,fonte.id,{buscar:async()=>({raw:'<h1>Aviso</h1><article>'+'Conteúdo técnico. '.repeat(15)+'</article>'})});
+  db.prepare('UPDATE noticias_fontes SET ativa=0 WHERE id=?').run(fonte.id);
+  let chamadas=0; const deps={enviarLista:async()=>{chamadas++;throw new Error('Conexão interrompida');}};
+  await service.executar(503,a.id,deps); await service.executar(503,a.id,deps);
+  assert.equal(chamadas,1);
+  assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=503 AND agenda_id=?').get(a.id).situacao,'incerto');
 });
 
 test('rotas exigem rotina para leitura e administrador para configurar', async () => {

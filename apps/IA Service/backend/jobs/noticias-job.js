@@ -1,31 +1,11 @@
 'use strict';
 const database = require('../database');
+function partes(i) { const m=/^(\d+):(\d+)$/.exec(String(i)); return m ? [Number(m[1]),Number(m[2])] : []; }
 module.exports = {
-  id: 'ia-service.noticias', nome: 'Notícias de sistemas',
-  descricao: 'Busca notícias nas fontes ativas e envia avisos configurados.', idempotente: true, timeoutMs: 2 * 60 * 60 * 1000,
-  preparar() {
-    try { database.getDB(); } catch (_) { database.abrirDBSemMigrar(); }
-    const pendentes = database.migracoesPendentes();
-    if (pendentes.length) throw new Error(`Banco do IA Service com migrações pendentes: ${pendentes.join(', ')}.`);
-  },
-  instancias() {
-    const agora = new Date().toISOString();
-    return database.getDB().prepare('SELECT empresa_id, proxima_em FROM noticias_agenda WHERE ativa=1').all().map(r => ({
-      instancia: String(r.empresa_id), devida: !!r.proxima_em && r.proxima_em <= agora, devidaDesde: r.proxima_em, proximaEm: r.proxima_em,
-    }));
-  },
-  empresaDaInstancia(i) { return Number(i) || null; },
-  instanciaValida(i) { return /^\d+$/.test(String(i)) && !!database.getDB().prepare('SELECT 1 FROM noticias_agenda WHERE empresa_id=?').get(Number(i)); },
-  async executar(i, { origem } = {}) {
-    const empresa = Number(i);
-    const agenda = require('../services/noticias-agenda-service');
-    const antes = agenda.obter(empresa);
-    const resultado = await agenda.executar(empresa);
-    if (origem !== 'manual') {
-      if (antes.ativa) database.getDB().prepare('UPDATE noticias_agenda SET proxima_em=? WHERE empresa_id=? AND ativa=1 AND proxima_em=?')
-        .run(require('../services/noticias-horarios').calcular(antes), empresa, antes.proximaEm);
-    }
-    const erros = resultado.resultados.flatMap(r => r.erros || []).concat(resultado.envios.erros);
-    return { resultado: erros.length ? 'aviso' : 'ok', resumo: { fontes: resultado.resultados.length, erros, enviosProcessados: resultado.envios.processados } };
-  },
+  id:'ia-service.noticias', nome:'Notícias de sistemas', descricao:'Busca notícias nas fontes ativas e envia avisos configurados.', idempotente:true, timeoutMs:2*60*60*1000,
+  preparar() { try { database.getDB(); } catch (_) { database.abrirDBSemMigrar(); } const pendentes=database.migracoesPendentes(); if(pendentes.length) throw new Error(`Banco do IA Service com migrações pendentes: ${pendentes.join(', ')}.`); },
+  instancias() { const agora=new Date().toISOString(); return database.getDB().prepare('SELECT empresa_id,id,proxima_em FROM noticias_agendas WHERE ativa=1 AND excluida=0').all().map(r=>({instancia:`${r.empresa_id}:${r.id}`,devida:!!r.proxima_em&&r.proxima_em<=agora,devidaDesde:r.proxima_em,proximaEm:r.proxima_em})); },
+  empresaDaInstancia(i) { return partes(i)[0]||null; },
+  instanciaValida(i) { const [empresa,id]=partes(i); return !!empresa&&!!id&&!!database.getDB().prepare('SELECT 1 FROM noticias_agendas WHERE empresa_id=? AND id=? AND excluida=0').get(empresa,id); },
+  async executar(i,{origem}={}) { const [empresa,id]=partes(i); if(!this.instanciaValida(i)) throw new Error('Agendamento inválido.'); const service=require('../services/noticias-agendas-service'), antes=service.obter(empresa,id), resultado=await service.executar(empresa,id); if(origem!=='manual'&&antes.ativa) database.getDB().prepare('UPDATE noticias_agendas SET proxima_em=? WHERE empresa_id=? AND id=? AND ativa=1 AND excluida=0 AND proxima_em=?').run(require('../services/noticias-horarios').calcular(antes),empresa,id,antes.proximaEm); return {resultado:resultado.erros.length?'aviso':'ok',resumo:{fontes:resultado.fontes,erros:resultado.erros,enviosProcessados:resultado.processados}}; },
 };

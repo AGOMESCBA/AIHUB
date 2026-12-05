@@ -36,6 +36,29 @@ async function abrir(e, viewport = DESKTOP) {
 }
 const semRolagemHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
+test('Modelos: catálogo pode ser usado mais de uma vez e modelo existente pode ser copiado', async () => {
+  const { ctx, page, erros } = await abrir(amb.B);
+  try {
+    await page.goto(`${amb.base}/modelos.html`, { waitUntil:'networkidle' });
+    for (const codigo of ['msg_se_chamado', 'msg_se_chamado_2']) {
+      await page.click('#btn-prontos');
+      await page.selectOption('#canal-pronto-msg_se_chamado', 'cn_beta');
+      await page.click('[data-criar-pronto="msg_se_chamado"]');
+      await page.waitForSelector('#vista-detalhe:not([hidden])');
+      assert.equal(await page.inputValue('#c-codigo'), codigo);
+      await page.click('#btn-voltar');
+    }
+    await page.click('#btn-prontos');
+    await page.selectOption('#canal-pronto-msg_se_chamado', 'cn_beta');
+    await page.click('[data-criar-pronto="msg_se_chamado"]');
+    await page.waitForSelector('#vista-detalhe:not([hidden])');
+    assert.equal(await page.inputValue('#c-codigo'), 'msg_se_chamado_3');
+    await page.click('#btn-copiar-modelo');
+    await page.waitForFunction(() => document.querySelector('#c-codigo').value === 'msg_se_chamado_3_2');
+    assert.deepEqual(erros, []);
+  } finally { await ctx.close(); }
+});
+
 test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia sem envio e nova versão', async () => {
   const { ctx, page, erros, externas } = await abrir(amb.A);
   try {
@@ -137,7 +160,7 @@ test('Modelos: vazio, criar a partir do pronto, token exibido uma vez, prévia s
     assert.equal(await page.locator('#lista-versoes .tlk-versao').count(), 2);
     assert.equal(await page.locator('#lista-versoes .tlk-versao[open]').count(), 1, 'só a atual vem aberta');
     assert.equal(await page.$eval('#lista-versoes .tlk-versao[open]', (d) => d.dataset.versao), '2');
-    const m = amb.db.prepare("SELECT situacao, versao FROM modelos_mensagem WHERE codigo = 'msg_se_chamado'").get();
+    const m = amb.db.prepare("SELECT situacao, versao FROM modelos_mensagem WHERE empresa_id = ? AND codigo = 'msg_se_chamado'").get(amb.A.id);
     assert.deepEqual([m.situacao, m.versao], ['inativo', 2]);
     // Reativa para os próximos testes.
     await page.click('#aba-dados');

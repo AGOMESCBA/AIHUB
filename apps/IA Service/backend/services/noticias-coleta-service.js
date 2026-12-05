@@ -193,6 +193,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
         total += alterado;
         if (alterado) {
           const registro = localizar.get(empresaId, fonte.id, a.url);
+          require('./noticias-agendas-service').enfileirar(db, empresaId, registro.id, hash, agora);
           for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
           if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora);
           for (const codigo of gruposTalk) enfileirarGrupoTalk.run(empresaId, registro.id, hash, codigo, agora);

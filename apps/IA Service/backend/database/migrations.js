@@ -1758,6 +1758,45 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 83,
+    descricao: 'Agendas independentes e histórico de execução de notícias.',
+    sql: `
+      CREATE TABLE noticias_agendas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, nome TEXT NOT NULL,
+        ativa INTEGER NOT NULL DEFAULT 0 CHECK (ativa IN (0,1)), intervalo_minutos INTEGER NOT NULL DEFAULT 1440,
+        proxima_em TEXT, destinatarios_json TEXT NOT NULL DEFAULT '[]', grupos_json TEXT NOT NULL DEFAULT '[]',
+        schedule_tipo TEXT NOT NULL DEFAULT 'intervalo', schedule_json TEXT NOT NULL DEFAULT '{}',
+        timezone TEXT NOT NULL DEFAULT 'America/Manaus', talk_modelo TEXT NOT NULL DEFAULT '',
+        talk_grupos_json TEXT NOT NULL DEFAULT '[]', atualizado_em TEXT NOT NULL,
+        excluida INTEGER NOT NULL DEFAULT 0 CHECK (excluida IN (0,1))
+      );
+      CREATE INDEX idx_noticias_agendas_empresa ON noticias_agendas (empresa_id, excluida, id);
+      INSERT INTO noticias_agendas (empresa_id, nome, ativa, intervalo_minutos, proxima_em, destinatarios_json, grupos_json, schedule_tipo, schedule_json, timezone, talk_modelo, talk_grupos_json, atualizado_em)
+        SELECT empresa_id, 'Notícias de sistemas', ativa, intervalo_minutos, proxima_em, destinatarios_json, grupos_json, schedule_tipo, schedule_json, timezone, talk_modelo, talk_grupos_json, atualizado_em FROM noticias_agenda;
+      CREATE TABLE noticias_agenda_execucoes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, agenda_id INTEGER NOT NULL,
+        inicio TEXT NOT NULL, fim TEXT, situacao TEXT NOT NULL, resumo TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX idx_noticias_agenda_execucoes ON noticias_agenda_execucoes (empresa_id, agenda_id, id DESC);
+      CREATE TABLE noticias_agenda_envios (
+        empresa_id INTEGER NOT NULL, agenda_id INTEGER NOT NULL, registro_id INTEGER NOT NULL, hash TEXT NOT NULL,
+        tipo TEXT NOT NULL CHECK (tipo IN ('pessoa','grupo_talk','lista_command')), destino TEXT NOT NULL,
+        nome TEXT NOT NULL DEFAULT '', situacao TEXT NOT NULL, mensagem_id TEXT, erro TEXT, atualizado_em TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, agenda_id, registro_id, hash, tipo, destino)
+      );
+      CREATE INDEX idx_noticias_agenda_envios_pendentes ON noticias_agenda_envios (empresa_id, agenda_id, situacao, registro_id);
+      INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,mensagem_id,erro,atualizado_em)
+        SELECT e.empresa_id,a.id,e.registro_id,e.hash,'pessoa',e.telefone,COALESCE((SELECT json_extract(j.value,'$.nome') FROM json_each(a.destinatarios_json) j WHERE json_extract(j.value,'$.telefone')=e.telefone LIMIT 1),''),e.situacao,e.mensagem_id,e.erro,e.atualizado_em
+        FROM noticias_envios e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id;
+      INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,mensagem_id,erro,atualizado_em)
+        SELECT e.empresa_id,a.id,e.registro_id,e.hash,'grupo_talk',e.grupo_codigo,e.grupo_codigo,e.situacao,e.mensagem_id,e.erro,e.atualizado_em
+        FROM noticias_envios_talk_grupos e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id;
+      INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,erro,atualizado_em)
+        SELECT e.empresa_id,a.id,e.registro_id,e.hash,'lista_command',CAST(j.value AS TEXT),CAST(j.value AS TEXT),e.situacao,e.resultado,e.atualizado_em
+        FROM noticias_envios_grupos e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id JOIN json_each(e.grupos_json) j;
+    `,
+  },
 ];
 
 module.exports = MIGRATIONS;

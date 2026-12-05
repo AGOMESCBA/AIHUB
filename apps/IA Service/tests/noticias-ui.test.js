@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada;
+    let agendaEnviada; const agendasTeste = [];
     const consultas = [];
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -20,6 +20,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/noticias-agendamento.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-agendamento.html')) });
       if (url.pathname === '/noticias-historico.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-historico.html')) });
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
+      if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [{ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false }] });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
@@ -27,6 +28,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas' || url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [] });
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
+      if (url.pathname === '/api/ia-service/noticias/agendas') {
+        if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
+        return route.fulfill({ json: agendasTeste });
+      }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}]}});
       if (url.pathname === '/api/ia-service/noticias/agenda') {
         if (route.request().method() === 'PUT') agendaEnviada = route.request().postDataJSON();
         return route.fulfill({ json: { ativa: false, intervaloMinutos: 1440, tipo: 'intervalo', horario: {}, timezone: 'America/Manaus', destinatarios: [], grupos: [], proximaEm: null } });
@@ -71,26 +77,35 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await lista.evaluate(el => el.classList.contains('lista-cheia')), false);
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
     await page.goto('https://test.invalid/noticias-agendamento.html');
-    await page.waitForFunction(() => document.querySelector('#agenda [name=intervaloMinutos]').value === '1440');
-    await page.getByRole('button', { name: /Como configurar o WhatsApp/ }).click();
-    assert.equal(await page.locator('#ajuda-whatsapp').isVisible(), true);
-    assert.match(await page.locator('#ajuda-whatsapp').textContent(), /Parâmetros por Empresa/);
-    assert.match(await page.locator('#ajuda-whatsapp').textContent(), /autorize a aplicação/i);
+    await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: /Ajuda/ }).click();
+    assert.equal(await page.locator('#ajuda').isVisible(), true);
+    assert.match(await page.locator('#ajuda').textContent(), /Parâmetros por Empresa/);
+    assert.match(await page.locator('#ajuda').textContent(), /autorize a aplicação/i);
     assert.equal(await page.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
-    await page.locator('#fechar-ajuda-whatsapp').click();
-    assert.equal(await page.locator('#ajuda-whatsapp').isVisible(), false);
-    await page.getByRole('button', { name: 'Ajuda: Recorrência' }).click();
-    assert.equal(await page.locator('#ajuda-dialog').isVisible(), true);
-    assert.match(await page.locator('#ajuda-conteudo').textContent(), /Como preencher/);
-    await page.getByRole('button', { name: 'Entendi' }).click();
-    await page.locator('#agenda [name=destinatarios]').fill('Ana; 5592999999999');
+    await page.locator('#fechar-ajuda').click();
+    await page.getByRole('button', { name: /Novo agendamento/ }).click();
+    await page.locator('#agenda [name=nome]').fill('Avisos de suporte');
+    assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
+    await page.selectOption('#agenda [name=tipo]', 'weekly');
+    assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
+    await page.getByRole('button', { name: 'Seg', exact: true }).click();
+    await page.getByRole('button', { name: '+ Adicionar pessoa' }).click();
+    await page.getByLabel('Nome', { exact: true }).fill('Ana');
+    await page.getByLabel('Telefone com DDI e DDD').fill('5592999999999');
     await page.locator('#agenda [name=talkModelo]').check();
-    await page.locator('#agenda [name=talkGrupos]').fill('noticias_suporte');
-    await page.getByRole('button', { name: 'Salvar agendamento' }).click();
+    await page.getByRole('button', { name: '+ Adicionar grupo' }).click();
+    await page.getByLabel('Código de integração').fill('noticias_suporte');
+    await page.getByRole('button', { name: /Salvar/ }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Agendamento salvo'));
-    assert.deepEqual(agendaEnviada.destinatarios, [{ nome: 'Ana', telefone: ' 5592999999999' }]);
+    assert.deepEqual(agendaEnviada.destinatarios, [{ nome: 'Ana', telefone: '5592999999999' }]);
+    assert.deepEqual(agendaEnviada.horario.weekdays, [1]);
     assert.equal(agendaEnviada.talkModelo, true);
     assert.deepEqual(agendaEnviada.talkGrupos, ['noticias_suporte']);
+    await page.getByRole('button', { name: /Histórico/ }).click();
+    assert.match(await page.locator('#historico-conteudo').textContent(), /concluida/);
+    assert.match(await page.locator('#historico-conteudo').textContent(), /Ana.*entregue/);
+    await page.getByRole('button', { name: 'Fechar', exact:true }).click();
     consultas.length = 0;
     await page.goto('https://test.invalid/noticias-historico.html');
     await page.waitForFunction(() => document.querySelector('#historico').textContent.includes('Nenhuma coleta'));

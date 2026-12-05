@@ -65,6 +65,7 @@
       <div class="editor-title"><strong id="titulo-detalhe">Novo modelo</strong><span id="sub-detalhe"></span></div>
       <div class="editor-acoes">
         <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar" title="Voltar à lista: fecha o modelo e oculta um token recém-gerado" aria-label="Voltar à lista: fecha o modelo e oculta um token recém-gerado"><span data-ico="voltar"></span> Voltar à lista</button>
+        <button class="btn btn-ghost" type="button" id="btn-copiar-modelo" hidden>Copiar modelo</button>
         <span class="editor-acoes-sep" id="sep-acoes" aria-hidden="true"></span>
         <div class="editor-acoes-grupo" id="acoes-aba-dados">
           <button class="btn btn-ghost tlk-btn-cancelar" type="button" id="btn-cancelar" title="Cancelar: descarta as alterações e volta à lista" aria-label="Cancelar: descarta as alterações e volta à lista"><span data-ico="cancelar"></span> Cancelar</button>
@@ -375,9 +376,9 @@
           <div class="tlk-lista-item-sub">${esc(p.descricao || '')} · ${p.variaveis.length} variável(is)</div>
         </div>
         <div class="tlk-lista-item-acoes">
-          ${p.ja_criado ? '' : `<label class="sr-only" for="canal-pronto-${esc(p.codigo)}">Canal que envia</label>
+          <label class="sr-only" for="canal-pronto-${esc(p.codigo)}">Canal que envia</label>
           <select class="form-control" id="canal-pronto-${esc(p.codigo)}">${opcoesCanal('')}</select>
-          <button class="btn btn-primary" type="button" data-criar-pronto="${esc(p.codigo)}" title="Criar este modelo com o canal escolhido" aria-label="Criar o modelo ${esc(p.nome)} com o canal escolhido">${TalkIcones.svg('mais')} Criar</button>`}
+          <button class="btn btn-primary" type="button" data-criar-pronto="${esc(p.codigo)}" title="Criar este modelo com o canal escolhido" aria-label="Criar o modelo ${esc(p.nome)} com o canal escolhido">${TalkIcones.svg('mais')} Criar</button>
         </div>
       </div>`).join('') || '<div class="tlk-lista-item"><div class="tlk-lista-item-sub">Nenhum modelo pronto nesta versão.</div></div>';
   }
@@ -517,6 +518,7 @@
       $('c-canal').insertAdjacentHTML('afterbegin', `<option value="${esc(atual.canal.id)}" selected>${esc(atual.canal.nome || 'Canal indisponível')} (não é mais um número institucional desta empresa)</option>`);
     }
     $('campo-situacao').hidden = !atual;
+    $('btn-copiar-modelo').hidden = !atual;
     ['aba-tokens', 'aba-grupos', 'aba-versoes'].forEach((a) => { $(a).hidden = !atual; });
     gruposModelo.itens = null;
     renderizarVariaveis(atual?.variaveis || []);
@@ -884,6 +886,13 @@
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
   $('btn-atualizar').addEventListener('click', () => { carregarOpcoes().catch(() => {}); carregar(); });
   $('btn-novo').addEventListener('click', () => abrirDetalhe(null));
+  $('btn-copiar-modelo').addEventListener('click', async () => {
+    if (!atual) return;
+    const botao = $('btn-copiar-modelo'); botao.disabled = true;
+    try { const copia = await TalkApi.post('/modelos', { copiar_de: atual.id }); await Promise.all([carregar(), carregarOpcoes()]); await abrirDetalhe(copia.id); TalkUI.toast(`Cópia criada com o código ${copia.codigo}.`, 'ok'); }
+    catch (err) { TalkUI.toast(err.message, 'erro'); }
+    finally { botao.disabled = false; }
+  });
   $('btn-voltar').addEventListener('click', () => { ocultarToken(); atual = null; mostrar('lista'); });
   $('btn-cancelar').addEventListener('click', () => { ocultarToken(); atual = null; mostrar('lista'); });
   $('btn-detectar').addEventListener('click', detectarVariaveis);

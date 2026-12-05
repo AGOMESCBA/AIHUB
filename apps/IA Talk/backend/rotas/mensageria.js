@@ -137,17 +137,30 @@ function criarRotasMensageria({ db, despachante = null }) {
   // { pronto: "msg_se_chamado", canal_id } cria a partir do catálogo; campos enviados junto substituem os do catálogo.
   r.post('/modelos', exigirModelos, (req, res) => {
     let b = req.body || {};
+    const empresaId = req.contexto.exigirEmpresa();
+    let criarCopia = false;
     if (b.pronto !== undefined) {
       const base = pronto(String(b.pronto));
       if (!base) throw campos({ pronto: 'Modelo pronto não encontrado.' });
       const { pronto: _p, ...resto } = b;
       b = { ...base, variaveis: base.variaveis.map(v => ({ ...v })), ...resto };
+      criarCopia = !Object.prototype.hasOwnProperty.call(resto, 'codigo');
+    } else if (b.copiar_de !== undefined) {
+      const origem = acharModelo(req, String(b.copiar_de));
+      b = { codigo: origem.codigo, nome: origem.nome, descricao: origem.descricao, canal_id: origem.canal_id, texto: origem.texto, variaveis: JSON.parse(origem.variaveis) };
+      criarCopia = true;
+    }
+    if (criarCopia && db.prepare('SELECT 1 FROM modelos_mensagem WHERE empresa_id = ? AND codigo = ?').get(empresaId, b.codigo)) {
+      const base = b.codigo;
+      let numero = 2, codigo;
+      do { const sufixo = `_${numero++}`; codigo = `${base.slice(0, 60 - sufixo.length)}${sufixo}`; } while (db.prepare('SELECT 1 FROM modelos_mensagem WHERE empresa_id = ? AND codigo = ?').get(empresaId, codigo));
+      b.codigo = codigo;
+      b.nome = `${String(b.nome).slice(0, 105)} (cópia ${numero - 1})`;
     }
     const md = modelos.validarModelo({ codigo: b.codigo, texto: b.texto, variaveis: b.variaveis }, { exigirCodigo: true });
     const nome = lerTextoCurto(b.nome, 120, 'nome', true);
     const descricao = lerTextoCurto(b.descricao, 500, 'descricao', false);
     conferirCanal(req, b.canal_id);
-    const empresaId = req.contexto.exigirEmpresa();
     if (db.prepare('SELECT 1 FROM modelos_mensagem WHERE empresa_id = ? AND codigo = ?').get(empresaId, b.codigo)) {
       throw erro('conflito', 'Já existe um modelo com este código.', { campos: { codigo: 'Código em uso nesta empresa.' } });
     }

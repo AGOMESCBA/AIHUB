@@ -517,7 +517,14 @@ test('Guia: os JSONs do exemplo do SoftExpert (data-exemplo-lote) são aceitos e
   assert.equal(m.status, 201, JSON.stringify(m.corpo));
   assert.deepEqual([m.corpo.codigo, m.corpo.nome, m.corpo.versao], ['msg_se_chamado', 'Chamado do SoftExpert', 1]);
   assert.equal((await admin(A, '/modelos/opcoes')).corpo.prontos.find(x => x.codigo === 'msg_se_chamado').ja_criado, true);
-  assert.equal((await admin(A, '/modelos', 'POST', { pronto: 'msg_se_chamado', canal_id: 'cn_a' })).status, 409, 'não cria duas vezes');
+  const repetido = await admin(A, '/modelos', 'POST', { pronto: 'msg_se_chamado', canal_id: 'cn_a' });
+  assert.equal(repetido.status, 201);
+  assert.equal(repetido.corpo.codigo, 'msg_se_chamado_2');
+  const copia = await admin(A, '/modelos', 'POST', { copiar_de: m.corpo.id });
+  assert.equal(copia.status, 201);
+  assert.equal(copia.corpo.codigo, 'msg_se_chamado_3');
+  assert.equal(copia.corpo.texto, m.corpo.texto);
+  assert.notEqual((await admin(B, '/modelos', 'POST', { copiar_de: m.corpo.id })).status, 201);
   assert.equal((await admin(A, '/modelos', 'POST', { pronto: 'nao_existe', canal_id: 'cn_a' })).status, 400);
   const tokenSE = (await admin(A, `/modelos/${m.corpo.id}/tokens`, 'POST', { apelido: 'SoftExpert' })).corpo.token;
   const t = agoraIso();

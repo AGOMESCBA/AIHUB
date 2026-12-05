@@ -53,6 +53,28 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/agenda', acessoAgenda, (req, res) => {
     try { res.json(agenda.obter(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
+  const agendas = require('../services/noticias-agendas-service');
+  app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
+    try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
+  });
+  async function salvarAgenda(req,res) {
+    try {
+      const id=req.params.id ? Number(req.params.id) : null;
+      if (req.params.id && (!Number.isSafeInteger(id) || id < 1)) return res.status(400).json({error:'Agendamento inválido.'});
+      const anteriores=id ? agendas.obter(req.svcEmpresaId,id).grupos : [];
+      if (Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>!anteriores.includes(g))) {
+        const disponiveis=await require('../services/jade-pa-aviso-service').listarGrupos(req.svcEmpresaId);
+        const ids=new Set(disponiveis.map(g=>String(g.id)));
+        if(req.body.grupos.some(g=>!anteriores.includes(g)&&!ids.has(g))) return res.status(400).json({error:'Lista inválida ou indisponível nesta empresa.'});
+      }
+      res.json(agendas.salvar(req.svcEmpresaId,id,req.body||{}));
+    } catch(err) { tratar(res,err); }
+  }
+  app.post('/api/ia-service/noticias/agendas', acessoAgenda, salvarAgenda);
+  app.put('/api/ia-service/noticias/agendas/:id', acessoAgenda, salvarAgenda);
+  app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
+    try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT registro_id,tipo,nome,situacao,mensagem_id,erro,atualizado_em FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id); res.json({execucoes,entregas}); } catch(err) { tratar(res,err); }
+  });
   app.put('/api/ia-service/noticias/agenda', acessoAgenda, async (req, res) => {
     try {
       if (Array.isArray(req.body?.grupos) && req.body.grupos.length) {
@@ -78,11 +100,14 @@ module.exports = function registrarNoticias(app) {
         .map(({ telefone, ...item }) => ({ ...item, nome: nomes.get(telefone) || 'Destinatário removido', telefone: require('../services/iatalk-envio-service').mascarar(telefone) }));
       const grupos = db.prepare('SELECT registro_id, situacao, resultado, atualizado_em FROM noticias_envios_grupos WHERE empresa_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId);
       const gruposTalk = db.prepare('SELECT registro_id, grupo_codigo AS nome, situacao, mensagem_id, erro, atualizado_em FROM noticias_envios_talk_grupos WHERE empresa_id=? ORDER BY atualizado_em DESC LIMIT 100').all(req.svcEmpresaId);
-      res.json({ pessoas, grupos, gruposTalk });
+      const agendasNovas = db.prepare(`SELECT e.registro_id,e.tipo,e.nome,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,a.nome AS agenda_nome
+        FROM noticias_agenda_envios e JOIN noticias_agendas a ON a.id=e.agenda_id AND a.empresa_id=e.empresa_id
+        WHERE e.empresa_id=? ORDER BY e.atualizado_em DESC LIMIT 100`).all(req.svcEmpresaId);
+      res.json({ pessoas, grupos, gruposTalk, agendas:agendasNovas });
     } catch (err) { tratar(res, err); }
   });
   app.post('/api/ia-service/noticias/envios/sincronizar', acessoAgenda, async (req, res) => {
-    try { res.json(await agenda.sincronizarEntregas(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
+    try { const antigos=await agenda.sincronizarEntregas(req.svcEmpresaId); const novos=await agendas.sincronizar(req.svcEmpresaId); res.json({ consultadas:antigos.consultadas+novos.consultadas, atualizadas:antigos.atualizadas+novos.atualizadas, indisponiveis:(antigos.indisponiveis||0)+novos.indisponiveis }); } catch (err) { tratar(res, err); }
   });
   app.post(base, acesso, admin, (req, res) => {
     try { res.status(201).json(fontes.criar(req.svcEmpresaId, req.body || {})); } catch (err) { tratar(res, err); }
