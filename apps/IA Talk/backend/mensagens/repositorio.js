@@ -16,7 +16,8 @@ const PROVA_DE_ENVIO = new Set(['enviada', 'entregue', 'lida']);
 
 function podeIr(atual, novo, { nova_tentativa = false } = {}) {
   if (atual === novo) return false;
-  if (atual === 'lida' || atual === 'falhou') return false;
+  if (atual === 'lida' || atual === 'falhou' || atual === 'cancelada') return false;
+  if (novo === 'cancelada') return atual === 'aceita' || atual === 'aguardando';
   if (atual === 'desconhecida') return PROVA_DE_ENVIO.has(novo) || novo === 'falhou';
   if (novo === 'falhou' || novo === 'desconhecida') return true;
   // Erro temporário: volta para a fila (aguardando) para tentar de novo.

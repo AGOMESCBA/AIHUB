@@ -396,6 +396,7 @@ function resultadoDoItem(item, envios) {
   if (envios.some(e => PENDENTES.has(e.estado))) return 'em_andamento';
   if (envios.some(e => e.estado === 'desconhecida')) return 'incerto';
   const comProva = envios.filter(e => COM_PROVA.has(e.estado)).length;
+  if (!comProva && envios.every(e => e.estado === 'cancelada')) return 'cancelado';
   if (comProva === item.partes && comProva === envios.length) return 'enviado';
   return comProva ? 'parcial' : 'falhou';
 }
@@ -406,6 +407,7 @@ const MENSAGEM_RESULTADO = Object.freeze({
   enviado: 'Enviada: o WhatsApp confirmou a saída de todas as partes.',
   parcial: 'Parte saiu e parte não: veja o estado de cada envio.',
   falhou: 'Não enviada: veja o motivo em cada envio.',
+  cancelado: 'Envio cancelado antes de ser encaminhado ao WhatsApp.',
   incerto: 'Sem confirmação do WhatsApp: confira com o destinatário antes de enviar de novo.',
   removido: 'Os envios deste item foram apagados pela limpeza manual.',
 });

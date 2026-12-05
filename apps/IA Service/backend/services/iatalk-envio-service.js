@@ -146,6 +146,12 @@ async function detalheMensagem(empresaId, id) {
   return { id: mensagem.id, estado: mensagem.estado, destinatario: mensagem.para_mascarado || null, texto: typeof mensagem.texto === 'string' ? mensagem.texto : null };
 }
 
+/** Cancela uma mensagem da própria aplicação enquanto ela ainda estiver na fila. */
+async function cancelarMensagem(empresaId,id) {
+  const {token}=_credencial(empresaId);
+  return _chamar(token,`/mensagens/${encodeURIComponent(id)}/cancelar`,{metodo:'POST'});
+}
+
 /** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */
 function mascarar(telefone) {
   const d = String(telefone || '').replace(/\D/g, '');
@@ -153,4 +159,4 @@ function mascarar(telefone) {
   return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
 }
 
-module.exports = { listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, mascarar };
+module.exports = { listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };

@@ -3,13 +3,48 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
+// Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
+const criarFonteOriginal = fontes.criar;
+fontes.criar = (empresa,dados) => criarFonteOriginal(empresa,{enviarSemData:true,...dados});
 const coleta = require('../backend/services/noticias-coleta-service');
 const agenda = require('../backend/services/noticias-agenda-service');
 const horarios = require('../backend/services/noticias-horarios');
 const cargaInicial = require('../backend/services/noticias-carga-inicial');
+
+test('período por empresa e autorização da fonte controlam coleta e fila de envio',async()=>{
+  const politica=require('../backend/services/noticias-politica'), svc=require('../backend/services/noticias-agendas-service');
+  const numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=12001;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  try {
+    const a=svc.salvar(empresa,null,{nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkGrupos:[],talkModelo:true,destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}]});
+    const f=fontes.criar(empresa,{sistema:'Sistema',nome:'Fonte',url:'https://politica.example/',ativa:true,enviarSemData:false});
+    assert.equal(politica.obter(empresa).periodoDias,30); assert.equal(politica.obter(empresa+1).periodoDias,30);
+    assert.throws(()=>politica.salvar(empresa,11),e=>e.status===400);
+    const hoje=new Date(), recente=new Date(hoje.getTime()-5*86400000).toISOString().slice(0,10), antiga=new Date(hoje.getTime()-45*86400000).toISOString().slice(0,10);
+    const conteudo='<article>'+('Conteúdo técnico de notícia. '.repeat(8))+'</article>';
+    const buscar=async url=>({raw:url.endsWith('/')?`<h1>Índice</h1>${conteudo}<a href="/atualizacao-recente">Atualização recente</a><a href="/atualizacao-antiga">Atualização antiga</a><a href="/atualizacao-sem-data">Atualização sem data</a>`:`${url.includes('sem-data')?'':`<meta property="article:published_time" content="${url.includes('antiga')?antiga:recente}">`}<h1>${url}</h1>${conteudo}`});
+    const primeira=await coleta.executar(empresa,f.id,{buscar});
+    assert.equal(primeira.antigasIgnoradas,1); assert.equal(primeira.semDataAguardando,2);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM noticias_registros WHERE empresa_id=? AND url LIKE '%antiga'").get(empresa).n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).n,1);
+    fontes.atualizar(empresa,f.id,{...f,ativa:true,enviarSemData:true});
+    await coleta.executar(empresa,f.id,{buscar});
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).n,3);
+    fontes.atualizar(empresa,f.id,{...f,ativa:false,enviarSemData:false});
+    let enviados=0; const deps={enviarModelo:async()=>({mensagemId:`msg_${++enviados}`}),consultar:async()=>({})};
+    await svc.executar(empresa,a.id,deps);
+    assert.equal(enviados,1); assert.equal(db.prepare("SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND situacao='bloqueado_politica'").get(empresa).n,2);
+    fontes.atualizar(empresa,f.id,{...f,ativa:false,enviarSemData:true});
+    await svc.executar(empresa,a.id,deps); assert.equal(enviados,3);
+    politica.salvar(empresa,60); assert.equal(politica.obter(empresa+1).periodoDias,30);
+    await coleta.executar(empresa,f.id,{buscar});
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM noticias_registros WHERE empresa_id=? AND url LIKE '%antiga'").get(empresa).n,1);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).n,4);
+  } finally {numeros.listar=original;}
+});
 
 test('coleta registra conteúdo e links, evita duplicação e isola empresas', async () => {
   const fonte = fontes.criar(1, { sistema: 'Sistema', nome: 'Fonte', url: 'https://example.com/' });
@@ -20,7 +55,7 @@ test('coleta registra conteúdo e links, evita duplicação e isola empresas', a
   assert.equal((await coleta.executar(1, fonte.id, { buscar })).total, 0);
   assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=1').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=2').get().n, 0);
-  assert.equal(JSON.parse(db.prepare('SELECT links_json FROM noticias_registros').get().links_json)[0].url, 'https://example.com/manual.pdf');
+  assert.equal(JSON.parse(db.prepare('SELECT links_json FROM noticias_registros WHERE empresa_id=1').get().links_json)[0].url, 'https://example.com/manual.pdf');
   await assert.rejects(coleta.executar(2, fonte.id, { buscar }), /não encontrada/);
 });
 
@@ -228,6 +263,31 @@ test('fila pendente mostra somente a empresa e não expõe telefones', async () 
   const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
   async function consultar(empresa) { let resposta,status=200; const req={svcEmpresaId:empresa,session:{role:'admin'}},res={set(){return this;},status(n){status=n;return this;},json(v){resposta=v;return this;}}; const hs=rotas.get('get /api/ia-service/noticias/fila-pendente'); async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));} await passo(0); assert.equal(status,200); return resposta; }
   const a=await consultar(501), b=await consultar(502); assert.equal(a.itens.length,1); assert.equal(a.itens[0].nome,'Bia'); assert.equal(a.itens[0].destino,undefined); assert.equal(b.itens.length,0);
+});
+
+test('fila unificada consulta e cancela somente mensagem vinculada à agenda da empresa', async () => {
+  const svc=require('../backend/services/noticias-agendas-service'), talk=require('../backend/services/iatalk-envio-service'), empresa=987;
+  const original={consultar:talk.situacaoDasMensagens,cancelar:talk.cancelarMensagem};
+  const a=svc.salvar(empresa,null,{nome:'Fila única',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[],destinatarios:[]});
+  const f=fontes.criar(empresa,{sistema:'Sistema',nome:'Fonte',url:'https://fila-unica.example/'});
+  await coleta.executar(empresa,f.id,{buscar:async()=>({raw:'<h1>Aviso</h1><article>'+('Conteúdo técnico. '.repeat(15))+'</article>'})});
+  const noticia=db.prepare('SELECT id,titulo FROM noticias_registros WHERE empresa_id=?').get(empresa);
+  const exec=db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,'2026-12-05','concluida')").run(empresa,a.id).lastInsertRowid;
+  db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,atualizado_em) VALUES (?,?,?,?,?,'pessoa','Ana','aceita','msg_fila_teste','2026-12-05')").run(empresa,a.id,exec,noticia.id,noticia.titulo);
+  talk.situacaoDasMensagens=async()=>({msg_fila_teste:{estado:'aguardando'}}); let cancelados=0;
+  talk.cancelarMensagem=async()=>{cancelados++;return {estado:'cancelada'};};
+  const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
+  async function chamar(rota,req){let codigo=200,corpo;const res={set(){return this;},status(n){codigo=n;return this;},json(v){corpo=v;return this;}};const hs=rotas.get(rota);async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));}await passo(0);return {codigo,corpo};}
+  try {
+    const lista=await chamar('get /api/ia-service/noticias/fila-pendente',{svcEmpresaId:empresa,session:{role:'admin'},query:{agenda_id:String(a.id)}});
+    assert.equal(lista.corpo.itens[0].nome,'Ana'); assert.equal(lista.corpo.itens[0].etapa,'talk');
+    assert.equal(svc.limparHistorico(empresa,a.id).removidas,1);
+    assert.equal((await chamar('get /api/ia-service/noticias/fila-pendente',{svcEmpresaId:empresa,session:{role:'admin'},query:{agenda_id:String(a.id)}})).corpo.itens.length,1,'limpar histórico não oculta mensagem que ainda pode ser cancelada');
+    const pedido={svcEmpresaId:empresa,session:{role:'admin'},body:{agendaId:a.id,mensagemId:'msg_fila_teste'}};
+    assert.equal((await chamar('post /api/ia-service/noticias/fila-pendente/cancelar-mensagem',{...pedido,svcEmpresaId:empresa+1})).codigo,404);
+    assert.equal((await chamar('post /api/ia-service/noticias/fila-pendente/cancelar-mensagem',pedido)).codigo,200);
+    assert.equal(cancelados,1); assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_execucao_entregas WHERE execucao_id=?').get(exec).situacao,'cancelada');
+  } finally {talk.situacaoDasMensagens=original.consultar;talk.cancelarMensagem=original.cancelar;}
 });
 
 test('mensagens do histórico respeitam a empresa e consultam somente IDs registrados', async () => {
@@ -621,6 +681,22 @@ test('limpeza de historico isola empresa, preserva fila e bloqueia execucao ativ
   assert.throws(()=>svc.limparHistorico(empresa,a.id),x=>x.status===409);
   db.prepare("UPDATE noticias_agenda_execucoes SET situacao='concluida' WHERE id=?").run(f);
   assert.equal(svc.limparHistorico(empresa,a.id).removidas,1); assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE id=?').get(g).n,1); assert.equal(svc.obter(empresa,a.id).nome,'Limpeza');
+});
+
+test('limpeza opcional da fila remove apenas registros da agenda e bloqueia envio em andamento',()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), empresa=983, outra=984;
+  const base={nome:'Limpeza com fila',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkGrupos:[],talkModelo:false,destinatarios:[]};
+  const a=svc.salvar(empresa,null,base), b=svc.salvar(empresa,null,{...base,nome:'Outra'}), c=svc.salvar(outra,null,base);
+  const add=db.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (?,?,1,'hash','pessoa','55',?,'2026-12-01')");
+  add.run(empresa,a.id,'pendente'); add.run(empresa,b.id,'pendente'); add.run(outra,c.id,'pendente');
+  db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,'2026-12-01','concluida')").run(empresa,a.id);
+  assert.throws(()=>svc.limparHistorico(empresa,a.id,1,{limparFila:true}),e=>e.status===400);
+  db.prepare("UPDATE noticias_agenda_envios SET situacao='enviando' WHERE empresa_id=? AND agenda_id=?").run(empresa,a.id);
+  assert.throws(()=>svc.limparHistorico(empresa,a.id,null,{limparFila:true}),e=>e.status===409);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).n,1);
+  db.prepare("UPDATE noticias_agenda_envios SET situacao='pendente' WHERE empresa_id=? AND agenda_id=?").run(empresa,a.id);
+  assert.deepEqual(svc.limparHistorico(empresa,a.id,null,{limparFila:true}),{removidas:1,filaRemovida:1});
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE agenda_id IN (?,?)').get(b.id,c.id).n,2);
 });
 
 

@@ -106,6 +106,23 @@ function criarRotasMensageria({ db, despachante = null }) {
     res.json({ ...modeloPublico(m), versoes });
   });
 
+  // Exclui apenas modelos sem vínculos ou envios registrados no Talk; não altera outros sistemas.
+  r.delete('/modelos/:id', exigirModelos, (req, res, next) => {
+    try { db.transaction(() => {
+      const m = acharModelo(req, req.params.id);
+      if (db.prepare('SELECT 1 FROM modelo_tokens WHERE empresa_id=? AND modelo_id=? LIMIT 1').get(m.empresa_id,m.id))
+        throw erro('conflito','Este modelo possui tokens registrados e não pode ser excluído. Inative-o se não for mais necessário.');
+      if (db.prepare('SELECT 1 FROM lote_itens WHERE empresa_id=? AND modelo_id=? LIMIT 1').get(m.empresa_id,m.id))
+        throw erro('conflito','Este modelo possui envios registrados e não pode ser excluído. Inative-o para preservar o histórico.');
+      if (db.prepare('SELECT 1 FROM grupo_api_autorizacoes WHERE empresa_id=? AND modelo_id=? LIMIT 1').get(m.empresa_id,m.id))
+        throw erro('conflito','Este modelo possui autorizações de grupos registradas e não pode ser excluído. Inative-o para preservar o histórico.');
+      db.prepare('DELETE FROM modelos_mensagem WHERE empresa_id=? AND id=?').run(m.empresa_id,m.id);
+      auditar(req,'modelo.excluido','modelo',m.id,`Excluiu o modelo ${m.codigo} sem vínculos registrados`);
+    }).immediate();
+    res.status(204).end();
+    } catch (e) { if(e.codigo && e.status) return res.status(e.status).json(corpoErro(e)); return next(e); }
+  });
+
   // "Enviar teste" da Prévia (sempre disponível para quem tem Modelos — decisão do usuário): o modelo SALVO, pelo mesmo caminho da API (lotes.receberLote, regras do token do
   // modelo), sem token — vale a sessão. Fica em Envios por API ("Teste pela tela · usuário") e na auditoria.
   // Responde sempre 200 com { ok, resultado | erro }: o IIS da produção troca o corpo dos 4xx pela página

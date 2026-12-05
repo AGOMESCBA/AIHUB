@@ -74,7 +74,7 @@
   const filtroIdade = document.getElementById('filtro-idade');
   const criterioDias = document.getElementById('criterio-dias');
   if (criterioDias) {
-    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
+    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['10', '15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
   }
   function idadeNoticia(r) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '')) return 'sem-data';
@@ -124,6 +124,7 @@
           editando = f;
           for (const nome of ['sistema', 'nome', 'url', 'observacao']) form.elements[nome].value = f[nome] || '';
           form.elements.ativa.checked = Boolean(f.ativa);
+          form.elements.enviarSemData.checked = Boolean(f.enviar_sem_data);
           editor.showModal();
         });
         const coletar = texto('button', 'Coletar agora', 'btn'); coletar.type = 'button'; coletar.title = 'Buscar publicações relacionadas nesta fonte';
@@ -136,6 +137,8 @@
             if (resultado) {
               const conteudo=painelResultado(`${f.nome}: ${r.total} notícia(s) coletada(s).`);
               conteudo.append(texto('p', r.filaRestante ? `${r.filaRestante} página(s) aguardam a próxima coleta.` : 'A consulta desta fonte foi concluída.'));
+              if(r.antigasIgnoradas) conteudo.append(texto('p',`${r.antigasIgnoradas} notícia(s) fora do período de ${r.periodoDias} dias não foram importadas.`));
+              if(r.semDataAguardando) conteudo.append(texto('p',`${r.semDataAguardando} notícia(s) sem data foram importadas para consulta e aguardam autorização da fonte para envio.`));
               if (r.erros.length) { const ul = document.createElement('ul'); r.erros.forEach(erro => ul.append(texto('li', erro))); conteudo.append(texto('p', 'Páginas não lidas:'), ul); }
               if (!r.total) conteudo.append(texto('p', 'Nenhuma notícia nova encontrada. Publicações já importadas não são lidas novamente.'));
             }
@@ -206,6 +209,7 @@
         const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(r.sistema)?'◈':'✦','noticia-icone'),texto('div',r.sistema,'etiqueta'));
         const trecho=String(r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';
         card.append(faixa, texto('h2', r.titulo), texto('p',resumo,'noticia-resumo'), metadados);
+        if(r.aguarda_data) card.append(texto('p','Sem data: aguardando autorização da fonte para envio.','estado'));
         if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
         card.append(detalhes, acoes); secoes.get(r.sistema).append(card);
       }
@@ -279,6 +283,9 @@
     catch (e) { mensagem.textContent = e.message; }
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
+  document.getElementById('abrir-configuracao-coleta')?.addEventListener('click',async()=>{try {const p=await api('/api/ia-service/noticias/configuracao');document.querySelector('#form-configurar-coleta [name=periodoDias]').value=String(p.periodoDias);document.getElementById('configurar-coleta').showModal();}catch(e){mensagem.textContent=e.message;}});
+  document.getElementById('cancelar-configuracao')?.addEventListener('click',()=>document.getElementById('configurar-coleta').close());
+  document.getElementById('form-configurar-coleta')?.addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{const p=await api('/api/ia-service/noticias/configuracao',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodoDias:Number(e.currentTarget.elements.periodoDias.value)})});document.getElementById('configurar-coleta').close();mensagem.textContent=`Período de coleta atualizado para ${p.periodoDias} dias.`;}catch(err){mensagem.textContent=err.message;}finally{b.disabled=false;}});
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
@@ -297,7 +304,7 @@
         try {
           const r = await api(`${base}/${fonte.id}/coletar`, { method: 'POST' });
           total += r.total; avisos += r.erros.length;
-          listaResultados.append(texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.erros.length ? ` Avisos: ${r.erros.join(' | ')}` : ''}`));
+          listaResultados.append(texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.antigasIgnoradas ? ` ${r.antigasIgnoradas} fora do período de ${r.periodoDias} dias.` : ''}${r.semDataAguardando ? ` ${r.semDataAguardando} sem data aguardam autorização para envio.` : ''}${r.erros.length ? ` Avisos: ${r.erros.join(' | ')}` : ''}`));
         } catch (err) { avisos++; listaResultados.append(texto('li', `${fonte.nome}: ${err.message}`)); }
       }
       mensagem.textContent = `Coleta concluída: ${total} registro(s) novo(s) ou atualizado(s), ${avisos} aviso(s). A coleta manual não envia mensagens imediatamente.`;
@@ -314,6 +321,7 @@
     try {
       const dados = Object.fromEntries(new FormData(form));
       dados.ativa = form.elements.ativa.checked;
+      dados.enviarSemData = form.elements.enviarSemData.checked;
       await api(editando ? `${base}/${editando.id}` : base, { method: editando ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) });
       editor.close(); mensagem.textContent = 'Fonte cadastrada.'; await carregar();
     } catch (err) { mensagem.textContent = err.message; editor.close(); }

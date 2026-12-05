@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, limpezaHistorico; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, periodoColeta=30; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -24,8 +24,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
+      if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='PUT') { const dados=route.request().postDataJSON(); Object.assign(fonteTeste,dados,{enviar_sem_data:dados.enviarSemData?1:0}); return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [fonteTeste] });
+      if (url.pathname === '/api/ia-service/noticias/configuracao') { if(route.request().method()==='PUT') periodoColeta=route.request().postDataJSON().periodoDias; return route.fulfill({json:{periodoDias:periodoColeta}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return falhaRegistros ? route.fulfill({status:500,json:{error:'Falha de teste ao atualizar'}}) : route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
@@ -35,7 +37,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
       if (url.pathname === '/api/ia-service/noticias/modelos-iatalk') return route.fulfill({json:[{codigo:'modelo_equipe',nome:'Notícias da equipe'}]});
       if (url.pathname === '/api/ia-service/noticias/fila-pendente/remover') { filaRemovida=route.request().postDataJSON(); return route.fulfill({json:{removidas:1,naoRemovidas:0}}); }
-      if (url.pathname === '/api/ia-service/noticias/fila-pendente') return route.fulfill({json:{itens:[{fila_id:7,agenda_id:1,agenda:'Avisos de suporte',agenda_ativa:1,sistema:'SoftExpert',titulo:'Notícia pendente',tipo:'pessoa',nome:'Ana',atualizado_em:'2026-12-04T12:00:00Z'}],mais:false}});
+      if (url.pathname === '/api/ia-service/noticias/fila-pendente/cancelar-mensagem') { mensagemCancelada=route.request().postDataJSON(); return route.fulfill({json:{cancelada:true}}); }
+      if (url.pathname === '/api/ia-service/noticias/fila-pendente') return route.fulfill({json:{itens:[{fila_id:7,agenda_id:1,agenda:'Avisos de suporte',agenda_ativa:1,sistema:'SoftExpert',titulo:'Notícia pendente',tipo:'pessoa',nome:'Ana',atualizado_em:'2026-12-04T12:00:00Z'},{fila_id:'talk:msg_fila',mensagem_id:'msg_fila',etapa:'talk',agenda_id:1,agenda:'Avisos de suporte',agenda_ativa:1,sistema:'SoftExpert',titulo:'Outra notícia',tipo:'pessoa_lista',nome:'Bia · talk:lst_1',atualizado_em:'2026-12-04T12:00:00Z'}],mais:false}});
       if (url.pathname === '/api/ia-service/noticias/registros/limpar') return route.fulfill({json:{removidas:2}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/noticias-teste') return route.fulfill({json:[{id:2,sistema:'SoftExpert',titulo:'Notícia existente'}]});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/testar-noticia') { testeEnviado=route.request().postDataJSON(); return route.fulfill({json:{processados:1}}); }
@@ -44,7 +47,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
         return route.fulfill({ json: agendasTeste });
       }
       if (url.pathname === '/api/ia-service/noticias/estado-executor') return route.fulfill({json:{ativo:executorAtivo,modo:'site',pausadas:[]}});
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico/limpar') { limpezaHistorico=route.request().postDataJSON(); return route.fulfill({json:{removidas:1}}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico/limpar') { limpezaHistorico=route.request().postDataJSON(); return route.fulfill({json:{removidas:1,filaRemovida:2}}); }
       if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · talk:lst_1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/execucoes/9/mensagens') return route.fulfill({json:{mensagens:[{id:'msg_teste',estado:'entregue',destinatario:'+55 65 9****-0010',texto:'Mensagem enviada para Ana'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
@@ -68,6 +71,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.locator('.fonte-secao > summary').click();
     assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
     assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
+    await page.locator('#fontes').getByRole('button',{name:'Editar'}).click();
+    assert.equal(await page.getByLabel('Permitir envio automático de notícias sem data').isChecked(),false);
+    await page.getByLabel('Permitir envio automático de notícias sem data').check();
+    await page.getByRole('button',{name:'Salvar fonte'}).click();
+    await page.getByText('Fonte cadastrada.').waitFor();
+    assert.equal(fonteTeste.enviar_sem_data,1);
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Ligar fontes'}).click();
     await page.getByRole('button',{name:'Desligar fontes'}).waitFor();
@@ -103,10 +112,18 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.selectOption('#filtro-situacao', 'ativas');
     await page.selectOption('#filtro-idade', 'todas');
     await page.selectOption('#criterio-dias','15');
+    await page.selectOption('#criterio-dias','10');
     await page.getByText('Filtros de notícias',{exact:true}).click();
     assert.equal(await page.locator('#filtros-noticias').evaluate(el=>el.open),false);
     await page.getByText('Filtros de notícias',{exact:true}).click();
-    assert.equal(await page.locator('#criterio-dias').inputValue(),'15');
+    assert.equal(await page.locator('#criterio-dias').inputValue(),'10');
+    await page.locator('#abrir-configuracao-coleta').click();
+    await page.locator('#configurar-coleta').waitFor({state:'visible'});
+    assert.equal(await page.locator('#form-configurar-coleta [name=periodoDias]').inputValue(),'30');
+    await page.locator('#form-configurar-coleta [name=periodoDias]').selectOption('15');
+    await page.locator('#form-configurar-coleta button[type=submit], #form-configurar-coleta button:not([type])').last().click();
+    await page.getByText('Período de coleta atualizado para 15 dias.').waitFor();
+    assert.equal(periodoColeta,15);
     await page.getByRole('button',{name:/Recolher sistemas/}).click();
     assert.equal(await page.locator('#registros .grupo-noticias[open]').count(),0);
     await page.getByRole('button',{name:/Expandir sistemas/}).click();
@@ -210,11 +227,17 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.deepEqual(agendaEnviada.talkGrupos, []);
     await page.getByRole('button', {name:/Fila de envios Avisos de suporte/}).click();
     assert.match(await page.locator('#fila-titulo').textContent(),/Avisos de suporte/);
-    await page.getByLabel('Selecionar todos os envios').check();
+    await page.getByLabel('Selecionar Notícia pendente para Ana').check();
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:/Remover selecionados/}).click();
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('1 envio(s) removido(s)'));
     assert.deepEqual(filaRemovida,{agendaId:1,ids:[7]});
+    assert.match(await page.locator('#fila-conteudo').textContent(),/Bia · Equipe de suporte/);
+    await page.getByLabel('Selecionar Outra notícia para Bia · Equipe de suporte').check();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:/Remover selecionados/}).click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('1 envio(s) removido(s)'));
+    assert.deepEqual(mensagemCancelada,{agendaId:1,mensagemId:'msg_fila'});
     await page.locator('#voltar-fila').click();
     await page.getByRole('button', {name:/Ativar Avisos de suporte/}).click();
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('ativado'));
@@ -270,6 +293,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.locator('#confirmar-limpeza-historico-acao').click();
     await page.getByText(/1 execução/).waitFor();
     assert.deepEqual(limpezaHistorico,{todas:true});
+    await page.locator('#limpar-historico').click();
+    await page.getByLabel('Apagar também os registros da fila deste agendamento').check();
+    assert.equal(await page.locator('#limpeza-fila-aviso').isVisible(),true);
+    await page.locator('#confirmar-limpeza-historico-acao').click();
+    await page.getByText(/2 registro\(s\) removido\(s\) da fila/).waitFor();
+    assert.deepEqual(limpezaHistorico,{todas:true,limparFila:true});
     await page.locator('#fechar-historico').click();
     agendasTeste[0].timezone = 'Europe/Lisbon';
     await page.getByRole('button', { name: /Atualizar/, exact:false }).click();

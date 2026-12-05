@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const database = require('../database');
 const fontes = require('../repositories/noticias-fontes-repository');
 const web = require('./safe-web-fetch-service');
+const politica = require('./noticias-politica');
 
 const LIMITE_PAGINAS = 10;
 const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
@@ -139,7 +140,8 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
   }, 60000);
   renovacao.unref?.();
   const erros = [];
-  let total = 0;
+  let total = 0, antigasIgnoradas=0, semDataAguardando=0;
+  const periodoDias=politica.obter(empresaId).periodoDias;
   try {
     const origem = await lerPagina(fonte.url, buscar);
     const base = origem.finalUrl || fonte.url;
@@ -185,10 +187,20 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
     const grupos = agenda?.ativa ? JSON.parse(agenda.grupos_json) : [];
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
-    const localizar = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
-    const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=? WHERE empresa_id=? AND fonte_id=? AND id=?');
+    const localizar = db.prepare('SELECT id,publicada_em FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
+    const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=?, ignorado_periodo=0 WHERE empresa_id=? AND fonte_id=? AND id=?');
+    const ignorarAntiga=db.prepare('UPDATE noticias_fila SET verificado_em=?,ultimo_erro=NULL,ignorado_periodo=1 WHERE empresa_id=? AND fonte_id=? AND id=?');
     db.transaction(() => {
       conferirTrava();
+      if(fonteAtual.enviar_sem_data) {
+        const aguardando=db.prepare('SELECT id,hash FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND aguarda_data=1 AND ativa=1 AND publicada_em IS NULL').all(empresaId,fonte.id);
+        for(const r of aguardando) {
+          require('./noticias-agendas-service').enfileirar(db,empresaId,r.id,r.hash,agora);
+          for(const d of destinatarios) enfileirar.run(empresaId,r.id,r.hash,d.telefone,agora);
+          if(grupos.length) enfileirarGrupos.run(empresaId,r.id,r.hash,JSON.stringify(grupos),agora);
+          db.prepare('UPDATE noticias_registros SET aguarda_data=0 WHERE empresa_id=? AND id=?').run(empresaId,r.id);
+        }
+      }
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
       for (const pagina of paginas) {
         const a = artigo(pagina.raw, pagina.url);
@@ -203,6 +215,9 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
           if (pagina.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, pagina.filaId);
           continue;
         }
+        const anterior=localizar.get(empresaId,fonte.id,a.url);
+        const avaliacao=politica.avaliar(a.publicadaEm||anterior?.publicada_em,periodoDias,!!fonteAtual.enviar_sem_data,inicio);
+        if(avaliacao==='antiga') { antigasIgnoradas++; if(pagina.filaId) ignorarAntiga.run(agora,empresaId,fonte.id,pagina.filaId); continue; }
         if (a.limitado) erros.push(`${pagina.url}: texto ou links excederam o limite de armazenamento.`);
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
@@ -210,18 +225,19 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
         total += alterado;
         if (alterado) {
           const registro = localizar.get(empresaId, fonte.id, a.url);
-          require('./noticias-agendas-service').enfileirar(db, empresaId, registro.id, hash, agora);
-          for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
-          if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora);
+          if(avaliacao==='sem_data') { semDataAguardando++; db.prepare('UPDATE noticias_registros SET aguarda_data=1 WHERE empresa_id=? AND id=?').run(empresaId,registro.id); }
+          else { db.prepare('UPDATE noticias_registros SET aguarda_data=0 WHERE empresa_id=? AND id=?').run(empresaId,registro.id); require('./noticias-agendas-service').enfileirar(db, empresaId, registro.id, hash, agora);
+            for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
+            if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora); }
         }
         if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
       }
     })();
     const filaRestante = db.prepare('SELECT count(*) AS total FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL').get(empresaId, fonte.id).total;
     const situacao = erros.length ? 'aviso' : filaRestante ? 'em_lotes' : 'concluida';
-    const mensagens = [...erros, ...(filaRestante ? [`${filaRestante} link(s) aguardam as próximas coletas.`] : [])];
+    const mensagens = [...erros, ...(filaRestante ? [`${filaRestante} link(s) aguardam as próximas coletas.`] : []),...(antigasIgnoradas?[`${antigasIgnoradas} notícia(s) fora do período de ${periodoDias} dias.`]:[]),...(semDataAguardando?[`${semDataAguardando} notícia(s) sem data aguardam autorização da fonte para envio.`]:[])];
     db.prepare('UPDATE noticias_coletas SET fim=?, situacao=?, mensagem=?, total=? WHERE id=? AND empresa_id=?').run(new Date().toISOString(), situacao, mensagens.join('\n').slice(0, 5000), total, id, empresaId);
-    return { id, situacao, total, erros, limitePaginas: LIMITE_PAGINAS, filaRestante };
+    return { id, situacao, total, erros, limitePaginas: LIMITE_PAGINAS, filaRestante, periodoDias, antigasIgnoradas, semDataAguardando };
   } catch (err) {
     db.prepare("UPDATE noticias_coletas SET fim=?, situacao='erro', mensagem=? WHERE id=? AND empresa_id=?").run(new Date().toISOString(), String(err.message).slice(0, 5000), id, empresaId);
     throw err;

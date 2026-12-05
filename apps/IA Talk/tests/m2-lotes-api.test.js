@@ -874,6 +874,20 @@ test('Enviar teste pela Prévia: envia pelo caminho da API como "Teste pela tela
   }
 });
 
+test('exclusão de modelo exige empresa e preserva modelos com uso registrado', async () => {
+  const novo=await admin(A,'/modelos','POST',{codigo:'modelo_exclusao',nome:'Temporário',canal_id:'cn_a',texto:'Olá',variaveis:[]});
+  assert.equal(novo.status,201,JSON.stringify(novo.corpo));
+  assert.equal((await admin(B,`/modelos/${novo.corpo.id}`,'DELETE')).status,404);
+  assert.equal((await admin(A,`/modelos/${novo.corpo.id}`,'DELETE')).status,204);
+  assert.equal((await admin(A,`/modelos/${A.modelo}`,'DELETE')).status,409);
+  const comToken=await admin(A,'/modelos','POST',{codigo:'modelo_com_token',nome:'Com token',canal_id:'cn_a',texto:'Olá',variaveis:[]});
+  assert.equal(comToken.status,201);
+  assert.equal((await admin(A,`/modelos/${comToken.corpo.id}/tokens`,'POST',{apelido:'Sistema'})).status,201);
+  const impedida=await admin(A,`/modelos/${comToken.corpo.id}`,'DELETE');
+  assert.equal(impedida.status,409);
+  assert.match(impedida.corpo.erro.mensagem,/tokens/);
+});
+
 test('listas próprias isolam empresas e enviam a cada usuário pelo modelo com idempotência', async () => {
   const usuarioA = db.prepare('SELECT usuario_id FROM membros WHERE empresa_id=? LIMIT 1').get(A.id).usuario_id;
   const usuarioB = db.prepare('SELECT usuario_id FROM membros WHERE empresa_id=? LIMIT 1').get(B.id).usuario_id;
@@ -903,6 +917,15 @@ test('listas próprias isolam empresas e enviam a cada usuário pelo modelo com 
   assert.equal(JSON.stringify(primeira.corpo).includes('telefone'),false);
   const repetida=await enviar(A.token,'lista-teste-001');
   assert.equal(repetida.corpo.itens[0].mensagem_id,primeira.corpo.itens[0].mensagem_id);
+  const mensagemId=primeira.corpo.itens[0].mensagem_id;
+  assert.equal((await http_(`/api/v1/mensagens/${mensagemId}/cancelar`,{metodo:'POST',token:B.token})).status,404);
+  db.prepare("UPDATE mensagens SET estado='encaminhada' WHERE id=?").run(mensagemId);
+  assert.equal((await http_(`/api/v1/mensagens/${mensagemId}/cancelar`,{metodo:'POST',token:A.token})).status,409);
+  db.prepare("UPDATE mensagens SET estado='aguardando' WHERE id=?").run(mensagemId);
+  const cancelada=await http_(`/api/v1/mensagens/${mensagemId}/cancelar`,{metodo:'POST',token:A.token});
+  assert.equal(cancelada.status,200,JSON.stringify(cancelada.corpo));
+  assert.equal(estado(mensagemId),'cancelada');
+  assert.equal((await http_(`/api/v1/mensagens/${mensagemId}/cancelar`,{metodo:'POST',token:A.token})).status,409);
   assert.equal((await enviar(B.token,'lista-teste-002')).status,404);
   const recusada=await http_(`/api/v1/listas-destinatarios/${id}/enviar`,{metodo:'POST',token:A.token,chave:'lista-teste-erro',corpo:{...corpo,modelo:'modelo_inexistente'}});
   assert.equal(recusada.status,422);

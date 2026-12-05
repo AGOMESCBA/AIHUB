@@ -19,10 +19,12 @@ module.exports = function registrarNoticias(app) {
   app.get(base, acesso, (req, res) => {
     try { res.json(fontes.listar(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
+  app.get('/api/ia-service/noticias/configuracao', acesso, (req,res) => { try { res.json(require('../services/noticias-politica').obter(req.svcEmpresaId)); } catch(err) { tratar(res,err); } });
+  app.put('/api/ia-service/noticias/configuracao', acesso, admin, (req,res) => { try { res.json(require('../services/noticias-politica').salvar(req.svcEmpresaId,req.body?.periodoDias)); } catch(err) { tratar(res,err); } });
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
       const offset = Math.max(0, Math.min(1000000, Number.parseInt(req.query?.offset, 10) || 0));
-      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.criado_em, r.atualizado_em, f.nome AS fonte, f.sistema
+      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
       res.json(rows.map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })));
@@ -82,7 +84,7 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
     try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
   });
-  app.get('/api/ia-service/noticias/fila-pendente', acessoAgenda, (req,res) => {
+  app.get('/api/ia-service/noticias/fila-pendente', acessoAgenda, async (req,res) => {
     try {
       const agendaId=req.query?.agenda_id ? Number(req.query.agenda_id) : null;
       if(agendaId!==null && (!Number.isSafeInteger(agendaId)||agendaId<1)) return res.status(400).json({error:'Agendamento inválido.'});
@@ -92,7 +94,21 @@ module.exports = function registrarNoticias(app) {
         JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id
         JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
         WHERE e.empresa_id=? AND e.situacao='pendente' AND a.excluida=0 AND (? IS NULL OR e.agenda_id=?) ORDER BY e.atualizado_em,e.registro_id LIMIT 501`).all(req.svcEmpresaId,agendaId,agendaId);
-      res.set('Cache-Control','no-store').json({itens:itens.slice(0,500).map(({destino,...item})=>({...item,lista_id:item.tipo==='lista_command'?destino:null})),mais:itens.length>500});
+      const empresa=req.svcEmpresaId, db=database.getDB();
+      const mensagens=db.prepare(`SELECT d.mensagem_id,d.agenda_id,a.nome AS agenda,a.ativa AS agenda_ativa,d.registro_id,d.noticia AS titulo,d.destinatario AS nome,d.tipo,d.atualizado_em,f.sistema
+        FROM noticias_agenda_execucao_entregas d JOIN noticias_agendas a ON a.empresa_id=d.empresa_id AND a.id=d.agenda_id
+        LEFT JOIN noticias_registros r ON r.empresa_id=d.empresa_id AND r.id=d.registro_id LEFT JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+        WHERE d.empresa_id=? AND d.mensagem_id IS NOT NULL AND d.situacao IN ('aceita','aguardando') AND a.excluida=0 AND (? IS NULL OR d.agenda_id=?)
+        GROUP BY d.mensagem_id ORDER BY d.atualizado_em LIMIT 61`).all(empresa,agendaId,agendaId);
+      let aviso=null, itensTalk=[];
+      if(mensagens.length) { try {
+        const estados=await require('../services/iatalk-envio-service').situacaoDasMensagens(empresa,mensagens.slice(0,60).map(m=>m.mensagem_id));
+        itensTalk=mensagens.slice(0,60).filter(m=>['aceita','aguardando'].includes(estados[m.mensagem_id]?.estado)).map(m=>({...m,fila_id:`talk:${m.mensagem_id}`,etapa:'talk'}));
+        const atualizar=db.prepare('UPDATE noticias_agenda_execucao_entregas SET situacao=?,detalhe=?,atualizado_em=? WHERE empresa_id=? AND mensagem_id=? AND situacao IN (\'aceita\',\'aguardando\')');
+        db.transaction(()=>{for(const m of mensagens.slice(0,60)){const estado=estados[m.mensagem_id];if(estado&&['encaminhada','enviada','entregue','lida','falhou','desconhecida','cancelada'].includes(estado.estado)) atualizar.run(estado.estado,estado.detalhe||`Situação consultada: ${estado.estado}.`,new Date().toISOString(),empresa,m.mensagem_id);}}).immediate();
+        if(mensagens.slice(0,60).some(m=>estados[m.mensagem_id]?.estado==='indisponivel')) aviso='Não foi possível consultar a situação de alguns envios. Confira a conexão e as permissões da aplicação.';
+      } catch(e) { aviso=`Não foi possível consultar todos os envios pendentes: ${e.message}`; } }
+      res.set('Cache-Control','no-store').json({itens:[...itens.slice(0,500).map(({destino,...item})=>({...item,lista_id:item.tipo==='lista_command'?destino:null})),...itensTalk],mais:itens.length>500||mensagens.length>60,aviso});
     } catch(err) { tratar(res,err); }
   });
   async function salvarAgenda(req,res) {
@@ -145,8 +161,20 @@ module.exports = function registrarNoticias(app) {
       res.json({removidas,naoRemovidas:new Set(ids).size-removidas});
     } catch(err) { tratar(res,err); }
   });
+  app.post('/api/ia-service/noticias/fila-pendente/cancelar-mensagem', acessoAgenda, async (req,res) => {
+    try {
+      const empresa=req.svcEmpresaId, agendaId=Number(req.body?.agendaId), id=req.body?.mensagemId;
+      if(!Number.isSafeInteger(agendaId)||agendaId<1||typeof id!=='string'||!/^msg_[A-Za-z0-9_-]+$/.test(id)) return res.status(400).json({error:'Seleção de envio inválida.'});
+      agendas.obter(empresa,agendaId); const db=database.getDB();
+      if(!db.prepare('SELECT 1 FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND mensagem_id=?').get(empresa,agendaId,id)) return res.status(404).json({error:'Envio não encontrado neste agendamento.'});
+      await require('../services/iatalk-envio-service').cancelarMensagem(empresa,id);
+      const agora=new Date().toISOString(), detalhe='Cancelada pelo usuário antes do encaminhamento ao WhatsApp.';
+      db.transaction(()=>{db.prepare("UPDATE noticias_agenda_execucao_entregas SET situacao='cancelada',detalhe=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND mensagem_id=?").run(detalhe,agora,empresa,agendaId,id);db.prepare("UPDATE noticias_agenda_envios SET situacao='cancelado',erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND mensagem_id=?").run(detalhe,agora,empresa,agendaId,id);}).immediate();
+      res.json({cancelada:true});
+    } catch(err) { tratar(res,err); }
+  });
   app.post('/api/ia-service/noticias/agendas/:id/historico/limpar', acessoAgenda, (req,res) => {
-    try { const todos=req.body?.todas===true, valor=req.body?.execucaoId; if(!todos && (!Number.isSafeInteger(valor)||valor<1)) return res.status(400).json({error:'Selecione uma execução ou todas.'}); res.json(agendas.limparHistorico(req.svcEmpresaId,Number(req.params.id),todos?null:valor)); } catch(err) { tratar(res,err); }
+    try { const todos=req.body?.todas===true, valor=req.body?.execucaoId, limparFila=req.body?.limparFila ?? false; if(!todos && (!Number.isSafeInteger(valor)||valor<1)) return res.status(400).json({error:'Selecione uma execução ou todas.'}); res.json(agendas.limparHistorico(req.svcEmpresaId,Number(req.params.id),todos?null:valor,{limparFila})); } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
     try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT e.registro_id,e.tipo,e.nome,e.destino,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,r.titulo AS noticia FROM noticias_agenda_envios e LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND e.agenda_id=? ORDER BY e.atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id).map(({destino,...e})=>({...e,lista_id:e.tipo==='lista_command'?destino:null})); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }

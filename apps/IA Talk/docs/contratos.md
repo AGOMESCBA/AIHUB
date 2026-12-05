@@ -125,6 +125,8 @@ Página de entrada (G1): `frontend/entrar.html`, servida em `/app/ia-talk/<apeli
 
 Rotinas (menu): `talk-painel`, `talk-canais`, `talk-mensagens`, `talk-eventos`, `talk-aplicacoes`, `talk-usuarios`, `talk-listas-destinatarios`, `talk-configuracoes`, `talk-auditoria`, `talk-empresas` (só plataforma).
 
+`POST /api/v1/mensagens/:id/cancelar` exige token de aplicação com `mensagens:enviar` e cancela somente mensagens da própria aplicação e empresa, enquanto todas as partes estão em `aceita` ou `aguardando`. Retorna `{id, estado: "cancelada", partes_canceladas}`; se alguma parte já foi encaminhada, responde 409 sem cancelar as demais. O cancelamento permanece no histórico e não é reenviado automaticamente.
+
 De onde vêm as rotinas da sessão: entrada pelo card do IAHub de **usuário comum** = as rotinas `talk-*` liberadas na
 IA Gestão (Usuários › Permissões, por usuário e empresa; o ticket as leva). Administrador do IAHub e demais entradas
 (telefone, link) = papel do Talk. A tela Início do shell monta os cards a partir do menu já filtrado por essas rotinas.
@@ -1219,7 +1221,7 @@ Cada token só consulta os lotes que ele mesmo enviou (o geral vê os da aplica�
   cria com um clique, escolhendo o canal. Nada é gravado sozinho.
 
 Rotas da tela (prefixo `/api/admin`, rotina `talk-modelos`): `GET /modelos/opcoes`, `GET /modelos`,
-`GET /modelos/:id` (com `versoes`), `POST /modelos` (`{ codigo, nome, descricao?, canal_id, texto, variaveis }`
+`GET /modelos/:id` (com `versoes`), `DELETE /modelos/:id` (rotina `talk-modelos`; exclui somente sem tokens, envios ou autorizações de grupo registrados; a pessoa deve verificar uso em sistemas externos), `POST /modelos` (`{ codigo, nome, descricao?, canal_id, texto, variaveis }`
 ou `{ pronto, canal_id }`), `PUT /modelos/:id` (sem `codigo`; aceita `situacao`), `POST /modelos/previa`
 (`{ texto, variaveis, valores }` → `{ texto }`, sem salvar nem enviar), `GET|POST /modelos/:id/tokens`
 (`{ apelido }`, único entre os tokens ativos do modelo), `DELETE /modelos/:id/tokens/:tokenId`.

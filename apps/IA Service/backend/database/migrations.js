@@ -1829,6 +1829,14 @@ const MIGRATIONS = [
     descricao: 'Texto das mensagens no histórico de entregas de notícias.',
     sql: `ALTER TABLE noticias_agenda_execucao_entregas ADD COLUMN texto TEXT;`,
   },
+  {
+    version: 88,
+    descricao: 'Política de período de notícias por empresa e fontes sem data.',
+    sql: `CREATE TABLE noticias_configuracao (empresa_id INTEGER PRIMARY KEY, periodo_dias INTEGER NOT NULL DEFAULT 30 CHECK (periodo_dias IN (10,15,30,60,90,180,365)), atualizado_em TEXT NOT NULL);
+      ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));
+      ALTER TABLE noticias_registros ADD COLUMN aguarda_data INTEGER NOT NULL DEFAULT 0 CHECK (aguarda_data IN (0,1));
+      ALTER TABLE noticias_fila ADD COLUMN ignorado_periodo INTEGER NOT NULL DEFAULT 0 CHECK (ignorado_periodo IN (0,1));`,
+  },
 ];
 
 module.exports = MIGRATIONS;

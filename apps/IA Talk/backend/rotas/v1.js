@@ -229,6 +229,19 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     res.set('Cache-Control','no-store').json(resposta);
   });
 
+  // A aplicação só cancela suas próprias mensagens ainda não encaminhadas ao provedor.
+  r.post('/mensagens/:id/cancelar', exigirEscopo('mensagens:enviar'), (req,res) => {
+    const m=repo.buscar(db,String(req.params.id));
+    if(!m || m.empresa_id!==req.aplicacao.empresaId || !req.aplicacao.aplicacaoId || m.aplicacao_id!==req.aplicacao.aplicacaoId)
+      throw erro('nao_encontrado','Mensagem não encontrada.');
+    const ids=db.transaction(()=>{
+      const partes=m.lote_item_id ? db.prepare('SELECT id,estado FROM mensagens WHERE empresa_id=? AND lote_item_id=?').all(m.empresa_id,m.lote_item_id) : [db.prepare('SELECT id,estado FROM mensagens WHERE id=?').get(m.id)];
+      if(!partes.length||partes.some(p=>!p||!['aceita','aguardando'].includes(p.estado))) throw erro('conflito','A mensagem já saiu da fila ou está sendo encaminhada; não é possível cancelá-la.');
+      return partes.map(p=>{ repo.mudarEstado(db,p.id,'cancelada',{detalhe:'Cancelada pela aplicação antes do encaminhamento ao WhatsApp.'}); return p.id; });
+    }).immediate();
+    res.json({id:m.id,estado:'cancelada',partes_canceladas:ids});
+  });
+
   // Canais que a aplicação pode usar (mesmas regras de exigirCanal): o integrador
   // descobre o identificador sem precisar dele na tela (IA Service, aviso da Jaade).
   r.get('/canais', exigirEscopo('canais:ler'), (req, res) => {

@@ -185,6 +185,25 @@ paths:
         '429': { $ref: '#/components/responses/Limite' }
         '500': { $ref: '#/components/responses/Erro' }
         '503': { $ref: '#/components/responses/Erro' }
+  /mensagens/{id}/cancelar:
+    post:
+      summary: Cancelar mensagem pendente da própria aplicação
+      description: Exige mensagens:enviar. Cancela somente quando todas as partes ainda estão em aceita ou aguardando; mensagens encaminhadas não podem ser canceladas.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Mensagem cancelada antes do encaminhamento
+          content:
+            application/json:
+              example: { id: msg_exemplo, estado: cancelada, partes_canceladas: [msg_exemplo] }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
   /mensagens/{id}:
     get:
       tags: [Mensagens]

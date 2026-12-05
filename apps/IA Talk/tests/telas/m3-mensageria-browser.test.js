@@ -53,8 +53,23 @@ test('Modelos: catálogo pode ser usado mais de uma vez e modelo existente pode 
     await page.click('[data-criar-pronto="msg_se_chamado"]');
     await page.waitForSelector('#vista-detalhe:not([hidden])');
     assert.equal(await page.inputValue('#c-codigo'), 'msg_se_chamado_3');
+    const antes = amb.db.prepare('SELECT COUNT(*) n FROM modelos_mensagem WHERE empresa_id=?').get(amb.B.id).n;
     await page.click('#btn-copiar-modelo');
-    await page.waitForFunction(() => document.querySelector('#c-codigo').value === 'msg_se_chamado_3_2');
+    assert.equal(await page.$eval('#c-codigo',i=>i.readOnly),false);
+    assert.equal(amb.db.prepare('SELECT COUNT(*) n FROM modelos_mensagem WHERE empresa_id=?').get(amb.B.id).n,antes,'cópia ainda não foi salva');
+    await page.fill('#c-codigo','msg_se_chamado');
+    await page.getByText('Este código já existe nesta empresa. Escolha outro.').waitFor();
+    await page.click('#btn-salvar');
+    assert.equal(amb.db.prepare('SELECT COUNT(*) n FROM modelos_mensagem WHERE empresa_id=?').get(amb.B.id).n,antes);
+    await page.fill('#c-codigo','copia_personalizada');
+    await page.getByText('Código disponível nesta empresa.').waitFor();
+    await page.click('#btn-salvar');
+    await page.waitForFunction(() => document.querySelector('#c-codigo').readOnly && document.querySelector('#c-codigo').value === 'copia_personalizada');
+    assert.equal(amb.db.prepare('SELECT COUNT(*) n FROM modelos_mensagem WHERE empresa_id=?').get(amb.B.id).n,antes+1);
+    page.once('dialog',d=>d.accept());
+    await page.click('#btn-excluir-modelo');
+    await page.waitForSelector('#vista-lista:not([hidden])');
+    assert.equal(amb.db.prepare("SELECT COUNT(*) n FROM modelos_mensagem WHERE empresa_id=? AND codigo='copia_personalizada'").get(amb.B.id).n,0);
     assert.deepEqual(erros, []);
   } finally { await ctx.close(); }
 });
