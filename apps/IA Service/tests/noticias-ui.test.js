@@ -30,6 +30,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
       if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
       if (url.pathname === '/api/ia-service/noticias/modelos-iatalk') return route.fulfill({json:[{codigo:'modelo_equipe',nome:'Notícias da equipe'}]});
+      if (url.pathname === '/api/ia-service/noticias/fila-pendente') return route.fulfill({json:{itens:[{agenda:'Avisos de suporte',agenda_ativa:1,sistema:'SoftExpert',titulo:'Notícia pendente',tipo:'pessoa',nome:'Ana',atualizado_em:'2026-12-04T12:00:00Z'}],mais:false}});
+      if (url.pathname === '/api/ia-service/noticias/registros/limpar') return route.fulfill({json:{removidas:2}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/noticias-teste') return route.fulfill({json:[{id:2,sistema:'SoftExpert',titulo:'Notícia existente'}]});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/testar-noticia') { testeEnviado=route.request().postDataJSON(); return route.fulfill({json:{processados:1}}); }
       if (url.pathname === '/api/ia-service/noticias/agendas') {
@@ -56,7 +58,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.match(await page.locator('#registros article').first().textContent(), /limitados/);
     await page.selectOption('#filtro-sistema', 'SoftExpert Suite');
     assert.equal(await page.locator('#registros article').count(), 1);
-    await page.locator('#registros summary').click();
+    await page.locator('#registros .cartao-noticia summary').click();
     assert.equal(await page.getByRole('link', { name: 'Manual PDF' }).getAttribute('href'), 'https://softexpert.com/manual.pdf');
     await page.selectOption('#filtro-sistema', '');
     await page.selectOption('#filtro-idade', 'antiga');
@@ -69,6 +71,17 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Notícia reativada'));
     await page.selectOption('#filtro-situacao', 'ativas');
     await page.selectOption('#filtro-idade', 'todas');
+    await page.selectOption('#criterio-dias','15');
+    await page.getByRole('button',{name:'Recolher sistemas'}).click();
+    assert.equal(await page.locator('#registros .grupo-noticias[open]').count(),0);
+    await page.getByRole('button',{name:'Expandir sistemas'}).click();
+    assert.equal(await page.locator('#registros .grupo-noticias[open]').count(),2);
+    assert.match(await page.locator('#registros .noticia-resumo').first().textContent(),/Conteúdo/);
+    await page.getByRole('button',{name:'Limpar notícias'}).first().click();
+    await page.getByLabel('Limpar todas as notícias').check();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('.limpeza-dialog button[type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('2 notícia'));
     await page.click('#exemplos');
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('1 registro'));
     await page.click('#nova');
@@ -84,6 +97,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
+    await page.getByRole('button',{name:/Fila de envios/}).click();
+    await page.getByText('Notícia pendente').waitFor();
+    assert.match(await page.locator('#fila-conteudo').textContent(),/Ana/);
+    await page.getByRole('button',{name:'← Voltar',exact:true}).click();
     await page.locator('#grade-agendas .tela-cheia').click();
     assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('ampliada')),true);
     await page.keyboard.press('Escape');

@@ -36,6 +36,25 @@ module.exports = function registrarNoticias(app) {
       res.json({ ativa: req.body.ativa });
     } catch (err) { tratar(res, err); }
   });
+  app.post('/api/ia-service/noticias/registros/limpar', acesso, admin, (req,res) => {
+    try {
+      const inicio=String(req.body?.inicio||''), fim=String(req.body?.fim||''), todas=req.body?.todas===true;
+      if(!todas && (!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||Number.isNaN(Date.parse(inicio))||Number.isNaN(Date.parse(fim)))) return res.status(400).json({error:'Informe um período válido ou escolha todas as notícias.'});
+      const db=database.getDB(), empresa=req.svcEmpresaId;
+      const resultado=db.transaction(()=>{
+        if(db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND expira_em>? LIMIT 1').get(empresa,new Date().toISOString())) throw Object.assign(new Error('Aguarde a coleta em andamento antes de limpar.'),{status:409});
+        if(db.prepare("SELECT 1 FROM noticias_agenda_envios WHERE empresa_id=? AND situacao='enviando' LIMIT 1").get(empresa)) throw Object.assign(new Error('Aguarde o envio em andamento antes de limpar.'),{status:409});
+        if(db.prepare("SELECT 1 FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND situacao='enviando' LIMIT 1").get(empresa)) throw Object.assign(new Error('Aguarde o teste ou envio em andamento antes de limpar.'),{status:409});
+        const registros=todas ? db.prepare('SELECT id,fonte_id,url FROM noticias_registros WHERE empresa_id=?').all(empresa) : db.prepare('SELECT id,fonte_id,url FROM noticias_registros WHERE empresa_id=? AND publicada_em BETWEEN ? AND ?').all(empresa,inicio,fim);
+        const fila=db.prepare('UPDATE noticias_fila SET verificado_em=NULL,ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND url=?');
+        const pendentes=db.prepare("DELETE FROM noticias_agenda_envios WHERE empresa_id=? AND registro_id=? AND situacao='pendente'");
+        const limpar=db.prepare('DELETE FROM noticias_registros WHERE empresa_id=? AND id=?');
+        for(const r of registros) { fila.run(empresa,r.fonte_id,r.url); pendentes.run(empresa,r.id); limpar.run(empresa,r.id); }
+        return registros.length;
+      }).immediate();
+      res.json({removidas:resultado});
+    } catch(err) { tratar(res,err); }
+  });
   app.get('/api/ia-service/noticias/coletas', acessoColetas, (req, res) => {
     try { res.json(database.getDB().prepare('SELECT * FROM noticias_coletas WHERE empresa_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId)); }
     catch (err) { tratar(res, err); }
@@ -46,7 +65,7 @@ module.exports = function registrarNoticias(app) {
       res.json(resultado);
     }
     catch (err) {
-      if (!err.status) return res.status(502).json({ error: `Não foi possível concluir a coleta: ${String(err.message || 'falha de acesso').slice(0, 300)}. Confira o acesso à fonte e os certificados do servidor.` });
+      if (!err.status) return res.status(502).json({ error: `Não foi possível concluir a coleta: ${String(err.message || 'falha de acesso').slice(0, 300)}. Confira a disponibilidade e o acesso à fonte.` });
       tratar(res, err);
     }
   });
@@ -59,6 +78,16 @@ module.exports = function registrarNoticias(app) {
   });
   app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
     try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
+  });
+  app.get('/api/ia-service/noticias/fila-pendente', acessoAgenda, (req,res) => {
+    try {
+      const itens=database.getDB().prepare(`SELECT e.agenda_id,a.nome AS agenda,a.ativa AS agenda_ativa,e.registro_id,r.titulo,f.sistema,e.tipo,e.nome,e.destino,e.atualizado_em
+        FROM noticias_agenda_envios e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id AND a.id=e.agenda_id
+        JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id
+        JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+        WHERE e.empresa_id=? AND e.situacao='pendente' AND a.excluida=0 ORDER BY e.atualizado_em,e.registro_id LIMIT 501`).all(req.svcEmpresaId);
+      res.set('Cache-Control','no-store').json({itens:itens.slice(0,500).map(({destino,...item})=>({...item,lista_id:item.tipo==='lista_command'?destino:null})),mais:itens.length>500});
+    } catch(err) { tratar(res,err); }
   });
   async function salvarAgenda(req,res) {
     try {

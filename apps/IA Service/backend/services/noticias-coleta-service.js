@@ -6,7 +6,8 @@ const fontes = require('../repositories/noticias-fontes-repository');
 const web = require('./safe-web-fetch-service');
 
 const LIMITE_PAGINAS = 10;
-const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 12000, maxBytes: 1000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
+const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
+const LIMITE_LOTE_BYTES = 25000000;
 const RELEVANCIA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri/i;
 async function lerPagina(url, buscar) {
   try { return await buscar(url, OPCOES); }
@@ -151,9 +152,11 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
     const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
     const paginas = origemJaRegistrada ? [] : [{ url: base, raw: origem.raw }];
     const falhasFila = [];
+    let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
     for (const candidato of candidatos) {
+      if (bytesLote >= LIMITE_LOTE_BYTES) break;
       if (candidato.url === fonte.url) continue;
-      try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); }
+      try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
       catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
     }
     const agora = new Date().toISOString();

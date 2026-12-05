@@ -65,14 +65,16 @@
   let gruposDisponiveis = [];
   let editando = null;
   let fontesCarregadas = [], registrosCarregados = [];
+  const gruposNoticias=new Map();
   let existemMais = false;
   const filtroSistema = document.getElementById('filtro-sistema');
   const filtroSituacao = document.getElementById('filtro-situacao');
   const filtroTexto = document.getElementById('filtro-texto');
+  filtroTexto?.addEventListener('focus', () => { filtroTexto.readOnly = false; }, { once: true });
   const filtroIdade = document.getElementById('filtro-idade');
   const criterioDias = document.getElementById('criterio-dias');
   if (criterioDias) {
-    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
+    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
   }
   function idadeNoticia(r) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '')) return 'sem-data';
@@ -129,10 +131,10 @@
             mensagem.textContent = `Coleta ${r.situacao}: ${r.total} registro(s) novo(s) ou atualizado(s), ${r.filaRestante} link(s) pendente(s), ${r.erros.length} aviso(s).`;
             const resultado = document.getElementById('resultado-coleta');
             if (resultado) {
-              resultado.replaceChildren(texto('strong', `${f.nome}: ${r.total} notícia(s) coletada(s).`));
-              resultado.append(texto('p', r.filaRestante ? `${r.filaRestante} página(s) aguardam a próxima coleta.` : 'A consulta desta fonte foi concluída.'));
-              if (r.erros.length) { const ul = document.createElement('ul'); r.erros.forEach(erro => ul.append(texto('li', erro))); resultado.append(texto('p', 'Páginas não lidas:'), ul); }
-              if (!r.total) resultado.append(texto('p', 'Nenhuma notícia nova encontrada. Publicações já importadas não são lidas novamente.'));
+              const conteudo=painelResultado(`${f.nome}: ${r.total} notícia(s) coletada(s).`);
+              conteudo.append(texto('p', r.filaRestante ? `${r.filaRestante} página(s) aguardam a próxima coleta.` : 'A consulta desta fonte foi concluída.'));
+              if (r.erros.length) { const ul = document.createElement('ul'); r.erros.forEach(erro => ul.append(texto('li', erro))); conteudo.append(texto('p', 'Páginas não lidas:'), ul); }
+              if (!r.total) conteudo.append(texto('p', 'Nenhuma notícia nova encontrada. Publicações já importadas não são lidas novamente.'));
             }
           } catch (err) { mensagem.textContent = err.message; const resultado = document.getElementById('resultado-coleta'); if (resultado) resultado.textContent = `Não foi possível coletar ${f.nome}: ${err.message}`; }
           finally { coletar.disabled = false; await carregarRegistros(); }
@@ -160,7 +162,9 @@
       const mais = document.getElementById('mais-noticias'); if (mais) mais.hidden = !existemMais;
       const aviso = document.getElementById('aviso-limite'); if (aviso) aviso.hidden = !existemMais;
       if (!registros.length) area.append(texto('p', 'Nenhuma notícia encontrada para os filtros selecionados.', 'descricao'));
+      const secoes=new Map();
       for (const r of registros) {
+        if(!secoes.has(r.sistema)) { const grupo=document.createElement('details'); grupo.className='grupo-noticias'; grupo.open=gruposNoticias.get(r.sistema)!==false; const quantidade=registros.filter(item=>item.sistema===r.sistema).length; grupo.append(texto('summary',`${r.sistema} · ${quantidade} notícia(s)`)); const grade=document.createElement('div'); grade.className='cartoes'; grupo.append(grade); grupo.addEventListener('toggle',()=>gruposNoticias.set(r.sistema,grupo.open)); secoes.set(r.sistema,grade); area.append(grupo); }
         const card = document.createElement('article'); card.className = 'cartao';
         card.classList.add('cartao-noticia');
         const detalhes = document.createElement('details');
@@ -188,14 +192,18 @@
           catch (e) { mensagem.textContent = e.message; situacao.disabled = false; }
         });
         acoes.append(link, situacao);
-        card.append(texto('div', r.sistema, 'etiqueta'), texto('h2', r.titulo), metadados);
+        const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(r.sistema)?'◈':'✦','noticia-icone'),texto('div',r.sistema,'etiqueta'));
+        const trecho=String(r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';
+        card.append(faixa, texto('h2', r.titulo), texto('p',resumo,'noticia-resumo'), metadados);
         if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
-        card.append(detalhes, acoes); area.append(card);
+        card.append(detalhes, acoes); secoes.get(r.sistema).append(card);
       }
   }
   filtroSistema?.addEventListener('change', () => { desenharFontes(); desenharRegistros(); });
   filtroSituacao?.addEventListener('change', desenharRegistros);
   filtroTexto?.addEventListener('input', desenharRegistros);
+  document.getElementById('expandir-sistemas')?.addEventListener('click',()=>document.querySelectorAll('#registros .grupo-noticias').forEach(g=>{g.open=true;}));
+  document.getElementById('recolher-sistemas')?.addEventListener('click',()=>document.querySelectorAll('#registros .grupo-noticias').forEach(g=>{g.open=false;}));
   filtroIdade?.addEventListener('change', desenharRegistros);
   criterioDias?.addEventListener('change', () => { try { localStorage.setItem('ias-noticias-idade-dias', criterioDias.value); } catch (_) { /* preferência opcional */ } desenharRegistros(); });
   document.getElementById('mais-noticias')?.addEventListener('click', async e => {
@@ -260,11 +268,16 @@
     catch (e) { mensagem.textContent = e.message; }
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
+  document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
+    const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label><input type="checkbox" name="todas"> Limpar todas as notícias</label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
+  });
+  function painelResultado(titulo) { const area=document.getElementById('resultado-coleta'), detalhes=document.createElement('details'), fechar=texto('button','Fechar','btn pequeno'); detalhes.open=true; detalhes.append(texto('summary',titulo)); fechar.type='button'; fechar.addEventListener('click',()=>{area.replaceChildren();mensagem.textContent='';}); area.replaceChildren(fechar,detalhes); return detalhes; }
   document.getElementById('coletar-todos')?.addEventListener('click', async e => {
     const botao = e.currentTarget;
     if (!fontesCarregadas.length) { mensagem.textContent = 'Nenhuma fonte cadastrada para coletar.'; return; }
     botao.disabled = true;
-    const resultado = document.getElementById('resultado-coleta'); resultado.replaceChildren(texto('strong', 'Coleta de todas as fontes'));
+    const resultado = painelResultado('Coleta de todas as fontes');
     const listaResultados = document.createElement('ul'); resultado.append(listaResultados);
     const listaFontes = [...fontesCarregadas]; let total = 0, avisos = 0;
     try {

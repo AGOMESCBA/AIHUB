@@ -220,6 +220,12 @@ test('agendamento valida números da empresa e impede envio após inativação',
   } finally { numeros.listar=listarOriginal; }
 });
 
+test('fila pendente mostra somente a empresa e não expõe telefones', async () => {
+  const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
+  async function consultar(empresa) { let resposta,status=200; const req={svcEmpresaId:empresa,session:{role:'admin'}},res={set(){return this;},status(n){status=n;return this;},json(v){resposta=v;return this;}}; const hs=rotas.get('get /api/ia-service/noticias/fila-pendente'); async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));} await passo(0); assert.equal(status,200); return resposta; }
+  const a=await consultar(501), b=await consultar(502); assert.equal(a.itens.length,1); assert.equal(a.itens[0].nome,'Bia'); assert.equal(a.itens[0].destino,undefined); assert.equal(b.itens.length,0);
+});
+
 test('migração preserva agenda e situações de entrega anteriores', () => {
   const banco = new Database(':memory:');
   try {
@@ -286,6 +292,23 @@ test('execução manual e exclusão respeitam a empresa e o estado do serviço',
     assert.equal((await chamar('delete /api/ia-service/noticias/agendas/:id',507)).corpo.ok,true);
     assert.throws(()=>service.obter(507,agenda.id),/não encontrado/);
   } finally { jobs.estadoServico=estadoOriginal; jobs.criarPedido=criarOriginal; permissoes.getRotinas=rotinasOriginal; }
+});
+
+test('limpeza remove apenas notícias da empresa e prepara nova coleta sem apagar histórico', async () => {
+  const empresa=610, outra=611, f=fontes.criar(empresa,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'}), f2=fontes.criar(outra,{sistema:'SoftExpert Suite',nome:'Outra',url:'https://example.com/'});
+  const buscar=async()=>({raw:'<h1>Atualização</h1><article>'+ 'Informação técnica. '.repeat(15)+'</article>'});
+  await coleta.executar(empresa,f.id,{buscar}); await coleta.executar(outra,f2.id,{buscar});
+  const noticia=db.prepare('SELECT * FROM noticias_registros WHERE empresa_id=?').get(empresa);
+  db.prepare('INSERT INTO noticias_fila (empresa_id,fonte_id,url,descoberto_em,verificado_em) VALUES (?,?,?,?,?)').run(empresa,f.id,noticia.url,new Date().toISOString(),new Date().toISOString());
+  db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,1,'2026-12-01','concluida','preservado')").run(empresa);
+  const rotas=new Map(),app={}; for(const metodo of ['get','post','put','delete']) app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h); require('../backend/routes/noticias-routes')(app);
+  let status=200,corpo; const req={svcEmpresaId:empresa,session:{role:'admin'},body:{todas:true}},res={status(s){status=s;return this;},json(c){corpo=c;return this;}};
+  const handlers=rotas.get('post /api/ia-service/noticias/registros/limpar'); async function passo(i){if(handlers[i]) await handlers[i](req,res,()=>passo(i+1));} await passo(0);
+  assert.equal(status,200); assert.equal(corpo.removidas,1); assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=?').get(empresa).n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=?').get(outra).n,1);
+  assert.equal(db.prepare('SELECT verificado_em FROM noticias_fila WHERE empresa_id=?').get(empresa).verificado_em,null);
+  assert.equal(db.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE empresa_id=?').get(empresa).resumo,'preservado');
+  assert.equal((await coleta.executar(empresa,f.id,{buscar})).total,1);
 });
 
 test('rotas exigem rotina para leitura e administrador para configurar', async () => {
