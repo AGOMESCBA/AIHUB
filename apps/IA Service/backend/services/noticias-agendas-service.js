@@ -6,6 +6,7 @@ const fontes = require('../repositories/noticias-fontes-repository');
 const talk = require('./iatalk-envio-service');
 const crypto = require('crypto');
 const numerosAutorizados = require('../../../IAHUB/backend/platform-numeros-ia-service');
+const listasService = require('./listas-destinatarios-service');
 
 const digitos = valor => String(valor || '').replace(/\D/g, '');
 function listarPessoas(empresa) {
@@ -31,7 +32,7 @@ function salvar(empresa,id,dados) {
   if(fontesIds!==null) { const conhecidas=new Set(fontes.listar(empresa).map(f=>f.id)); if(fontesIds.some(x=>!conhecidas.has(x))) throw Object.assign(new Error('Selecione apenas fontes cadastradas nesta empresa.'),{status:400}); }
   if (!/^[a-z][a-z0-9_]{1,59}$/.test(modeloCodigo)) throw new Error('Código do modelo inválido.');
   if (!Array.isArray(dados.destinatarios) || dados.destinatarios.length>30 || !Array.isArray(dados.grupos) || dados.grupos.length>30 || !Array.isArray(dados.talkGrupos) || dados.talkGrupos.length>30 || typeof dados.talkModelo !== 'boolean') throw new Error('Destinatários inválidos.');
-  if (dados.grupos.some(g=>typeof g!=='string'||!g.startsWith('talk:'))) throw Object.assign(new Error('Selecione somente listas do IA Talk.'),{status:400});
+  if (dados.grupos.some(g=>typeof g!=='string'||(!g.startsWith('talk:')&&!/^svc:[1-9]\d*$/.test(g)))) throw Object.assign(new Error('Selecione somente listas válidas.'),{status:400});
   if (dados.grupos.length && !dados.talkModelo) throw Object.assign(new Error('Para enviar a listas, selecione um modelo do IA Talk.'),{status:400});
   if (dados.talkGrupos.some(x=>typeof x!=='string'||!/^[a-z0-9][a-z0-9_-]{1,59}$/.test(x)) || dados.grupos.some(x=>typeof x!=='string'||!x||x.length>100)) throw new Error('Grupos inválidos.');
   const gruposAnteriores=id ? obter(empresa,id).talkGrupos : [];
@@ -54,10 +55,15 @@ function salvar(empresa,id,dados) {
   return obter(empresa,id);
 }
 function enfileirar(db, empresa, registro, hash, agora) {
-  const inserir=db.prepare("INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,atualizado_em) VALUES (?,?,?,?,?,?,?,'pendente',?)");
+  const inserir=db.prepare("INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,atualizado_em,listas_origem_json) VALUES (?,?,?,?,?,?,?,'pendente',?,?)");
   const noticia=db.prepare('SELECT fonte_id FROM noticias_registros WHERE empresa_id=? AND id=?').get(empresa,registro);
   if(!noticia) return;
-  for (const a of listar(empresa).filter(x=>x.ativa && (x.fontesIds===null || x.fontesIds.includes(noticia.fonte_id)))) { for (const d of a.destinatarios) inserir.run(empresa,a.id,registro,hash,'pessoa',d.telefone,d.nome,agora); for (const g of a.grupos.filter(x=>x.startsWith('talk:'))) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora); }
+  for (const a of listar(empresa).filter(x=>x.ativa && (x.fontesIds===null || x.fontesIds.includes(noticia.fonte_id)))) {
+    const pessoas=new Map(a.destinatarios.map(d=>[d.telefone,{nome:d.nome,origens:[]}]));
+    for(const g of a.grupos.filter(x=>x.startsWith('svc:'))) { let lista;try{lista=listasService.obter(empresa,Number(g.slice(4)));}catch(e){if(e.status===404)continue;throw e;} if(!lista.ativa) continue; for(const m of lista.membros) { const telefone=digitos(m.numero); if(!m.ativo||!/^\d{12,15}$/.test(telefone))continue; if(!pessoas.has(telefone))pessoas.set(telefone,{nome:m.nome,origens:[]}); pessoas.get(telefone).origens.push({id:g,nome:lista.nome}); } }
+    for(const [telefone,p] of pessoas) inserir.run(empresa,a.id,registro,hash,'pessoa',telefone,p.nome,agora,JSON.stringify(p.origens));
+    for(const g of a.grupos.filter(x=>x.startsWith('talk:'))) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora,'[]');
+  }
 }
 function excluir(empresa,id) {
   obter(empresa,id);
@@ -99,7 +105,8 @@ async function executar(empresa,id, deps={}) {
   try {
     const configuracao=obter(empresa,id);
     if(!configuracao.destinatarios.length&&!configuracao.grupos.length) observacoes.push('Nenhum destinatário configurado. Edite a agenda e selecione pessoas autorizadas ou listas.');
-    if(configuracao.grupos.some(g=>!g.startsWith('talk:'))) observacoes.push('Existem listas antigas do IA Command. Cadastre novas listas no IA Talk e selecione-as na agenda; as listas antigas não serão enviadas.');
+    if(configuracao.grupos.some(g=>!g.startsWith('svc:'))) observacoes.push('Esta agenda usa listas antigas. Cadastre e selecione listas do IA Service.');
+    for(const grupo of configuracao.grupos.filter(g=>g.startsWith('svc:'))) { try {const l=listasService.obter(empresa,Number(grupo.slice(4)));if(!l.ativa)observacoes.push(`Lista ${l.nome} está desligada e não receberá avisos.`);else if(!l.membros.length)observacoes.push(`Lista ${l.nome} está vazia e não receberá avisos.`);for(const m of l.membros.filter(p=>!p.ativo||!/^\d{12,15}$/.test(digitos(p.numero))))observacoes.push(`Lista ${l.nome}: ${m.nome} não possui número autorizado ativo e válido.`);}catch(e){observacoes.push(`Lista ${grupo}: ${e.message}`);} }
     const fontesAtivas=fontes.listar(empresa).filter(x=>x.ativa && (configuracao.fontesIds===null||configuracao.fontesIds.includes(x.id)));
     if (!fontesAtivas.length) observacoes.push('Nenhuma fonte selecionada está ativa para este agendamento. Confira a seleção e ative as fontes na tela de notícias.');
     for(const fonte of fontesAtivas) { if(!obter(empresa,id).ativa) break; try { const r=await coleta.executar(empresa,fonte.id); fontesConsultadas++; const notas=[...(r.erros||[]),...(r.antigasIgnoradas?[`${r.antigasIgnoradas} notícia(s) fora do período de ${r.periodoDias} dias.`]:[]),...(r.semDataAguardando?[`${r.semDataAguardando} notícia(s) sem data aguardam autorização da fonte para envio.`]:[])]; fontesDetalhes.push({nome:fonte.nome,situacao:r.situacao,total:r.total,pendentes:r.filaRestante,erros:notas}); erros.push(...(r.erros||[])); if(r.semDataAguardando) observacoes.push(`${fonte.nome}: ${r.semDataAguardando} notícia(s) sem data aguardam autorização da fonte para envio.`); } catch(e) { fontesDetalhes.push({nome:fonte.nome,situacao:'erro',erros:[e.message]}); erros.push(e.message); } }
@@ -114,12 +121,14 @@ async function executar(empresa,id, deps={}) {
     const fim=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,mensagem_id=?,erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='enviando'");
     for(const p of pendentes) {
       const a=obter(empresa,id); if(!a.ativa) break;
-      const pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
+      const origens=JSON.parse(p.listas_origem_json||'[]');
+      let pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
+      if(p.tipo==='pessoa'&&!pessoa) for(const origem of origens) { if(!a.grupos.includes(origem.id))continue; try {const l=listasService.obter(empresa,Number(origem.id.slice(4)));const m=l.ativa&&l.membros.find(x=>x.ativo&&digitos(x.numero)===p.destino);if(m){pessoa={id:m.id,nome:m.nome,telefone:p.destino};break;}}catch(e){if(e.status!==404)throw e;} }
       let pessoaAtiva=p.tipo!=='pessoa';
       if(p.tipo==='pessoa'&&pessoa) { try { pessoaAtiva=listarPessoas(empresa).some(x=>x.telefone===p.destino && (!pessoa.id || x.id===String(pessoa.id))); } catch(e) { erros.push(`Não foi possível verificar os números autorizados para ${p.nome||'o destinatário'}: ${e.message}. O envio continua pendente.`); break; } }
       const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
       const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`;
-      const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,p.tipo,p.nome||p.destino,!a.talkModelo?texto:null);
+      const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,origens.length?'pessoa_lista':p.tipo,origens.length?`${p.nome||p.destino} · ${origens.map(x=>x.nome).join(', ')}`:(p.nome||p.destino),!a.talkModelo?texto:null);
       if(a.fontesIds!==null&&!a.fontesIds.includes(p.fonte_id)) { const motivo='A fonte desta notícia não está selecionada neste agendamento.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
       const elegibilidade=politica.avaliar(p.publicada_em,prazo,!!p.enviar_sem_data);
       if(elegibilidade!=='permitida') { const motivo=elegibilidade==='sem_data'?'Notícia sem data: autorize o envio sem data na fonte.':`Notícia fora do período de ${prazo} dias configurado para coleta.`; fim.run('bloqueado_politica',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'bloqueado_politica',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
@@ -144,8 +153,10 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
   const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,?,?,'executando',?)").run(empresa,id,inicio,JSON.stringify({teste:true,noticia:noticia.titulo})).lastInsertRowid);
   const observacoes=[], erros=[]; let processados=0;
   const textoTeste=`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`;
-  for (const pessoa of agenda.destinatarios) {
-    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'pessoa',pessoa.nome,agenda.talkModelo?null:textoTeste);
+  const testePessoas=new Map(agenda.destinatarios.map(p=>[p.telefone,{...p}]));
+  for(const grupo of agenda.grupos.filter(g=>g.startsWith('svc:'))) { try {const l=listasService.obter(empresa,Number(grupo.slice(4)));if(!l.ativa)throw new Error(`Lista ${l.nome} está desligada.`);for(const m of l.membros.filter(x=>x.ativo)){const telefone=digitos(m.numero);if(/^\d{12,15}$/.test(telefone)&&!testePessoas.has(telefone))testePessoas.set(telefone,{id:m.id,nome:m.nome,telefone,lista:l.nome});}}catch(e){erros.push(e.message);} }
+  for (const pessoa of testePessoas.values()) {
+    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,pessoa.lista?'pessoa_lista':'pessoa',pessoa.lista?`${pessoa.nome} · ${pessoa.lista}`:pessoa.nome,agenda.talkModelo?null:textoTeste);
     if (!autorizados.some(p=>p.telefone===pessoa.telefone && (!pessoa.id || p.id===String(pessoa.id)))) { erros.push(`${pessoa.nome}: número não está autorizado ou está inativo.`); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,'Número não autorizado ou inativo.'); continue; }
     try {
       const chave=`teste-noticia-${exec}-${crypto.randomBytes(12).toString('hex')}`;
@@ -156,7 +167,7 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
       processados++; observacoes.push(`${pessoa.nome}: IA Talk aceitou a mensagem (${resultado.mensagemId}); confira a entrega no IA Talk.`); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.');
     } catch(e) { const motivo=diagnosticarFalha(e,'pessoa'); erros.push(`${pessoa.nome}: ${motivo}`); finalizarDetalhe(db,empresa,detalheId,e.configuracao||(e.status>=400&&e.status<500)?'recusada':'incerto',null,motivo); }
   }
-  for (const grupo of agenda.grupos) {
+  for (const grupo of agenda.grupos.filter(g=>!g.startsWith('svc:'))) {
     const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'lista_command',grupo,agenda.talkModelo?null:textoTeste);
     try { if(!grupo.startsWith('talk:')||!agenda.talkModelo) throw Object.assign(new Error('Selecione uma lista e um modelo do IA Talk nesta agenda.'),{configuracao:true}); const chave=`teste-lista-${exec}-${crypto.randomBytes(12).toString('hex')}`; const lista=await (deps.enviarLista||enviarLista)(empresa,grupo,noticia,chave,agenda.modeloCodigo); registrarDestinatariosLista(db,empresa,id,exec,noticia.id,noticia.titulo,grupo,null,lista); processados++; observacoes.push(`Lista ${grupo}: envio aceito.`); finalizarDetalhe(db,empresa,detalheId,'aceita',null,`${lista.enviados} de ${lista.total} mensagens aceitas pelo IA Talk; confira a entrega por pessoa.`); }
     catch(e) { registrarDestinatariosLista(db,empresa,id,exec,noticia.id,noticia.titulo,grupo,null,e.resultadoLista); const motivo=diagnosticarFalha(e,'lista_command'); erros.push(`Lista ${grupo}: ${motivo}`); finalizarDetalhe(db,empresa,detalheId,e.configuracao||(e.status>=400&&e.status<500)?'recusada':'incerto',null,motivo); }

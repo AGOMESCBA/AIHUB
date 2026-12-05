@@ -159,10 +159,10 @@ module.exports = function registrarNoticias(app) {
       const id=req.params.id ? Number(req.params.id) : null;
       if (req.params.id && (!Number.isSafeInteger(id) || id < 1)) return res.status(400).json({error:'Agendamento inválido.'});
       const anteriores=id ? agendas.obter(req.svcEmpresaId,id).grupos : [];
-      if(Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>typeof g!=='string'||!g.startsWith('talk:'))) return res.status(400).json({error:'Selecione somente listas cadastradas no IA Talk.'});
+      if(Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>typeof g!=='string'||(!g.startsWith('svc:')&&!anteriores.includes(g)))) return res.status(400).json({error:'Selecione somente listas cadastradas no IA Service.'});
       if (Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>!anteriores.includes(g))) {
-        const disponiveis=await require('../services/iatalk-envio-service').listarListasDestinatarios(req.svcEmpresaId);
-        const ids=new Set(disponiveis.map(g=>`talk:${g.id}`));
+        const disponiveis=require('../services/listas-destinatarios-service').listar(req.svcEmpresaId).filter(g=>g.ativa);
+        const ids=new Set(disponiveis.map(g=>`svc:${g.id}`));
         if(req.body.grupos.some(g=>!anteriores.includes(g)&&!ids.has(g))) return res.status(400).json({error:'Lista inválida ou indisponível nesta empresa.'});
       }
       res.json(agendas.salvar(req.svcEmpresaId,id,req.body||{}));
@@ -260,7 +260,7 @@ module.exports = function registrarNoticias(app) {
     } catch (err) { tratar(res, err); }
   });
   app.get('/api/ia-service/noticias/grupos', acessoAgenda, async (req, res) => {
-    try { const listas=await require('../services/iatalk-envio-service').listarListasDestinatarios(req.svcEmpresaId); res.json(listas.map(l=>({...l,id:`talk:${l.id}`}))); } catch (err) { res.status(502).json({error:`Não foi possível consultar as listas do IA Talk: ${err.message}`}); }
+    try { const listas=require('../services/listas-destinatarios-service').listar(req.svcEmpresaId).filter(l=>l.ativa); res.json(listas.map(l=>({...l,id:`svc:${l.id}`}))); } catch (err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/envios', acessoAgenda, (req, res) => {
     try {

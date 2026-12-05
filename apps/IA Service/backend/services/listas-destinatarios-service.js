@@ -1,0 +1,41 @@
+'use strict';
+
+const database = require('../database');
+const numeros = require('../../../IAHUB/backend/platform-numeros-ia-service');
+const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status });
+
+function listar(empresa) {
+  return database.getDB().prepare(`SELECT l.id,l.nome,l.descricao,l.ativa,l.criado_em,l.atualizado_em,
+    (SELECT count(*) FROM svc_listas_destinatarios_membros m WHERE m.empresa_id=l.empresa_id AND m.lista_id=l.id) AS membros_count
+    FROM svc_listas_destinatarios l WHERE l.empresa_id=? ORDER BY l.nome COLLATE NOCASE`).all(empresa);
+}
+function obter(empresa, id) {
+  const db=database.getDB();
+  const lista=db.prepare('SELECT id,nome,descricao,ativa,criado_em,atualizado_em FROM svc_listas_destinatarios WHERE empresa_id=? AND id=?').get(empresa,id);
+  if (!lista) throw erro(404,'Lista de destinatários não encontrada.');
+  const identidades=db.prepare('SELECT identidade_id FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=?').all(empresa,id);
+  const pessoas=new Map(numeros.listar(empresa).map(p=>[String(p.id),p]));
+  return {...lista,membros:identidades.map(({identidade_id:id})=>{const p=pessoas.get(id);return {id,nome:p?.nome || 'Número indisponível',numero:p?.numero || null,ativo:p?.situacao==='ativo'};})};
+}
+function salvar(empresa,id,dados) {
+  const nome=String(dados?.nome||'').trim(),descricao=String(dados?.descricao||'').trim(),membros=dados?.membros;
+  if (!nome || nome.length>120 || descricao.length>500 || typeof dados?.ativa!=='boolean' || !Array.isArray(membros) || membros.length>100 || membros.some(x=>typeof x!=='string'||!x) || new Set(membros).size!==membros.length) throw erro(400,'Informe nome, situação e até 100 números sem repetição.');
+  const disponiveis=new Set(numeros.listar(empresa).filter(p=>p.situacao==='ativo').map(p=>String(p.id)));
+  if(membros.some(x=>!disponiveis.has(x))) throw erro(400,'Selecione apenas números autorizados ativos desta empresa.');
+  const db=database.getDB(), agora=new Date().toISOString();
+  try { return db.transaction(()=>{
+    let listaId=id;
+    if(id) {obter(empresa,id);db.prepare('UPDATE svc_listas_destinatarios SET nome=?,descricao=?,ativa=?,atualizado_em=? WHERE empresa_id=? AND id=?').run(nome,descricao,dados.ativa?1:0,agora,empresa,id);}
+    else listaId=Number(db.prepare('INSERT INTO svc_listas_destinatarios (empresa_id,nome,descricao,ativa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?)').run(empresa,nome,descricao,dados.ativa?1:0,agora,agora).lastInsertRowid);
+    db.prepare('DELETE FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=?').run(empresa,listaId);
+    const inserir=db.prepare('INSERT INTO svc_listas_destinatarios_membros (empresa_id,lista_id,identidade_id) VALUES (?,?,?)');
+    for(const membro of membros) inserir.run(empresa,listaId,membro);
+    return obter(empresa,listaId);
+  }).immediate(); } catch(e) {if(e.code==='SQLITE_CONSTRAINT_UNIQUE') throw erro(409,'Já existe uma lista com esse nome nesta empresa.');throw e;}
+}
+function gruposPorPessoa(empresa) {
+  const rows=database.getDB().prepare(`SELECT m.identidade_id,l.id,l.nome,l.ativa FROM svc_listas_destinatarios_membros m
+    JOIN svc_listas_destinatarios l ON l.empresa_id=m.empresa_id AND l.id=m.lista_id WHERE m.empresa_id=? ORDER BY l.nome COLLATE NOCASE`).all(empresa);
+  const grupos={};for(const r of rows)(grupos[r.identidade_id] ||= []).push({id:r.id,nome:r.nome,ativa:!!r.ativa});return grupos;
+}
+module.exports={listar,obter,salvar,gruposPorPessoa};

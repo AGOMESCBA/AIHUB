@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -13,6 +13,52 @@ const coleta = require('../backend/services/noticias-coleta-service');
 const agenda = require('../backend/services/noticias-agenda-service');
 const horarios = require('../backend/services/noticias-horarios');
 const cargaInicial = require('../backend/services/noticias-carga-inicial');
+
+test('listas do IA Service só aceitam números ativos da empresa e mantêm isolamento',()=>{
+  const listas=require('../backend/services/listas-destinatarios-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar;
+  numeros.listar=empresa=>empresa===14001?[{id:'p1',nome:'Ana',numero:'5565999999999',situacao:'ativo'},{id:'p2',nome:'Bia',situacao:'inativo'}]:[{id:'p3',nome:'Outra',situacao:'ativo'}];
+  try {
+    const l=listas.salvar(14001,null,{nome:'Suporte',descricao:'',ativa:true,membros:['p1']});
+    assert.equal(l.membros[0].nome,'Ana');assert.equal(listas.gruposPorPessoa(14001).p1[0].nome,'Suporte');
+    assert.throws(()=>listas.obter(14002,l.id),/não encontrada/);
+    assert.throws(()=>listas.salvar(14001,null,{nome:'Inválida',ativa:true,membros:['p3']}),/desta empresa/);
+    assert.throws(()=>listas.salvar(14001,null,{nome:'Inválida',ativa:true,membros:['p2']}),/ativos/);
+    assert.throws(()=>listas.salvar(14001,null,{nome:'suporte',ativa:true,membros:[]}),/Já existe/);
+    assert.equal(listas.obter(14001,l.id).membros.length,1);
+  } finally {numeros.listar=original;}
+});
+
+test('agenda envia listas do IA Service uma vez por pessoa e identifica a lista no histórico',async()=>{
+  const listas=require('../backend/services/listas-destinatarios-service'), svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=14010;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'},{id:'bia',nome:'Bia',numero:'5565888888888',situacao:'ativo'}]:[];
+  try {
+    const grupo=listas.salvar(empresa,null,{nome:'Suporte',ativa:true,membros:['ana','bia']});
+    const fonte=fontes.criar(empresa,{sistema:'SoftExpert',nome:'Fonte teste',url:'https://listas.example/',ativa:true});
+    const agenda=svc.salvar(empresa,null,{nome:'Avisos',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[`svc:${grupo.id}`],talkGrupos:[],talkModelo:true,destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}]});
+    await coleta.executar(empresa,fonte.id,{buscar:async()=>({raw:'<h1>Notícia da lista</h1><article>'+('Atualização relevante do sistema. '.repeat(15))+'</article>'})});
+    const pendentes=db.prepare('SELECT destino,listas_origem_json FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').all(empresa,agenda.id);
+    assert.equal(pendentes.length,2);assert.ok(pendentes.every(p=>JSON.parse(p.listas_origem_json)[0].nome==='Suporte'));
+    fontes.alterarSituacao(empresa,fonte.id,false);
+    const enviados=[];await svc.executar(empresa,agenda.id,{enviarModelo:async(_e,d)=>{enviados.push(d.numero);return {mensagemId:'msg_'+enviados.length};},consultar:async()=>({})});
+    assert.deepEqual(enviados.sort(),['+5565888888888','+5565999999999']);
+    const detalhes=db.prepare('SELECT destinatario FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND tipo=?').all(empresa,agenda.id,'pessoa_lista');
+    assert.equal(detalhes.length,2);assert.ok(detalhes.every(x=>x.destinatario.includes('Suporte')));
+  } finally {numeros.listar=original;}
+});
+
+test('lista desligada antes do envio cancela a pendência e explica o motivo',async()=>{
+  const listas=require('../backend/services/listas-destinatarios-service'),svc=require('../backend/services/noticias-agendas-service'),numeros=require('../../IAHUB/backend/platform-numeros-ia-service'),original=numeros.listar,empresa=14011;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  try {
+    const lista=listas.salvar(empresa,null,{nome:'Equipe',ativa:true,membros:['ana']}),fonte=fontes.criar(empresa,{sistema:'SoftExpert',nome:'Fonte',url:'https://grupos-inativos.example/',ativa:true});
+    const agenda=svc.salvar(empresa,null,{nome:'Agenda',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[`svc:${lista.id}`],talkGrupos:[],talkModelo:true,destinatarios:[]});
+    await coleta.executar(empresa,fonte.id,{buscar:async()=>({raw:'<h1>Notícia</h1><article>'+('Conteúdo importante. '.repeat(15))+'</article>'})});
+    listas.salvar(empresa,lista.id,{nome:'Equipe',ativa:false,membros:['ana']});fontes.alterarSituacao(empresa,fonte.id,false);
+    let chamadas=0;const resultado=await svc.executar(empresa,agenda.id,{enviarModelo:async()=>{chamadas++;},consultar:async()=>({})});
+    assert.equal(chamadas,0);assert.ok(resultado.observacoes.some(x=>x.includes('desligada')));
+    assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,agenda.id).situacao,'cancelado');
+  } finally {numeros.listar=original;}
+});
 
 test('busca e inclusão de fontes ignoram duplicatas da empresa e preservam isolamento',async()=>{
   const empresa=12991, pesquisa=require('../backend/services/technical-research-service'), config=require('../backend/services/ai-config-service');

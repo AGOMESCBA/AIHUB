@@ -29,6 +29,8 @@
         // no topo do módulo sempre cairia no fallback, pois auth.js ainda
         // não terminou o fetch assíncrono da empresa neste ponto.
         { id: 'svc-radar',        label: 'Radar de Chamados', hrefDinamico: radarHref,                    icon: '📡', novaGuia: true },
+        // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
+        { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade · Primeiro Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
         { id: 'svc-atendimentos', label: 'Atendimentos',      href: '/app/ia-service/atendimentos.html', icon: '💬' },
         { id: 'svc-homologacao',  label: 'Homologação da IA', href: '/app/ia-service/homologacao.html',  icon: '📊' },
         { id: 'svc-monitor-acessos', label: 'Monitor de Acessos', href: '/app/ia-service/monitor-acessos.html', icon: '🛰' },
@@ -41,8 +43,6 @@
       items: [
         { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
         { id: 'svc-noticias', label: 'Notícias de Sistemas', href: '/app/ia-service/noticias.html', icon: '📰' },
-        // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
-        { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade · Primeiro Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
       ],
     },
     {
@@ -55,6 +55,7 @@
       id: 'configuracao', label: 'Configuração', icon: '⚙', defaultOpen: false,
       items: [
         { id: 'svc-numeros-autorizados', label: 'Números Autorizados', href: '/app/ia-service/numeros-autorizados.html', icon: '📱' },
+        { id: 'svc-listas-destinatarios', rotina: 'svc-numeros-autorizados', label: 'Listas de destinatários', href: '/app/ia-service/numeros-autorizados.html?listas=1', icon: '📋' },
         // Mesma permissão do Monitor (a API exige svc-monitor-acessos).
         { id: 'svc-limpeza-anexos', rotina: 'svc-monitor-acessos', label: 'Limpeza de Anexos (LGPD)', href: '/app/ia-service/limpeza-anexos.html', icon: '🧹' },
         { id: 'svc-config-ia',   label: 'Configuração de IA', href: '/app/ia-service/config-ia.html', icon: '🤖' },

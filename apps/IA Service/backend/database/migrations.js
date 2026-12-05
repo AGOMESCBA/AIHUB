@@ -1842,6 +1842,28 @@ const MIGRATIONS = [
     descricao: 'Fontes selecionadas por agendamento de notícias.',
     sql: `ALTER TABLE noticias_agendas ADD COLUMN fontes_ids_json TEXT DEFAULT NULL;`,
   },
+  {
+    version: 90,
+    descricao: 'Listas de destinatários do IA Service por empresa.',
+    sql: `CREATE TABLE svc_listas_destinatarios (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL,
+      nome TEXT NOT NULL COLLATE NOCASE, descricao TEXT NOT NULL DEFAULT '',
+      ativa INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0,1)),
+      criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL,
+      UNIQUE (empresa_id, nome), UNIQUE (empresa_id, id)
+    );
+    CREATE TABLE svc_listas_destinatarios_membros (
+      empresa_id INTEGER NOT NULL, lista_id INTEGER NOT NULL, identidade_id TEXT NOT NULL,
+      PRIMARY KEY (empresa_id, lista_id, identidade_id),
+      FOREIGN KEY (empresa_id, lista_id) REFERENCES svc_listas_destinatarios (empresa_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX idx_svc_listas_membros_identidade ON svc_listas_destinatarios_membros (empresa_id, identidade_id);`,
+  },
+  {
+    version: 91,
+    descricao: 'Origem das listas nos envios individuais de notícias.',
+    sql: `ALTER TABLE noticias_agenda_envios ADD COLUMN listas_origem_json TEXT NOT NULL DEFAULT '[]';`,
+  },
 ];
 
 module.exports = MIGRATIONS;

@@ -32,7 +32,6 @@
       items: [
         { id: 'talk-setores', label: 'Setores e respostas', href: `${B}/setores.html`, icon: '🗂', etapa: null },
         { id: 'talk-usuarios', label: 'Usuários e papéis', href: `${B}/usuarios.html`, icon: '👥', etapa: null },
-        { id: 'talk-listas-destinatarios', label: 'Listas de destinatários', href: `${B}/listas-destinatarios.html`, icon: '📋', etapa: null },
         { id: 'talk-configuracoes', label: 'Configurações', href: `${B}/configuracoes.html`, icon: '🛠', etapa: null },
         { id: 'talk-auditoria', label: 'Auditoria', href: `${B}/auditoria.html`, icon: '🧾', etapa: null },
         // Só administração da plataforma. Tela modelo da C0 (pronta).

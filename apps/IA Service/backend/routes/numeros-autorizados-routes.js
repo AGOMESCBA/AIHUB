@@ -78,6 +78,20 @@ function _sincronizarConsultor(empresaId, identityId) {
 
 function registrar(app) {
   const pode = requireRotinaSvc(ROTINA);
+  const listas = require('../services/listas-destinatarios-service');
+
+  app.get('/api/ia-service/listas-destinatarios', pode, (req,res) => {
+    try {res.json(listas.listar(req.svcEmpresaId));} catch(err) {_handleErro(res,err);}
+  });
+  app.get('/api/ia-service/listas-destinatarios/:id', pode, (req,res) => {
+    try {res.json(listas.obter(req.svcEmpresaId,Number(req.params.id)));} catch(err) {_handleErro(res,err);}
+  });
+  app.post('/api/ia-service/listas-destinatarios', pode, (req,res) => {
+    try {const item=listas.salvar(req.svcEmpresaId,null,req.body);_auditar(req,'lista_destinatarios_incluir',String(item.id),{nome:item.nome});res.status(201).json(item);} catch(err) {_handleErro(res,err);}
+  });
+  app.put('/api/ia-service/listas-destinatarios/:id', pode, (req,res) => {
+    try {const item=listas.salvar(req.svcEmpresaId,Number(req.params.id),req.body);_auditar(req,'lista_destinatarios_alterar',String(item.id),{nome:item.nome});res.json(item);} catch(err) {_handleErro(res,err);}
+  });
 
   // Opções do formulário: só o necessário para escolher (sem e-mail, perfil etc.).
   app.get('/api/ia-service/numeros-autorizados/opcoes', pode, (req, res) => {
@@ -105,7 +119,8 @@ function registrar(app) {
 
   app.get('/api/ia-service/numeros-autorizados', pode, (req, res) => {
     try {
-      res.json(numeros.listar(req.svcEmpresaId));
+      const grupos=listas.gruposPorPessoa(req.svcEmpresaId);
+      res.json(numeros.listar(req.svcEmpresaId).map(item=>({...item,grupos:grupos[String(item.id)]||[]})));
     } catch (err) {
       _handleErro(res, err);
     }
