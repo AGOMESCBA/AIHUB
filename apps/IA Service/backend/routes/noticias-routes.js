@@ -11,7 +11,7 @@ module.exports = function registrarNoticias(app) {
   const acessoColetas = requireRotinaSvc(['svc-noticias', 'svc-noticias-agendamento']);
   const admin = (req, res, next) => req.session?.role === 'admin' ? next() : res.status(403).json({ error: 'Somente administradores podem configurar fontes.' });
   const tratar = (res, erro) => {
-    if (erro.status === 404 || erro.status === 409) return res.status(erro.status).json({ error: erro.message });
+    if ([400, 404, 409].includes(erro.status)) return res.status(erro.status).json({ error: erro.message });
     if (/obrigatóri|inválid|deve usar|Já existe/i.test(erro.message)) return res.status(400).json({ error: erro.message });
     console.error('[IA Service] Erro nas fontes de notícias:', erro);
     return res.status(500).json({ error: 'Não foi possível processar as fontes.' });
@@ -54,6 +54,9 @@ module.exports = function registrarNoticias(app) {
     try { res.json(agenda.obter(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
   const agendas = require('../services/noticias-agendas-service');
+  app.get('/api/ia-service/noticias/destinatarios', acessoAgenda, (req,res) => {
+    try { res.json(agendas.listarPessoas(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
+  });
   app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
     try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
   });

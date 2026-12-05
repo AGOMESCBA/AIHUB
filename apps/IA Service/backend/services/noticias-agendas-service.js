@@ -5,6 +5,13 @@ const coleta = require('./noticias-coleta-service');
 const fontes = require('../repositories/noticias-fontes-repository');
 const talk = require('./iatalk-envio-service');
 const crypto = require('crypto');
+const numerosAutorizados = require('../../../IAHUB/backend/platform-numeros-ia-service');
+
+const digitos = valor => String(valor || '').replace(/\D/g, '');
+function listarPessoas(empresa) {
+  return numerosAutorizados.listar(empresa).filter(p => p.situacao === 'ativo' && /^\d{12,15}$/.test(digitos(p.numero)))
+    .map(p => ({ id: String(p.id), nome: String(p.nome || '').trim(), telefone: digitos(p.numero) }));
+}
 
 function converter(r) {
   return { id:r.id, nome:r.nome, ativa:!!r.ativa, intervaloMinutos:r.intervalo_minutos, proximaEm:r.proxima_em, destinatarios:JSON.parse(r.destinatarios_json), grupos:JSON.parse(r.grupos_json), talkModelo:!!r.talk_modelo, talkGrupos:JSON.parse(r.talk_grupos_json), tipo:r.schedule_tipo, horario:JSON.parse(r.schedule_json), timezone:r.timezone };
@@ -16,8 +23,19 @@ function salvar(empresa,id,dados) {
   if (!nome || typeof dados.ativa !== 'boolean' || !Number.isInteger(minutos) || minutos<60 || minutos>43200) throw new Error('Nome ou intervalo inválido.');
   if (!Array.isArray(dados.destinatarios) || dados.destinatarios.length>30 || !Array.isArray(dados.grupos) || dados.grupos.length>30 || !Array.isArray(dados.talkGrupos) || dados.talkGrupos.length>30 || typeof dados.talkModelo !== 'boolean') throw new Error('Destinatários inválidos.');
   if (dados.talkGrupos.some(x=>typeof x!=='string'||!/^[a-z0-9][a-z0-9_-]{1,59}$/.test(x)) || dados.grupos.some(x=>typeof x!=='string'||!x||x.length>100)) throw new Error('Grupos inválidos.');
-  if (dados.talkGrupos.length && !dados.talkModelo) throw new Error('O modelo do IA Talk é obrigatório para grupos do WhatsApp.');
-  const telefones=new Set(), destinatarios=dados.destinatarios.map(d=>{const nome=String(d.nome||'').trim().slice(0,100), telefone=String(d.telefone||'').replace(/\D/g,''); if (!nome||!/^\d{12,15}$/.test(telefone)||telefones.has(telefone)) throw new Error('Destinatário inválido ou duplicado.'); telefones.add(telefone); return {nome,telefone};});
+  const gruposAnteriores=id ? obter(empresa,id).talkGrupos : [];
+  if (dados.talkGrupos.some(g=>!gruposAnteriores.includes(g))) throw Object.assign(new Error('Grupos do WhatsApp não estão disponíveis neste agendamento.'), { status:400 });
+  const telefones=new Set(), anteriores=id ? obter(empresa,id).destinatarios : [], autorizados=dados.destinatarios.length ? listarPessoas(empresa) : [];
+  const destinatarios=dados.destinatarios.map(d=>{
+    const telefone=digitos(d.telefone), identidade=d.id ? String(d.id) : '';
+    if (!/^\d{12,15}$/.test(telefone)||telefones.has(telefone)) throw new Error('Destinatário inválido ou duplicado.');
+    telefones.add(telefone);
+    const autorizado=autorizados.find(p=>p.telefone===telefone && (!identidade || p.id===identidade));
+    if (autorizado) return autorizado;
+    const anterior=anteriores.find(p=>p.telefone===telefone && (!identidade || String(p.id || '')===identidade));
+    if (anterior) return anterior;
+    throw new Error('Destinatário inválido: selecione um número autorizado ativo desta empresa.');
+  });
   const calendario=horarios.validar(dados.tipo,dados.horario||{},dados.timezone), proxima=dados.ativa?horarios.calcular({tipo:dados.tipo,intervaloMinutos:minutos,...calendario}):null, agora=new Date().toISOString();
   const valores=[nome,dados.ativa?1:0,minutos,proxima,JSON.stringify(destinatarios),JSON.stringify([...new Set(dados.grupos)]),dados.tipo,JSON.stringify(calendario.horario),calendario.timezone,dados.talkModelo?'msg_iaservice_noticia':'',JSON.stringify([...new Set(dados.talkGrupos)]),agora];
   const db=database.getDB(); if(id) { obter(empresa,id); db.prepare('UPDATE noticias_agendas SET nome=?,ativa=?,intervalo_minutos=?,proxima_em=?,destinatarios_json=?,grupos_json=?,schedule_tipo=?,schedule_json=?,timezone=?,talk_modelo=?,talk_grupos_json=?,atualizado_em=? WHERE empresa_id=? AND id=? AND excluida=0').run(...valores,empresa,id); }
@@ -26,7 +44,7 @@ function salvar(empresa,id,dados) {
 }
 function enfileirar(db, empresa, registro, hash, agora) {
   const inserir=db.prepare("INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,atualizado_em) VALUES (?,?,?,?,?,?,?,'pendente',?)");
-  for (const a of listar(empresa).filter(x=>x.ativa)) { for (const d of a.destinatarios) inserir.run(empresa,a.id,registro,hash,'pessoa',d.telefone,d.nome,agora); for (const g of a.talkGrupos) inserir.run(empresa,a.id,registro,hash,'grupo_talk',g,g,agora); for (const g of a.grupos) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora); }
+  for (const a of listar(empresa).filter(x=>x.ativa)) { for (const d of a.destinatarios) inserir.run(empresa,a.id,registro,hash,'pessoa',d.telefone,d.nome,agora); for (const g of a.grupos) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora); }
 }
 async function enviarLista(empresa, grupo, texto, referencia) {
   const segredo=String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET||process.env.SVC_WHATSAPP_OTP_SECRET||'').trim(); if(!segredo) throw new Error('Envio a listas não configurado no IA Command.');
@@ -45,9 +63,12 @@ async function executar(empresa,id, deps={}) {
     const claim=db.prepare("UPDATE noticias_agenda_envios SET situacao='enviando',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='pendente'");
     const fim=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,mensagem_id=?,erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='enviando'");
     for(const p of pendentes) {
-      const a=obter(empresa,id); if(!a.ativa) break; const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
-      const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?a.destinatarios.some(x=>x.telefone===p.destino):p.tipo==='grupo_talk'?a.talkModelo&&a.talkGrupos.includes(p.destino):a.grupos.includes(p.destino));
-      if(!permitido) { fim.run('cancelado',null,'Destinatário removido ou notícia alterada.',new Date().toISOString(),...chave); continue; }
+      const a=obter(empresa,id); if(!a.ativa) break;
+      const pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
+      const pessoaAtiva=p.tipo!=='pessoa' || (pessoa && listarPessoas(empresa).some(x=>x.telefone===p.destino && (!pessoa.id || x.id===String(pessoa.id))));
+      const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
+      const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?pessoaAtiva:p.tipo==='grupo_talk'?false:a.grupos.includes(p.destino));
+      if(!permitido) { fim.run('cancelado',null,p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':'Destinatário removido, inativo ou notícia alterada.',new Date().toISOString(),...chave); continue; }
       try { const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`, chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
         if(p.tipo==='lista_command') { await (deps.enviarLista||enviarLista)(empresa,p.destino,texto,`notícia #${p.registro_id}`); fim.run('enviado',null,null,new Date().toISOString(),...chave); }
         else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,sistema:p.sistema,url:p.url},chaveId); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); } processados++;
@@ -66,4 +87,4 @@ async function sincronizar(empresa, consultar=talk.situacaoDasMensagens) {
   for(const row of rows) { const estado=estados[row.mensagem_id]?.estado; if(permitidos.has(estado)) atualizadas+=update.run(estado,new Date().toISOString(),empresa,row.mensagem_id).changes; else indisponiveis++; }
   return {consultadas:rows.length,atualizadas,indisponiveis};
 }
-module.exports={listar,obter,salvar,enfileirar,executar,sincronizar};
+module.exports={listar,obter,salvar,enfileirar,executar,sincronizar,listarPessoas};

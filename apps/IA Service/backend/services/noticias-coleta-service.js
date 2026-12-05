@@ -164,10 +164,8 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
     const agenda = db.prepare('SELECT ativa, destinatarios_json, grupos_json, talk_grupos_json FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
     const destinatarios = agenda?.ativa ? JSON.parse(agenda.destinatarios_json) : [];
     const grupos = agenda?.ativa ? JSON.parse(agenda.grupos_json) : [];
-    const gruposTalk = agenda?.ativa ? JSON.parse(agenda.talk_grupos_json) : [];
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
-    const enfileirarGrupoTalk = db.prepare("INSERT OR IGNORE INTO noticias_envios_talk_grupos (empresa_id, registro_id, hash, grupo_codigo, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const localizar = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
     const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=? WHERE empresa_id=? AND fonte_id=? AND id=?');
     db.transaction(() => {
@@ -196,7 +194,6 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
           require('./noticias-agendas-service').enfileirar(db, empresaId, registro.id, hash, agora);
           for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
           if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora);
-          for (const codigo of gruposTalk) enfileirarGrupoTalk.run(empresaId, registro.id, hash, codigo, agora);
         }
         if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
       }

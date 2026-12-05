@@ -28,6 +28,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas' || url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [] });
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
+      if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
       if (url.pathname === '/api/ia-service/noticias/agendas') {
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
@@ -81,31 +82,39 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button', { name: /Ajuda/ }).click();
     assert.equal(await page.locator('#ajuda').isVisible(), true);
     assert.match(await page.locator('#ajuda').textContent(), /Parâmetros por Empresa/);
-    assert.match(await page.locator('#ajuda').textContent(), /autorize a aplicação/i);
+    assert.match(await page.locator('#ajuda').textContent(), /autorize o canal/i);
     assert.equal(await page.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
     await page.locator('#fechar-ajuda').click();
     await page.getByRole('button', { name: /Novo agendamento/ }).click();
     await page.locator('#agenda [name=nome]').fill('Avisos de suporte');
+    assert.equal(await page.locator('#agenda [name=timezone]').inputValue(), 'America/Manaus');
+    await page.selectOption('#agenda [name=timezone]', 'America/Sao_Paulo');
     assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
     await page.selectOption('#agenda [name=tipo]', 'weekly');
     assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
     await page.getByRole('button', { name: 'Seg', exact: true }).click();
-    await page.getByRole('button', { name: '+ Adicionar pessoa' }).click();
-    await page.getByLabel('Nome', { exact: true }).fill('Ana');
-    await page.getByLabel('Telefone com DDI e DDD').fill('5592999999999');
+    await page.getByLabel('Buscar destinatários').fill('Ana');
+    assert.equal(await page.getByLabel('Bia 5592888888888').count(), 0);
+    await page.getByLabel('Ana 5592999999999').check();
     await page.locator('#agenda [name=talkModelo]').check();
-    await page.getByRole('button', { name: '+ Adicionar grupo' }).click();
-    await page.getByLabel('Código de integração').fill('noticias_suporte');
+    assert.equal(await page.getByRole('heading', { name: 'Grupos do WhatsApp' }).count(), 0);
     await page.getByRole('button', { name: /Salvar/ }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Agendamento salvo'));
-    assert.deepEqual(agendaEnviada.destinatarios, [{ nome: 'Ana', telefone: '5592999999999' }]);
+    assert.deepEqual(agendaEnviada.destinatarios, [{ id:'ana', nome: 'Ana', telefone: '5592999999999' }]);
     assert.deepEqual(agendaEnviada.horario.weekdays, [1]);
+    assert.equal(agendaEnviada.timezone, 'America/Sao_Paulo');
     assert.equal(agendaEnviada.talkModelo, true);
-    assert.deepEqual(agendaEnviada.talkGrupos, ['noticias_suporte']);
+    assert.deepEqual(agendaEnviada.talkGrupos, []);
     await page.getByRole('button', { name: /Histórico/ }).click();
+    await page.waitForFunction(() => document.querySelector('#historico-conteudo').textContent.includes('concluida'));
     assert.match(await page.locator('#historico-conteudo').textContent(), /concluida/);
     assert.match(await page.locator('#historico-conteudo').textContent(), /Ana.*entregue/);
     await page.getByRole('button', { name: 'Fechar', exact:true }).click();
+    agendasTeste[0].timezone = 'Europe/Lisbon';
+    await page.getByRole('button', { name: /Atualizar/, exact:false }).click();
+    await page.getByRole('button', { name: /Editar/ }).click();
+    assert.equal(await page.locator('#agenda [name=timezone]').inputValue(), 'Europe/Lisbon');
+    assert.match(await page.locator('#agenda [name=timezone] option:checked').textContent(), /fuso salvo/);
     consultas.length = 0;
     await page.goto('https://test.invalid/noticias-historico.html');
     await page.waitForFunction(() => document.querySelector('#historico').textContent.includes('Nenhuma coleta'));

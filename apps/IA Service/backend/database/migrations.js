@@ -1797,6 +1797,16 @@ const MIGRATIONS = [
         FROM noticias_envios_grupos e JOIN noticias_agendas a ON a.empresa_id=e.empresa_id JOIN json_each(e.grupos_json) j;
     `,
   },
+  {
+    version: 84,
+    descricao: 'Cancela avisos de notícias pendentes para grupos do WhatsApp.',
+    sql: `
+      UPDATE noticias_agenda_envios SET situacao='cancelado', erro='Envio para grupos do WhatsApp desativado nesta rotina.', atualizado_em=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE tipo='grupo_talk' AND situacao='pendente';
+      UPDATE noticias_envios_talk_grupos SET situacao='cancelado', erro='Envio para grupos do WhatsApp desativado nesta rotina.', atualizado_em=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE situacao='pendente';
+    `,
+  },
 ];
 
 module.exports = MIGRATIONS;

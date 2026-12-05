@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -59,7 +59,7 @@ test('fonte Protheus não importa notícia de outro produto que mencione Protheu
   assert.deepEqual(registros.map(r => r.titulo), ['Atualização Protheus']);
 });
 
-test('modelo do IA Talk envia notícias para pessoa e grupo e acompanha entrega sem repetir', async () => {
+test('modelo do IA Talk envia notícias para pessoa sem enfileirar grupos de WhatsApp', async () => {
   const empresa = 303;
   const fonte = fontes.criar(empresa, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
   agenda.salvar(empresa, { ativa: true, intervaloMinutos: 60, destinatarios: [{ nome: 'Ana', telefone: '5592999999999' }], grupos: [], talkModelo: true, talkGrupos: ['noticias_suporte'] });
@@ -71,13 +71,13 @@ test('modelo do IA Talk envia notícias para pessoa e grupo e acompanha entrega 
   };
   await agenda.enviarPendentes(empresa, { enviarModelo });
   await agenda.enviarPendentes(empresa, { enviarModelo });
-  assert.deepEqual(destinos, [{ tipo: 'telefone', numero: '+5592999999999' }, { tipo: 'grupo', codigo: 'noticias_suporte' }]);
+  assert.deepEqual(destinos, [{ tipo: 'telefone', numero: '+5592999999999' }]);
   await agenda.sincronizarEntregas(empresa, { consultar: async () => ({ 'msg-pessoa': { estado: 'entregue' }, 'msg-grupo': { estado: 'enviada' } }) });
   assert.equal(db.prepare('SELECT situacao FROM noticias_envios WHERE empresa_id=?').get(empresa).situacao, 'entregue');
-  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).situacao, 'enviada');
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).n, 0);
 });
 
-test('grupos do IA Talk não repetem envio incerto e recusam códigos inválidos', async () => {
+test('configuração legada não enfileira novos grupos do IA Talk', async () => {
   const empresa = 304;
   const fonte = fontes.criar(empresa, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
   const dados = { ativa: true, intervaloMinutos: 60, destinatarios: [], grupos: [], talkModelo: true, talkGrupos: ['grupo_suporte'] };
@@ -89,8 +89,8 @@ test('grupos do IA Talk não repetem envio incerto e recusam códigos inválidos
   const enviar = async () => { tentativas++; throw new Error('Conexão interrompida'); };
   await agenda.enviarGruposTalkPendentes(empresa, { enviar });
   await agenda.enviarGruposTalkPendentes(empresa, { enviar });
-  assert.equal(tentativas, 1);
-  assert.equal(db.prepare('SELECT situacao FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).situacao, 'incerto');
+  assert.equal(tentativas, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_envios_talk_grupos WHERE empresa_id=?').get(empresa).n, 0);
   assert.deepEqual(agenda.salvar(empresa, { ...dados, talkModelo: undefined, talkGrupos: undefined }).talkGrupos, ['grupo_suporte']);
 });
 
@@ -167,6 +167,9 @@ test('calendário respeita fuso, semana e último dia do mês', () => {
 
 test('agendas independentes mantêm filas, horários e históricos isolados por empresa', async () => {
   const service = require('../backend/services/noticias-agendas-service');
+  const numeros = require('../../IAHUB/backend/platform-numeros-ia-service'), listarOriginal = numeros.listar;
+  numeros.listar = empresa => empresa === 501 ? [{id:'ana',nome:'Ana',numero:'5592999999999',situacao:'ativo'},{id:'bia',nome:'Bia',numero:'5592888888888',situacao:'ativo'}] : [];
+  try {
   const base={nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[]};
   const a=service.salvar(501,null,{...base,destinatarios:[{nome:'Ana',telefone:'5592999999999'}]});
   const b=service.salvar(501,null,{...base,nome:'Outra equipe',destinatarios:[{nome:'Bia',telefone:'5592888888888'}]});
@@ -182,6 +185,29 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE agenda_id=?').get(b.id).situacao,'pendente');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE empresa_id=501 AND agenda_id=?').get(a.id).n,1);
   assert.equal((await service.sincronizar(501,async()=>({'teste-501':{estado:'entregue'}}))).atualizadas,1);
+  } finally { numeros.listar = listarOriginal; }
+});
+
+test('agendamento valida números da empresa e impede envio após inativação', async () => {
+  const service=require('../backend/services/noticias-agendas-service');
+  const numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), listarOriginal=numeros.listar;
+  let ativo=true;
+  numeros.listar=empresa=>empresa===504 ? [{id:'p1',nome:'Pessoa autorizada',numero:'5592999999999',situacao:ativo?'ativo':'inativo'}] : [];
+  try {
+    const base={nome:'Equipe',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[]};
+    assert.throws(()=>service.salvar(505,null,{...base,destinatarios:[{id:'p1',nome:'Pessoa',telefone:'5592999999999'}]}),/autorizado ativo/);
+    const agenda=service.salvar(504,null,{...base,destinatarios:[{id:'p1',nome:'Nome adulterado',telefone:'5592999999999'}]});
+    assert.equal(agenda.destinatarios[0].nome,'Pessoa autorizada');
+    const fonte=fontes.criar(504,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
+    await coleta.executar(504,fonte.id,{buscar:async()=>({raw:'<h1>Aviso</h1><article>'+'Conteúdo técnico. '.repeat(15)+'</article>'})});
+    db.prepare('UPDATE noticias_fontes SET ativa=0 WHERE id=?').run(fonte.id);
+    ativo=false; let envios=0;
+    await service.executar(504,agenda.id,{enviarModelo:async()=>{envios++;return {mensagemId:'x'};}});
+    assert.equal(envios,0);
+    assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=504 AND agenda_id=?').get(agenda.id).situacao,'cancelado');
+    assert.equal(service.salvar(504,agenda.id,{...base,ativa:false,destinatarios:agenda.destinatarios}).ativa,false);
+    assert.throws(()=>service.salvar(504,null,{...base,destinatarios:agenda.destinatarios}),/autorizado ativo/);
+  } finally { numeros.listar=listarOriginal; }
 });
 
 test('migração preserva agenda e situações de entrega anteriores', () => {
@@ -194,6 +220,10 @@ test('migração preserva agenda e situações de entrega anteriores', () => {
     const a=banco.prepare('SELECT * FROM noticias_agendas WHERE empresa_id=9').get();
     const e=banco.prepare('SELECT * FROM noticias_agenda_envios WHERE empresa_id=9').get();
     assert.equal(a.ativa,1); assert.equal(e.agenda_id,a.id); assert.equal(e.situacao,'entregue'); assert.equal(e.mensagem_id,'mensagem'); assert.equal(e.nome,'Ana');
+    banco.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (9,?,4,'hash','grupo_talk','grupo','pendente',?)").run(a.id,new Date().toISOString());
+    banco.exec(require('../backend/database/migrations').find(m=>m.version===84).sql);
+    assert.equal(banco.prepare("SELECT situacao FROM noticias_agenda_envios WHERE tipo='grupo_talk'").get().situacao,'cancelado');
+    assert.equal(banco.prepare("SELECT situacao FROM noticias_agenda_envios WHERE tipo='pessoa'").get().situacao,'entregue');
   } finally { banco.close(); }
 });
 
@@ -207,6 +237,20 @@ test('falha incerta em agenda não repete entrega a lista do IA Command', async 
   await service.executar(503,a.id,deps); await service.executar(503,a.id,deps);
   assert.equal(chamadas,1);
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=503 AND agenda_id=?').get(a.id).situacao,'incerto');
+});
+
+test('agendas não aceitam nem enviam novos grupos do WhatsApp', async () => {
+  const service=require('../backend/services/noticias-agendas-service');
+  const base={nome:'Teste',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:true,talkGrupos:[],destinatarios:[]};
+  assert.throws(()=>service.salvar(506,null,{...base,talkGrupos:['suporte']}),/não estão disponíveis/);
+  const a=service.salvar(506,null,base), fonte=fontes.criar(506,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
+  await coleta.executar(506,fonte.id,{buscar:async()=>({raw:'<h1>Notícia</h1><article>'+'Informação. '.repeat(20)+'</article>'})});
+  const noticia=db.prepare('SELECT id,hash FROM noticias_registros WHERE empresa_id=506').get();
+  db.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (506,?, ?,?,'grupo_talk','suporte','pendente',?)").run(a.id,noticia.id,noticia.hash,new Date().toISOString());
+  db.prepare('UPDATE noticias_fontes SET ativa=0 WHERE id=?').run(fonte.id);
+  let envios=0; await service.executar(506,a.id,{enviarModelo:async()=>{envios++;}});
+  assert.equal(envios,0);
+  assert.equal(db.prepare("SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=506 AND tipo='grupo_talk'").get().situacao,'cancelado');
 });
 
 test('rotas exigem rotina para leitura e administrador para configurar', async () => {
