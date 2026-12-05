@@ -21,6 +21,8 @@ const { lerPaginacao, montarPagina } = require('../paginacao');
 const repoAtd = require('../atendimento/repositorio');
 const telefone = require('../seguranca/telefone');
 const lotes = require('../mensageria/lotes');
+const listasDestinatarios = require('../mensageria/listas-destinatarios');
+const { Contexto } = require('../repositorios/base');
 
 const LIMITE_POR_MINUTO = 120;
 // Sem "webhook" até a C4 entregar os avisos: hoje o estado se acompanha por GET /mensagens/:id.
@@ -128,6 +130,33 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
       throw e;
     }
   };
+
+  // Expõe somente listas da empresa autenticada; os números não saem do IA Talk.
+  r.get('/listas-destinatarios', exigirEscopo('mensagens:enviar'), (req,res) => {
+    const contexto=new Contexto({empresaId:req.aplicacao.empresaId,aplicacaoId:req.aplicacao.aplicacaoId});
+    res.set('Cache-Control','no-store').json({itens:listasDestinatarios.listar(db,contexto,true).map(({id,nome,membros_count})=>({id,nome,membros_count}))});
+  });
+  // Uma lista gera mensagens individuais pelo modelo, com a mesma proteção de idempotência dos lotes.
+  r.post('/listas-destinatarios/:id/enviar', exigirEscopo('mensagens:enviar'), (req,res,next) => (async()=>{
+    const contexto=new Contexto({empresaId:req.aplicacao.empresaId,aplicacaoId:req.aplicacao.aplicacaoId});
+    const membros=listasDestinatarios.destinatariosParaEnvio(db,contexto,String(req.params.id));
+    if(!membros.length) throw erro('requisicao_invalida','A lista não tem usuários ativos para receber mensagens.');
+    const corpo=req.body||{}, chave=chaveDoPedido(req);
+    if(typeof corpo.modelo!=='string'||!corpo.variaveis||typeof corpo.variaveis!=='object'||Array.isArray(corpo.variaveis)) throw erro('requisicao_invalida','Informe o modelo e as variáveis da mensagem.');
+    const pedido={desc_lote:typeof corpo.referencia==='string'?corpo.referencia.slice(0,100):'Lista de destinatários',mensagens:membros.map(p=>({id_mensagem:p.id,modelo:corpo.modelo,destino:{tipo:'telefone',numero:`+${p.telefone}`},variaveis:corpo.variaveis}))};
+    let resultado;
+    try { resultado=await lotes.receberLote(db,req.aplicacao,{corpo:pedido,chave}); }
+    catch(e) {
+      if(e.codigo==='lote_recusado' && Array.isArray(e.detalhe?.itens)) {
+        const nomes=new Map(membros.map(p=>[p.id,p.nome]));
+        e.detalhe={itens:e.detalhe.itens.map(item=>({nome:nomes.get(item.id_mensagem)||'Usuário',situacao:'recusado',erro:item.erro?.mensagem||item.mensagem||'Envio recusado.'}))};
+      }
+      throw e;
+    }
+    if(resultado.repetido) res.set('Idempotent-Replayed','true'); else setImmediate(()=>despachante?.acordar());
+    const nomes=new Map(membros.map(p=>[p.id,p.nome]));
+    res.status(resultado.status).json({lote_id:resultado.corpo.lote_id,itens:resultado.corpo.itens.map(item=>({usuario_id:item.id_mensagem,nome:nomes.get(item.id_mensagem)||'Usuário',situacao:item.situacao,mensagem_id:item.envios?.[0]?.id||null,erro:item.erro?.mensagem||null}))});
+  })().catch(next));
 
   r.post('/mensagens', exigirEscopo('mensagens:enviar'), (req, res, next) => enviarMensagem(req, res).catch(next));
   async function enviarMensagem(req, res) {

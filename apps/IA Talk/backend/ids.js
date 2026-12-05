@@ -30,6 +30,7 @@ const PREFIXOS = Object.freeze({
   ocorrencia: 'oco',
   limpeza: 'lmp',
   // Mensageria (contratos §17).
+  lista: 'lst',
   lote: 'lt',
   lote_item: 'lti',
   modelo: 'mdl',

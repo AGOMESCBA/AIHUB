@@ -22,6 +22,7 @@ const lotes = require('../mensageria/lotes');
 const telefone = require('../seguranca/telefone');
 const tokensModelo = require('../acesso/tokens-modelo');
 const { PRONTOS, pronto } = require('../mensageria/modelos-prontos');
+const listasDestinatarios = require('../mensageria/listas-destinatarios');
 
 const CODIGO_GRUPO = /^[a-z0-9][a-z0-9_-]{1,59}$/;
 const VERSOES_GUARDADAS = 10;   // versões de um modelo mantidas na base; as mais antigas saem ao salvar uma nova
@@ -31,6 +32,20 @@ function criarRotasMensageria({ db, despachante = null }) {
   const r = express.Router();
   const auditar = (req, acao, alvoTipo, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo, alvoId, resumo, ip: ipDe(req) });
   const nomeUsuario = (id) => (id ? db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id)?.nome || null : null);
+
+  // Listas exigem permissão própria e sempre pertencem à empresa da sessão.
+  const exigirListas = exigirRotina(ROTINAS.listas_destinatarios);
+  r.get('/listas-destinatarios/opcoes', exigirListas, (req,res) => res.json({usuarios:listasDestinatarios.opcoes(db,req.contexto)}));
+  r.get('/listas-destinatarios', exigirListas, (req,res) => res.json({itens:listasDestinatarios.listar(db,req.contexto)}));
+  r.get('/listas-destinatarios/:id', exigirListas, (req,res) => res.json(listasDestinatarios.obter(db,req.contexto,String(req.params.id))));
+  r.post('/listas-destinatarios', exigirListas, (req,res) => {
+    const lista=listasDestinatarios.salvar(db,req.contexto,null,req.body);
+    auditar(req,'lista.criada','lista',lista.id,`Lista de destinatários criada: ${lista.nome}`); res.status(201).json(lista);
+  });
+  r.put('/listas-destinatarios/:id', exigirListas, (req,res) => {
+    const lista=listasDestinatarios.salvar(db,req.contexto,String(req.params.id),req.body);
+    auditar(req,'lista.alterada','lista',lista.id,`Lista de destinatários alterada: ${lista.nome}`); res.json(lista);
+  });
 
   // Canais institucionais da empresa (modelo nunca usa número individual: a API não envia por ele).
   const canaisInstitucionais = (empresaId) => db.prepare(`SELECT c.id, c.nome, c.numero, c.estado, c.envio_modo, c.uso FROM canais c

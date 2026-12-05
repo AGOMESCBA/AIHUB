@@ -123,7 +123,7 @@ Página de entrada (G1): `frontend/entrar.html`, servida em `/app/ia-talk/<apeli
 | `POST /sessao/empresa` | `{ empresa_id }` → troca o contexto (só empresas em `empresas_disponiveis`). A tela recarrega todas as abas |
 | `POST /sair` | `{ ok, redirecionar }` |
 
-Rotinas (menu): `talk-painel`, `talk-canais`, `talk-mensagens`, `talk-eventos`, `talk-aplicacoes`, `talk-usuarios`, `talk-configuracoes`, `talk-auditoria`, `talk-empresas` (só plataforma).
+Rotinas (menu): `talk-painel`, `talk-canais`, `talk-mensagens`, `talk-eventos`, `talk-aplicacoes`, `talk-usuarios`, `talk-listas-destinatarios`, `talk-configuracoes`, `talk-auditoria`, `talk-empresas` (só plataforma).
 
 De onde vêm as rotinas da sessão: entrada pelo card do IAHub de **usuário comum** = as rotinas `talk-*` liberadas na
 IA Gestão (Usuários › Permissões, por usuário e empresa; o ticket as leva). Administrador do IAHub e demais entradas

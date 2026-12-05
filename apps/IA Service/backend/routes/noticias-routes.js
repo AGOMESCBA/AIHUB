@@ -76,6 +76,9 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/destinatarios', acessoAgenda, (req,res) => {
     try { res.json(agendas.listarPessoas(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
   });
+  app.get('/api/ia-service/noticias/estado-executor', acessoAgenda, (req,res) => {
+    try { const jobs=require('../../../../modules/jobs/repositorio'), sinal=jobs.estadoServico(), cfg=jobs.getConfigJobs(), agendasEmpresa=agendas.listar(req.svcEmpresaId); res.set('Cache-Control','no-store').json({ativo:sinal.ativo,modo:cfg.modo,pausadas:agendasEmpresa.filter(a=>jobs.pausa('ia-service.noticias',`${req.svcEmpresaId}:${a.id}`)).map(a=>a.id)}); } catch(err) { res.status(503).json({error:'Não foi possível consultar o executor de jobs.'}); }
+  });
   app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
     try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
   });
@@ -97,9 +100,10 @@ module.exports = function registrarNoticias(app) {
       const id=req.params.id ? Number(req.params.id) : null;
       if (req.params.id && (!Number.isSafeInteger(id) || id < 1)) return res.status(400).json({error:'Agendamento inválido.'});
       const anteriores=id ? agendas.obter(req.svcEmpresaId,id).grupos : [];
+      if(Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>typeof g!=='string'||!g.startsWith('talk:'))) return res.status(400).json({error:'Selecione somente listas cadastradas no IA Talk.'});
       if (Array.isArray(req.body?.grupos) && req.body.grupos.some(g=>!anteriores.includes(g))) {
-        const disponiveis=await require('../services/jade-pa-aviso-service').listarGrupos(req.svcEmpresaId);
-        const ids=new Set(disponiveis.map(g=>String(g.id)));
+        const disponiveis=await require('../services/iatalk-envio-service').listarListasDestinatarios(req.svcEmpresaId);
+        const ids=new Set(disponiveis.map(g=>`talk:${g.id}`));
         if(req.body.grupos.some(g=>!anteriores.includes(g)&&!ids.has(g))) return res.status(400).json({error:'Lista inválida ou indisponível nesta empresa.'});
       }
       res.json(agendas.salvar(req.svcEmpresaId,id,req.body||{}));
@@ -141,6 +145,9 @@ module.exports = function registrarNoticias(app) {
       res.json({removidas,naoRemovidas:new Set(ids).size-removidas});
     } catch(err) { tratar(res,err); }
   });
+  app.post('/api/ia-service/noticias/agendas/:id/historico/limpar', acessoAgenda, (req,res) => {
+    try { const todos=req.body?.todas===true, valor=req.body?.execucaoId; if(!todos && (!Number.isSafeInteger(valor)||valor<1)) return res.status(400).json({error:'Selecione uma execução ou todas.'}); res.json(agendas.limparHistorico(req.svcEmpresaId,Number(req.params.id),todos?null:valor)); } catch(err) { tratar(res,err); }
+  });
   app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
     try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT e.registro_id,e.tipo,e.nome,e.destino,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,r.titulo AS noticia FROM noticias_agenda_envios e LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND e.agenda_id=? ORDER BY e.atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id).map(({destino,...e})=>({...e,lista_id:e.tipo==='lista_command'?destino:null})); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }
   });
@@ -171,7 +178,7 @@ module.exports = function registrarNoticias(app) {
     } catch (err) { tratar(res, err); }
   });
   app.get('/api/ia-service/noticias/grupos', acessoAgenda, async (req, res) => {
-    try { res.json(await require('../services/jade-pa-aviso-service').listarGrupos(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
+    try { const listas=await require('../services/iatalk-envio-service').listarListasDestinatarios(req.svcEmpresaId); res.json(listas.map(l=>({...l,id:`talk:${l.id}`}))); } catch (err) { res.status(502).json({error:`Não foi possível consultar as listas do IA Talk: ${err.message}`}); }
   });
   app.get('/api/ia-service/noticias/envios', acessoAgenda, (req, res) => {
     try {

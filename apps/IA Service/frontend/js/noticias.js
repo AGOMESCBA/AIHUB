@@ -115,8 +115,9 @@
       const fontes = fontesCarregadas.filter(f => !filtroSistema?.value || f.sistema === filtroSistema.value); lista.replaceChildren();
       if (!fontes.length) lista.append(texto('p', 'Nenhuma fonte cadastrada para esta empresa.', 'descricao'));
       for (const f of fontes) {
-        const card = document.createElement('article'); card.className = 'cartao';
-        card.append(texto('div', f.sistema, 'etiqueta'), texto('h2', f.nome), texto('p', f.observacao, 'descricao'));
+        const card = document.createElement('article'); card.className = 'cartao cartao-noticia cartao-fonte';
+        const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(f.sistema)?'\u25c8':'\u2726','noticia-icone'),texto('div',f.sistema,'etiqueta'));
+        card.append(faixa, texto('h2', f.nome), texto('p', f.observacao || 'Sem descri\u00e7\u00e3o cadastrada.', 'noticia-resumo'));
         const link = texto('a', 'Abrir fonte'); const urlFonte = enderecoSeguro(f.url); if (urlFonte) link.href = urlFonte; link.target = '_blank'; link.rel = 'noopener noreferrer';
         const editar = texto('button', 'Editar', 'btn'); editar.type = 'button';
         editar.addEventListener('click', () => {
@@ -143,7 +144,7 @@
         });
         const alternarFonte=texto('button',f.ativa?'⏸ Desligar':'▶ Ligar','btn'); alternarFonte.type='button'; alternarFonte.title=(f.ativa?'Desligar ':'Ligar ')+f.nome+' para o agendamento'; alternarFonte.setAttribute('aria-label',alternarFonte.title);
         alternarFonte.addEventListener('click',async()=>{ alternarFonte.disabled=true; try { await api(`${base}/${f.id}/situacao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:!f.ativa})}); await carregar(); mensagem.textContent=`Fonte “${f.nome}” ${f.ativa?'desligada':'ligada'} para o agendamento.`; } catch(err) { mensagem.textContent=err.message; alternarFonte.disabled=false; } });
-        card.append(link, texto('p', f.ativa ? 'Ativa' : 'Desligada', 'estado'), editar, alternarFonte, coletar); lista.append(card);
+        const situacao=texto('span',f.ativa?'Ativa para agendamento':'Desligada para agendamento','fonte-status '+(f.ativa?'fonte-ativa':'fonte-desligada')); const acoes=document.createElement('div'); acoes.className='acoes fonte-acoes'; acoes.append(editar,alternarFonte,coletar); link.className='fonte-link'; card.append(situacao,link,acoes); lista.append(card);
       }
   }
   async function carregarRegistros() {
@@ -156,7 +157,8 @@
         const card = document.createElement('article'); card.className = 'cartao';
         card.append(texto('strong', `${r.situacao} · ${r.total} registro(s)`), texto('p', r.inicio, 'estado'), texto('p', r.mensagem, 'descricao')); h.append(card);
       }
-    } catch (e) { mensagem.textContent = e.message; }
+      return true;
+    } catch (e) { mensagem.textContent = e.message; return false; }
   }
   function atualizarBotaoSistemas() {
     const botao=document.getElementById('alternar-sistemas'); if(!botao)return;
@@ -323,7 +325,7 @@
     try { const resultado=await api(base+'/situacao-em-lote',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:ligar})}); fontesCarregadas=resultado.fontes; atualizarSistemas(); desenharFontes(); mensagem.textContent=resultado.alteradas+' fonte(s) '+(ligar?'ligada(s)':'desligada(s)')+' para o agendamento.'; }
     catch(err) { mensagem.textContent=err.message; await carregar(); }
   });
-  document.getElementById('atualizar-noticias')?.addEventListener('click', async () => { await carregarRegistros(); });
+  document.getElementById('atualizar-noticias')?.addEventListener('click', async e => { const botao=e.currentTarget; botao.disabled=true; mensagem.textContent='Atualizando not\u00edcias...'; try { if(await carregarRegistros()) mensagem.textContent='Not\u00edcias atualizadas. Essa a\u00e7\u00e3o consulta os registros existentes; use Coletar todos para buscar novas publica\u00e7\u00f5es.'; } finally { botao.disabled=false; } });
   if (visao === 'noticias') { carregar(); carregarRegistros(); }
   else if (visao === 'agenda') carregarAgenda();
   else if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {

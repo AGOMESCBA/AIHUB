@@ -37,6 +37,60 @@ tags:
   - name: Lotes
     description: Mensageria — lotes por modelo ou texto pronto, para telefone ou grupo (contratos §17)
 paths:
+  /modelos-noticias:
+    get:
+      summary: Listar modelos de notícias autorizados à aplicação
+      description: Exige token de aplicação e escopo mensagens:enviar. Retorna modelos ativos com as variáveis sistema, titulo e url.
+      responses:
+        '200':
+          description: Modelos compatíveis
+          content:
+            application/json:
+              example: { itens: [{ codigo: msg_iaservice_noticia, nome: Notícia de sistema }] }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /listas-destinatarios:
+    get:
+      summary: Listar listas ativas da empresa
+      description: Exige token de aplicação e escopo mensagens:enviar; não retorna telefones.
+      responses:
+        '200':
+          description: Listas disponíveis
+          content:
+            application/json:
+              example: { itens: [{ id: lst_exemplo, nome: Suporte, membros_count: 2 }] }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /listas-destinatarios/{id}/enviar:
+    post:
+      summary: Enviar modelo individualmente aos integrantes de uma lista
+      description: Exige token de aplicação e escopo mensagens:enviar. A lista e todos os seus integrantes devem estar ativos. Cada item pode ser aceito ou recusado; aceite não confirma entrega.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              modelo: msg_iaservice_noticia
+              referencia: noticia-123
+              variaveis: { sistema: Sistema, titulo: Atualização, url: 'https://exemplo.com/noticia' }
+      responses:
+        '202':
+          description: Lote aceito, com resultado individual de cada item
+          content:
+            application/json:
+              example: { lote_id: lt_exemplo, itens: [{ usuario_id: usr_exemplo, nome: Ana, situacao: aceito, mensagem_id: msg_exemplo, erro: null }] }
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
+        '422': { $ref: '#/components/responses/Erro' }
   /mensagens:
     post:
       tags: [Mensagens]
@@ -251,63 +305,6 @@ paths:
         '401': { $ref: '#/components/responses/Erro' }
         '403': { $ref: '#/components/responses/Erro' }
         '404': { $ref: '#/components/responses/Erro' }
-        '429': { $ref: '#/components/responses/Limite' }
-  /eventos:
-    get:
-      tags: [Eventos]
-      summary: Recuperar eventos por cursor opaco
-      description: |
-        Permite recuperar eventos dos últimos 7 dias em ordem de criação, complementando
-        a entrega por webhook (por exemplo, após manutenção ou queda do consumidor).
-        Exige escopo `eventos:ler`.
-      operationId: listarEventos
-      parameters:
-        - name: depois
-          in: query
-          required: false
-          description: Valor exato de `proximo_cursor` recebido na chamada anterior (opaco; nunca construir manualmente).
-          schema: { type: string }
-        - name: limite
-          in: query
-          required: false
-          description: Quantidade máxima de itens por página (1 a 200; padrão 50).
-          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
-      responses:
-        '200':
-          description: Página de eventos em ordem de criação
-          headers:
-            X-RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
-            X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
-            X-RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [itens, proximo_cursor, tem_mais]
-                properties:
-                  itens:
-                    type: array
-                    items: { $ref: '#/components/schemas/Evento' }
-                  proximo_cursor:
-                    type: string
-                    description: Cursor opaco para repassar em `depois` na próxima consulta.
-                  tem_mais:
-                    type: boolean
-                    description: Indica se há mais eventos disponíveis além desta página.
-              example:
-                itens:
-                  - id: evt_ex001
-                    tipo: mensagem.estado_alterado
-                    em: '2026-11-26T14:00:04.200Z'
-                    dados:
-                      mensagem_id: msg_ex001
-                      estado: lida
-                      correlacao_id: chamado-36901
-                proximo_cursor: eyJvIjoxfQ
-                tem_mais: false
-        '400': { $ref: '#/components/responses/Erro' }
-        '401': { $ref: '#/components/responses/Erro' }
-        '403': { $ref: '#/components/responses/Erro' }
         '429': { $ref: '#/components/responses/Limite' }
   /lotes:
     post:

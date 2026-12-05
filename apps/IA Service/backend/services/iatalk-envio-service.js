@@ -36,7 +36,11 @@ async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = n
     throw _erro(`IA Talk fora do ar ou inacessível (${err.cause?.code || err.name || err.message}).`, { indisponivel: true });
   }
   const json = await r.json().catch(() => ({}));
-  if (!r.ok) throw _erro(json?.erro?.mensagem || `IA Talk respondeu HTTP ${r.status}.`, { status: r.status, codigo: json?.erro?.codigo || null });
+  if (!r.ok) {
+    const erro=json?.erro || {}, campos=erro.campos && typeof erro.campos==='object' && !Array.isArray(erro.campos) ? Object.entries(erro.campos).filter(([,v])=>typeof v==='string').slice(0,8).map(([k,v])=>`${String(k).slice(0,80)}: ${v.slice(0,300)}`).join('; ') : '';
+    const mensagem=erro.mensagem || `IA Talk respondeu HTTP ${r.status}.`;
+    throw _erro((mensagem+(campos?` Campos: ${campos}`:'' )).slice(0,2000), { status:r.status, codigo:erro.codigo || null, detalhe:erro.detalhe });
+  }
   return json;
 }
 
@@ -48,6 +52,28 @@ async function listarCanais(empresaId) {
 async function listarModelosNoticias(empresaId) {
   const { token } = _credencial(empresaId);
   return (await _chamar(token, '/modelos-noticias')).itens || [];
+}
+
+/** Lista destinos cadastrados no IA Talk, sem trazer números para o IA Service. */
+async function listarListasDestinatarios(empresaId) {
+  const { token } = _credencial(empresaId);
+  return (await _chamar(token, '/listas-destinatarios')).itens || [];
+}
+
+/** Pede ao IA Talk o envio individual aos integrantes ativos de uma lista. */
+async function enviarListaNoticias(empresaId, listaId, noticia, chave, modeloCodigo) {
+  const { token } = _credencial(empresaId);
+  const corpo={modelo:modeloCodigo,referencia:`noticia-${noticia.id}`,variaveis:{sistema:noticia.sistema,titulo:noticia.titulo,url:noticia.url}};
+  let r;
+  try { r=await _chamar(token,`/listas-destinatarios/${encodeURIComponent(listaId)}/enviar`,{metodo:'POST',chave,corpo}); }
+  catch(e) {
+    if(Array.isArray(e.detalhe?.itens)) e.resultadoLista={total:e.detalhe.itens.length,enviados:0,destinatarios:e.detalhe.itens.map(item=>({nome:item.nome,situacao:'recusada',erro:item.erro}))};
+    throw e;
+  }
+  const destinatarios=(r.itens||[]).map(item=>({nome:item.nome,situacao:item.situacao==='aceito'&&item.mensagem_id?'aceita':'erro',mensagemId:item.mensagem_id||null,erro:item.erro||null}));
+  const resultado={total:destinatarios.length,enviados:destinatarios.filter(x=>x.situacao==='aceita').length,destinatarios};
+  if(!resultado.total||resultado.enviados!==resultado.total) { const e=new Error(`Lista: ${resultado.enviados} de ${resultado.total} mensagens aceitas pelo IA Talk. Confira os detalhes por destinatário.`); e.resultadoLista=resultado; e.status=422; throw e; }
+  return resultado;
 }
 
 /** Canal do parâmetro; em branco, o único canal da aplicação. */
@@ -104,7 +130,8 @@ async function situacaoDasMensagens(empresaId, ids) {
   for (const id of [...new Set(ids)].slice(0, 60)) {
     try {
       const m = await _chamar(token, `/mensagens/${encodeURIComponent(id)}`);
-      saida[id] = { estado: m.estado, atualizadaEm: m.atualizada_em || null };
+      const ultimo=Array.isArray(m.historico_estados)?[...m.historico_estados].reverse().find(x=>x.estado===m.estado && typeof x.detalhe==='string' && x.detalhe.trim()):null;
+      saida[id] = { estado: m.estado, atualizadaEm: m.atualizada_em || null, detalhe: ultimo?.detalhe?.slice(0,1000) || null };
     } catch (err) {
       if (err.indisponivel || err.status === 401) throw err;
       saida[id] = { estado: 'indisponivel', erro: err.message };
@@ -126,4 +153,4 @@ function mascarar(telefone) {
   return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
 }
 
-module.exports = { listarCanais, listarModelosNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, mascarar };
+module.exports = { listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, mascarar };

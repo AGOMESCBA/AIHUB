@@ -200,7 +200,7 @@ const _PAGINA_ROTINA = {
   '/app/ia-service/base-historica.html':    'svc-base-historica',
   '/app/ia-service/noticias.html':          'svc-noticias',
   '/app/ia-service/noticias-agendamento.html': 'svc-noticias-agendamento',
-  '/app/ia-service/noticias-historico.html': 'svc-noticias-agendamento',
+  '/app/ia-service/noticias-historico.html': ['svc-noticias', 'svc-noticias-agendamento'],
   '/app/ia-service/jaade-primeiro-atendimento.html': 'svc-base-historica',
   '/app/ia-service/radar.html':             'svc-radar',
   '/app/ia-service/homologacao.html':       'svc-homologacao',
@@ -327,7 +327,8 @@ function _rotinaIdDaPagina() {
 }
 
 function _nomeRotinaAtual(rotinaId = null) {
-  const rid = rotinaId || _rotinaIdDaPagina();
+  const encontrada = rotinaId || _rotinaIdDaPagina();
+  const rid = Array.isArray(encontrada) ? encontrada[0] : encontrada;
   if (rid && _ROTINA_LABELS[rid]) return _ROTINA_LABELS[rid];
   const arquivo = (location.pathname.split('/').pop() || '').replace(/\.html$/i, '');
   return arquivo ? arquivo.replace(/[-_]+/g, ' ') : 'esta rotina';
@@ -362,8 +363,8 @@ function _verificarAcessoPagina() {
     return _redirecionarSemAcesso(`Voce nao tem acesso a rotina ${_nomeRotinaAtual()}.`);
   }
 
-  if (rotinas.includes(rotinaId)) return true;
-  if ((_ROTINA_ALIASES[rotinaId] || []).some(alias => rotinas.includes(alias))) return true;
+  const permitidas = Array.isArray(rotinaId) ? rotinaId : [rotinaId];
+  if (permitidas.some(id => rotinas.includes(id) || (_ROTINA_ALIASES[id] || []).some(alias => rotinas.includes(alias)))) return true;
 
   return _redirecionarSemAcesso(`Voce nao tem acesso a rotina ${_nomeRotinaAtual(rotinaId)}.`);
 }

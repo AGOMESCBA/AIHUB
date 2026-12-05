@@ -172,10 +172,10 @@ class Supervisor {
       this._atenderPedidos(agora, ctx);
       const servico = this.modoServico();
       if (servico !== this._modoAntes) {
-        this._info(servico ? 'Modo Serviço: agendando os jobs.' : 'Modo Site: o site agenda os jobs; aqui só os pedidos da tela Jobs.');
+        this._info(servico ? 'Modo Serviço: agendando os jobs.' : 'Modo Site: o serviço atende pedidos e jobs sem agendador próprio no site.');
         this._modoAntes = servico;
       }
-      if (servico) await this._agendados(agora, ctx);
+      await this._agendados(agora, ctx, { somenteNoSite: !servico });
     } catch (err) {
       this._erroUmaVez('tick', `Ciclo do supervisor falhou: ${err.message}`);
     } finally {
@@ -255,12 +255,13 @@ class Supervisor {
     }
   }
 
-  async _agendados(agora, ctx) {
+  async _agendados(agora, ctx, { somenteNoSite = false } = {}) {
     // Junta o que está na hora em todos os jobs e atende primeiro quem está
     // esperando há mais tempo (nenhuma empresa fica sempre por último).
     const candidatos = [];
     for (const def of this.catalogo.listar()) {
       if (this._parando) return;
+      if (somenteNoSite && !def.agendarNoModoSite) continue;
       if (!this._preparar(def)) continue;
       let instancias;
       try {

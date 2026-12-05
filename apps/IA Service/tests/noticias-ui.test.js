@@ -9,8 +9,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida; const agendasTeste = [];
-    const consultas = []; let historicoTeste = []; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, limpezaHistorico; const agendasTeste = [];
+    const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
     await page.route('**/*', async route => {
@@ -20,16 +20,17 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/noticias-agendamento.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-agendamento.html')) });
       if (url.pathname === '/noticias-historico.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-historico.html')) });
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
+      if (url.pathname.endsWith('/css/noticias-agendamento.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [fonteTeste] });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
-      if (url.pathname === '/api/ia-service/noticias/registros') return route.fulfill({ json: [noticia, outra] });
+      if (url.pathname === '/api/ia-service/noticias/registros') return falhaRegistros ? route.fulfill({status:500,json:{error:'Falha de teste ao atualizar'}}) : route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas') return route.fulfill({ json: historicoTeste });
-      if (url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [{id:'lista-1',nome:'Equipe de suporte'}] });
+      if (url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [{id:'talk:lst_1',nome:'Equipe de suporte'}] });
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
       if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
       if (url.pathname === '/api/ia-service/noticias/modelos-iatalk') return route.fulfill({json:[{codigo:'modelo_equipe',nome:'Notícias da equipe'}]});
@@ -42,7 +43,9 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
       }
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · lista-1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
+      if (url.pathname === '/api/ia-service/noticias/estado-executor') return route.fulfill({json:{ativo:executorAtivo,modo:'site',pausadas:[]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico/limpar') { limpezaHistorico=route.request().postDataJSON(); return route.fulfill({json:{removidas:1}}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · talk:lst_1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/execucoes/9/mensagens') return route.fulfill({json:{mensagens:[{id:'msg_teste',estado:'entregue',destinatario:'+55 65 9****-0010',texto:'Mensagem enviada para Ana'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
       if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; return route.fulfill({json:{pedidoId:42}}); }
@@ -55,10 +58,16 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.goto('https://test.invalid/noticias.html');
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
     await page.waitForSelector('#registros article');
+    await page.getByRole('button', { name: /Atualizar notícias/ }).click();
+    await page.getByText(/Notícias atualizadas/).waitFor();
+    falhaRegistros=true; await page.getByRole('button', { name: /Atualizar notícias/ }).click();
+    await page.getByText('Falha de teste ao atualizar').waitFor(); falhaRegistros=false;
     await page.getByRole('button', { name: 'Coletar todos' }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
     await page.locator('.fonte-secao > summary').click();
+    assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
+    assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Ligar fontes'}).click();
     await page.getByRole('button',{name:'Desligar fontes'}).waitFor();
@@ -128,7 +137,15 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
+    await page.locator('#atualizar').click();
+    await page.getByText('Agendamentos atualizados.').waitFor();
+    executorAtivo=false; await page.locator('#atualizar').click();
+    await page.getByText(/Executor de jobs sem sinal/).waitFor();
+    executorAtivo=true; await page.locator('#atualizar').click();
+    await page.locator('#estado-executor').waitFor({state:'hidden'});
     await page.getByRole('button',{name:/Fila de envios/}).click();
+    await page.locator('#atualizar-fila').click();
+    await page.getByText('Fila de envios atualizada.').waitFor();
     await page.getByText('Notícia pendente').waitFor();
     assert.match(await page.locator('#fila-conteudo').textContent(),/Ana/);
     await page.getByRole('button',{name:'← Voltar',exact:true}).click();
@@ -147,9 +164,20 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.locator('#agenda [name=timezone]').inputValue(), 'America/Manaus');
     await page.selectOption('#agenda [name=timezone]', 'America/Sao_Paulo');
     assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
+    await page.setViewportSize({width:1800,height:1000});
     await page.selectOption('#agenda [name=tipo]', 'weekly');
+    const tipoBox=await page.locator('#agenda [name=tipo]').boundingBox(), horaBox=await page.locator('#horarios .hora').first().boundingBox();
+    assert.ok(Math.abs(tipoBox.y-horaBox.y)<2, 'Horário e tipo devem estar alinhados');
+    await page.getByRole('button',{name:/Adicionar horário/}).click();
+    assert.equal(await page.locator('#horarios .hora').count(),2);
+    await page.locator('#horarios .linha-dinamica').last().getByRole('button',{name:'Remover'}).click();
+    await page.setViewportSize({width:480,height:900});
+    const campoHora=await page.locator('#campo-horarios').boundingBox(); assert.ok(campoHora.width<480);
+    await page.setViewportSize({width:1280,height:720});
     assert.equal(await page.locator('#campo-intervalo').isVisible(), false);
     await page.getByRole('button', { name: 'Seg', exact: true }).click();
+    await page.locator('#aba-destinatarios').click();
+    assert.equal(await page.locator('#painel-agenda').isVisible(), false);
     await page.getByLabel('Buscar destinatários').fill('Ana');
     assert.equal(await page.getByLabel('Bia 5592888888888').count(), 0);
     await page.getByLabel('Ana 5592999999999').check();
@@ -205,9 +233,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByLabel('Filtrar situação').selectOption('erro');
     assert.match(await page.locator('#historico-conteudo').textContent(),/Nenhuma execução encontrada/);
     await page.getByLabel('Filtrar situação').selectOption('');
-    await page.locator('#historico-conteudo .tela-cheia').click();
-    assert.equal(await page.locator('#historico-conteudo .grade-cheia').evaluate(el=>el.classList.contains('ampliada')),true);
+    await page.locator('#historico-conteudo .historico-grade .tela-cheia').click();
+    assert.equal(await page.locator('#historico-conteudo .historico-grade').evaluate(el=>el.classList.contains('ampliada')),true);
     await page.keyboard.press('Escape');
+    await page.locator('#atualizar-historico').click();
+    await page.getByText('Histórico atualizado.').waitFor();
     await page.getByRole('button',{name:'Ver detalhes'}).click();
     assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*Atualização/s);
     assert.match(await page.locator('#historico-conteudo').textContent(),/Bia.*Equipe de suporte/s);
@@ -223,7 +253,23 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button', { name: /Histórico/ }).click();
     await page.waitForFunction(() => document.querySelector('#historico-conteudo').textContent.includes('concluida'));
     assert.match(await page.locator('#historico-conteudo').textContent(), /concluida/);
-    assert.match(await page.locator('#historico-conteudo').textContent(), /Ana.*entregue/);
+    assert.equal(await page.getByText(/Entregas anteriores/).count(),0);
+    await page.getByRole('button',{name:'Ver registros da fila'}).click();
+    const gradeAnterior=page.locator('#historico-conteudo .grade-cheia').filter({has:page.getByRole('button',{name:'Ocultar registros da fila'})});
+    await gradeAnterior.getByRole('button',{name:/Tela cheia/}).click(); assert.equal(await gradeAnterior.evaluate(el=>el.classList.contains('ampliada')),true);
+    await page.keyboard.press('Escape'); assert.equal(await gradeAnterior.evaluate(el=>el.classList.contains('ampliada')),false);
+    assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*entregue/s);
+    await page.getByRole('button',{name:'Ocultar registros da fila'}).click();
+    await page.getByRole('button',{name:/Excluir execução/}).click();
+    await page.locator('#cancelar-limpeza-historico').click(); assert.equal(limpezaHistorico,undefined);
+    await page.getByRole('button',{name:/Excluir execução/}).click();
+    await page.locator('#confirmar-limpeza-historico-acao').click();
+    await page.getByText(/1 execução/).waitFor(); assert.deepEqual(limpezaHistorico,{execucaoId:9});
+    await page.locator('#limpar-historico').click();
+    assert.equal(await page.locator('#confirmar-limpeza-historico').isVisible(),true);
+    await page.locator('#confirmar-limpeza-historico-acao').click();
+    await page.getByText(/1 execução/).waitFor();
+    assert.deepEqual(limpezaHistorico,{todas:true});
     await page.locator('#fechar-historico').click();
     agendasTeste[0].timezone = 'Europe/Lisbon';
     await page.getByRole('button', { name: /Atualizar/, exact:false }).click();

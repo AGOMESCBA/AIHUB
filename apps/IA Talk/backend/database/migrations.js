@@ -1107,4 +1107,15 @@ module.exports = [
       ALTER TABLE lotes ADD COLUMN teste_usuario_id TEXT REFERENCES usuarios(id) ON DELETE SET NULL;
     `,
   },
+  {
+    versao: 25,
+    descricao: 'Listas de destinatarios por empresa para mensagens individuais',
+    sql: `
+      CREATE TABLE listas_destinatarios (id TEXT PRIMARY KEY, empresa_id TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, nome TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', ativa INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0,1)), criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL, UNIQUE(id,empresa_id));
+      CREATE UNIQUE INDEX idx_listas_dest_nome ON listas_destinatarios(empresa_id,nome COLLATE NOCASE);
+      CREATE TABLE listas_destinatarios_membros (lista_id TEXT NOT NULL, empresa_id TEXT NOT NULL, usuario_id TEXT NOT NULL REFERENCES usuarios(id), criado_em TEXT NOT NULL, PRIMARY KEY(lista_id,usuario_id), FOREIGN KEY(lista_id,empresa_id) REFERENCES listas_destinatarios(id,empresa_id) ON DELETE CASCADE);
+      CREATE TRIGGER trg_lista_membro_empresa BEFORE INSERT ON listas_destinatarios_membros WHEN NOT EXISTS (SELECT 1 FROM membros m WHERE m.empresa_id=NEW.empresa_id AND m.usuario_id=NEW.usuario_id) BEGIN SELECT RAISE(ABORT,'usuario_fora_da_empresa'); END;
+    `,
+  }
+
 ];

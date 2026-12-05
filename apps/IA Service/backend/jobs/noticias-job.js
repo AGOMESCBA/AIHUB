@@ -2,7 +2,7 @@
 const database = require('../database');
 function partes(i) { const m=/^(\d+):(\d+)$/.exec(String(i)); return m ? [Number(m[1]),Number(m[2])] : []; }
 module.exports = {
-  id:'ia-service.noticias', nome:'Notícias de sistemas', descricao:'Busca notícias nas fontes ativas e envia avisos configurados.', idempotente:true, timeoutMs:2*60*60*1000,
+  id:'ia-service.noticias', nome:'Notícias de sistemas', descricao:'Busca notícias nas fontes ativas e envia avisos configurados.', idempotente:true, agendarNoModoSite:true, timeoutMs:2*60*60*1000,
   preparar() { try { database.getDB(); } catch (_) { database.abrirDBSemMigrar(); } const pendentes=database.migracoesPendentes(); if(pendentes.length) throw new Error(`Banco do IA Service com migrações pendentes: ${pendentes.join(', ')}.`); },
   instancias() { const agora=new Date().toISOString(); return database.getDB().prepare('SELECT empresa_id,id,proxima_em FROM noticias_agendas WHERE ativa=1 AND excluida=0').all().map(r=>({instancia:`${r.empresa_id}:${r.id}`,devida:!!r.proxima_em&&r.proxima_em<=agora,devidaDesde:r.proxima_em,proximaEm:r.proxima_em})); },
   empresaDaInstancia(i) { return partes(i)[0]||null; },

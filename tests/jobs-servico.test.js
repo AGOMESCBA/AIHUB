@@ -983,3 +983,13 @@ test('API do serviço: ações preservam o modo escolhido e registram log, audit
     srv.close();
   }
 });
+
+
+test('modo Site agenda somente job que nao tem agendador proprio no site', async () => {
+  const { def: noticia }=defTeste({id:'ia-service.noticias',agendarNoModoSite:true});
+  const { def: outro }=defTeste({id:'teste.outro'});
+  const { sup, filhos }=montarSupervisor({defs:[noticia,outro],servico:false});
+  await sup.tick(); assert.deepEqual(filhos.lista.map(f=>f.origem),['agendado']);
+  assert.equal(sup.emCurso.has('ia-service.noticias|x'),true);
+  await sup.parar({prazoMs:0});
+});

@@ -873,3 +873,43 @@ test('Enviar teste pela Prévia: envia pelo caminho da API como "Teste pela tela
     assert.equal((await testar(B, A.modelo, { destino: { tipo: 'telefone', numero: CLIENTE }, variaveis: vars })).status, 404);
   }
 });
+
+test('listas próprias isolam empresas e enviam a cada usuário pelo modelo com idempotência', async () => {
+  const usuarioA = db.prepare('SELECT usuario_id FROM membros WHERE empresa_id=? LIMIT 1').get(A.id).usuario_id;
+  const usuarioB = db.prepare('SELECT usuario_id FROM membros WHERE empresa_id=? LIMIT 1').get(B.id).usuario_id;
+  const estrangeiro = await admin(A, '/listas-destinatarios', 'POST', {nome:'Não permitida',descricao:'',ativa:true,membros:[usuarioB]});
+  assert.equal(estrangeiro.status,400);
+  const criada = await admin(A, '/listas-destinatarios', 'POST', {nome:'Equipe de testes',descricao:'',ativa:true,membros:[usuarioA]});
+  assert.equal(criada.status,201,JSON.stringify(criada.corpo));
+  const id=criada.corpo.id;
+  db.prepare('UPDATE usuarios SET administrador_plataforma=0 WHERE id=?').run(usuarioA);
+  db.prepare('UPDATE sessoes SET rotinas_hub=? WHERE empresa_id=?').run(JSON.stringify(['talk-usuarios']),A.id);
+  try {
+    assert.equal((await admin(A,'/listas-destinatarios')).status,403, 'usuários sem a nova rotina não administram listas');
+    db.prepare('UPDATE sessoes SET rotinas_hub=? WHERE empresa_id=?').run(JSON.stringify(['talk-listas-destinatarios']),A.id);
+    assert.equal((await admin(A,'/listas-destinatarios')).status,200, 'a rotina própria libera listas');
+  } finally { db.prepare('UPDATE sessoes SET rotinas_hub=NULL WHERE empresa_id=?').run(A.id); db.prepare('UPDATE usuarios SET administrador_plataforma=1 WHERE id=?').run(usuarioA); }
+  assert.equal((await admin(B, `/listas-destinatarios/${id}`)).status,404);
+  const listasA=await http_('/api/v1/listas-destinatarios',{token:A.token});
+  assert.ok(listasA.corpo.itens.some(x=>x.id===id));
+  assert.equal(JSON.stringify(listasA.corpo).includes('telefone'),false);
+  assert.equal((await http_('/api/v1/listas-destinatarios',{token:B.token})).corpo.itens.some(x=>x.id===id),false);
+  const corpo={modelo:'aviso_geral',variaveis:{protocolo:'123',mensagem:'Aviso',retorno:'OK'}};
+  const enviar=(token,chave)=>http_(`/api/v1/listas-destinatarios/${id}/enviar`,{metodo:'POST',token,chave,corpo});
+  const primeira=await enviar(A.token,'lista-teste-001');
+  assert.equal(primeira.status,202,JSON.stringify(primeira.corpo));
+  assert.equal(primeira.corpo.itens[0].situacao,'aceito');
+  assert.ok(primeira.corpo.itens[0].mensagem_id);
+  assert.equal(JSON.stringify(primeira.corpo).includes('telefone'),false);
+  const repetida=await enviar(A.token,'lista-teste-001');
+  assert.equal(repetida.corpo.itens[0].mensagem_id,primeira.corpo.itens[0].mensagem_id);
+  assert.equal((await enviar(B.token,'lista-teste-002')).status,404);
+  const recusada=await http_(`/api/v1/listas-destinatarios/${id}/enviar`,{metodo:'POST',token:A.token,chave:'lista-teste-erro',corpo:{...corpo,modelo:'modelo_inexistente'}});
+  assert.equal(recusada.status,422);
+  assert.equal(recusada.corpo.erro.detalhe.itens[0].nome,'Admin');
+  assert.ok(recusada.corpo.erro.detalhe.itens[0].erro);
+  assert.equal(JSON.stringify(recusada.corpo).includes('telefone'),false);
+  db.prepare("UPDATE membros SET situacao='inativo' WHERE empresa_id=? AND usuario_id=?").run(A.id,usuarioA);
+  try { const inativo=await enviar(A.token,'lista-teste-003'); assert.equal(inativo.status,400); assert.match(JSON.stringify(inativo.corpo),/inativ/); }
+  finally { db.prepare("UPDATE membros SET situacao='ativo' WHERE empresa_id=? AND usuario_id=?").run(A.id,usuarioA); }
+});

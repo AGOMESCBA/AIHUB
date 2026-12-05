@@ -11,6 +11,7 @@ const ROTINAS = Object.freeze({
   eventos: 'talk-eventos',
   aplicacoes: 'talk-aplicacoes',
   usuarios: 'talk-usuarios',
+  listas_destinatarios: 'talk-listas-destinatarios',
   configuracoes: 'talk-configuracoes',
   auditoria: 'talk-auditoria',
   // Fase 2 (C8): Central de atendimento e cadastro de setores/respostas rápidas.
@@ -26,7 +27,7 @@ const ROTINAS = Object.freeze({
 const R = ROTINAS;
 const PAPEIS = Object.freeze([
   { codigo: 'admin_empresa', nome: 'Administrador da empresa', descricao: 'Configura canais, aplicações, usuários e e-mail de envio da própria empresa.',
-    rotinas: [R.painel, R.atendimento, R.setores, R.canais, R.mensagens, R.eventos, R.aplicacoes, R.modelos, R.envios_api, R.usuarios, R.configuracoes, R.auditoria] },
+    rotinas: [R.painel, R.atendimento, R.setores, R.canais, R.mensagens, R.eventos, R.aplicacoes, R.modelos, R.envios_api, R.usuarios, R.listas_destinatarios, R.configuracoes, R.auditoria] },
   { codigo: 'supervisor', nome: 'Supervisor', descricao: 'Acompanha canais, mensagens e eventos. Vê todas as conversas e gerencia setores e filas.',
     rotinas: [R.painel, R.atendimento, R.setores, R.canais, R.mensagens, R.eventos, R.envios_api] },
   // P3: o atendente usa só o portal (/app/ia-talk/<apelido>/atendimento), não a administração.

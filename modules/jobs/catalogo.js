@@ -21,6 +21,7 @@
 //
 // Opcionais para a tela Jobs:
 //   nome                     rótulo curto ("Jaade · Primeiro Atendimento")
+//   agendarNoModoSite       true quando não existe agendador próprio no site; ainda exige IAHub-Jobs ativo.
 //   empresaDaInstancia(i)    → empresaId (filtro por empresa no histórico)
 //   descreverInstancia(i)    → { empresaId, empresa, rotulo }
 //   instancias() pode trazer devidaDesde (fila justa: mais atrasado primeiro)
@@ -36,6 +37,7 @@ function validarDefinicao(def) {
   if (typeof def.id !== 'string' || !ID_VALIDO.test(def.id)) erros.push('id inválido (use app.nome)');
   if (typeof def.descricao !== 'string' || !def.descricao.trim()) erros.push('descricao obrigatória');
   if (def.idempotente !== true) erros.push('idempotente: true obrigatório');
+  if (def.agendarNoModoSite !== undefined && typeof def.agendarNoModoSite !== 'boolean') erros.push('agendarNoModoSite precisa ser booleano');
   if (!Number.isInteger(def.timeoutMs) || def.timeoutMs < 1000) erros.push('timeoutMs inteiro >= 1000');
   for (const fn of ['instancias', 'instanciaValida', 'executar']) {
     if (typeof def[fn] !== 'function') erros.push(`${fn}() obrigatório`);

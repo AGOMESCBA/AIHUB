@@ -194,10 +194,10 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   assert.equal(detalhesTeste.destinatario,'Ana'); assert.equal(detalhesTeste.situacao,'aceita'); assert.equal(detalhesTeste.mensagem_id,'teste-manual');
   await service.sincronizar(501,async()=>({'teste-manual':{estado:'entregue'},'teste-501':{estado:'entregue'}}));
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_execucao_entregas WHERE id=?').get(detalhesTeste.id).situacao,'entregue');
-  db.prepare('UPDATE noticias_agendas SET grupos_json=? WHERE empresa_id=? AND id=?').run(JSON.stringify(['lideres']),501,a.id);
-  await service.testarNoticia(501,a.id,noticia.id,{enviarModelo:async()=>({mensagemId:'teste-mais'}),enviarLista:async()=>({total:2,enviados:1,destinatarios:[{nome:'Maria',situacao:'enviado'},{nome:'João',situacao:'erro',erro:'Falhou'}]})});
+  db.prepare('UPDATE noticias_agendas SET grupos_json=? WHERE empresa_id=? AND id=?').run(JSON.stringify(['talk:lst_lideres']),501,a.id);
+  await service.testarNoticia(501,a.id,noticia.id,{enviarModelo:async()=>({mensagemId:'teste-mais'}),enviarLista:async()=>({total:2,enviados:1,destinatarios:[{nome:'Maria',situacao:'aceita',mensagemId:'msg_maria'},{nome:'João',situacao:'recusada',erro:'Falhou'}]})});
   const membros=db.prepare("SELECT destinatario,situacao,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=501 AND agenda_id=? AND tipo='pessoa_lista' ORDER BY id").all(a.id);
-  assert.deepEqual(membros.map(x=>x.situacao),['enviado','erro']); assert.match(membros[0].destinatario,/Maria/); assert.match(membros[0].texto,/Notícia de sistema/);
+  assert.deepEqual(membros.map(x=>x.situacao),['aceita','recusada']); assert.match(membros[0].destinatario,/Maria/); assert.equal(membros[0].texto,null);
   await assert.rejects(()=>service.testarNoticia(502,a.id,noticia.id),/não encontrado/);
   } finally { numeros.listar = listarOriginal; }
 });
@@ -261,9 +261,9 @@ test('migração preserva agenda e situações de entrega anteriores', () => {
   } finally { banco.close(); }
 });
 
-test('falha incerta em agenda não repete entrega a lista do IA Command', async () => {
+test('falha incerta em agenda não repete entrega a lista do IA Talk', async () => {
   const service=require('../backend/services/noticias-agendas-service');
-  const a=service.salvar(503,null,{nome:'Lista',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:['lista-1'],talkModelo:false,talkGrupos:[],destinatarios:[]});
+  const a=service.salvar(503,null,{nome:'Lista',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:['talk:lst_1'],talkModelo:true,talkGrupos:[],destinatarios:[]});
   const fonte=fontes.criar(503,{sistema:'SoftExpert Suite',nome:'Fonte',url:'https://example.com/'});
   await coleta.executar(503,fonte.id,{buscar:async()=>({raw:'<h1>Aviso</h1><article>'+'Conteúdo técnico. '.repeat(15)+'</article>'})});
   db.prepare('UPDATE noticias_fontes SET ativa=0 WHERE id=?').run(fonte.id);
@@ -602,4 +602,100 @@ test('consulta detalhe do IA Talk solicita conteudo e preserva destino mascarado
   store.valores=()=>({'iatalk.envio.token':'token-teste'});
   global.fetch=async endereco=>{url=String(endereco);return {ok:true,json:async()=>({id:'msg_1',estado:'entregue',para_mascarado:'+55 65 9****-0010',texto:'Mensagem real'})};};
   try { const r=await talk.detalheMensagem(1,'msg_1');assert.match(url,/incluir_conteudo=1/);assert.equal(r.texto,'Mensagem real');assert.equal(r.destinatario,'+55 65 9****-0010'); } finally {store.valores=origValores;global.fetch=origFetch;}
+});
+
+
+test('limpeza de historico isola empresa, preserva fila e bloqueia execucao ativa',()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), empresa=981, outra=982;
+  const base={nome:'Limpeza',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkGrupos:[],talkModelo:false,destinatarios:[]};
+  const a=svc.salvar(empresa,null,base), b=svc.salvar(outra,null,base);
+  const add=db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'concluida')");
+  const e=Number(add.run(empresa,a.id,'2026-12-01T12:00:00.000Z').lastInsertRowid), f=Number(add.run(empresa,a.id,'2026-12-02T12:00:00.000Z').lastInsertRowid), g=Number(add.run(outra,b.id,'2026-12-01T12:00:00.000Z').lastInsertRowid);
+  db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,atualizado_em) VALUES (?,?,?,1,'Teste','pessoa','Ana','entregue',?)").run(empresa,a.id,e,'2026-12-01');
+  db.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (?,?,1,'hash','pessoa','55','pendente',?)").run(empresa,a.id,'2026-12-01');
+  assert.throws(()=>svc.limparHistorico(outra,a.id,e),x=>x.status===404);
+  assert.equal(svc.limparHistorico(empresa,a.id,e).removidas,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucao_entregas WHERE execucao_id=?').get(e).n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=?').get(empresa).n,1);
+  db.prepare("UPDATE noticias_agenda_execucoes SET situacao='executando' WHERE id=?").run(f);
+  assert.throws(()=>svc.limparHistorico(empresa,a.id),x=>x.status===409);
+  db.prepare("UPDATE noticias_agenda_execucoes SET situacao='concluida' WHERE id=?").run(f);
+  assert.equal(svc.limparHistorico(empresa,a.id).removidas,1); assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_execucoes WHERE id=?').get(g).n,1); assert.equal(svc.obter(empresa,a.id).nome,'Limpeza');
+});
+
+
+test('job de noticias coleta fonte ativa, envia para pessoa e registra historico', async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), job=require('../backend/jobs/noticias-job'), web=require('../backend/services/safe-web-fetch-service'), talk=require('../backend/services/iatalk-envio-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service');
+  const orig={buscar:web.fetchTextoSeguro,enviar:talk.enviarNoticiaModelo,consultar:talk.situacaoDasMensagens,numeros:numeros.listar}; let mensagens=0;
+  numeros.listar=empresa=>empresa===989?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  web.fetchTextoSeguro=async url=>({raw:'<h1>Noticia do sistema</h1><article>'+('Atualizacao de seguranca do sistema. '.repeat(12))+'</article>',finalUrl:url});
+  talk.enviarNoticiaModelo=async(empresa,destino,noticia)=>{assert.equal(empresa,989);assert.equal(destino.numero,'+5565999999999');assert.match(noticia.titulo,/Noticia/);mensagens++;return {mensagemId:'msg_integracao'};};
+  talk.situacaoDasMensagens=async()=>({'msg_integracao':{estado:'aceita'}});
+  try {
+    const a=svc.salvar(989,null,{nome:'Job completo',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[{id:'ana',telefone:'5565999999999',nome:'Ana'}],grupos:[],talkModelo:true,talkGrupos:[]});
+    fontes.criar(989,{sistema:'SoftExpert',nome:'Fonte ativa',url:'https://integracao.example/',ativa:true});
+    const resultado=await job.executar('989:'+a.id,{origem:'agendado'}); assert.equal(mensagens,1); assert.equal(resultado.resumo.enviosProcessados,1);
+    const h=db.prepare('SELECT * FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=?').get(989,a.id); assert.ok(h);assert.equal(JSON.parse(h.resumo).processados,1);
+    assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(989,a.id).situacao,'aceita');
+  } finally {web.fetchTextoSeguro=orig.buscar;talk.enviarNoticiaModelo=orig.enviar;talk.situacaoDasMensagens=orig.consultar;numeros.listar=orig.numeros;}
+});
+
+
+test('historico explica quando itens removidos nao serao reenviados', async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), empresa=990;
+  const a=svc.salvar(empresa,null,{nome:'Cancelados',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[],grupos:[],talkModelo:false,talkGrupos:[]});
+  db.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,erro,atualizado_em) VALUES (?,?,1,'hash','pessoa','55','cancelado',?,?)").run(empresa,a.id,'Removida da fila pelo usu\u00e1rio.',new Date().toISOString());
+  const r=await svc.executar(empresa,a.id,{consultar:async()=>({})}); assert.ok(r.observacoes.some(x=>x.includes('foram removidos da fila'))); assert.ok(r.observacoes.some(x=>x.includes('Nenhum destinatário configurado'))); assert.equal(r.processados,0);
+});
+
+
+test('diagnostico do executor limita agendas pausadas a empresa da sessao',async()=>{
+  const jobs=require('../../../modules/jobs/repositorio'),orig={estado:jobs.estadoServico,config:jobs.getConfigJobs,pausa:jobs.pausa}; const rotas=new Map(),app={};for(const metodo of ['get','post','put','delete'])app[metodo]=(url,...hs)=>rotas.set(metodo+' '+url,hs);require('../backend/routes/noticias-routes')(app);
+  const ids=db.prepare('SELECT id FROM noticias_agendas WHERE empresa_id=? AND excluida=0').all(501).map(x=>x.id);const chamadas=[];
+  jobs.estadoServico=()=>({ativo:true});jobs.getConfigJobs=()=>({modo:'site'});jobs.pausa=(job,instancia)=>{chamadas.push(instancia);return instancia==='501:'+ids[0]?{}:null;};
+  try {let corpo,status=200;const req={svcEmpresaId:501,session:{role:'admin'}},res={set(){return this;},status(n){status=n;return this;},json(v){corpo=v;return this;}};const hs=rotas.get('get /api/ia-service/noticias/estado-executor');async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));}await passo(0);assert.equal(status,200);assert.deepEqual(corpo.pausadas,[ids[0]]);assert.ok(chamadas.every(v=>v.startsWith('501:')));}
+  finally {jobs.estadoServico=orig.estado;jobs.getConfigJobs=orig.config;jobs.pausa=orig.pausa;}
+});
+
+
+test('IA Talk detalha campos recusados e motivo da falha posterior',async()=>{
+  const talk=require('../backend/services/iatalk-envio-service'),store=require('../../IAHUB/backend/parametros/store'),orig={valores:store.valores,fetch:global.fetch};
+  store.valores=()=>({'iatalk.envio.token':'token-teste'});
+  try {
+    global.fetch=async()=>({ok:false,status:422,json:async()=>({erro:{codigo:'requisicao_invalida',mensagem:'Confira os campos.',campos:{modelo:'Modelo inativo',destino:'Numero invalido'}}})});
+    await assert.rejects(()=>talk.enviarNoticiaModelo(1,{tipo:'telefone',numero:'+5565999999999'},{id:1,titulo:'Aviso',sistema:'S',url:'https://example.com'},'chave-teste'),e=>e.status===422&&/modelo: Modelo inativo/.test(e.message)&&/destino: Numero invalido/.test(e.message));
+    global.fetch=async()=>({ok:true,json:async()=>({estado:'falhou',historico_estados:[{estado:'aceita',detalhe:'aceita'},{estado:'falhou',detalhe:'Canal desconectado'}]})});
+    const estados=await talk.situacaoDasMensagens(1,['msg_1']); assert.equal(estados.msg_1.detalhe,'Canal desconectado');
+  } finally {store.valores=orig.valores;global.fetch=orig.fetch;}
+});
+
+test('falha de configuracao fica detalhada por destinatario e nao reenvia automaticamente',async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'),original=numeros.listar,empresa=991;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  try {
+    const a=svc.salvar(empresa,null,{nome:'Falha',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}],grupos:[],talkModelo:true,talkGrupos:[]});
+    const fonte=fontes.criar(empresa,{sistema:'SoftExpert',nome:'Fonte',url:'https://falha.example/'});
+    await coleta.executar(empresa,fonte.id,{buscar:async()=>({raw:'<h1>Boletim importante</h1><article>'+('Conteudo tecnico. '.repeat(20))+'</article>'})});
+    let chamadas=0;const enviarModelo=async()=>{chamadas++;throw Object.assign(new Error('IA Talk sem token'),{configuracao:true});};
+    const resultado=await svc.executar(empresa,a.id,{enviarModelo,consultar:async()=>({})});
+    assert.equal(resultado.situacao,'aviso');assert.match(resultado.erros.join(' '),/Ana.*Boletim importante.*token/i);
+    const d=db.prepare('SELECT situacao,detalhe FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id);assert.equal(d.situacao,'recusada');assert.match(d.detalhe,/parâmetros da empresa/);
+    await svc.executar(empresa,a.id,{enviarModelo,consultar:async()=>({})});assert.equal(chamadas,1);
+  } finally {numeros.listar=original;}
+});
+
+test('falha posterior do IA Talk atualiza motivo e situacao do historico correto',async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'),empresa=992;
+  const a=svc.salvar(empresa,null,{nome:'A',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[],grupos:[],talkModelo:false,talkGrupos:[]});
+  const add=db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'concluida')"),e=Number(add.run(empresa,a.id,'2026-12-05').lastInsertRowid);
+  db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,atualizado_em) VALUES (?,?,?,1,'Aviso','pessoa','Ana','aceita','msg_falha',?)").run(empresa,a.id,e,'2026-12-05');
+  const r=await svc.sincronizar(empresa,async()=>({'msg_falha':{estado:'falhou',detalhe:'Numero sem WhatsApp'}}));assert.equal(r.falhas,1);
+  const d=db.prepare('SELECT situacao,detalhe FROM noticias_agenda_execucao_entregas WHERE execucao_id=?').get(e);assert.equal(d.situacao,'falhou');assert.match(d.detalhe,/Numero sem WhatsApp/);assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_execucoes WHERE id=?').get(e).situacao,'aviso');
+});
+
+
+test('falha ao consultar numeros autorizados aparece no historico sem perder a pendencia',async()=>{
+ const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar,empresa=993;
+ numeros.listar=()=>[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}];
+ try {const a=svc.salvar(empresa,null,{nome:'Diagnostico',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}],grupos:[],talkModelo:true,talkGrupos:[]});const f=fontes.criar(empresa,{sistema:'SoftExpert',nome:'Fonte',url:'https://diagnostico.example/'});await coleta.executar(empresa,f.id,{buscar:async()=>({raw:'<h1>Comunicado</h1><article>'+('Texto tecnico. '.repeat(30))+'</article>'})});numeros.listar=()=>{throw new Error('Cadastro indisponivel');};const r=await svc.executar(empresa,a.id,{consultar:async()=>({})});assert.match(r.erros.join(' '),/Ana.*Cadastro indisponivel.*continua pendente/);assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).situacao,'pendente');} finally {numeros.listar=original;}
 });
