@@ -32,3 +32,15 @@ test('atualização não alcança fontes de outra empresa e valida URL', () => {
   assert.throws(() => repo.criar(101, { sistema: 'X', nome: 'X', url: 'http://localhost/' }), /HTTPS/);
   assert.throws(() => repo.criar(101, { sistema: 'X', nome: 'X', url: 'https://user:senha@site.example/' }), /HTTPS/);
 });
+
+
+test('lote alterna fontes da empresa, preserva outras e respeita coleta em andamento', () => {
+  assert.equal(repo.alterarSituacaoEmLote(101,true).alteradas,9);
+  assert.ok(repo.listar(101).every(f=>f.ativa===1)); assert.ok(repo.listar(102).every(f=>f.ativa===0));
+  assert.equal(repo.alterarSituacaoEmLote(101,true).alteradas,0);
+  const fonte=repo.listar(101)[0]; db.prepare('INSERT INTO noticias_travas (empresa_id,fonte_id,dono,expira_em) VALUES (?,?,?,?)').run(101,fonte.id,'coleta','2099-01-01T00:00:00.000Z');
+  assert.throws(()=>repo.alterarSituacaoEmLote(101,false),e=>e.status===409);
+  assert.ok(repo.listar(101).every(f=>f.ativa===1)); db.prepare('DELETE FROM noticias_travas WHERE empresa_id=?').run(101);
+  assert.equal(repo.alterarSituacaoEmLote(101,false).alteradas,9); assert.ok(repo.listar(101).every(f=>f.ativa===0));
+  assert.throws(()=>repo.alterarSituacaoEmLote(101,'true'),e=>e.status===400);
+});

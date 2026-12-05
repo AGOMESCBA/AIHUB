@@ -131,6 +131,15 @@ test('C3: envio pela API v1 e pela tela até "lida", idempotência, falhas e aç
   await esperar(async () => (await api(`/mensagens/${id}`)).corpo.estado === 'lida');
   const final = (await api(`/mensagens/${id}`)).corpo;
   forma('v1Mensagem', final);
+  assert.equal(final.texto, undefined);
+  const comTexto=(await api(`/mensagens/${id}?incluir_conteudo=1`)).corpo;
+  assert.equal(comTexto.texto, corpo.texto);
+  const outraApp=(await nav.ir('/api/admin/aplicacoes',{metodo:'POST',corpo:{nome:'Outra aplicacao',escopos:['mensagens:ler'],canais_autorizados:[c.id]}})).corpo;
+  const outroToken=(await nav.ir(`/api/admin/aplicacoes/${outraApp.id}/tokens`,{metodo:'POST'})).corpo.token;
+  assert.equal((await v1(outroToken)(`/mensagens/${id}?incluir_conteudo=1`)).corpo.texto,undefined);
+  db.prepare('UPDATE mensagens SET aplicacao_id = NULL WHERE id = ?').run(id);
+  assert.equal((await api(`/mensagens/${id}?incluir_conteudo=1`)).corpo.texto,undefined);
+  db.prepare('UPDATE mensagens SET aplicacao_id = ? WHERE id = ?').run(app.id,id);
   assert.equal(final.para_mascarado, '+55 65 9••••-0010');
   assert.deepEqual(final.historico_estados.map(h => h.estado), ['aceita', 'encaminhada', 'enviada', 'entregue', 'lida']);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM mensagens').get().n, 1, 'repetição não criou outra mensagem');

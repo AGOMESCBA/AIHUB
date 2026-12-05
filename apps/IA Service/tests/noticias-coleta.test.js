@@ -344,6 +344,7 @@ test('rotas exigem rotina para leitura e administrador para configurar', async (
   try {
     const comum = { svcEmpresaId: 1, session: { user_id: 1, role: 'user' }, body: {} };
     assert.equal((await chamar('post /api/ia-service/noticias/fontes/exemplos', comum)).codigo, 403);
+    assert.equal((await chamar('put /api/ia-service/noticias/fontes/situacao-em-lote', { ...comum, body: { ativa: true } })).codigo, 403);
     const leitura = await chamar('get /api/ia-service/noticias/registros', comum);
     assert.equal(leitura.codigo, 200);
     assert.ok(leitura.corpo.every(r => r.fonte_id === fontes.listar(1)[0].id));
@@ -583,4 +584,21 @@ test('extrai data de publicacao de artigo em JSON-LD sem confundir atualizacao',
   const artigo=coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Organization',datePublished:'2000-01-01'},{'@type':'NewsArticle',datePublished:'2026-12-03T10:30:00-04:00',dateModified:'2026-12-05'}]})+'</script><title>Noticia</title><article>Texto</article>','https://example.com/');
   assert.equal(artigo.publicadaEm,'2026-12-03');
   assert.equal(coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@type':'Article',dateModified:'2026-12-05'})+'</script><h1>Teste</h1>','https://example.com/').publicadaEm,null);
+});
+
+
+test('agendamento 00:29 mantem fuso de Cuiaba na virada do dia', () => {
+  const config={timezone:'America/Cuiaba',tipo:'weekly',horario:{times:['00:29'],weekdays:[1]},intervaloMinutos:60};
+  const proxima=horarios.calcular(config,new Date('2026-12-06T12:00:00Z'));
+  assert.equal(proxima,'2026-12-07T04:29:00.000Z');
+  const formatador=new Intl.DateTimeFormat('pt-BR',{timeZone:config.timezone,dateStyle:'short',timeStyle:'short'});
+  assert.match(formatador.format(new Date(proxima)),/07\/12\/2026,? 00:29/);
+});
+
+
+test('consulta detalhe do IA Talk solicita conteudo e preserva destino mascarado', async () => {
+  const talk=require('../backend/services/iatalk-envio-service'), store=require('../../IAHUB/backend/parametros/store'), origValores=store.valores, origFetch=global.fetch; let url;
+  store.valores=()=>({'iatalk.envio.token':'token-teste'});
+  global.fetch=async endereco=>{url=String(endereco);return {ok:true,json:async()=>({id:'msg_1',estado:'entregue',para_mascarado:'+55 65 9****-0010',texto:'Mensagem real'})};};
+  try { const r=await talk.detalheMensagem(1,'msg_1');assert.match(url,/incluir_conteudo=1/);assert.equal(r.texto,'Mensagem real');assert.equal(r.destinatario,'+55 65 9****-0010'); } finally {store.valores=origValores;global.fetch=origFetch;}
 });

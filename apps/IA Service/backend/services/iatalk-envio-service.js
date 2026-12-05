@@ -115,8 +115,8 @@ async function situacaoDasMensagens(empresaId, ids) {
 
 async function detalheMensagem(empresaId, id) {
   const { token } = _credencial(empresaId);
-  const mensagem = await _chamar(token, `/mensagens/${encodeURIComponent(id)}`);
-  return { id: mensagem.id, estado: mensagem.estado, texto: typeof mensagem.texto === 'string' ? mensagem.texto : null };
+  const mensagem = await _chamar(token, `/mensagens/${encodeURIComponent(id)}?incluir_conteudo=1`);
+  return { id: mensagem.id, estado: mensagem.estado, destinatario: mensagem.para_mascarado || null, texto: typeof mensagem.texto === 'string' ? mensagem.texto : null };
 }
 
 /** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */

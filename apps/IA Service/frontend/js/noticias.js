@@ -110,6 +110,8 @@
     filtroSistema.value = sistemas.includes(escolhido) ? escolhido : '';
   }
   function desenharFontes() {
+      const alternar=document.getElementById('alternar-fontes');
+      if(alternar) { const ligar=fontesCarregadas.some(f=>!f.ativa); alternar.disabled=!fontesCarregadas.length; alternar.textContent=ligar?'Ligar fontes':'Desligar fontes'; alternar.title='Altera todas as fontes da empresa, inclusive as ocultas pelo filtro de sistema.'; }
       const fontes = fontesCarregadas.filter(f => !filtroSistema?.value || f.sistema === filtroSistema.value); lista.replaceChildren();
       if (!fontes.length) lista.append(texto('p', 'Nenhuma fonte cadastrada para esta empresa.', 'descricao'));
       for (const f of fontes) {
@@ -312,6 +314,14 @@
       editor.close(); mensagem.textContent = 'Fonte cadastrada.'; await carregar();
     } catch (err) { mensagem.textContent = err.message; editor.close(); }
   };
+  document.getElementById('alternar-fontes')?.addEventListener('click', async e => {
+    const botao=e.currentTarget, ligar=fontesCarregadas.some(f=>!f.ativa), quantidade=fontesCarregadas.filter(f=>Boolean(f.ativa)!==ligar).length;
+    if(!quantidade || !window.confirm((ligar?'Ligar ':'Desligar ')+quantidade+' fonte(s) desta empresa para o agendamento? A alteração inclui fontes de todos os sistemas.')) return;
+    botao.disabled=true;
+    try { const resultado=await api(base+'/situacao-em-lote',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:ligar})}); fontesCarregadas=resultado.fontes; atualizarSistemas(); desenharFontes(); mensagem.textContent=resultado.alteradas+' fonte(s) '+(ligar?'ligada(s)':'desligada(s)')+' para o agendamento.'; }
+    catch(err) { mensagem.textContent=err.message; await carregar(); }
+  });
+  document.getElementById('atualizar-noticias')?.addEventListener('click', async () => { await carregarRegistros(); });
   if (visao === 'noticias') { carregar(); carregarRegistros(); }
   else if (visao === 'agenda') carregarAgenda();
   else if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {

@@ -10,7 +10,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
     let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida; const agendasTeste = [];
-    const consultas = []; let historicoTeste = [];
+    const consultas = []; let historicoTeste = []; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
     await page.route('**/*', async route => {
@@ -22,12 +22,13 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
-      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [{ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false }] });
+      if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
+      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [fonteTeste] });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas') return route.fulfill({ json: historicoTeste });
-      if (url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/ia-service/noticias/grupos') return route.fulfill({ json: [{id:'lista-1',nome:'Equipe de suporte'}] });
       if (url.pathname === '/api/ia-service/noticias/envios') return route.fulfill({ json: { pessoas: [], grupos: [] } });
       if (url.pathname === '/api/ia-service/noticias/destinatarios') return route.fulfill({json:[{id:'ana',nome:'Ana',telefone:'5592999999999'},{id:'bia',nome:'Bia',telefone:'5592888888888'}]});
       if (url.pathname === '/api/ia-service/noticias/modelos-iatalk') return route.fulfill({json:[{codigo:'modelo_equipe',nome:'Notícias da equipe'}]});
@@ -40,8 +41,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
       }
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'}]}});
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/execucoes/9/mensagens') return route.fulfill({json:{mensagens:[{id:'msg_teste',estado:'entregue',texto:'Mensagem enviada para Ana'}]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · lista-1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/execucoes/9/mensagens') return route.fulfill({json:{mensagens:[{id:'msg_teste',estado:'entregue',destinatario:'+55 65 9****-0010',texto:'Mensagem enviada para Ana'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
       if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; return route.fulfill({json:{pedidoId:42}}); }
       if (url.pathname === '/api/ia-service/noticias/agenda') {
@@ -56,6 +57,16 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button', { name: 'Coletar todos' }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
+    await page.locator('.fonte-secao > summary').click();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:'Ligar fontes'}).click();
+    await page.getByRole('button',{name:'Desligar fontes'}).waitFor();
+    assert.equal(fonteTeste.ativa,true);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:'Desligar fontes'}).click();
+    await page.getByRole('button',{name:'Ligar fontes'}).waitFor();
+    assert.equal(fonteTeste.ativa,false);
+    await page.locator('.fonte-secao > summary').click();
     assert.equal(await page.locator('#registros article h2').first().textContent(), noticia.titulo);
     assert.equal(await page.locator('#registros img').count(), 0);
     assert.equal(await page.locator('#registros article').first().locator('a[href]').count(), 0);
@@ -137,6 +148,22 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByLabel('Buscar destinatários').fill('Ana');
     assert.equal(await page.getByLabel('Bia 5592888888888').count(), 0);
     await page.getByLabel('Ana 5592999999999').check();
+    await page.locator('#painel-pessoas summary').click();
+    assert.equal(await page.locator('#painel-pessoas').evaluate(e=>e.open),false);
+    await page.locator('#painel-listas summary').click();
+    assert.equal(await page.locator('#painel-listas').evaluate(e=>e.open),false);
+    await page.locator('#painel-pessoas summary').click();
+    await page.locator('#painel-listas summary').click();
+    assert.equal(await page.getByLabel('Ana 5592999999999').isChecked(),true);
+    const cssDestinos=fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css'),'utf8').split('\n').find(l=>l.startsWith('.destinatarios-grade{'));
+    await page.addStyleTag({content:cssDestinos});
+    await page.locator('.destinatarios-grade').evaluate(e=>{e.style.width='800px';});
+    let pessoaBox=await page.locator('#painel-pessoas').boundingBox(), listaBox=await page.locator('#painel-listas').boundingBox();
+    assert.ok(Math.abs(pessoaBox.y-listaBox.y)<2 && listaBox.x>pessoaBox.x && Math.abs(pessoaBox.width-listaBox.width)<2);
+    await page.locator('.destinatarios-grade').evaluate(e=>{e.style.width='280px';});
+    pessoaBox=await page.locator('#painel-pessoas').boundingBox(); listaBox=await page.locator('#painel-listas').boundingBox();
+    assert.ok(listaBox.y>pessoaBox.y);
+    await page.locator('.destinatarios-grade').evaluate(e=>{e.style.width='';});
     await page.locator('#agenda [name=talkModelo]').check();
     await page.selectOption('#modelo-codigo','modelo_equipe');
     assert.equal(await page.getByRole('heading', { name: 'Grupos do WhatsApp' }).count(), 0);
@@ -167,15 +194,22 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Enviar teste'}).click();
     await page.waitForFunction(()=>document.querySelector('#historico-conteudo').textContent.includes('concluida'));
+    assert.match(await page.locator('#historico-fuso').textContent(),/America\/Sao_Paulo/);
+
     assert.deepEqual(testeEnviado,{registroId:2});
+    await page.getByLabel('Filtrar situação').selectOption('erro');
+    assert.match(await page.locator('#historico-conteudo').textContent(),/Nenhuma execução encontrada/);
+    await page.getByLabel('Filtrar situação').selectOption('');
     await page.locator('#historico-conteudo .tela-cheia').click();
     assert.equal(await page.locator('#historico-conteudo .grade-cheia').evaluate(el=>el.classList.contains('ampliada')),true);
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Ver detalhes'}).click();
     assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*Atualização/s);
-    await page.getByText('Ver mensagem').click();
+    assert.match(await page.locator('#historico-conteudo').textContent(),/Bia.*Equipe de suporte/s);
+    await page.getByText('Ver mensagem').first().click();
     await page.getByText('Mensagem enviada para Ana').waitFor();
-    await page.getByText('Entregas por destinatário (1)').click();
+    assert.match(await page.locator('#historico-conteudo').textContent(),/Destino informado pelo IA Talk/);
+    await page.getByText('Entregas por destinatário (2)').click();
     assert.equal(await page.getByText('Aguardando confirmação').isVisible(),false);
     await page.getByRole('button',{name:'← Voltar ao histórico'}).click();
     await page.locator('#fechar-historico').click();

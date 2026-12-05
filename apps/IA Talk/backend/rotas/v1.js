@@ -194,7 +194,10 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   r.get('/mensagens/:id', exigirEscopo('mensagens:ler'), (req, res) => {
     const m = repo.buscar(db, req.params.id);
     if (!m || m.empresa_id !== req.aplicacao.empresaId || m.direcao !== 'saida') throw erro('nao_encontrado', 'Mensagem não encontrada.');
-    res.json(repo.paraV1(db, m));
+    const resposta=repo.paraV1(db, m);
+    // Conteudo opcional somente para mensagens originadas pela propria aplicacao.
+    if (req.query.incluir_conteudo === '1' && req.aplicacao.aplicacaoId && m.aplicacao_id === req.aplicacao.aplicacaoId) resposta.texto = m.conteudo || null;
+    res.set('Cache-Control','no-store').json(resposta);
   });
 
   // Canais que a aplicação pode usar (mesmas regras de exigirCanal): o integrador

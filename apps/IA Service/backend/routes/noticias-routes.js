@@ -196,6 +196,9 @@ module.exports = function registrarNoticias(app) {
   app.post(`${base}/exemplos`, acesso, admin, (req, res) => {
     try { res.json(fontes.importarExemplos(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
+  app.put(`${base}/situacao-em-lote`, acesso, admin, (req,res) => {
+    try { res.json(fontes.alterarSituacaoEmLote(req.svcEmpresaId,req.body?.ativa)); } catch(err) { tratar(res,err); }
+  });
   app.put(`${base}/:id`, acesso, admin, (req, res) => {
     try {
       const fonte = fontes.atualizar(req.svcEmpresaId, req.params.id, req.body || {});

@@ -76,4 +76,16 @@ function atualizar(empresaId, id, dados) {
   }
 }
 
-module.exports = { validar, listar, criar, atualizar, importarExemplos };
+function alterarSituacaoEmLote(empresaId, ativa) {
+  if (typeof ativa !== 'boolean') throw Object.assign(new Error('Situação inválida.'), {status:400});
+  const db=getDB();
+  return db.transaction(() => {
+    const agora=new Date().toISOString();
+    const bloqueada=db.prepare('SELECT 1 FROM noticias_travas t JOIN noticias_fontes f ON f.empresa_id=t.empresa_id AND f.id=t.fonte_id WHERE f.empresa_id=? AND f.ativa<>? AND t.expira_em>? LIMIT 1').get(empresaId,ativa?1:0,agora);
+    if(bloqueada) throw Object.assign(new Error('Aguarde a coleta em andamento antes de alterar as fontes.'),{status:409});
+    const alteradas=db.prepare('UPDATE noticias_fontes SET ativa=?,atualizado_em=? WHERE empresa_id=? AND ativa<>?').run(ativa?1:0,agora,empresaId,ativa?1:0).changes;
+    return {alteradas,ativa,fontes:listar(empresaId)};
+  }).immediate();
+}
+
+module.exports = { validar, listar, criar, atualizar, importarExemplos, alterarSituacaoEmLote };
