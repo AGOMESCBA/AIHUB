@@ -14,6 +14,23 @@ const agenda = require('../backend/services/noticias-agenda-service');
 const horarios = require('../backend/services/noticias-horarios');
 const cargaInicial = require('../backend/services/noticias-carga-inicial');
 
+test('busca e inclusão de fontes ignoram duplicatas da empresa e preservam isolamento',async()=>{
+  const empresa=12991, pesquisa=require('../backend/services/technical-research-service'), config=require('../backend/services/ai-config-service');
+  const origPesquisa=pesquisa.pesquisar, origConfig=config.resolverConfigPesquisa;
+  fontes.criar(empresa,{sistema:'SoftExpert Suite',nome:'Existente',url:'https://example.com/boletins/',ativa:true});
+  fontes.criar(empresa+1,{sistema:'SoftExpert Suite',nome:'Outra empresa',url:'https://example.com/nova',ativa:true});
+  pesquisa.pesquisar=async()=>({configurado:true,resultados:[{titulo:'Existente',url:'https://example.com/boletins'},{titulo:'Nova',url:'https://example.com/nova/'},{titulo:'Repetida',url:'https://example.com/nova#top'},{titulo:'Insegura',url:'http://example.com/fonte'}]});
+  config.resolverConfigPesquisa=()=>({});
+  try {
+    const rotas=new Map(),app={};for(const m of ['get','post','put','delete'])app[m]=(url,...hs)=>rotas.set(`${m} ${url}`,hs);require('../backend/routes/noticias-routes')(app);
+    async function chamar(rota,body){let status=200,corpo;const req={svcEmpresaId:empresa,session:{role:'admin'},body},res={status(n){status=n;return this;},json(v){corpo=v;return this;}},hs=rotas.get(rota);await hs[hs.length-1](req,res);return {status,corpo};}
+    const resultado=await chamar('post /api/ia-service/noticias/fontes/buscar',{sistema:'SoftExpert Suite'});
+    assert.equal(resultado.status,200);assert.deepEqual(resultado.corpo.fontes.map(f=>f.url),['https://example.com/nova']);
+    const salvo=await chamar('post /api/ia-service/noticias/fontes/adicionar-encontradas',{sistema:'SoftExpert Suite',fontes:[...resultado.corpo.fontes,{nome:'Duplicada',url:'https://example.com/boletins'}]});
+    assert.deepEqual(salvo.corpo,{incluidos:1,repetidos:1});const criada=fontes.listar(empresa).find(f=>f.url==='https://example.com/nova');assert.equal(criada.ativa,0);assert.equal(criada.enviar_sem_data,0);
+  } finally {pesquisa.pesquisar=origPesquisa;config.resolverConfigPesquisa=origConfig;}
+});
+
 test('fontes por agenda isolam sistemas na coleta, na fila e no teste',async()=>{
   const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=12002;
   numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];

@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, periodoColeta=30, estadoAgenda=null; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, estadoAgenda=null; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -23,6 +23,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname.endsWith('/css/noticias-agendamento.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
+      if (url.pathname === '/api/ia-service/noticias/fontes/buscar') return route.fulfill({json:{fontes:[{nome:'Nova fonte',url:'https://example.com/noticias',descricao:'Boletins'}]}});
+      if (url.pathname === '/api/ia-service/noticias/fontes/adicionar-encontradas') {fontesAdicionadas=route.request().postDataJSON();return route.fulfill({json:{incluidos:1,repetidos:0}});}
       if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='PUT') { const dados=route.request().postDataJSON(); Object.assign(fonteTeste,dados,{enviar_sem_data:dados.enviarSemData?1:0}); return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
@@ -61,6 +63,15 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       return route.fulfill({ status: 200, body: '' });
     });
     await page.goto('https://test.invalid/noticias.html');
+    await page.locator('#buscar-fontes').click();
+    await page.locator('#form-busca-fontes [name=sistema]').selectOption('SoftExpert Suite');
+    await page.locator('#form-busca-fontes button[type=submit]').click();
+    await page.getByLabel('Selecionar Nova fonte').check();
+    await page.locator('#adicionar-fontes').click();
+    await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('fonte(s) adicionada(s)'));
+    assert.equal(fontesAdicionadas.sistema,'SoftExpert Suite');
+    assert.equal(fontesAdicionadas.fontes[0].url,'https://example.com/noticias');
+    await page.locator('.fonte-secao > summary').click();
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
     await page.waitForSelector('#registros article');
     await page.getByRole('button', { name: /Atualizar notícias/ }).click();
@@ -153,7 +164,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await lista.evaluate(el => el.classList.contains('lista-cheia')), true);
     await page.keyboard.press('Escape');
     assert.equal(await lista.evaluate(el => el.classList.contains('lista-cheia')), false);
-    assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
+    assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).count(), 0);
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
     await page.locator('#atualizar').click();

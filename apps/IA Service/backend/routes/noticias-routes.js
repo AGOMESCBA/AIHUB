@@ -10,6 +10,7 @@ module.exports = function registrarNoticias(app) {
   const acessoAgenda = requireRotinaSvc('svc-noticias-agendamento');
   const acessoColetas = requireRotinaSvc(['svc-noticias', 'svc-noticias-agendamento']);
   const admin = (req, res, next) => req.session?.role === 'admin' ? next() : res.status(403).json({ error: 'Somente administradores podem configurar fontes.' });
+  const chaveFonte = valor => { try { const u=new URL(valor); if(u.protocol!=='https:'||u.username||u.password||u.port)return null; u.hash=''; u.pathname=u.pathname.replace(/\/+$/, '') || '/'; return u.href; } catch (_) { return null; } };
   const tratar = (res, erro) => {
     if ([400, 404, 409].includes(erro.status)) return res.status(erro.status).json({ error: erro.message });
     if (/obrigatóri|inválid|deve usar|Já existe/i.test(erro.message)) return res.status(400).json({ error: erro.message });
@@ -18,6 +19,33 @@ module.exports = function registrarNoticias(app) {
   };
   app.get(base, acesso, (req, res) => {
     try { res.json(fontes.listar(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
+  });
+  app.post(base + '/buscar', acesso, admin, async (req, res) => {
+    try {
+      const sistema = String(req.body?.sistema || '').trim();
+      if (!['TOTVS Protheus', 'SoftExpert Suite'].includes(sistema)) return res.status(400).json({error:'Selecione um sistema válido.'});
+      const pesquisa = require('../services/technical-research-service');
+      const searchConfig = require('../services/ai-config-service').resolverConfigPesquisa(req.svcEmpresaId);
+      const consultas = sistema === 'TOTVS Protheus' ? ['TOTVS Protheus notícias boletins atualizações fontes oficiais'] : ['SoftExpert Suite notícias boletins novidades fontes oficiais'];
+      const resultado = await pesquisa.pesquisar({ aprofundamento:{consultas,rodada:1,objetivo:'descobrir fontes de notícias'} }, { searchConfig, limitePorConsulta:10, abrirResultados:async()=>[] });
+      if (!resultado.configurado) return res.status(503).json({error:'Configure a Pesquisa Web da empresa para buscar novas fontes.'});
+      if (resultado.erroBusca && !resultado.resultados?.length) return res.status(502).json({error:'Não foi possível consultar a pesquisa web. Verifique a configuração e tente novamente.'});
+      const vistas=new Set(fontes.listar(req.svcEmpresaId).map(f=>chaveFonte(f.url)).filter(Boolean));
+      const itens=[];
+      for(const r of resultado.resultados || []) { const url=chaveFonte(r.url); if(!url||vistas.has(url))continue; vistas.add(url); itens.push({url,nome:String(r.titulo||url).slice(0,200),descricao:String(r.trecho||'').slice(0,500),oficial:!!r.oficial}); }
+      res.json({fontes:itens});
+    } catch(err) { tratar(res,err); }
+  });
+  app.post(base + '/adicionar-encontradas', acesso, admin, (req,res) => {
+    try {
+      const sistema=req.body?.sistema, itens=req.body?.fontes;
+      if(!['TOTVS Protheus','SoftExpert Suite'].includes(sistema)||!Array.isArray(itens)||!itens.length||itens.length>10) return res.status(400).json({error:'Seleção de fontes inválida.'});
+      const resultado=database.getDB().transaction(()=>{
+        const existentes=new Set(fontes.listar(req.svcEmpresaId).map(f=>chaveFonte(f.url)).filter(Boolean)); let incluidos=0, repetidos=0;
+        for(const item of itens){const url=chaveFonte(item.url);if(!url)throw Object.assign(new Error('URL inválida.'),{status:400});if(existentes.has(url)){repetidos++;continue;}fontes.criar(req.svcEmpresaId,{sistema,nome:item.nome,url,observacao:item.descricao||'',ativa:false,enviarSemData:false});existentes.add(url);incluidos++;}
+        return {incluidos,repetidos};
+      }).immediate(); res.json(resultado);
+    } catch(err) {tratar(res,err);}
   });
   app.get('/api/ia-service/noticias/configuracao', acesso, (req,res) => { try { res.json(require('../services/noticias-politica').obter(req.svcEmpresaId)); } catch(err) { tratar(res,err); } });
   app.put('/api/ia-service/noticias/configuracao', acesso, admin, (req,res) => { try { res.json(require('../services/noticias-politica').salvar(req.svcEmpresaId,req.body?.periodoDias)); } catch(err) { tratar(res,err); } });
