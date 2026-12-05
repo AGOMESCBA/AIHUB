@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, periodoColeta=30; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, periodoColeta=30, estadoAgenda=null; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -45,14 +45,15 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/agendas/fontes') return route.fulfill({json:[{id:10,sistema:'TOTVS Protheus',nome:'Fonte Protheus',ativa:1},{id:11,sistema:'SoftExpert Suite',nome:'Fonte SoftExpert',ativa:1}]});
       if (url.pathname === '/api/ia-service/noticias/agendas') {
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
-        return route.fulfill({ json: agendasTeste });
+        return route.fulfill({ json: agendasTeste.map(a=>({...a,estadoExecutor:estadoAgenda})) });
       }
       if (url.pathname === '/api/ia-service/noticias/estado-executor') return route.fulfill({json:{ativo:executorAtivo,modo:'site',pausadas:[]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/historico/limpar') { limpezaHistorico=route.request().postDataJSON(); return route.fulfill({json:{removidas:1,filaRemovida:2}}); }
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · talk:lst_1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico/fila/remover') { registrosExcluidos=route.request().postDataJSON(); return route.fulfill({json:{removidas:1,naoRemovidas:0}}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{fila_id:14,registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',mensagem_id:'msg_teste',detalhe:'Aguardando confirmação'},{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa_lista',destinatario:'Bia · talk:lst_1',situacao:'enviado',texto:'Mensagem para Bia'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/execucoes/9/mensagens') return route.fulfill({json:{mensagens:[{id:'msg_teste',estado:'entregue',destinatario:'+55 65 9****-0010',texto:'Mensagem enviada para Ana'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; return route.fulfill({json:{pedidoId:42}}); }
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; estadoAgenda='aguardando'; return route.fulfill({json:{pedidoId:42}}); }
       if (url.pathname === '/api/ia-service/noticias/agenda') {
         if (route.request().method() === 'PUT') agendaEnviada = route.request().postDataJSON();
         return route.fulfill({ json: { ativa: false, intervaloMinutos: 1440, tipo: 'intervalo', horario: {}, timezone: 'America/Manaus', destinatarios: [], grupos: [], proximaEm: null } });
@@ -252,6 +253,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button', {name:/Executar agora Avisos de suporte/}).click();
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('Execução solicitada'));
     assert.equal(execucaoSolicitada,1);
+    await page.getByText('Aguardando execução',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/Executar agora Avisos de suporte/}).isDisabled(),true);
+    estadoAgenda='executando'; await page.getByText('Executando…',{exact:true}).waitFor();
+    estadoAgenda=null; agendasTeste[0].ultimoStatus='concluida'; agendasTeste[0].ultimaExecucaoEm='2026-12-04T12:00:00Z'; await page.getByText('concluida',{exact:true}).waitFor();
+    assert.match(await page.locator('#grade-agendas').textContent(),/Última: 04\/12\/2026/);
+    assert.equal(await page.getByRole('button',{name:/Executar agora Avisos de suporte/}).isDisabled(),false);
     await page.getByRole('button', {name:/Testar com notícia existente Avisos de suporte/}).click();
     assert.equal(await page.getByLabel('Notícia para teste').inputValue(),'2');
     page.once('dialog',dialog=>dialog.accept());
@@ -289,6 +296,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await gradeAnterior.getByRole('button',{name:/Tela cheia/}).click(); assert.equal(await gradeAnterior.evaluate(el=>el.classList.contains('ampliada')),true);
     await page.keyboard.press('Escape'); assert.equal(await gradeAnterior.evaluate(el=>el.classList.contains('ampliada')),false);
     assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*entregue/s);
+    await page.getByLabel('Selecionar todos os registros da fila').check();
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:/Excluir selecionados/}).click();
+    await page.getByText('1 registro(s) da fila excluído(s).').waitFor();
+    assert.deepEqual(registrosExcluidos,{ids:[14]});
+    await page.getByRole('button',{name:'Ver registros da fila'}).click();
     await page.getByRole('button',{name:'Ocultar registros da fila'}).click();
     await page.getByRole('button',{name:/Excluir execução/}).click();
     await page.locator('#cancelar-limpeza-historico').click(); assert.equal(limpezaHistorico,undefined);

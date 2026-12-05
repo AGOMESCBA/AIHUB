@@ -82,7 +82,22 @@ module.exports = function registrarNoticias(app) {
     try { const jobs=require('../../../../modules/jobs/repositorio'), sinal=jobs.estadoServico(), cfg=jobs.getConfigJobs(), agendasEmpresa=agendas.listar(req.svcEmpresaId); res.set('Cache-Control','no-store').json({ativo:sinal.ativo,modo:cfg.modo,pausadas:agendasEmpresa.filter(a=>jobs.pausa('ia-service.noticias',`${req.svcEmpresaId}:${a.id}`)).map(a=>a.id)}); } catch(err) { res.status(503).json({error:'Não foi possível consultar o executor de jobs.'}); }
   });
   app.get('/api/ia-service/noticias/agendas', acessoAgenda, (req,res) => {
-    try { res.json(agendas.listar(req.svcEmpresaId)); } catch (err) { tratar(res,err); }
+    try {
+      const itens=agendas.listar(req.svcEmpresaId), jobs=require('../../../../modules/jobs/repositorio');
+      let pedidos,execucoes;
+      try { pedidos=jobs.listarPedidosAbertos(); execucoes=jobs.listarExecucoesAbertas(); }
+      catch (_) { return res.set('Cache-Control','no-store').json(itens.map(a=>({...a,estadoExecutor:'indisponivel'}))); }
+      const job='ia-service.noticias';
+      res.set('Cache-Control','no-store').json(itens.map(a=>{
+        const instancia=`${req.svcEmpresaId}:${a.id}`;
+        const emCurso=execucoes.some(e=>e.jobId===job&&e.instancia===instancia);
+        const aguardando=pedidos.some(p=>p.jobId===job&&p.instancia===instancia&&p.tipo==='executar');
+        const ultima=jobs.ultimaExecucao(job,instancia);
+        const usaJob=ultima?.inicio && (!a.ultimaExecucaoEm || ultima.inicio>a.ultimaExecucaoEm);
+        const estadoJob={ok:'concluida',aviso:'aviso',erro:'erro',timeout:'erro',interrompido:'interrompida'};
+        return {...a,...(usaJob?{ultimaExecucaoEm:ultima.inicio,ultimoStatus:ultima.fim?(estadoJob[ultima.resultado]||ultima.resultado||'concluida'):'executando'}:{}),estadoExecutor:emCurso?'executando':aguardando?'aguardando':null};
+      }));
+    } catch (err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/fila-pendente', acessoAgenda, async (req,res) => {
     try {
@@ -178,7 +193,17 @@ module.exports = function registrarNoticias(app) {
     try { const todos=req.body?.todas===true, valor=req.body?.execucaoId, limparFila=req.body?.limparFila ?? false; if(!todos && (!Number.isSafeInteger(valor)||valor<1)) return res.status(400).json({error:'Selecione uma execução ou todas.'}); res.json(agendas.limparHistorico(req.svcEmpresaId,Number(req.params.id),todos?null:valor,{limparFila})); } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/historico', acessoAgenda, (req,res) => {
-    try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT e.registro_id,e.tipo,e.nome,e.destino,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,r.titulo AS noticia FROM noticias_agenda_envios e LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND e.agenda_id=? ORDER BY e.atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id).map(({destino,...e})=>({...e,lista_id:e.tipo==='lista_command'?destino:null})); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }
+    try { const id=Number(req.params.id); agendas.obter(req.svcEmpresaId,id); const db=database.getDB(); const execucoes=db.prepare('SELECT id,inicio,fim,situacao,resumo FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100').all(req.svcEmpresaId,id); const entregas=db.prepare('SELECT e.rowid AS fila_id,e.registro_id,e.tipo,e.nome,e.destino,e.situacao,e.mensagem_id,e.erro,e.atualizado_em,r.titulo AS noticia FROM noticias_agenda_envios e LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND e.agenda_id=? ORDER BY e.atualizado_em DESC LIMIT 100').all(req.svcEmpresaId,id).map(({destino,...e})=>({...e,lista_id:e.tipo==='lista_command'?destino:null})); const detalhes=db.prepare('SELECT execucao_id,registro_id,noticia,tipo,destinatario,situacao,mensagem_id,detalhe,atualizado_em,texto FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? ORDER BY id DESC LIMIT 100) ORDER BY id DESC').all(req.svcEmpresaId,id,req.svcEmpresaId,id); res.json({execucoes,entregas,detalhes}); } catch(err) { tratar(res,err); }
+  });
+  app.post('/api/ia-service/noticias/agendas/:id/historico/fila/remover', acessoAgenda, (req,res) => {
+    try {
+      const empresa=req.svcEmpresaId,id=Number(req.params.id),ids=req.body?.ids;
+      if(!Number.isSafeInteger(id)||id<1||!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(x=>!Number.isSafeInteger(x)||x<1)) return res.status(400).json({error:'Seleção de registros inválida.'});
+      agendas.obter(empresa,id); const db=database.getDB();
+      const apagar=db.prepare("DELETE FROM noticias_agenda_envios WHERE rowid=? AND empresa_id=? AND agenda_id=? AND situacao IN ('entregue','lida','falhou','cancelado','cancelada','recusada')");
+      const unicos=[...new Set(ids)],removidas=db.transaction(()=>unicos.reduce((n,row)=>n+apagar.run(row,empresa,id).changes,0)).immediate();
+      res.json({removidas,naoRemovidas:unicos.length-removidas});
+    } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/execucoes/:execucao/mensagens', acessoAgenda, async (req,res) => {
     try {

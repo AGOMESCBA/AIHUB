@@ -372,6 +372,20 @@ test('agendas não aceitam nem enviam novos grupos do WhatsApp', async () => {
   assert.equal(db.prepare("SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=506 AND tipo='grupo_talk'").get().situacao,'cancelado');
 });
 
+test('grade identifica pedido, execução e última execução apenas da empresa',async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'),jobs=require('../../../modules/jobs/repositorio'), empresa=12010;
+  const orig={pedidos:jobs.listarPedidosAbertos,abertas:jobs.listarExecucoesAbertas,ultima:jobs.ultimaExecucao};
+  const base={nome:'Estado',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkModelo:false,talkGrupos:[],destinatarios:[]};
+  const a=svc.salvar(empresa,null,base), b=svc.salvar(empresa,null,{...base,nome:'Outra'});
+  jobs.listarPedidosAbertos=()=>[{jobId:'ia-service.noticias',instancia:`${empresa}:${a.id}`,tipo:'executar'},{jobId:'ia-service.noticias',instancia:`${empresa+1}:${b.id}`,tipo:'executar'}];
+  jobs.listarExecucoesAbertas=()=>[{jobId:'ia-service.noticias',instancia:`${empresa}:${b.id}`}];
+  jobs.ultimaExecucao=(_job,instancia)=>instancia===`${empresa}:${a.id}`?{inicio:'2026-12-05T12:00:00.000Z',fim:'2026-12-05T12:01:00.000Z',resultado:'erro'}:null;
+  const rotas=new Map(),app={};for(const metodo of ['get','post','put','delete'])app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h);require('../backend/routes/noticias-routes')(app);
+  let corpo;const req={svcEmpresaId:empresa,session:{role:'admin'}},res={set(){return this;},status(){return this;},json(v){corpo=v;return this;}},hs=rotas.get('get /api/ia-service/noticias/agendas');async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));}
+  try {await passo(0);const primeiro=corpo.find(x=>x.id===a.id),segundo=corpo.find(x=>x.id===b.id);assert.equal(primeiro.estadoExecutor,'aguardando');assert.equal(primeiro.ultimoStatus,'erro');assert.equal(primeiro.ultimaExecucaoEm,'2026-12-05T12:00:00.000Z');assert.equal(segundo.estadoExecutor,'executando');}
+  finally {jobs.listarPedidosAbertos=orig.pedidos;jobs.listarExecucoesAbertas=orig.abertas;jobs.ultimaExecucao=orig.ultima;}
+});
+
 test('execução manual e exclusão respeitam a empresa e o estado do serviço', async () => {
   const service=require('../backend/services/noticias-agendas-service');
   const jobs=require('../../../modules/jobs/repositorio');
@@ -722,6 +736,18 @@ test('limpeza opcional da fila remove apenas registros da agenda e bloqueia envi
   db.prepare("UPDATE noticias_agenda_envios SET situacao='pendente' WHERE empresa_id=? AND agenda_id=?").run(empresa,a.id);
   assert.deepEqual(svc.limparHistorico(empresa,a.id,null,{limparFila:true}),{removidas:1,filaRemovida:1});
   assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE agenda_id IN (?,?)').get(b.id,c.id).n,2);
+});
+
+test('remoção de registros anteriores respeita agenda, empresa e estado do envio',async()=>{
+  const svc=require('../backend/services/noticias-agendas-service'), empresa=12011;
+  const base={nome:'Fila histórica',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[],talkGrupos:[],talkModelo:false,destinatarios:[]};
+  const a=svc.salvar(empresa,null,base),b=svc.salvar(empresa+1,null,base);
+  const add=db.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (?,?,1,'hash','pessoa',?,?,'2026-12-01')");
+  const finalizado=Number(add.run(empresa,a.id,'55','entregue').lastInsertRowid),emEnvio=Number(add.run(empresa,a.id,'56','aguardando').lastInsertRowid),outraEmpresa=Number(add.run(empresa+1,b.id,'55','entregue').lastInsertRowid);
+  const rotas=new Map(),app={};for(const metodo of ['get','post','put','delete'])app[metodo]=(url,...h)=>rotas.set(`${metodo} ${url}`,h);require('../backend/routes/noticias-routes')(app);
+  let status=200,corpo;const req={svcEmpresaId:empresa,session:{role:'admin'},params:{id:String(a.id)},body:{ids:[finalizado,emEnvio,outraEmpresa]}},res={status(n){status=n;return this;},json(v){corpo=v;return this;}},hs=rotas.get('post /api/ia-service/noticias/agendas/:id/historico/fila/remover');async function passo(i){if(hs[i])await hs[i](req,res,()=>passo(i+1));}await passo(0);
+  assert.equal(status,200);assert.deepEqual(corpo,{removidas:1,naoRemovidas:2});
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE rowid IN (?,?)').get(emEnvio,outraEmpresa).n,2);
 });
 
 

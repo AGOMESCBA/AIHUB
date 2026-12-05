@@ -17,8 +17,9 @@ function converter(r) {
   return { id:r.id, nome:r.nome, ativa:!!r.ativa, intervaloMinutos:r.intervalo_minutos, proximaEm:r.proxima_em, destinatarios:JSON.parse(r.destinatarios_json), grupos:JSON.parse(r.grupos_json), talkModelo:!!r.talk_modelo, modeloCodigo:r.modelo_codigo || 'msg_iaservice_noticia', talkGrupos:JSON.parse(r.talk_grupos_json), tipo:r.schedule_tipo, horario:JSON.parse(r.schedule_json), timezone:r.timezone, fontesIds:r.fontes_ids_json===null?null:JSON.parse(r.fontes_ids_json) };
 }
 function listar(empresa) { return database.getDB().prepare(`SELECT a.*,
-  (SELECT situacao FROM noticias_agenda_execucoes e WHERE e.empresa_id=a.empresa_id AND e.agenda_id=a.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status
-  FROM noticias_agendas a WHERE a.empresa_id=? AND a.excluida=0 ORDER BY a.id`).all(empresa).map(r => ({ ...converter(r), ultimoStatus: r.ultimo_status || null })); }
+  (SELECT situacao FROM noticias_agenda_execucoes e WHERE e.empresa_id=a.empresa_id AND e.agenda_id=a.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status,
+  (SELECT inicio FROM noticias_agenda_execucoes e WHERE e.empresa_id=a.empresa_id AND e.agenda_id=a.id ORDER BY e.id DESC LIMIT 1) AS ultima_execucao_em
+  FROM noticias_agendas a WHERE a.empresa_id=? AND a.excluida=0 ORDER BY a.id`).all(empresa).map(r => ({ ...converter(r), ultimoStatus: r.ultimo_status || null, ultimaExecucaoEm:r.ultima_execucao_em || null })); }
 function obter(empresa,id) { const row = database.getDB().prepare('SELECT * FROM noticias_agendas WHERE empresa_id=? AND id=? AND excluida=0').get(empresa,id); if (!row) { const e = new Error('Agendamento não encontrado.'); e.status=404; throw e; } return converter(row); }
 function salvar(empresa,id,dados) {
   const nome=String(dados.nome || '').trim().slice(0,120), minutos=Number(dados.intervaloMinutos);
