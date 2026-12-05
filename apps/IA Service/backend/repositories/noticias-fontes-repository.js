@@ -76,6 +76,17 @@ function atualizar(empresaId, id, dados) {
   }
 }
 
+function alterarSituacao(empresaId,id,ativa) {
+  if(typeof ativa!=='boolean' || !Number.isSafeInteger(Number(id)) || Number(id)<1) throw Object.assign(new Error('Situação ou fonte inválida.'),{status:400});
+  const db=getDB(); return db.transaction(()=>{
+    const anterior=db.prepare('SELECT id FROM noticias_fontes WHERE empresa_id=? AND id=?').get(empresaId,id); if(!anterior)return null;
+    const agora=new Date().toISOString();
+    if(db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND expira_em>?').get(empresaId,id,agora)) throw Object.assign(new Error('Aguarde a coleta em andamento antes de alterar a fonte.'),{status:409});
+    db.prepare('UPDATE noticias_fontes SET ativa=?,atualizado_em=? WHERE empresa_id=? AND id=?').run(ativa?1:0,agora,empresaId,id);
+    return listar(empresaId).find(f=>f.id===Number(id));
+  }).immediate();
+}
+
 function alterarSituacaoEmLote(empresaId, ativa) {
   if (typeof ativa !== 'boolean') throw Object.assign(new Error('Situação inválida.'), {status:400});
   const db=getDB();
@@ -88,4 +99,4 @@ function alterarSituacaoEmLote(empresaId, ativa) {
   }).immediate();
 }
 
-module.exports = { validar, listar, criar, atualizar, importarExemplos, alterarSituacaoEmLote };
+module.exports = { validar, listar, criar, atualizar, importarExemplos, alterarSituacaoEmLote, alterarSituacao };

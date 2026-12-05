@@ -44,3 +44,12 @@ test('lote alterna fontes da empresa, preserva outras e respeita coleta em andam
   assert.equal(repo.alterarSituacaoEmLote(101,false).alteradas,9); assert.ok(repo.listar(101).every(f=>f.ativa===0));
   assert.throws(()=>repo.alterarSituacaoEmLote(101,'true'),e=>e.status===400);
 });
+
+
+test('fonte individual muda apenas situacao da empresa e respeita trava',()=>{
+  const f=repo.listar(101)[0]; assert.equal(repo.alterarSituacao(102,f.id,true),null);
+  const ligada=repo.alterarSituacao(101,f.id,true); assert.equal(ligada.ativa,1); assert.equal(ligada.url,f.url); assert.equal(ligada.nome,f.nome);
+  db.prepare('INSERT INTO noticias_travas (empresa_id,fonte_id,dono,expira_em) VALUES (?,?,?,?)').run(101,f.id,'coleta','2099-01-01T00:00:00.000Z');
+  assert.throws(()=>repo.alterarSituacao(101,f.id,false),e=>e.status===409); db.prepare('DELETE FROM noticias_travas WHERE empresa_id=?').run(101);
+  assert.equal(repo.alterarSituacao(101,f.id,false).ativa,0);
+});

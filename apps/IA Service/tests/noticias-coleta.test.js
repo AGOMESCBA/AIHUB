@@ -345,6 +345,7 @@ test('rotas exigem rotina para leitura e administrador para configurar', async (
     const comum = { svcEmpresaId: 1, session: { user_id: 1, role: 'user' }, body: {} };
     assert.equal((await chamar('post /api/ia-service/noticias/fontes/exemplos', comum)).codigo, 403);
     assert.equal((await chamar('put /api/ia-service/noticias/fontes/situacao-em-lote', { ...comum, body: { ativa: true } })).codigo, 403);
+    assert.equal((await chamar('put /api/ia-service/noticias/fontes/:id/situacao', { ...comum, params: {id:'1'}, body: { ativa: true } })).codigo, 403);
     const leitura = await chamar('get /api/ia-service/noticias/registros', comum);
     assert.equal(leitura.codigo, 200);
     assert.ok(leitura.corpo.every(r => r.fonte_id === fontes.listar(1)[0].id));

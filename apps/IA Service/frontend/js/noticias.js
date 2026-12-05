@@ -141,7 +141,9 @@
           } catch (err) { mensagem.textContent = err.message; const resultado = document.getElementById('resultado-coleta'); if (resultado) resultado.textContent = `Não foi possível coletar ${f.nome}: ${err.message}`; }
           finally { coletar.disabled = false; await carregarRegistros(); }
         });
-        card.append(link, texto('p', f.ativa ? 'Ativa' : 'Desligada', 'estado'), editar, coletar); lista.append(card);
+        const alternarFonte=texto('button',f.ativa?'⏸ Desligar':'▶ Ligar','btn'); alternarFonte.type='button'; alternarFonte.title=(f.ativa?'Desligar ':'Ligar ')+f.nome+' para o agendamento'; alternarFonte.setAttribute('aria-label',alternarFonte.title);
+        alternarFonte.addEventListener('click',async()=>{ alternarFonte.disabled=true; try { await api(`${base}/${f.id}/situacao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:!f.ativa})}); await carregar(); mensagem.textContent=`Fonte “${f.nome}” ${f.ativa?'desligada':'ligada'} para o agendamento.`; } catch(err) { mensagem.textContent=err.message; alternarFonte.disabled=false; } });
+        card.append(link, texto('p', f.ativa ? 'Ativa' : 'Desligada', 'estado'), editar, alternarFonte, coletar); lista.append(card);
       }
   }
   async function carregarRegistros() {

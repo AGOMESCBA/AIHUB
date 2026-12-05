@@ -22,6 +22,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
+      if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [fonteTeste] });
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
@@ -66,6 +67,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:'Desligar fontes'}).click();
     await page.getByRole('button',{name:'Ligar fontes'}).waitFor();
     assert.equal(fonteTeste.ativa,false);
+    await page.getByRole('button',{name:'Ligar Fonte de teste para o agendamento'}).click();
+    await page.getByRole('button',{name:'Desligar Fonte de teste para o agendamento'}).waitFor(); assert.equal(fonteTeste.ativa,true);
+    await page.getByRole('button',{name:'Desligar Fonte de teste para o agendamento'}).click();
+    await page.getByRole('button',{name:'Ligar Fonte de teste para o agendamento'}).waitFor(); assert.equal(fonteTeste.ativa,false);
     await page.locator('.fonte-secao > summary').click();
     assert.equal(await page.locator('#registros article h2').first().textContent(), noticia.titulo);
     assert.equal(await page.locator('#registros img').count(), 0);

@@ -199,6 +199,9 @@ module.exports = function registrarNoticias(app) {
   app.put(`${base}/situacao-em-lote`, acesso, admin, (req,res) => {
     try { res.json(fontes.alterarSituacaoEmLote(req.svcEmpresaId,req.body?.ativa)); } catch(err) { tratar(res,err); }
   });
+  app.put(`${base}/:id/situacao`, acesso, admin, (req,res) => {
+    try { const fonte=fontes.alterarSituacao(req.svcEmpresaId,req.params.id,req.body?.ativa); if(!fonte)return res.status(404).json({error:'Fonte não encontrada.'}); res.json(fonte); } catch(err) { tratar(res,err); }
+  });
   app.put(`${base}/:id`, acesso, admin, (req, res) => {
     try {
       const fonte = fontes.atualizar(req.svcEmpresaId, req.params.id, req.body || {});
