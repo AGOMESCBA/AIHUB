@@ -58,16 +58,23 @@ async function enviarLista(empresa, grupo, texto, referencia) {
   const segredo=String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET||process.env.SVC_WHATSAPP_OTP_SECRET||'').trim(); if(!segredo) throw new Error('Envio a listas não configurado no IA Command.');
   const base=process.env.IA_COMMAND_INTERNAL_URL||`http://127.0.0.1:${process.env.PORT||3000}`;
   const r=await fetch(`${base.replace(/\/$/,'')}/api/ia-command/whatsapp/enviar-grupo-servico-externo`,{method:'POST',headers:{'Content-Type':'application/json','x-servico-externo-secret':segredo},body:JSON.stringify({empresaId:empresa,grupoIds:[grupo],texto,finalidadeEnvio:'iaservice_noticias',referencia}),signal:AbortSignal.timeout(120000)});
-  const body=await r.json().catch(()=>({})); if(!r.ok) { const e=new Error(body.error||`IA Command respondeu HTTP ${r.status}.`); e.status=r.status; throw e; } if(!body.enviados||body.falhas?.length) throw new Error('Envio à lista não foi confirmado integralmente.'); return body;
+  const body=await r.json().catch(()=>({})); if(!r.ok) { const e=new Error(body.error||`IA Command respondeu HTTP ${r.status}.`); e.status=r.status; throw e; } if(!body.enviados||body.falhas?.length) { const falhas=(body.falhas||[]).map(f=>`${f.nome||'Destinatário'}: ${f.erro}`).join('; '); throw new Error(`Lista: ${body.enviados||0} de ${body.total||0} envio(s) confirmado(s). ${falhas}`.trim()); } return body;
+}
+function iniciarDetalhe(db,empresa,agenda,exec,registro,noticia,tipo,destinatario) {
+  return Number(db.prepare("INSERT INTO noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,registro_id,noticia,tipo,destinatario,situacao,atualizado_em) VALUES (?,?,?,?,?,?,?,'enviando',?)").run(empresa,agenda,exec,registro,noticia,tipo,destinatario,new Date().toISOString()).lastInsertRowid);
+}
+function finalizarDetalhe(db,empresa,detalheId,situacao,mensagemId,detalhe) {
+  db.prepare('UPDATE noticias_agenda_execucao_entregas SET situacao=?,mensagem_id=?,detalhe=?,atualizado_em=? WHERE empresa_id=? AND id=?').run(situacao,mensagemId||null,detalhe||null,new Date().toISOString(),empresa,detalheId);
 }
 async function executar(empresa,id, deps={}) {
   const db=database.getDB(), inicio=new Date().toISOString();
   db.prepare("UPDATE noticias_agenda_execucoes SET fim=?,situacao='interrompida',resumo='Execução interrompida; confira as entregas.' WHERE empresa_id=? AND agenda_id=? AND situacao='executando' AND inicio<?").run(inicio,empresa,id,new Date(Date.now()-2*60*60*1000).toISOString());
-  const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'executando')").run(empresa,id,inicio).lastInsertRowid), erros=[], observacoes=[]; let processados=0, fontesConsultadas=0;
+  db.prepare("UPDATE noticias_agenda_execucao_entregas SET situacao='incerto',detalhe='Execução interrompida; confira o destino antes de repetir.',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND situacao='enviando' AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? AND situacao='interrompida')").run(inicio,empresa,id,empresa,id);
+  const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'executando')").run(empresa,id,inicio).lastInsertRowid), erros=[], observacoes=[], fontesDetalhes=[]; let processados=0, fontesConsultadas=0;
   try {
     const fontesAtivas=fontes.listar(empresa).filter(x=>x.ativa);
     if (!fontesAtivas.length) observacoes.push('Nenhuma fonte está ativa para o agendamento. Ative uma fonte na tela de notícias.');
-    for(const fonte of fontesAtivas) { if(!obter(empresa,id).ativa) break; try { const r=await coleta.executar(empresa,fonte.id); fontesConsultadas++; erros.push(...(r.erros||[])); } catch(e) { erros.push(e.message); } }
+    for(const fonte of fontesAtivas) { if(!obter(empresa,id).ativa) break; try { const r=await coleta.executar(empresa,fonte.id); fontesConsultadas++; fontesDetalhes.push({nome:fonte.nome,situacao:r.situacao,total:r.total,pendentes:r.filaRestante,erros:r.erros||[]}); erros.push(...(r.erros||[])); } catch(e) { fontesDetalhes.push({nome:fonte.nome,situacao:'erro',erros:[e.message]}); erros.push(e.message); } }
     db.prepare("UPDATE noticias_agenda_envios SET situacao='incerto',erro='Envio interrompido; confira antes de reenviar.',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND situacao='enviando' AND atualizado_em<?").run(new Date().toISOString(),empresa,id,new Date(Date.now()-300000).toISOString());
     const pendentes=db.prepare("SELECT e.*,r.titulo,r.url,r.hash AS hash_atual,f.sistema FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100").all(empresa,id);
     if (!pendentes.length) observacoes.push('Não havia notícias pendentes de envio para esta agenda. Notícias já processadas não são reenviadas automaticamente.');
@@ -78,16 +85,17 @@ async function executar(empresa,id, deps={}) {
       const pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
       const pessoaAtiva=p.tipo!=='pessoa' || (pessoa && listarPessoas(empresa).some(x=>x.telefone===p.destino && (!pessoa.id || x.id===String(pessoa.id))));
       const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
+      const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,p.tipo,p.nome||p.destino);
       const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?pessoaAtiva:p.tipo==='grupo_talk'?false:a.grupos.includes(p.destino));
-      if(!permitido) { fim.run('cancelado',null,p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':'Destinatário removido, inativo ou notícia alterada.',new Date().toISOString(),...chave); continue; }
+      if(!permitido) { const motivo=p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':'Destinatário removido, inativo ou notícia alterada.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); continue; }
       try { const texto=`📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`, chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
-        if(p.tipo==='lista_command') { await (deps.enviarLista||enviarLista)(empresa,p.destino,texto,`notícia #${p.registro_id}`); fim.run('enviado',null,null,new Date().toISOString(),...chave); }
-        else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,sistema:p.sistema,url:p.url},chaveId,a.modeloCodigo); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); } processados++;
-      } catch(e) { const situacao=e.status>=400&&e.status<500?'recusada':'incerto'; fim.run(situacao,null,String(e.message).slice(0,1000),new Date().toISOString(),...chave); erros.push(e.message); if(situacao==='incerto') break; }
+        if(p.tipo==='lista_command') { const lista=await (deps.enviarLista||enviarLista)(empresa,p.destino,texto,`notícia #${p.registro_id}`); fim.run('enviado',null,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) confirmado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
+        else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,sistema:p.sistema,url:p.url},chaveId,a.modeloCodigo); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.'); } processados++;
+      } catch(e) { const situacao=e.status>=400&&e.status<500?'recusada':'incerto'; fim.run(situacao,null,String(e.message).slice(0,1000),new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,situacao,null,String(e.message).slice(0,1000)); erros.push(e.message); if(situacao==='incerto') break; }
     }
     try { await sincronizar(empresa, deps.consultar || talk.situacaoDasMensagens); } catch(e) { erros.push(`Não foi possível atualizar entregas: ${e.message}`); }
   } catch(e) { erros.push(e.message); }
-  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
+  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,fontesDetalhes,processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
 }
 async function testarNoticia(empresa,id,registroId,deps={}) {
   const db=database.getDB(), agenda=obter(empresa,id);
@@ -98,19 +106,21 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
   const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,?,?,'executando',?)").run(empresa,id,inicio,JSON.stringify({teste:true,noticia:noticia.titulo})).lastInsertRowid);
   const observacoes=[], erros=[]; let processados=0;
   for (const pessoa of agenda.destinatarios) {
-    if (!autorizados.some(p=>p.telefone===pessoa.telefone && (!pessoa.id || p.id===String(pessoa.id)))) { erros.push(`${pessoa.nome}: número não está autorizado ou está inativo.`); continue; }
+    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'pessoa',pessoa.nome);
+    if (!autorizados.some(p=>p.telefone===pessoa.telefone && (!pessoa.id || p.id===String(pessoa.id)))) { erros.push(`${pessoa.nome}: número não está autorizado ou está inativo.`); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,'Número não autorizado ou inativo.'); continue; }
     try {
       const chave=`teste-noticia-${exec}-${crypto.randomBytes(12).toString('hex')}`;
       let resultado;
       if (agenda.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,{tipo:'telefone',numero:`+${pessoa.telefone}`},noticia,chave,agenda.modeloCodigo);
       else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[pessoa],`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`,{chaveBase:chave,origem:'iaservice-noticias-teste'})).destinatarios?.[0];
       if (!resultado?.mensagemId) throw new Error(resultado?.erro || 'O IA Talk não confirmou o recebimento.');
-      processados++; observacoes.push(`${pessoa.nome}: IA Talk aceitou a mensagem (${resultado.mensagemId}); confira a entrega no IA Talk.`);
-    } catch(e) { erros.push(`${pessoa.nome}: ${e.message}. Confira o IA Talk antes de repetir.`); }
+      processados++; observacoes.push(`${pessoa.nome}: IA Talk aceitou a mensagem (${resultado.mensagemId}); confira a entrega no IA Talk.`); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.');
+    } catch(e) { erros.push(`${pessoa.nome}: ${e.message}. Confira o IA Talk antes de repetir.`); finalizarDetalhe(db,empresa,detalheId,e.status>=400&&e.status<500?'recusada':'incerto',null,e.message); }
   }
   for (const grupo of agenda.grupos) {
-    try { await (deps.enviarLista||enviarLista)(empresa,grupo,`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`,`teste notícia #${noticia.id}`); processados++; observacoes.push(`Lista ${grupo}: envio aceito.`); }
-    catch(e) { erros.push(`Lista ${grupo}: ${e.message}. Confira antes de repetir.`); }
+    const detalheId=iniciarDetalhe(db,empresa,id,exec,noticia.id,noticia.titulo,'lista_command',grupo);
+    try { const lista=await (deps.enviarLista||enviarLista)(empresa,grupo,`📰 *Notícia de sistema*\n${noticia.titulo}\n${noticia.url}`,`teste notícia #${noticia.id}`); processados++; observacoes.push(`Lista ${grupo}: envio aceito.`); finalizarDetalhe(db,empresa,detalheId,'enviado',null,lista?.total!=null?`${lista.enviados} de ${lista.total} envio(s) confirmado(s) pelo IA Command.`:'Lista processada pelo IA Command.'); }
+    catch(e) { erros.push(`Lista ${grupo}: ${e.message}. Confira antes de repetir.`); finalizarDetalhe(db,empresa,detalheId,'incerto',null,e.message); }
   }
   const situacao=erros.length?'aviso':'concluida', resumo={teste:true,noticia:noticia.titulo,fontes:0,processados,erros,observacoes};
   db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify(resumo),empresa,exec);
@@ -118,11 +128,12 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
 }
 async function sincronizar(empresa, consultar=talk.situacaoDasMensagens) {
   const db=database.getDB();
-  const rows=db.prepare("SELECT DISTINCT mensagem_id FROM noticias_agenda_envios WHERE empresa_id=? AND mensagem_id IS NOT NULL AND situacao NOT IN ('lida','falhou') LIMIT 60").all(empresa);
+  const rows=db.prepare("SELECT mensagem_id FROM (SELECT mensagem_id FROM noticias_agenda_envios WHERE empresa_id=? AND mensagem_id IS NOT NULL AND situacao NOT IN ('lida','falhou') UNION SELECT mensagem_id FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND mensagem_id IS NOT NULL AND situacao NOT IN ('lida','falhou')) LIMIT 60").all(empresa,empresa);
   if(!rows.length) return {consultadas:0,atualizadas:0,indisponiveis:0};
   const estados=await consultar(empresa,rows.map(r=>r.mensagem_id)), permitidos=new Set(['aceita','aguardando','encaminhada','enviada','entregue','lida','falhou','desconhecida']); let atualizadas=0, indisponiveis=0;
   const update=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,atualizado_em=? WHERE empresa_id=? AND mensagem_id=? AND situacao NOT IN ('lida','falhou')");
-  for(const row of rows) { const estado=estados[row.mensagem_id]?.estado; if(permitidos.has(estado)) atualizadas+=update.run(estado,new Date().toISOString(),empresa,row.mensagem_id).changes; else indisponiveis++; }
+  const atualizarDetalhe=db.prepare("UPDATE noticias_agenda_execucao_entregas SET situacao=?,detalhe=?,atualizado_em=? WHERE empresa_id=? AND mensagem_id=? AND situacao NOT IN ('lida','falhou')");
+  for(const row of rows) { const estado=estados[row.mensagem_id]?.estado; if(permitidos.has(estado)) { atualizadas+=update.run(estado,new Date().toISOString(),empresa,row.mensagem_id).changes; atualizarDetalhe.run(estado,`Situação consultada no IA Talk: ${estado}.`,new Date().toISOString(),empresa,row.mensagem_id); } else indisponiveis++; }
   return {consultadas:rows.length,atualizadas,indisponiveis};
 }
 module.exports={listar,obter,salvar,enfileirar,executar,sincronizar,listarPessoas,excluir,testarNoticia};

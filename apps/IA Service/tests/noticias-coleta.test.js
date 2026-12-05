@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 const coleta = require('../backend/services/noticias-coleta-service');
@@ -190,6 +190,10 @@ test('agendas independentes mantêm filas, horários e históricos isolados por 
   assert.equal(teste.processados,1);
   assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE agenda_id=?').get(a.id).situacao,'entregue');
   assert.equal(JSON.parse(db.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE empresa_id=501 AND agenda_id=? ORDER BY id DESC').get(a.id).resumo).teste,true);
+  const detalhesTeste=db.prepare('SELECT d.* FROM noticias_agenda_execucao_entregas d JOIN noticias_agenda_execucoes e ON e.id=d.execucao_id WHERE d.empresa_id=501 AND d.agenda_id=? ORDER BY d.id DESC LIMIT 1').get(a.id);
+  assert.equal(detalhesTeste.destinatario,'Ana'); assert.equal(detalhesTeste.situacao,'aceita'); assert.equal(detalhesTeste.mensagem_id,'teste-manual');
+  await service.sincronizar(501,async()=>({'teste-manual':{estado:'entregue'},'teste-501':{estado:'entregue'}}));
+  assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_execucao_entregas WHERE id=?').get(detalhesTeste.id).situacao,'entregue');
   await assert.rejects(()=>service.testarNoticia(502,a.id,noticia.id),/não encontrado/);
   } finally { numeros.listar = listarOriginal; }
 });
@@ -229,6 +233,10 @@ test('migração preserva agenda e situações de entrega anteriores', () => {
     banco.prepare("INSERT INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,situacao,atualizado_em) VALUES (9,?,4,'hash','grupo_talk','grupo','pendente',?)").run(a.id,new Date().toISOString());
     banco.exec(require('../backend/database/migrations').find(m=>m.version===84).sql);
     assert.equal(banco.prepare("SELECT situacao FROM noticias_agenda_envios WHERE tipo='grupo_talk'").get().situacao,'cancelado');
+    assert.equal(banco.prepare("SELECT situacao FROM noticias_agenda_envios WHERE tipo='pessoa'").get().situacao,'entregue');
+    banco.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (9,?,'2026-12-01','concluida','histórico antigo')").run(a.id);
+    for(const v of [85,86]) banco.exec(require('../backend/database/migrations').find(m=>m.version===v).sql);
+    assert.equal(banco.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE empresa_id=9').get().resumo,'histórico antigo');
     assert.equal(banco.prepare("SELECT situacao FROM noticias_agenda_envios WHERE tipo='pessoa'").get().situacao,'entregue');
   } finally { banco.close(); }
 });

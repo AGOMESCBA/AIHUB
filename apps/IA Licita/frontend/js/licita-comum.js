@@ -158,6 +158,15 @@ window.LicitaUI = (() => {
     });
   }
 
+  const ICO_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/></svg>';
+  const ICO_SAIR_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/></svg>';
+
+  function rotularBotaoTelaCheia(btn, ativo) {
+    btn.innerHTML = `${ativo ? ICO_SAIR_TELA_CHEIA : ICO_TELA_CHEIA}<span>${ativo ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
+    btn.title = ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)';
+    btn.setAttribute('aria-label', ativo ? 'Restaurar a grade ao tamanho normal' : 'Expandir grade para tela cheia');
+  }
+
   function iniciarExpandirGrades() {
     document.querySelectorAll('.grade, .lic-inbox-lista').forEach((grade) => {
       if (grade.querySelector('.lic-grade-barra')) return;
@@ -166,15 +175,14 @@ window.LicitaUI = (() => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-ghost lic-btn-expandir';
-      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
-      btn.textContent = '⛶ Tela cheia';
+      rotularBotaoTelaCheia(btn, false);
       barra.appendChild(btn);
       grade.insertBefore(barra, grade.firstChild);
 
       const alternar = (forcarSair = false) => {
         const ativo = forcarSair ? false : !grade.classList.contains('lic-grade-cheia');
         grade.classList.toggle('lic-grade-cheia', ativo);
-        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        rotularBotaoTelaCheia(btn, ativo);
         window.dispatchEvent(new Event('resize'));
       };
 

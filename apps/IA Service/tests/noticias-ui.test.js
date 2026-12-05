@@ -36,7 +36,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste });
       }
-      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}]}});
+      if (url.pathname === '/api/ia-service/noticias/agendas/1/historico') return route.fulfill({json:{execucoes:[{id:9,inicio:'2026-12-04T12:00:00Z',situacao:'concluida',resumo:'1 envio'}],entregas:[{registro_id:7,tipo:'pessoa',nome:'Ana',situacao:'entregue'}],detalhes:[{execucao_id:9,registro_id:7,noticia:'Atualização',tipo:'pessoa',destinatario:'Ana',situacao:'aceita',detalhe:'Aguardando confirmação'}]}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1' && route.request().method() === 'PUT') { Object.assign(agendasTeste[0],route.request().postDataJSON()); return route.fulfill({json:agendasTeste[0]}); }
       if (url.pathname === '/api/ia-service/noticias/agendas/1/executar') { execucaoSolicitada++; return route.fulfill({json:{pedidoId:42}}); }
       if (url.pathname === '/api/ia-service/noticias/agenda') {
@@ -84,6 +84,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).getAttribute('href'), '/iaservice/guia#noticias');
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
+    await page.locator('#grade-agendas .tela-cheia').click();
+    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('ampliada')),true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('ampliada')),false);
     await page.getByRole('button', { name: /Ajuda/ }).click();
     assert.equal(await page.locator('#ajuda').isVisible(), true);
     assert.match(await page.locator('#ajuda').textContent(), /Parâmetros por Empresa/);
@@ -124,6 +128,14 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:'Enviar teste'}).click();
     await page.waitForFunction(()=>document.querySelector('#historico-conteudo').textContent.includes('concluida'));
     assert.deepEqual(testeEnviado,{registroId:2});
+    await page.locator('#historico-conteudo .tela-cheia').click();
+    assert.equal(await page.locator('#historico-conteudo .grade-cheia').evaluate(el=>el.classList.contains('ampliada')),true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Ver detalhes'}).click();
+    assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*Atualização/s);
+    await page.getByText('Entregas por destinatário (1)').click();
+    assert.equal(await page.getByText('Aguardando confirmação').isVisible(),false);
+    await page.getByRole('button',{name:'← Voltar ao histórico'}).click();
     await page.locator('#fechar-historico').click();
     await page.getByRole('button', {name:/Pausar Avisos de suporte/}).click();
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('pausado'));

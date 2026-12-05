@@ -311,8 +311,111 @@
   window.toggleGroup   = toggleGroup;
   window.MENU = MENU;
 
+  function garantirEstiloExpandirGrades() {
+    if (document.getElementById('iac-grade-expandir-css')) return;
+    const style = document.createElement('style');
+    style.id = 'iac-grade-expandir-css';
+    style.textContent = `
+      .iac-grade-box { display: flex; flex-direction: column; width: 100%; position: relative; }
+      .iac-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border, #e2e8f0); background: var(--bg-base, #f8fafc); flex-shrink: 0; }
+      .iac-btn-expandir { height: 26px; padding: 0 9px; font-size: 11.5px; font-weight: 700; border-radius: 6px; border: 1px solid var(--border, #e2e8f0); background: transparent; color: var(--text-md, #475569); cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
+      .iac-btn-expandir:hover { background: var(--bg-hover, #f1f5f9); color: var(--text-hi, #0f172a); border-color: var(--accent, #7c3aed); }
+      .iac-grade-box.iac-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; background: var(--bg-card, #ffffff); border: 1px solid var(--border, #e2e8f0); border-radius: var(--radius, 10px); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); overflow: hidden; }
+      .iac-grade-box.iac-grade-cheia > .tabulator { flex: 1; min-height: 0; height: calc(100vh - 60px) !important; max-height: none !important; }
+      .iac-grade-box.iac-grade-cheia > .table-wrap,
+      .iac-grade-box.iac-grade-cheia > .tabela-wrap,
+      .iac-grade-box.iac-grade-cheia > .iac-table-wrap { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow: auto !important; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  const ICO_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/></svg>';
+  const ICO_SAIR_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/></svg>';
+
+  function rotularBotaoTelaCheia(btn, ativo) {
+    btn.innerHTML = `${ativo ? ICO_SAIR_TELA_CHEIA : ICO_TELA_CHEIA}<span>${ativo ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
+    btn.title = ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)';
+    btn.setAttribute('aria-label', ativo ? 'Restaurar a grade ao tamanho normal' : 'Expandir grade para tela cheia');
+  }
+
+  function envolverGrade(alvo, usarTableWrap) {
+    if (!alvo || !alvo.parentNode) return;
+    if (alvo.closest('.iac-grade-box') || alvo.closest('[data-sem-tela-cheia]')) return;
+    if (alvo.closest('.modal, .modal-backdrop, dialog, [role="dialog"]')) return;
+
+    const box = document.createElement('div');
+    box.className = 'iac-grade-box';
+    alvo.parentNode.insertBefore(box, alvo);
+
+    const barra = document.createElement('div');
+    barra.className = 'iac-grade-barra';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'iac-btn-expandir';
+    rotularBotaoTelaCheia(btn, false);
+    barra.appendChild(btn);
+    box.appendChild(barra);
+
+    if (usarTableWrap) {
+      const wrap = document.createElement('div');
+      wrap.className = 'iac-table-wrap';
+      wrap.appendChild(alvo);
+      box.appendChild(wrap);
+    } else {
+      box.appendChild(alvo);
+    }
+
+    btn.addEventListener('click', () => {
+      const ativo = !box.classList.contains('iac-grade-cheia');
+      box.classList.toggle('iac-grade-cheia', ativo);
+      rotularBotaoTelaCheia(btn, ativo);
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  function iniciarExpandirGrades() {
+    garantirEstiloExpandirGrades();
+
+    document.querySelectorAll('.tabulator').forEach((el) => envolverGrade(el, false));
+    document.querySelectorAll('.table-wrap, .tabela-wrap').forEach((el) => {
+      if (!el.closest('.tabulator')) envolverGrade(el, false);
+    });
+    document.querySelectorAll('table').forEach((el) => {
+      if (!el.closest('.tabulator, .table-wrap, .tabela-wrap')) envolverGrade(el, true);
+    });
+  }
+
+  function observarGradesDinamicas() {
+    if (window._iacGradesObserver || !document.body) return;
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      const abertas = document.querySelectorAll('.iac-grade-box.iac-grade-cheia');
+      if (!abertas.length) return;
+      abertas.forEach((box) => {
+        box.classList.remove('iac-grade-cheia');
+        const btn = box.querySelector(':scope > .iac-grade-barra > .iac-btn-expandir');
+        if (btn) rotularBotaoTelaCheia(btn, false);
+      });
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    let agendado = false;
+    const obs = new MutationObserver(() => {
+      if (agendado) return;
+      agendado = true;
+      requestAnimationFrame(() => {
+        agendado = false;
+        iniciarExpandirGrades();
+      });
+    });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    window._iacGradesObserver = obs;
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
     await (window._iahubRotinasReady || Promise.resolve(null));
     init();
+    iniciarExpandirGrades();
+    observarGradesDinamicas();
   });
 })();

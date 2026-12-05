@@ -1812,6 +1812,18 @@ const MIGRATIONS = [
     descricao: 'Modelo de mensagem do IA Talk por agendamento de notícias.',
     sql: `ALTER TABLE noticias_agendas ADD COLUMN modelo_codigo TEXT NOT NULL DEFAULT 'msg_iaservice_noticia';`,
   },
+  {
+    version: 86,
+    descricao: 'Detalhes de entrega por execução de notícias.',
+    sql: `CREATE TABLE noticias_agenda_execucao_entregas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL, agenda_id INTEGER NOT NULL,
+      execucao_id INTEGER NOT NULL, registro_id INTEGER NOT NULL, noticia TEXT NOT NULL,
+      tipo TEXT NOT NULL, destinatario TEXT NOT NULL, situacao TEXT NOT NULL,
+      mensagem_id TEXT, detalhe TEXT, atualizado_em TEXT NOT NULL
+    );
+    CREATE INDEX idx_noticias_execucao_entregas ON noticias_agenda_execucao_entregas (empresa_id,agenda_id,execucao_id,id);
+    CREATE INDEX idx_noticias_execucao_mensagem ON noticias_agenda_execucao_entregas (empresa_id,mensagem_id);`,
+  },
 ];
 
 module.exports = MIGRATIONS;

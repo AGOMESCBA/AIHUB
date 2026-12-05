@@ -235,6 +235,15 @@
   window.toggleSection = toggleSection;
   window.MENU = MENU;
 
+  const ICO_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/></svg>';
+  const ICO_SAIR_TELA_CHEIA = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/></svg>';
+
+  function rotularBotaoTelaCheia(btn, ativo) {
+    btn.innerHTML = `${ativo ? ICO_SAIR_TELA_CHEIA : ICO_TELA_CHEIA}<span>${ativo ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
+    btn.title = ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)';
+    btn.setAttribute('aria-label', ativo ? 'Restaurar a grade ao tamanho normal' : 'Expandir grade para tela cheia');
+  }
+
   function iniciarExpandirGrades() {
     if (!document.getElementById('iasvc-grade-expandir-css')) {
       const style = document.createElement('style');
@@ -242,51 +251,92 @@
       style.textContent = `
         .iasvc-grade-box { position: relative; display: flex; flex-direction: column; }
         .iasvc-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
-        .iasvc-btn-expandir { height: 26px; padding: 0 9px; font-size: 11.5px; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-md); cursor: pointer; font-family: inherit; }
+        .iasvc-btn-expandir { height: 26px; padding: 0 9px; font-size: 11.5px; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-md); cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; }
         .iasvc-btn-expandir:hover { background: var(--bg-hover); color: var(--text-hi); border-color: var(--accent); }
         .iasvc-grade-box.iasvc-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius, 10px); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); overflow: hidden; }
+        .iasvc-grade-box.iasvc-grade-cheia > .tabulator { flex: 1; min-height: 0; height: calc(100vh - 60px) !important; max-height: none !important; }
         .iasvc-grade-box.iasvc-grade-cheia > .table-wrap,
-        .iasvc-grade-box.iasvc-grade-cheia > .tabela-wrap { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow: auto !important; }
+        .iasvc-grade-box.iasvc-grade-cheia > .tabela-wrap,
+        .iasvc-grade-box.iasvc-grade-cheia > .iasvc-table-wrap { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow: auto !important; }
       `;
       document.head.appendChild(style);
     }
 
-    document.querySelectorAll('.table-wrap, .tabela-wrap').forEach((wrap) => {
-      if (wrap.closest('.iasvc-grade-box')) return;
+    const envolver = (alvo, usarTableWrap) => {
+      if (!alvo || !alvo.parentNode) return;
+      if (alvo.closest('.iasvc-grade-box, .grade-cheia, .risco-grid-col, [data-sem-tela-cheia]')) return;
+      if (alvo.closest('.modal, .modal-backdrop, dialog, [role="dialog"]')) return;
+
       const box = document.createElement('div');
       box.className = 'iasvc-grade-box';
-      wrap.parentNode.insertBefore(box, wrap);
-      box.appendChild(wrap);
+      alvo.parentNode.insertBefore(box, alvo);
 
       const barra = document.createElement('div');
       barra.className = 'iasvc-grade-barra';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'iasvc-btn-expandir';
-      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
-      btn.textContent = '⛶ Tela cheia';
+      rotularBotaoTelaCheia(btn, false);
       barra.appendChild(btn);
-      box.insertBefore(barra, wrap);
+      box.appendChild(barra);
 
-      const alternar = (forcarSair = false) => {
-        const ativo = forcarSair ? false : !box.classList.contains('iasvc-grade-cheia');
+      if (usarTableWrap) {
+        const wrap = document.createElement('div');
+        wrap.className = 'iasvc-table-wrap';
+        wrap.appendChild(alvo);
+        box.appendChild(wrap);
+      } else {
+        box.appendChild(alvo);
+      }
+
+      btn.addEventListener('click', () => {
+        const ativo = !box.classList.contains('iasvc-grade-cheia');
         box.classList.toggle('iasvc-grade-cheia', ativo);
-        btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+        rotularBotaoTelaCheia(btn, ativo);
         window.dispatchEvent(new Event('resize'));
-      };
+      });
+    };
 
-      btn.addEventListener('click', () => alternar(false));
-      document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape' && box.classList.contains('iasvc-grade-cheia')) {
-          alternar(true);
-        }
+    document.querySelectorAll('.tabulator').forEach((el) => envolver(el, false));
+    document.querySelectorAll('.table-wrap, .tabela-wrap').forEach((wrap) => {
+      if (!wrap.closest('.tabulator')) envolver(wrap, false);
+    });
+    document.querySelectorAll('table').forEach((tbl) => {
+      if (!tbl.closest('.tabulator, .table-wrap, .tabela-wrap')) envolver(tbl, true);
+    });
+  }
+
+  function observarGradesDinamicas() {
+    if (window._iasvcGradesObserver || !document.body) return;
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      const abertas = document.querySelectorAll('.iasvc-grade-box.iasvc-grade-cheia');
+      if (!abertas.length) return;
+      abertas.forEach((box) => {
+        box.classList.remove('iasvc-grade-cheia');
+        const btn = box.querySelector(':scope > .iasvc-grade-barra > .iasvc-btn-expandir');
+        if (btn) rotularBotaoTelaCheia(btn, false);
+      });
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    let agendado = false;
+    const obs = new MutationObserver(() => {
+      if (agendado) return;
+      agendado = true;
+      requestAnimationFrame(() => {
+        agendado = false;
+        iniciarExpandirGrades();
       });
     });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    window._iasvcGradesObserver = obs;
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
     await (window._iahubRotinasReady || Promise.resolve(null));
     init();
     iniciarExpandirGrades();
+    observarGradesDinamicas();
   });
 })();
