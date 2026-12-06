@@ -405,7 +405,12 @@ class LicitaRepositorio {
       if (incluirLogs) {
         db.prepare(`DELETE FROM source_execution_logs ${whereLog}`).run(...paramsLog);
       }
+      if (matchRows.length > 0) {
+        db.prepare("DELETE FROM job_queue WHERE tipo IN ('download_anexo', 'analise_ia') AND status IN ('pendente', 'erro')").run();
+      }
       if (modo === 'tudo' && incluirLogs) {
+        db.prepare('DELETE FROM notification_logs WHERE empresa_id = ?').run(emp);
+        db.prepare('DELETE FROM schedule_runs WHERE empresa_id = ?').run(emp);
         db.prepare("UPDATE sources SET checkpoint_json = '{}', atualizado_em = datetime('now')").run();
       }
     });
