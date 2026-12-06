@@ -92,6 +92,9 @@ function registrar(app) {
   app.put('/api/ia-service/listas-destinatarios/:id', pode, (req,res) => {
     try {const item=listas.salvar(req.svcEmpresaId,Number(req.params.id),req.body);_auditar(req,'lista_destinatarios_alterar',String(item.id),{nome:item.nome});res.json(item);} catch(err) {_handleErro(res,err);}
   });
+  app.delete('/api/ia-service/listas-destinatarios/:id', pode, (req,res) => {
+    try {const item=listas.excluir(req.svcEmpresaId,Number(req.params.id));_auditar(req,'lista_destinatarios_excluir',String(item.id),{nome:item.nome});res.json({ok:true});} catch(err) {_handleErro(res,err);}
+  });
 
   // Opções do formulário: só o necessário para escolher (sem e-mail, perfil etc.).
   app.get('/api/ia-service/numeros-autorizados/opcoes', pode, (req, res) => {

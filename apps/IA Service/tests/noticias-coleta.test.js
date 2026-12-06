@@ -28,6 +28,22 @@ test('listas do IA Service só aceitam números ativos da empresa e mantêm isol
   } finally {numeros.listar=original;}
 });
 
+test('exclusão de grupo impede remoção em uso e respeita empresa e histórico',()=>{
+  const listas=require('../backend/services/listas-destinatarios-service'),svc=require('../backend/services/noticias-agendas-service'),numeros=require('../../IAHUB/backend/platform-numeros-ia-service'),original=numeros.listar,empresa=14012;
+  numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
+  try{
+    const grupo=listas.salvar(empresa,null,{nome:'Suporte',ativa:true,membros:['ana']});
+    assert.throws(()=>listas.excluir(empresa+1,grupo.id),e=>e.status===404);
+    const agenda=svc.salvar(empresa,null,{nome:'Agenda suporte',ativa:false,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Manaus',horario:{},grupos:[`svc:${grupo.id}`],talkGrupos:[],talkModelo:true,destinatarios:[]});
+    const exec=db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao,resumo) VALUES (?,?,?,'concluida','histórico')").run(empresa,agenda.id,'2026-12-01');
+    assert.throws(()=>listas.excluir(empresa,grupo.id),e=>e.status===409&&e.message.includes('Agenda suporte'));
+    assert.equal(listas.obter(empresa,grupo.id).membros.length,1);
+    svc.excluir(empresa,agenda.id);listas.excluir(empresa,grupo.id);
+    assert.equal(listas.listar(empresa).length,0);assert.equal(db.prepare('SELECT resumo FROM noticias_agenda_execucoes WHERE id=?').get(exec.lastInsertRowid).resumo,'histórico');
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=?').get(empresa,grupo.id).n,0);
+  }finally{numeros.listar=original;}
+});
+
 test('agenda envia listas do IA Service uma vez por pessoa e identifica a lista no histórico',async()=>{
   const listas=require('../backend/services/listas-destinatarios-service'), svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=14010;
   numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'},{id:'bia',nome:'Bia',numero:'5565888888888',situacao:'ativo'}]:[];

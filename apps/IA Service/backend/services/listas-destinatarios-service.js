@@ -38,4 +38,17 @@ function gruposPorPessoa(empresa) {
     JOIN svc_listas_destinatarios l ON l.empresa_id=m.empresa_id AND l.id=m.lista_id WHERE m.empresa_id=? ORDER BY l.nome COLLATE NOCASE`).all(empresa);
   const grupos={};for(const r of rows)(grupos[r.identidade_id] ||= []).push({id:r.id,nome:r.nome,ativa:!!r.ativa});return grupos;
 }
-module.exports={listar,obter,salvar,gruposPorPessoa};
+function excluir(empresa,id) {
+  if(!Number.isSafeInteger(id)||id<1) throw erro(400,'Grupo inválido.');
+  const db=database.getDB();
+  return db.transaction(()=>{
+    const grupo=db.prepare('SELECT id,nome FROM svc_listas_destinatarios WHERE empresa_id=? AND id=?').get(empresa,id);
+    if(!grupo) throw erro(404,'Grupo de usuários não encontrado.');
+    const emUso=db.prepare("SELECT nome FROM noticias_agendas WHERE empresa_id=? AND excluida=0 AND EXISTS (SELECT 1 FROM json_each(noticias_agendas.grupos_json) WHERE value=?) ORDER BY nome LIMIT 3").all(empresa,`svc:${id}`);
+    if(emUso.length) throw erro(409,`Este grupo está selecionado em agendamento(s): ${emUso.map(a=>a.nome).join(', ')}. Remova-o das agendas antes de excluir.`);
+    db.prepare('DELETE FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=?').run(empresa,id);
+    db.prepare('DELETE FROM svc_listas_destinatarios WHERE empresa_id=? AND id=?').run(empresa,id);
+    return grupo;
+  }).immediate();
+}
+module.exports={listar,obter,salvar,gruposPorPessoa,excluir};
