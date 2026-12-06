@@ -4,12 +4,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const readline = require('node:readline');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { gerarHashCanonico } = require('../pncp');
 const { normalizarTexto } = require('../motor-lexico');
-const { listarEntradasZip, abrirStreamEntradaZip } = require('../zip-stream');
+const { listarEntradasZip, abrirStreamEntradaZip, abrirEntradaZipRemotaPorRange } = require('../zip-stream');
 
 function parseLinhaCsv(linha, separador = ',') {
   const cols = [];
@@ -35,6 +34,31 @@ function parseLinhaCsv(linha, separador = ',') {
   return cols;
 }
 
+/**
+ * Itera registros CSV respeitando campos entre aspas com quebras de linha internas.
+ * @param {import('node:stream').Readable} stream
+ */
+async function* iterarRegistrosCsv(stream) {
+  let buffer = '';
+  let emAspas = false;
+  for await (const chunk of stream) {
+    const str = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+    let inicio = 0;
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      if (ch === '"') {
+        emAspas = !emAspas;
+      } else if (ch === '\n' && !emAspas) {
+        buffer += str.slice(inicio, i).replace(/\r$/, '');
+        if (buffer.trim()) yield buffer;
+        buffer = '';
+        inicio = i + 1;
+      }
+    }
+    buffer += str.slice(inicio);
+  }
+  if (buffer.trim()) yield buffer.replace(/\r$/, '');
+}
 function parseDataBrOuIso(valor) {
   const txt = String(valor || '').trim();
   if (!txt) return null;
@@ -101,26 +125,34 @@ class ConectorTceRs {
     this.tmpDir = tmpDir || path.resolve(__dirname, '..', '..', '..', 'data', 'tmp');
   }
 
-  async coletar({ baseUrl = '', ano = new Date().getUTCFullYear(), maxItens = 150, diasJanela = 30, timeoutMs = 600000 } = {}) {
+  async coletar({ baseUrl = '', ano = new Date().getUTCFullYear(), maxItens = 150, diasJanela = 30, timeoutMs = 180000 } = {}) {
     const url = baseUrl && String(baseUrl).includes('.zip')
       ? baseUrl
       : `https://dados.tce.rs.gov.br/dados/licitacon/licitacao/ano/${ano}.csv.zip`;
 
-    fs.mkdirSync(this.tmpDir, { recursive: true });
-    const zipPath = path.join(this.tmpDir, `tce-rs-${ano}-${Date.now()}.zip`);
+    let zipPath = null;
+    let rawStream = null;
+    let abortRemoto = null;
 
     try {
-      const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-      if (!resp.ok) throw new Error(`TCE-RS retornou HTTP ${resp.status}`);
-      await pipeline(Readable.fromWeb(resp.body), fs.createWriteStream(zipPath, { highWaterMark: 256 * 1024 }));
+      // Caminho rápido: via HTTP Range (206), baixa apenas licitacao.csv (~24 MB) em vez do ZIP completo (292 MB).
+      const remoto = await abrirEntradaZipRemotaPorRange(url, 'licitacao.csv', { timeoutMs }).catch(() => null);
+      if (remoto) {
+        rawStream = remoto.stream;
+        abortRemoto = remoto.abortController;
+      } else {
+        fs.mkdirSync(this.tmpDir, { recursive: true });
+        zipPath = path.join(this.tmpDir, `tce-rs-${ano}-${Date.now()}.zip`);
+        const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+        if (!resp.ok) throw new Error(`TCE-RS retornou HTTP ${resp.status}`);
+        await pipeline(Readable.fromWeb(resp.body), fs.createWriteStream(zipPath, { highWaterMark: 256 * 1024 }));
 
-      const entradas = await listarEntradasZip(zipPath);
-      const alvo = entradas.find((e) => path.basename(e.nome).toLowerCase() === 'licitacao.csv')
-        || entradas.find((e) => e.nome.toLowerCase().endsWith('.csv'));
-      if (!alvo) throw new Error('Nenhum arquivo CSV de licitações encontrado no pacote do TCE-RS.');
-
-      const rawStream = await abrirStreamEntradaZip(zipPath, alvo);
-      const rl = readline.createInterface({ input: rawStream, crlfDelay: Infinity });
+        const entradas = await listarEntradasZip(zipPath);
+        const alvo = entradas.find((e) => path.basename(e.nome).toLowerCase() === 'licitacao.csv')
+          || entradas.find((e) => e.nome.toLowerCase().endsWith('.csv'));
+        if (!alvo) throw new Error('Nenhum arquivo CSV de licitações encontrado no pacote do TCE-RS.');
+        rawStream = await abrirStreamEntradaZip(zipPath, alvo);
+      }
 
       let cabecalho = null;
       let separador = ',';
@@ -130,8 +162,7 @@ class ConectorTceRs {
       const itens = [];
 
       try {
-        for await (const linha of rl) {
-          if (!linha || !linha.trim()) continue;
+        for await (const linha of iterarRegistrosCsv(rawStream)) {
           if (!cabecalho) {
             separador = linha.includes(';') && !linha.includes(',') ? ';' : ',';
             cabecalho = parseLinhaCsv(linha.replace(/^\uFEFF/, ''), separador).map((c) => c.toUpperCase());
@@ -142,7 +173,7 @@ class ConectorTceRs {
           const valores = parseLinhaCsv(linha, separador);
           const dataRaw = (idxDtAb >= 0 ? valores[idxDtAb] : '') || (idxDtPub >= 0 ? valores[idxDtPub] : '');
           const dataRef = parseDataBrOuIso(dataRaw);
-          if (dataRef && Date.parse(dataRef) < limiteDataMs) continue;
+          if (!dataRef || Date.parse(dataRef) < limiteDataMs) continue;
 
           const reg = {};
           for (let i = 0; i < cabecalho.length; i += 1) {
@@ -153,13 +184,13 @@ class ConectorTceRs {
           if (itens.length >= maxItens) break;
         }
       } finally {
-        rl.close();
-        rawStream.destroy();
+        if (rawStream) rawStream.destroy();
+        if (abortRemoto) abortRemoto.abort();
       }
 
       return { itens };
     } finally {
-      await fs.promises.unlink(zipPath).catch(() => {});
+      if (zipPath) await fs.promises.unlink(zipPath).catch(() => {});
     }
   }
 }
