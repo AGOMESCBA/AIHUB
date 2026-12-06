@@ -133,6 +133,7 @@ class ProcessadorLicita {
     const checkpoint = parseJsonSeguro(fonte.checkpoint_json, {});
 
     const logId = criarId('log');
+    const inicioExecMs = Date.now();
     this.db
       .prepare("INSERT INTO source_execution_logs (id, source_id, status) VALUES (?, ?, 'executando')")
       .run(logId, fonte.id);
@@ -141,6 +142,7 @@ class ProcessadorLicita {
       source_id: fonte.id,
       nome: fonte.nome,
       fase: 'iniciando',
+      inicio_em_ms: inicioExecMs,
       mensagem: `Conectando em ${fonte.nome}...`,
     });
 
@@ -213,6 +215,7 @@ class ProcessadorLicita {
         nome: fonte.nome,
         fase: 'erro',
         categoria: diag.categoria,
+        duracao_ms: Date.now() - inicioExecMs,
         mensagem: `Erro em ${fonte.nome}: ${diag.resumoUsuario}`,
         sugestao: diag.sugestao,
         detalhe_tecnico: diag.detalheTecnico,
@@ -344,6 +347,7 @@ class ProcessadorLicita {
       lidos: itens.length,
       novos,
       retificados,
+      duracao_ms: Date.now() - inicioExecMs,
       mensagem: `Coleta concluída em ${fonte.nome}: ${itens.length} lido(s), ${novos} novo(s), ${retificados} retificado(s).`,
     });
     return { lidos: itens.length, novos, retificados };

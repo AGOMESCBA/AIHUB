@@ -9,6 +9,17 @@
   let pollingTimer = null;
   let coletaIniciadaEmMs = 0;
   let bannerLoteRecolhido = false;
+  let bannerSortCol = 'padrao';
+  let bannerSortDir = 'asc';
+
+  function formatarDuracaoMs(ms) {
+    if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return '—';
+    const seg = Number(ms) / 1000;
+    if (seg < 60) return `${seg.toFixed(1)}s`;
+    const min = Math.floor(seg / 60);
+    const resto = Math.round(seg % 60);
+    return `${min}m ${String(resto).padStart(2, '0')}s`;
+  }
 
   function renderizarProgressoColeta() {
     const banner = document.getElementById('bannerColetaAoVivo');
@@ -43,7 +54,24 @@
 
     // Ordem de leitura: erros, em andamento, quem trouxe mais novos, e por último quem não trouxe nada.
     const peso = (i) => (i.fase === 'erro' ? 0 : (emAndamentoFase(i.fase) ? 1 : 2));
-    const ordenados = itens.slice().sort((a, b) => peso(a) - peso(b) || Number(b.novos || 0) - Number(a.novos || 0) || String(a.nome).localeCompare(String(b.nome)));
+    const duracaoEfetiva = (i) => {
+      if (Number.isFinite(i.duracaoMs)) return i.duracaoMs;
+      if (Number.isFinite(i.inicioMs) && emAndamentoFase(i.fase)) return Date.now() - i.inicioMs;
+      return -1;
+    };
+    const ordenados = itens.slice().sort((a, b) => {
+      if (bannerSortCol === 'padrao') {
+        return peso(a) - peso(b) || Number(b.novos || 0) - Number(a.novos || 0) || String(a.nome).localeCompare(String(b.nome));
+      }
+      const dir = bannerSortDir === 'asc' ? 1 : -1;
+      if (bannerSortCol === 'nome') return dir * String(a.nome || '').localeCompare(String(b.nome || ''));
+      if (bannerSortCol === 'situacao') return dir * (peso(a) - peso(b) || String(a.fase || '').localeCompare(String(b.fase || '')));
+      if (bannerSortCol === 'lidos') return dir * (Number(a.lidos ?? -1) - Number(b.lidos ?? -1));
+      if (bannerSortCol === 'novos') return dir * (Number(a.novos ?? -1) - Number(b.novos ?? -1));
+      if (bannerSortCol === 'retificados') return dir * (Number(a.retificados ?? -1) - Number(b.retificados ?? -1));
+      if (bannerSortCol === 'tempo') return dir * (duracaoEfetiva(a) - duracaoEfetiva(b));
+      return 0;
+    });
     const num = (v, destaque) => {
       if (v === null || v === undefined) return '<span style="color:var(--text-lo);">—</span>';
       const n = Number(v || 0);
@@ -61,15 +89,27 @@
       const semNada = it.fase === 'concluido' && !Number(it.novos || 0) && !Number(it.retificados || 0);
       const estiloLinha = semNada ? 'opacity:.6;' : '';
       const fim = it.fase === 'concluido';
+      const tempoTxt = Number.isFinite(it.duracaoMs)
+        ? formatarDuracaoMs(it.duracaoMs)
+        : (Number.isFinite(it.inicioMs) && andamento ? `⏱ ${formatarDuracaoMs(Date.now() - it.inicioMs)}` : '—');
       return `<tr style="${estiloLinha}"><td style="${td}"><strong>${escaparHtml(it.nome)}</strong></td><td style="${td}">${situacao}</td>`
         + `<td style="${tdN}">${andamento && it.lidos === undefined ? '…' : num(it.lidos)}</td>`
         + `<td style="${tdN}">${fim ? num(it.novos, true) : '—'}</td>`
-        + `<td style="${tdN}">${fim ? num(it.retificados) : '—'}</td></tr>`;
+        + `<td style="${tdN}">${fim ? num(it.retificados) : '—'}</td>`
+        + `<td style="${tdN}font-variant-numeric:tabular-nums;color:var(--text-md);">${tempoTxt}</td></tr>`;
     }).join('');
-    const th = 'padding:3px 8px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--text-lo);border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg-card);';
+    const th = 'padding:3px 8px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--text-lo);border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg-card);cursor:pointer;user-select:none;';
     const thN = `${th}text-align:right;`;
+    const setaOrd = (col) => (bannerSortCol === col ? (bannerSortDir === 'asc' ? ' ▲' : ' ▼') : '');
     const tabelaHtml = `<div style="max-height:260px;overflow:auto;margin-top:6px;"><table style="width:100%;border-collapse:collapse;font-size:12px;">`
-      + `<thead><tr><th style="${th}">Fonte</th><th style="${th}">Situação</th><th style="${thN}">Lidos</th><th style="${thN}">Novos</th><th style="${thN}">Retif.</th></tr></thead>`
+      + `<thead><tr>`
+      + `<th data-sort-col="nome" style="${th}">Fonte${setaOrd('nome')}</th>`
+      + `<th data-sort-col="situacao" style="${th}">Situação${setaOrd('situacao')}</th>`
+      + `<th data-sort-col="lidos" style="${thN}">Lidos${setaOrd('lidos')}</th>`
+      + `<th data-sort-col="novos" style="${thN}">Novos${setaOrd('novos')}</th>`
+      + `<th data-sort-col="retificados" style="${thN}">Retif.${setaOrd('retificados')}</th>`
+      + `<th data-sort-col="tempo" style="${thN}">Tempo${setaOrd('tempo')}</th>`
+      + `</tr></thead>`
       + `<tbody>${linhasHtml}</tbody></table></div>`;
     const btnResumo = emAndamento === 0
       ? '<div style="margin-top:8px;"><button class="btn btn-ghost" type="button" data-acao="ver-resumo-coleta" style="height:28px;padding:0 10px;font-size:12px;">Ver resumo desta coleta no Histórico →</button></div>'
@@ -98,6 +138,17 @@
     }
     const btnFechar = banner.querySelector('button[data-acao="fechar-banner-lote"]');
     if (btnFechar) btnFechar.addEventListener('click', () => { banner.hidden = true; });
+    banner.querySelectorAll('th[data-sort-col]').forEach((thEl) => {
+      thEl.addEventListener('click', () => {
+        const col = thEl.dataset.sortCol;
+        if (bannerSortCol === col) bannerSortDir = bannerSortDir === 'asc' ? 'desc' : 'asc';
+        else {
+          bannerSortCol = col;
+          bannerSortDir = col === 'nome' || col === 'situacao' ? 'asc' : 'desc';
+        }
+        renderizarProgressoColeta();
+      });
+    });
     banner.hidden = false;
   }
 
@@ -137,6 +188,9 @@
         for (const sid of Array.from(fontesColetando)) {
           const log = (itens || []).find((l) => l.source_id === sid && new Date(`${String(l.inicio_em).replace(' ', 'T')}Z`).getTime() >= coletaIniciadaEmMs - 10000);
           if (!log) continue;
+          const durMs = (log.inicio_em && log.fim_em)
+            ? Math.max(0, new Date(`${String(log.fim_em).replace(' ', 'T')}Z`).getTime() - new Date(`${String(log.inicio_em).replace(' ', 'T')}Z`).getTime())
+            : undefined;
           if (log.status === 'ok') {
             fontesColetando.delete(sid);
             progressoColeta.set(sid, {
@@ -146,6 +200,7 @@
               lidos: Number(log.lidos || 0),
               novos: Number(log.novos || 0),
               retificados: Number(log.retificados || 0),
+              duracaoMs: durMs,
             });
             mudou = true;
           } else if (log.status === 'erro') {
@@ -155,6 +210,7 @@
               fase: 'erro',
               mensagem: log.erro_resumo || 'Erro na coleta',
               motivo: separarErro(log.erro_resumo || 'Erro na coleta').resumo,
+              duracaoMs: durMs,
             });
             mudou = true;
           }
@@ -1247,25 +1303,45 @@
   document.getElementById('filtroDeLog').addEventListener('change', recarregarHistoricoPeriodo);
   document.getElementById('filtroAteLog').addEventListener('change', recarregarHistoricoPeriodo);
 
+  function obterFontesVisiveisNaGrade() {
+    if (tabela && typeof tabela.getData === 'function') {
+      const ativasTab = tabela.getData('active');
+      if (Array.isArray(ativasTab)) return ativasTab;
+    }
+    return fontesFiltradasAtuais;
+  }
+
   async function alternarStatusLote(ativo) {
-    const ids = fontesFiltradasAtuais.map((f) => f.id);
-    if (!ids.length) return;
+    const visiveis = obterFontesVisiveisNaGrade();
+    const alvos = visiveis.filter((f) => (ativo ? !f.ativo : Boolean(f.ativo)));
+    if (!alvos.length) {
+      atualizarBannerColeta({
+        tipo: 'ativo',
+        mensagem: ativo
+          ? 'Todas as fontes exibidas na grade já estão ligadas.'
+          : 'Todas as fontes exibidas na grade já estão desligadas.',
+      });
+      return;
+    }
+    const ids = alvos.map((f) => f.id);
     const acao = ativo ? 'ligar' : 'desligar';
-    if (!window.confirm(`Deseja ${acao} todas as ${ids.length} fonte(s) exibida(s) na grade?`)) return;
+    if (!window.confirm(`Deseja ${acao} as ${ids.length} fonte(s) ${ativo ? 'desligada(s)' : 'ligada(s)'} exibida(s) na grade?`)) return;
     try {
       const r = await requisitar('/fontes/lote/status', {
         method: 'PATCH',
         body: JSON.stringify({ ids, ativo }),
       });
-      atualizarBannerColeta({ tipo: 'ok', mensagem: `${r.atualizadas || ids.length} fonte(s) ${ativo ? 'ligada(s)' : 'desligada(s)'} com sucesso.` });
       await carregar();
+      if (tabela) tabela.redraw(true);
+      atualizarBannerColeta({ tipo: 'ok', mensagem: `${r.atualizadas || ids.length} fonte(s) ${ativo ? 'ligada(s)' : 'desligada(s)'} com sucesso.` });
     } catch (err) {
       atualizarBannerColeta({ tipo: 'erro', mensagem: err.message });
     }
   }
 
   async function coletarTodasAtivas() {
-    const ativas = fontesFiltradasAtuais.filter((f) => f.ativo);
+    const ativasRaw = obterFontesVisiveisNaGrade().filter((f) => f.ativo);
+    const ativas = ativasRaw.slice().sort((a, b) => (a.codigo === 'tce_rs' ? -1 : (b.codigo === 'tce_rs' ? 1 : 0)));
     if (!ativas.length) {
       atualizarBannerColeta({ tipo: 'erro', mensagem: 'Nenhuma fonte ativa (ligada) entre as exibidas na grade.' });
       return;
@@ -1361,16 +1437,19 @@
     socket.on('conector:status', (ev) => {
       if (!ev || !ev.source_id) return;
       if (ev.fase === 'iniciando' || ev.fase === 'processando') {
+        const ant = progressoColeta.get(ev.source_id);
         fontesColetando.add(ev.source_id);
         progressoColeta.set(ev.source_id, {
           nome: ev.nome || ev.source_id,
           fase: ev.fase,
           mensagem: ev.mensagem,
           lidos: ev.lidos,
+          inicioMs: ev.inicio_em_ms || ant?.inicioMs || Date.now(),
         });
         renderizarProgressoColeta();
         aplicarFiltros();
       } else if (ev.fase === 'concluido') {
+        const ant = progressoColeta.get(ev.source_id);
         fontesColetando.delete(ev.source_id);
         progressoColeta.set(ev.source_id, {
           nome: ev.nome || ev.source_id,
@@ -1379,11 +1458,13 @@
           lidos: Number(ev.lidos || 0),
           novos: Number(ev.novos || 0),
           retificados: Number(ev.retificados || 0),
+          duracaoMs: Number.isFinite(ev.duracao_ms) ? ev.duracao_ms : (ant?.inicioMs ? Date.now() - ant.inicioMs : undefined),
         });
         renderizarProgressoColeta();
         carregar();
         if (!vistaHistorico.hidden) carregarHistorico();
       } else if (ev.fase === 'erro') {
+        const ant = progressoColeta.get(ev.source_id);
         fontesColetando.delete(ev.source_id);
         progressoColeta.set(ev.source_id, {
           nome: ev.nome || ev.source_id,
@@ -1392,6 +1473,7 @@
           motivo: motivoSemNome(ev.mensagem, ev.nome || ev.source_id),
           sugestao: ev.sugestao || '',
           detalheTecnico: ev.detalhe_tecnico || '',
+          duracaoMs: Number.isFinite(ev.duracao_ms) ? ev.duracao_ms : (ant?.inicioMs ? Date.now() - ant.inicioMs : undefined),
         });
         renderizarProgressoColeta();
         carregar();

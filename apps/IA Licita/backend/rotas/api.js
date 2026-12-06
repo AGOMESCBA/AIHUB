@@ -233,10 +233,12 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     try {
       const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
       const fontes = ids.length > 0
-        ? repo.conn().prepare(`SELECT id, ativo FROM sources WHERE id IN (${ids.map(() => '?').join(',')}) AND ativo = 1`).all(...ids)
-        : repo.conn().prepare('SELECT id, ativo FROM sources WHERE ativo = 1').all();
+        ? repo.conn().prepare(`SELECT id, codigo, ativo FROM sources WHERE id IN (${ids.map(() => '?').join(',')}) AND ativo = 1`).all(...ids)
+        : repo.conn().prepare('SELECT id, codigo, ativo FROM sources WHERE ativo = 1').all();
+      // Fontes mais pesadas (ex.: TCE-RS ZIP consolidado) iniciam primeiro para rodar em paralelo desde o início da fila.
+      const fontesOrdenadas = fontes.slice().sort((a, b) => (a.codigo === 'tce_rs' ? -1 : (b.codigo === 'tce_rs' ? 1 : 0)));
       const jobs = [];
-      for (const f of fontes) {
+      for (const f of fontesOrdenadas) {
         jobs.push(repo.enfileirarJob('coleta', { source_id: f.id }));
       }
       if (jobs.length > 0 && typeof onEnfileirar === 'function') {

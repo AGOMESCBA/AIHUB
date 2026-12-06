@@ -101,7 +101,7 @@ class ConectorTceRs {
     this.tmpDir = tmpDir || path.resolve(__dirname, '..', '..', '..', 'data', 'tmp');
   }
 
-  async coletar({ baseUrl = '', ano = new Date().getUTCFullYear(), maxItens = 150, diasJanela = 30, timeoutMs = 300000 } = {}) {
+  async coletar({ baseUrl = '', ano = new Date().getUTCFullYear(), maxItens = 150, diasJanela = 30, timeoutMs = 600000 } = {}) {
     const url = baseUrl && String(baseUrl).includes('.zip')
       ? baseUrl
       : `https://dados.tce.rs.gov.br/dados/licitacon/licitacao/ano/${ano}.csv.zip`;
@@ -112,7 +112,7 @@ class ConectorTceRs {
     try {
       const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (!resp.ok) throw new Error(`TCE-RS retornou HTTP ${resp.status}`);
-      await pipeline(Readable.fromWeb(resp.body), fs.createWriteStream(zipPath));
+      await pipeline(Readable.fromWeb(resp.body), fs.createWriteStream(zipPath, { highWaterMark: 256 * 1024 }));
 
       const entradas = await listarEntradasZip(zipPath);
       const alvo = entradas.find((e) => path.basename(e.nome).toLowerCase() === 'licitacao.csv')
@@ -124,6 +124,8 @@ class ConectorTceRs {
 
       let cabecalho = null;
       let separador = ',';
+      let idxDtAb = -1;
+      let idxDtPub = -1;
       const limiteDataMs = Date.now() - Math.max(1, Number(diasJanela || 30)) * 86400000;
       const itens = [];
 
@@ -133,15 +135,19 @@ class ConectorTceRs {
           if (!cabecalho) {
             separador = linha.includes(';') && !linha.includes(',') ? ';' : ',';
             cabecalho = parseLinhaCsv(linha.replace(/^\uFEFF/, ''), separador).map((c) => c.toUpperCase());
+            idxDtAb = cabecalho.indexOf('DT_ABERTURA');
+            idxDtPub = cabecalho.indexOf('DT_PUBLICACAO');
             continue;
           }
           const valores = parseLinhaCsv(linha, separador);
+          const dataRaw = (idxDtAb >= 0 ? valores[idxDtAb] : '') || (idxDtPub >= 0 ? valores[idxDtPub] : '');
+          const dataRef = parseDataBrOuIso(dataRaw);
+          if (dataRef && Date.parse(dataRef) < limiteDataMs) continue;
+
           const reg = {};
           for (let i = 0; i < cabecalho.length; i += 1) {
             reg[cabecalho[i]] = valores[i] ?? '';
           }
-          const dataRef = parseDataBrOuIso(reg.DT_ABERTURA || reg.DT_PUBLICACAO);
-          if (dataRef && new Date(dataRef).getTime() < limiteDataMs) continue;
 
           itens.push(normalizarItemTceRs(reg));
           if (itens.length >= maxItens) break;

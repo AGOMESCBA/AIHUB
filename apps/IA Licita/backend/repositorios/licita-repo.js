@@ -405,6 +405,9 @@ class LicitaRepositorio {
       if (incluirLogs) {
         db.prepare(`DELETE FROM source_execution_logs ${whereLog}`).run(...paramsLog);
       }
+      if (modo === 'tudo' && incluirLogs) {
+        db.prepare("UPDATE sources SET checkpoint_json = '{}', atualizado_em = datetime('now')").run();
+      }
     });
 
     executarTx();

@@ -4,6 +4,12 @@
 
 const REGRAS_DIAGNOSTICO = [
   {
+    categoria: 'credenciais_ausentes',
+    testar: (_err, msg) => /Credenciais.*n[aã]o configuradas|Falha na autentica[çc][aã]o/i.test(msg),
+    resumo: (_err, msg) => msg,
+    sugestao: () => 'Edite esta fonte e preencha o Usuário/E-mail e a Senha de acesso (ou deixe-a desligada se não tiver cadastro).',
+  },
+  {
     categoria: 'conector_ausente',
     testar: (err, msg) => err?.code === 'CONECTOR_NAO_IMPLEMENTADO' || /conector.*n[aã]o implementado/i.test(msg),
     resumo: () => 'Esta fonte ainda não possui um conector de coleta automática configurado.',
@@ -18,7 +24,7 @@ const REGRAS_DIAGNOSTICO = [
   {
     categoria: 'timeout',
     // Também os códigos do Chromium (fontes "scraper"): net::ERR_TIMED_OUT, net::ERR_CONNECTION_TIMED_OUT.
-    testar: (err, msg) => /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|exceeded|ERR_(CONNECTION_)?TIMED_OUT/i.test(`${err?.code || ''} ${msg}`),
+    testar: (err, msg) => /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|exceeded|TimeoutError|aborted due to timeout|ERR_(CONNECTION_)?TIMED_OUT/i.test(`${err?.name || ''} ${err?.code || ''} ${msg}`),
     resumo: () => 'O portal demorou muito para responder e a conexão expirou (timeout).',
     sugestao: () => 'O site externo pode estar lento, sobrecarregado ou bloqueando conexões automáticas. Tente coletar novamente em alguns minutos.',
   },
@@ -80,8 +86,8 @@ function limparMensagemErro(msg) {
 // Falhas passageiras de rede (vale tentar de novo daqui a pouco). Domínio inexistente, HTTP 4xx,
 // CAPTCHA e conector ausente não entram: repetir não muda o resultado.
 function ehErroTransitorio(err) {
-  const texto = `${err?.code || ''} ${err?.message || err || ''}`;
-  return /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|Timeout \d+ms exceeded|ECONNREFUSED|ECONNRESET|EAI_AGAIN|socket hang up|HTTP 5\d{2}\b|ERR_CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT)|ERR_TIMED_OUT/i.test(texto);
+  const texto = `${err?.name || ''} ${err?.code || ''} ${err?.message || err || ''}`;
+  return /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|Timeout \d+ms exceeded|TimeoutError|aborted due to timeout|ECONNREFUSED|ECONNRESET|EAI_AGAIN|socket hang up|HTTP 5\d{2}\b|ERR_CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT)|ERR_TIMED_OUT/i.test(texto);
 }
 
 function diagnosticarErroColeta(err, { fonte = null, url = null } = {}) {

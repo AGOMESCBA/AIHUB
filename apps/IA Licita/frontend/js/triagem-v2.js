@@ -18,6 +18,7 @@
   let splitVisivel = true;
   let splitExpandido = false;
   let lateralTelaCheia = false;
+  let duplaTelaCheia = false;
   const selecionadosLote = new Set();
   let idsParaDescarte = [];
 
@@ -55,10 +56,32 @@
     getTable: () => tabela,
   });
 
+  function aplicarTelaCheiaDupla(ativo) {
+    const sec = document.getElementById('layoutSplit');
+    const btn = document.getElementById('btnTelaCheiaDupla');
+    duplaTelaCheia = Boolean(ativo);
+    if (duplaTelaCheia && lateralTelaCheia) aplicarTelaCheiaLateral(false);
+    if (sec) sec.classList.toggle('lic-v2-split-cheia', duplaTelaCheia);
+    if (btn) {
+      btn.classList.toggle('ativo', duplaTelaCheia);
+      btn.textContent = duplaTelaCheia ? '⤡ Restaurar (2 telas)' : '⤢ Tela cheia (2 telas)';
+    }
+    if (duplaTelaCheia) {
+      const raiz = document.documentElement;
+      if (!document.fullscreenElement && document.fullscreenEnabled && typeof raiz.requestFullscreen === 'function') {
+        raiz.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (tabela) requestAnimationFrame(() => tabela.redraw());
+  }
+
   function aplicarTelaCheiaLateral(ativo) {
     const painel = document.getElementById('painelRaioX');
     const btn = document.getElementById('btnTelaCheiaLateral');
     lateralTelaCheia = Boolean(ativo);
+    if (lateralTelaCheia && duplaTelaCheia) aplicarTelaCheiaDupla(false);
     if (painel) painel.classList.toggle('lic-grade-cheia', lateralTelaCheia);
     if (btn) {
       btn.innerHTML = `<span class="lic-ico">${lateralTelaCheia ? '⤡' : '⤢'}</span><span>${lateralTelaCheia ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
@@ -365,7 +388,7 @@
     tabela = new Tabulator('#gradeMatches', {
       data: itens,
       layout: 'fitColumns',
-      height: '72vh',
+      height: '100%',
       selectableRows: 1,
       groupBy: gp ? gp.getActiveFields() : [],
       groupToggleElement: 'header',
@@ -377,7 +400,7 @@
           title: '<input type="checkbox" id="chkHeaderTodos" class="lic-v2-chk" aria-label="Selecionar todos" />',
           field: '_sel',
           celular: false,
-          width: 40,
+          width: 34,
           hozAlign: 'center',
           headerSort: false,
           formatter: (cell) => {
@@ -395,7 +418,7 @@
           title: 'UF',
           field: 'uf',
           celular: false,
-          width: 62,
+          width: 52,
           headerFilter: 'input',
           headerFilterPlaceholder: 'UF',
           headerFilterFunc: window.LicitaUI.filtroCampos('uf'),
@@ -406,7 +429,7 @@
           title: 'Órgão, Município & Objeto',
           field: 'objeto',
           celular: { minWidth: 180 },
-          minWidth: 270,
+          minWidth: 200,
           widthGrow: 3,
           headerFilter: 'input',
           headerFilterPlaceholder: 'Órgão, cidade, segmento ou objeto...',
@@ -428,7 +451,8 @@
           title: 'Processo / Fonte',
           field: 'numero_processo',
           celular: false,
-          width: 155,
+          minWidth: 110,
+          widthGrow: 1,
           headerFilter: 'input',
           headerFilterPlaceholder: 'Processo, fonte...',
           headerFilterFunc: window.LicitaUI.filtroCampos('numero_processo', 'ano', 'modalidade', 'fonte_nome', 'fonte_entidade'),
@@ -447,7 +471,7 @@
           title: 'Valor Est.',
           field: 'valor_estimado',
           celular: false,
-          width: 125,
+          width: 105,
           hozAlign: 'right',
           headerFilter: 'list',
           headerFilterPlaceholder: 'Qualquer valor',
@@ -471,7 +495,7 @@
           title: 'Abertura / Prazo',
           field: 'data_abertura',
           celular: { width: 112 },
-          width: 145,
+          width: 120,
           headerFilter: 'list',
           headerFilterPlaceholder: 'Qualquer prazo',
           headerFilterParams: {
@@ -493,7 +517,7 @@
           title: 'Etapa / Aderência',
           field: 'ai_score',
           celular: false,
-          width: 150,
+          width: 126,
           headerFilter: 'list',
           headerFilterPlaceholder: 'Todas',
           headerFilterParams: {
@@ -524,7 +548,7 @@
           title: 'Ações',
           field: 'id',
           celular: false,
-          width: 122,
+          width: 96,
           headerSort: false,
           hozAlign: 'right',
           formatter: (cell) => {
@@ -884,8 +908,15 @@
     aplicarTelaCheiaLateral(!lateralTelaCheia);
   });
 
+  document.getElementById('btnTelaCheiaDupla').addEventListener('click', () => {
+    aplicarTelaCheiaDupla(!duplaTelaCheia);
+  });
+
   document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement && lateralTelaCheia) aplicarTelaCheiaLateral(false);
+    if (!document.fullscreenElement) {
+      if (lateralTelaCheia) aplicarTelaCheiaLateral(false);
+      if (duplaTelaCheia) aplicarTelaCheiaDupla(false);
+    }
   });
 
   document.querySelectorAll('.lic-v2-kpi').forEach((card) => {
@@ -946,6 +977,10 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (duplaTelaCheia) {
+        aplicarTelaCheiaDupla(false);
+        return;
+      }
       if (lateralTelaCheia) {
         aplicarTelaCheiaLateral(false);
         return;
