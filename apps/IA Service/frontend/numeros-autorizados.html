@@ -155,7 +155,7 @@
         </select>
         <div class="acoes">
           <button class="btn btn-ghost" id="btn-atualizar" type="button" aria-label="Atualizar">↻<span class="atualizar-txt"> Atualizar</span></button>
-          <button class="btn btn-ghost" id="btn-listas" type="button">☷ Listas de destinatários</button>
+          <a class="btn btn-ghost" href="/app/ia-service/grupos-usuarios.html">☷ Grupos de Usuários</a>
           <button class="btn btn-primary" id="btn-novo" type="button">+ Novo número</button>
         </div>
       </section>
@@ -300,12 +300,6 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<dialog id="listas-dialog" style="width:min(780px,calc(100% - 32px));max-width:none;max-height:85vh;overflow:auto;border:1px solid var(--border);border-radius:12px;padding:22px">
-  <div class="grid-head"><strong>Listas de destinatários</strong><button class="btn btn-ghost" type="button" id="listas-fechar">Fechar</button></div>
-  <p>Organize os números autorizados em listas para os agendamentos.</p><p id="listas-mensagem" role="status"></p>
-  <div id="listas-grade"><div class="grid-head"><strong>Listas cadastradas</strong><div><button class="btn btn-ghost" type="button" id="listas-tela-cheia" aria-pressed="false">⛶ Tela cheia</button> <button class="btn btn-primary" type="button" id="listas-nova">+ Nova lista</button></div></div><div class="tabela-wrap"><table class="nums"><thead><tr><th>Lista</th><th>Integrantes</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="listas-linhas"></tbody></table></div></div>
-  <form id="listas-form" hidden><div class="grid-head"><strong id="listas-titulo">Nova lista</strong><div><button class="btn btn-ghost" id="listas-voltar" type="button">Voltar</button> <button class="btn btn-primary" type="submit">Salvar</button></div></div><div class="f-campos"><label>Nome<input class="form-control" name="nome" maxlength="120" required></label><label>Situação<select class="form-control" name="ativa"><option value="true">Ativa</option><option value="false">Desligada</option></select></label><label class="full">Descrição<input class="form-control" name="descricao" maxlength="500"></label></div><p>Selecione os números autorizados ativos:</p><input class="form-control" id="listas-busca" type="search" placeholder="Buscar por nome ou telefone"><div id="listas-pessoas" style="max-height:260px;overflow:auto"></div></form>
-</dialog>
 <script src="/js/auth.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
@@ -341,17 +335,6 @@
     if (!r.ok) throw new Error(body.error || `Erro ${r.status}`);
     return body;
   }
-
-  const listasBase='/api/ia-service/listas-destinatarios'; let listaAtual=null, membrosLista=new Set();
-  function urlListas(s=''){const emp=empresaId();return listasBase+s+(emp?`?empresa_id=${encodeURIComponent(emp)}`:'');}
-  async function carregarListas(){const itens=await api(urlListas());$('listas-linhas').innerHTML=itens.length?itens.map(l=>`<tr><td>${esc(l.nome)}</td><td>${l.membros_count}</td><td>${l.ativa?'Ativa':'Desligada'}</td><td><button class="btn btn-ghost" type="button" data-lista="${l.id}">Editar</button></td></tr>`).join(''):'<tr><td colspan="4">Nenhuma lista cadastrada.</td></tr>';}
-  function desenharMembros(){const q=$('listas-busca').value.toLocaleLowerCase('pt-BR'), pessoas=st.itens.filter(i=>i.situacao==='ativo'&&`${i.nome} ${i.numero}`.toLocaleLowerCase('pt-BR').includes(q));$('listas-pessoas').innerHTML=pessoas.map(i=>`<label style="display:flex;gap:10px;padding:8px;border-bottom:1px solid var(--border)"><input type="checkbox" value="${esc(i.id)}" ${membrosLista.has(String(i.id))?'checked':''}> <span>${esc(i.nome)} · ${esc(fone(i.numero))}</span></label>`).join('')||'<p>Nenhum número ativo encontrado.</p>';}
-  async function editarLista(id){listaAtual=id?await api(urlListas('/'+encodeURIComponent(id))):null;membrosLista=new Set((listaAtual?.membros||[]).filter(p=>p.ativo).map(p=>String(p.id)));const f=$('listas-form');f.elements.nome.value=listaAtual?.nome||'';f.elements.descricao.value=listaAtual?.descricao||'';f.elements.ativa.value=String(listaAtual?!!listaAtual.ativa:true);$('listas-titulo').textContent=listaAtual?'Editar lista':'Nova lista';$('listas-mensagem').textContent=(listaAtual?.membros||[]).some(p=>!p.ativo)?'Números inativos serão removidos ao salvar.':'';$('listas-busca').value='';desenharMembros();$('listas-grade').hidden=true;f.hidden=false;}
-  $('btn-listas').onclick=async()=>{try{await carregarListas();$('listas-grade').hidden=false;$('listas-form').hidden=true;$('listas-mensagem').textContent='';$('listas-dialog').showModal();}catch(e){erro(e.message);}};
-  $('listas-fechar').onclick=()=>$('listas-dialog').close();$('listas-nova').onclick=()=>editarLista(null).catch(e=>$('listas-mensagem').textContent=e.message);$('listas-voltar').onclick=()=>{$('listas-form').hidden=true;$('listas-grade').hidden=false;};$('listas-busca').oninput=desenharMembros;
-  $('listas-tela-cheia').onclick=()=>{const d=$('listas-dialog'),ativo=d.dataset.cheia!=='true';d.dataset.cheia=String(ativo);d.style.width=ativo?'calc(100% - 24px)':'min(780px,calc(100% - 32px))';d.style.height=ativo?'calc(100% - 24px)':'';d.style.maxHeight=ativo?'calc(100% - 24px)':'85vh';$('listas-tela-cheia').textContent=ativo?'⤢ Restaurar':'⛶ Tela cheia';$('listas-tela-cheia').setAttribute('aria-pressed',String(ativo));};
-  $('listas-linhas').onclick=e=>{const id=e.target.dataset.lista;if(id)editarLista(id).catch(err=>$('listas-mensagem').textContent=err.message);};$('listas-pessoas').onchange=e=>{if(e.target.type==='checkbox'){if(e.target.checked)membrosLista.add(e.target.value);else membrosLista.delete(e.target.value);}};
-  $('listas-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=e.submitter;b.disabled=true;try{await api(urlListas(listaAtual?'/'+listaAtual.id:''),{method:listaAtual?'PUT':'POST',body:JSON.stringify({nome:f.elements.nome.value,descricao:f.elements.descricao.value,ativa:f.elements.ativa.value==='true',membros:[...membrosLista]})});await carregar();await carregarListas();f.hidden=true;$('listas-grade').hidden=false;$('listas-mensagem').textContent='Lista salva.';}catch(err){$('listas-mensagem').textContent=err.message;}finally{b.disabled=false;}};
 
   const SIT = {
     ativo: ['badge-green', 'Ativo', 'Pode entrar no Radar (J2A)'],
@@ -608,7 +591,7 @@
     catch (_) { toast('Link selecionado: copie pelo teclado ou pelo menu.'); }
   });
 
-  (window._iahubAuthReady || Promise.resolve()).then(async()=>{await carregar();if(new URLSearchParams(location.search).get('listas')==='1')$('btn-listas').click();});
+  (window._iahubAuthReady || Promise.resolve()).then(()=>{const params=new URLSearchParams(location.search);if(params.get('listas')==='1'){params.delete('listas');const qs=params.toString();location.replace('/app/ia-service/grupos-usuarios.html'+(qs?'?'+qs:''));return;}carregar();});
 })();
 </script>
 </body>
