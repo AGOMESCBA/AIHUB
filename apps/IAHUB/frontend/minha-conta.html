@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minha conta · Alterar senha — IAHub</title>
+  <script>
+    // Tema e modo antes do primeiro desenho: ?tema=dark vem de quem abriu a tela
+    // (janela sobreposta dos sistemas, IA Talk, IA Licita); ?embed=1 = dentro da janela.
+    (function () {
+      var p = new URLSearchParams(location.search);
+      if (p.get('tema') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      if (p.get('embed') === '1') document.documentElement.classList.add('mc-embed');
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/iahub.css">
+  <style>
+    html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+    body { background: var(--bg-base); color: var(--text-hi); }
+    .mc-embed body { background: var(--bg-card); }
+
+    .mc-topo {
+      display: flex; align-items: center; gap: 12px;
+      height: 56px; padding: 0 20px;
+      background: var(--bg-card); border-bottom: 1px solid var(--border);
+    }
+    .mc-topo strong { font-size: 16px; font-weight: 800; letter-spacing: .02em; }
+    .mc-topo a {
+      margin-left: auto; font-size: 13px; color: var(--text-md); text-decoration: none;
+      padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+    }
+    .mc-topo a:hover { background: var(--bg-hover); color: var(--text-hi); }
+    .mc-embed .mc-topo { display: none; }
+
+    .mc-pagina { max-width: 520px; margin: 32px auto; padding: 0 16px 32px; }
+    .mc-embed .mc-pagina { margin: 0 auto; padding: 24px 28px 24px; max-width: none; }
+
+    .mc-cartao {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; box-shadow: var(--shadow-md); overflow: hidden;
+    }
+    .mc-embed .mc-cartao { border: none; box-shadow: none; border-radius: 0; }
+
+    .mc-cab { display: flex; align-items: center; gap: 14px; padding: 22px 24px 18px; border-bottom: 1px solid var(--border); }
+    .mc-embed .mc-cab { padding: 0 0 18px; }
+    .mc-avatar {
+      width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 17px; color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    .mc-ident { min-width: 0; flex: 1; }
+    .mc-nome { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mc-sub { font-size: 12.5px; color: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mc-fechar {
+      align-self: flex-start; background: none; border: none; cursor: pointer;
+      color: var(--text-lo); font-size: 20px; line-height: 1; padding: 4px 6px; border-radius: 6px;
+    }
+    .mc-fechar:hover { background: var(--bg-hover); color: var(--text-hi); }
+    html:not(.mc-embed) .mc-fechar { display: none; }
+
+    .mc-corpo { padding: 20px 24px 24px; }
+    .mc-embed .mc-corpo { padding: 18px 0 0; }
+    .mc-titulo { font-size: 17px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+    .mc-desc { font-size: 13px; color: var(--text-md); margin: 0 0 18px; }
+
+    .mc-campo { margin-bottom: 14px; }
+    .mc-campo label { display: block; font-size: 12px; font-weight: 600; color: var(--text-md); margin-bottom: 6px; }
+    .mc-entrada { position: relative; display: flex; align-items: center; }
+    .mc-entrada input {
+      width: 100%; box-sizing: border-box; height: 40px; padding: 0 42px 0 12px;
+      border: 1px solid var(--border-hi); border-radius: 8px;
+      background: var(--bg-card); color: var(--text-hi); font-size: 14px; outline: none;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+    .mc-entrada input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .mc-entrada input.mc-invalido { border-color: var(--error); }
+    .mc-entrada input.mc-invalido:focus { box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
+    .mc-olho {
+      position: absolute; right: 6px; width: 30px; height: 30px;
+      display: flex; align-items: center; justify-content: center;
+      background: none; border: none; border-radius: 6px; cursor: pointer; color: var(--text-lo);
+    }
+    .mc-olho:hover { background: var(--bg-hover); color: var(--text-hi); }
+    .mc-dica { font-size: 12px; margin-top: 6px; min-height: 0; }
+    .mc-dica.erro { color: var(--error); }
+    .mc-dica.ok { color: var(--success); }
+    .mc-caps { display: none; font-size: 12px; margin-top: 6px; color: var(--warning); }
+
+    .mc-forca { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .mc-barras { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .mc-barras span { height: 4px; border-radius: 4px; background: var(--border); transition: background var(--transition); }
+    .mc-forca-rotulo { font-size: 12px; font-weight: 600; color: var(--text-lo); min-width: 64px; text-align: right; }
+
+    .mc-regras { list-style: none; margin: 10px 0 0; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px;
+      background: var(--bg-base); border: 1px solid var(--border); border-radius: 8px; }
+    .mc-regras li { font-size: 12.5px; color: var(--text-md); display: flex; align-items: center; gap: 6px; }
+    .mc-regras li::before {
+      content: ''; width: 14px; height: 14px; flex-shrink: 0; border-radius: 50%;
+      border: 1.5px solid var(--border-hi); box-sizing: border-box;
+    }
+    .mc-regras li.ok { color: var(--success-text); }
+    .mc-regras li.ok::before {
+      border-color: var(--success);
+      background: var(--success) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center/9px no-repeat;
+    }
+
+    .mc-alerta { display: none; font-size: 13px; padding: 10px 12px; border-radius: 8px; margin: 4px 0 14px; }
+    .mc-alerta.erro { display: block; color: var(--error-text); background: rgba(220,38,38,.08); border: 1px solid rgba(220,38,38,.25); }
+
+    .mc-acoes { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+    .mc-btn {
+      height: 38px; padding: 0 18px; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border-hi);
+      background: var(--bg-card); color: var(--text-hi);
+    }
+    .mc-btn:hover { background: var(--bg-hover); }
+    .mc-btn-pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .mc-btn-pri:hover { background: var(--accent-light); }
+    .mc-btn-pri:disabled { opacity: .5; cursor: not-allowed; background: var(--accent); }
+    .mc-giro { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: mc-giro .7s linear infinite; display: none; }
+    .mc-btn-pri.carregando .mc-giro { display: inline-block; }
+    @keyframes mc-giro { to { transform: rotate(360deg); } }
+
+    .mc-sucesso { display: none; text-align: center; padding: 18px 0 6px; }
+    .mc-sucesso-icone {
+      width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%;
+      background: rgba(22,163,74,.12); color: var(--success);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mc-sucesso h2 { font-size: 17px; margin: 0 0 6px; }
+    .mc-sucesso p { font-size: 13px; color: var(--text-md); margin: 0 0 16px; }
+
+    .mc-aviso-obrig {
+      font-size: 13px; line-height: 1.45; padding: 10px 12px; margin: -4px 0 16px; border-radius: 8px;
+      color: var(--warning-text); background: rgba(217,119,6,.08); border: 1px solid rgba(217,119,6,.3);
+    }
+    .mc-aviso-obrig strong { display: block; margin-bottom: 2px; }
+    :root[data-theme="dark"] .mc-aviso-obrig { color: #f5c98a; background: rgba(217,119,6,.14); }
+
+    .mc-nota { font-size: 12px; color: var(--text-lo); margin: 14px 0 0; display: flex; gap: 6px; align-items: flex-start; }
+
+    :root[data-theme="dark"] .mc-alerta.erro { color: #f3b0b0; background: rgba(248,113,113,.12); border-color: rgba(248,113,113,.3); }
+    :root[data-theme="dark"] .mc-regras li.ok { color: #a3ecc0; }
+    :root[data-theme="dark"] .mc-btn-pri:hover { background: #4a7ad9; }
+
+    @media (max-width: 460px) {
+      .mc-pagina { margin: 16px auto; }
+      .mc-regras { grid-template-columns: 1fr; }
+      .mc-acoes { flex-direction: column-reverse; }
+      .mc-btn { justify-content: center; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="mc-topo">
+    <strong>IAHub</strong>
+    <a href="/iahub.html" id="mc-voltar">← Voltar</a>
+  </header>
+
+  <main class="mc-pagina">
+    <section class="mc-cartao" aria-labelledby="mc-titulo">
+      <div class="mc-cab">
+        <div class="mc-avatar" id="mc-avatar" aria-hidden="true">?</div>
+        <div class="mc-ident">
+          <div class="mc-nome" id="mc-nome">Carregando...</div>
+          <div class="mc-sub" id="mc-sub"></div>
+        </div>
+        <button type="button" class="mc-fechar" id="mc-fechar" title="Fechar (Esc)" aria-label="Fechar">×</button>
+      </div>
+
+      <div class="mc-corpo">
+        <form id="mc-form" novalidate autocomplete="on">
+          <h1 class="mc-titulo" id="mc-titulo">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Alterar senha
+          </h1>
+          <p class="mc-desc">A senha vale para todos os sistemas do IAHub. Depois de salvar, use a nova senha no próximo acesso.</p>
+
+          <div class="mc-aviso-obrig" id="mc-aviso-obrig" role="alert" hidden>
+            <strong>Defina sua senha pessoal para continuar.</strong>
+            A senha atual foi criada pelo administrador. Por segurança, troque-a agora — os sistemas ficam liberados assim que você salvar.
+          </div>
+
+          <!-- Usuário oculto: permite que o gerenciador de senhas do navegador associe a nova senha à conta certa. -->
+          <input type="text" id="mc-usuario" name="username" autocomplete="username" hidden>
+
+          <div class="mc-campo">
+            <label for="mc-atual" id="mc-label-atual">Senha atual</label>
+            <div class="mc-entrada">
+              <input id="mc-atual" name="current-password" type="password" autocomplete="current-password" required>
+              <button type="button" class="mc-olho" data-alvo="mc-atual" title="Mostrar senha" aria-label="Mostrar senha"></button>
+            </div>
+            <div class="mc-caps" data-caps>Caps Lock está ativado.</div>
+          </div>
+
+          <div class="mc-campo">
+            <label for="mc-nova">Nova senha</label>
+            <div class="mc-entrada">
+              <input id="mc-nova" name="new-password" type="password" autocomplete="new-password" required maxlength="128" aria-describedby="mc-regras">
+              <button type="button" class="mc-olho" data-alvo="mc-nova" title="Mostrar senha" aria-label="Mostrar senha"></button>
+            </div>
+            <div class="mc-caps" data-caps>Caps Lock está ativado.</div>
+            <div class="mc-forca" aria-live="polite">
+              <div class="mc-barras" id="mc-barras"><span></span><span></span><span></span><span></span></div>
+              <span class="mc-forca-rotulo" id="mc-forca-rotulo"></span>
+            </div>
+            <ul class="mc-regras" id="mc-regras" aria-label="Regras da senha"></ul>
+            <div class="mc-dica erro" id="mc-dica-igual" hidden>A nova senha deve ser diferente da atual.</div>
+          </div>
+
+          <div class="mc-campo">
+            <label for="mc-conf">Confirmar nova senha</label>
+            <div class="mc-entrada">
+              <input id="mc-conf" name="confirm-password" type="password" autocomplete="new-password" required maxlength="128">
+              <button type="button" class="mc-olho" data-alvo="mc-conf" title="Mostrar senha" aria-label="Mostrar senha"></button>
+            </div>
+            <div class="mc-dica" id="mc-dica-conf" aria-live="polite"></div>
+          </div>
+
+          <div class="mc-alerta" id="mc-alerta" role="alert"></div>
+
+          <div class="mc-acoes">
+            <button type="button" class="mc-btn" id="mc-cancelar">Cancelar</button>
+            <button type="submit" class="mc-btn mc-btn-pri" id="mc-salvar" disabled>
+              <span class="mc-giro" aria-hidden="true"></span><span>Salvar nova senha</span>
+            </button>
+          </div>
+
+          <p class="mc-nota">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            Esqueceu a senha atual? Peça ao administrador do sistema para redefini-la.
+          </p>
+        </form>
+
+        <div class="mc-sucesso" id="mc-sucesso" role="status">
+          <div class="mc-sucesso-icone">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <h2>Senha alterada com sucesso</h2>
+          <p id="mc-sucesso-texto">Use a nova senha no próximo acesso a qualquer sistema do IAHub.</p>
+          <button type="button" class="mc-btn mc-btn-pri" id="mc-concluir">Concluir</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  const EMBED = params.get('embed') === '1';
+  const $ = id => document.getElementById(id);
+  const atual = $('mc-atual'), nova = $('mc-nova'), conf = $('mc-conf');
+  const salvar = $('mc-salvar'), alerta = $('mc-alerta');
+  const OLHO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const OLHO_FECHADO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+  // "Voltar" (página cheia): volta para a origem, se for do próprio site.
+  const voltar = params.get('voltar');
+  if (voltar && voltar.startsWith('/') && !voltar.startsWith('//')) $('mc-voltar').href = voltar;
+
+  // Avisos para a janela que abriu a tela (auth.js). Só para a mesma origem.
+  function avisar(tipo) {
+    if (EMBED && window.parent !== window) window.parent.postMessage({ tipo }, location.origin);
+  }
+  // Troca obrigatória: senha definida pelo administrador (login marcou a sessão).
+  let OBRIGATORIA = params.get('obrigatoria') === '1';
+  let trocou = false;
+  function aplicarModoObrigatorio() {
+    OBRIGATORIA = true;
+    $('mc-aviso-obrig').hidden = false;
+    $('mc-cancelar').textContent = 'Sair do sistema';
+    $('mc-cancelar').onclick = async () => {
+      try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
+      (EMBED ? window.top : window).location.href = '/login.html';
+    };
+    $('mc-fechar').hidden = true;
+    $('mc-voltar').hidden = true;
+    $('mc-label-atual').textContent = 'Senha recebida do administrador';
+  }
+
+  function sair() {
+    // Depois da troca obrigatória, segue para o sistema (a sessão foi liberada).
+    if (OBRIGATORIA) {
+      if (!trocou) return;
+      return ((EMBED ? window.top : window).location.href = '/');
+    }
+    if (EMBED) return avisar('iahub:minha-conta:fechar');
+    // Aberta em nova aba por outro sistema (IA Talk, IA Licita): fecha e volta para ele.
+    if (window.opener && !window.opener.closed) { window.close(); return; }
+    location.href = $('mc-voltar').href;
+  }
+  $('mc-fechar').onclick = sair;
+  $('mc-cancelar').onclick = sair;
+  $('mc-concluir').onclick = sair;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && EMBED) sair(); });
+
+  // Dados do usuário logado.
+  fetch('/api/me', { credentials: 'same-origin' }).then(r => {
+    if (r.status === 401 || r.status === 403) {
+      const destino = '/login.html?next=' + encodeURIComponent(location.pathname + location.search.replace(/([?&])embed=1&?/, '$1'));
+      (EMBED ? window.top : window).location.href = destino;
+      return null;
+    }
+    return r.ok ? r.json() : null;
+  }).then(me => {
+    if (!me) return;
+    const nome = me.nome || me.user || '—';
+    $('mc-nome').textContent = nome;
+    $('mc-sub').textContent = [me.user ? 'Usuário: ' + me.user : '', me.email || ''].filter(Boolean).join(' · ');
+    $('mc-avatar').textContent = (nome.trim()[0] || '?').toUpperCase();
+    $('mc-usuario').value = me.user || '';
+    if (me.trocar_senha === true) aplicarModoObrigatorio();
+  }).catch(() => { $('mc-nome').textContent = 'Minha conta'; });
+
+  // Mostrar/ocultar senha.
+  document.querySelectorAll('.mc-olho').forEach(btn => {
+    btn.innerHTML = OLHO;
+    btn.addEventListener('click', () => {
+      const campo = $(btn.dataset.alvo);
+      const mostrar = campo.type === 'password';
+      campo.type = mostrar ? 'text' : 'password';
+      btn.innerHTML = mostrar ? OLHO_FECHADO : OLHO;
+      btn.title = mostrar ? 'Ocultar senha' : 'Mostrar senha';
+      btn.setAttribute('aria-label', btn.title);
+      campo.focus();
+    });
+  });
+
+  // Aviso de Caps Lock.
+  [atual, nova, conf].forEach(campo => {
+    const aviso = campo.closest('.mc-campo').querySelector('[data-caps]');
+    if (!aviso) return;
+    const ver = e => { if (e.getModifierState) aviso.style.display = e.getModifierState('CapsLock') ? 'block' : 'none'; };
+    campo.addEventListener('keydown', ver);
+    campo.addEventListener('keyup', ver);
+    campo.addEventListener('blur', () => { aviso.style.display = 'none'; });
+  });
+
+  // Regras vêm do servidor (política de IA Gestão › Segurança — politica-senha.js).
+  // Enquanto não chegam, usa o nível "médio" (padrão); o servidor valida de novo ao salvar.
+  const TESTES = {
+    tamanho:   (s, r) => s.length >= (r.min || 8),
+    maiuscula: s => /[A-Z]/.test(s),
+    minuscula: s => /[a-z]/.test(s),
+    numero:    s => /[0-9]/.test(s),
+    especial:  s => /[^A-Za-z0-9]/.test(s),
+  };
+  let REGRAS = [
+    { id: 'tamanho', texto: 'Mínimo de 8 caracteres', min: 8 },
+    { id: 'maiuscula', texto: 'Uma letra maiúscula' },
+    { id: 'minuscula', texto: 'Uma letra minúscula' },
+    { id: 'numero', texto: 'Um número' },
+  ];
+  function desenharRegras() {
+    const ul = $('mc-regras');
+    ul.replaceChildren(...REGRAS.filter(r => TESTES[r.id]).map(r => {
+      const li = document.createElement('li');
+      li.dataset.regra = r.id;
+      li.textContent = r.texto;
+      return li;
+    }));
+  }
+  const atende = (s, r) => TESTES[r.id] ? TESTES[r.id](s, r) : true;
+  desenharRegras();
+  fetch('/api/usuarios/regras-senha', { credentials: 'same-origin' })
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      if (!d || !Array.isArray(d.regras) || !d.regras.length) return;
+      REGRAS = d.regras;
+      if (d.maximo) { nova.maxLength = d.maximo; conf.maxLength = d.maximo; }
+      desenharRegras();
+      validar();
+    })
+    .catch(() => {});
+  const FORCA = [
+    { rotulo: '',        cor: '' },
+    { rotulo: 'Fraca',   cor: 'var(--error)' },
+    { rotulo: 'Razoável', cor: 'var(--warning)' },
+    { rotulo: 'Boa',     cor: '#65a30d' },
+    { rotulo: 'Forte',   cor: 'var(--success)' },
+  ];
+
+  function nivelForca(s) {
+    if (!s) return 0;
+    // Não atende à política = fraca. Depois, pontua variedade e tamanho.
+    if (!REGRAS.every(r => atende(s, r))) return 1;
+    let pts = ['maiuscula', 'minuscula', 'numero', 'especial'].filter(id => TESTES[id](s)).length; // 0..4
+    if (s.length >= 12) pts++;
+    if (s.length >= 16) pts++;
+    return Math.max(1, Math.min(4, pts - 2));
+  }
+
+  function validar() {
+    const s = nova.value;
+    let regrasOk = true;
+    document.querySelectorAll('#mc-regras li').forEach(li => {
+      const ok = atende(s, REGRAS.find(r => r.id === li.dataset.regra) || { id: li.dataset.regra });
+      li.classList.toggle('ok', ok);
+      if (!ok) regrasOk = false;
+    });
+
+    const nivel = nivelForca(s);
+    document.querySelectorAll('#mc-barras span').forEach((b, i) => { b.style.background = i < nivel ? FORCA[nivel].cor : ''; });
+    $('mc-forca-rotulo').textContent = FORCA[nivel].rotulo;
+    $('mc-forca-rotulo').style.color = FORCA[nivel].cor || '';
+
+    const igual = !!s && s === atual.value;
+    $('mc-dica-igual').hidden = !igual;
+    nova.classList.toggle('mc-invalido', igual);
+
+    const dica = $('mc-dica-conf');
+    const confere = !!conf.value && conf.value === s;
+    if (!conf.value) { dica.textContent = ''; dica.className = 'mc-dica'; }
+    else if (confere) { dica.textContent = '✓ As senhas conferem.'; dica.className = 'mc-dica ok'; }
+    else { dica.textContent = 'As senhas não conferem.'; dica.className = 'mc-dica erro'; }
+    conf.classList.toggle('mc-invalido', !!conf.value && !confere);
+
+    salvar.disabled = !(atual.value && regrasOk && !igual && confere);
+  }
+  [atual, nova, conf].forEach(c => c.addEventListener('input', () => {
+    validar();
+    if (c === atual) atual.classList.remove('mc-invalido');
+    alerta.className = 'mc-alerta';
+  }));
+
+  function mostrarErro(msg) {
+    alerta.textContent = msg;
+    alerta.className = 'mc-alerta erro';
+  }
+
+  $('mc-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    validar();
+    if (salvar.disabled) return;
+    salvar.disabled = true;
+    salvar.classList.add('carregando');
+    alerta.className = 'mc-alerta';
+    try {
+      const r = await fetch('/api/usuarios/minha-senha', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senha_atual: atual.value, nova_senha: nova.value }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data.ok) {
+        trocou = true;
+        if (data.sessoes_encerradas > 0) {
+          $('mc-sucesso-texto').textContent += ` Por segurança, ${data.sessoes_encerradas === 1 ? 'sua outra sessão aberta foi encerrada' : `suas outras ${data.sessoes_encerradas} sessões abertas foram encerradas`}.`;
+        }
+        if (OBRIGATORIA) $('mc-concluir').textContent = 'Continuar para o sistema';
+        $('mc-form').style.display = 'none';
+        $('mc-sucesso').style.display = 'block';
+        $('mc-concluir').focus();
+        avisar('iahub:minha-conta:senha-alterada');
+        return;
+      }
+      if (r.status === 401) return mostrarErro('Sua sessão expirou. Entre novamente no IAHub e repita a troca.');
+      mostrarErro(data.error || 'Não foi possível alterar a senha.');
+      if (/atual/i.test(data.error || '')) { atual.classList.add('mc-invalido'); atual.select(); }
+    } catch (_) {
+      mostrarErro('Falha de comunicação com o servidor. Verifique a conexão e tente novamente.');
+    } finally {
+      salvar.classList.remove('carregando');
+      validar();
+    }
+  });
+
+  validar();
+  atual.focus();
+})();
+</script>
+</body>
+</html>

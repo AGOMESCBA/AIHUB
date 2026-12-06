@@ -91,6 +91,9 @@
     </div>
 
     <div class="sidebar-footer">
+      <button class="nav-item sub sidebar-logout-btn" type="button" id="btn-alterar-senha" title="Alterar minha senha (vale para todos os sistemas do IAHub)">
+        <span class="nav-icon" aria-hidden="true">🔒</span><span class="nav-label">Alterar senha</span>
+      </button>
       <button class="nav-item sub sidebar-logout-btn" type="button" id="btn-sair" title="Sair do IA Licita">
         <span class="nav-icon" aria-hidden="true">↩</span><span class="nav-label">Sair</span>
       </button>
@@ -271,6 +274,12 @@
       window.abrirAbaLicita(link.dataset.tabId || link.dataset.rotina, titulo, link.getAttribute('href'));
       window.closeSidebarDrawer();
     });
+  });
+
+  // Alterar senha: rotina única do IAHub (dono do cadastro de usuários), em nova aba.
+  document.getElementById('btn-alterar-senha').addEventListener('click', () => {
+    const tema = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    window.open('/minha-conta.html?tema=' + tema, '_blank');
   });
 
   document.getElementById('btn-sair').addEventListener('click', async () => {

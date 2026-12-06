@@ -178,6 +178,25 @@ const sessionMiddleware = session({
 });
 app.use(sessionMiddleware);
 
+// Troca de senha obrigatória (2026-12-06). Só age em sessão marcada no login
+// (senha definida pelo administrador + chave "Troca obrigatória" ligada em
+// IA Gestão › Segurança, desligada por padrão). Sem a marca, não faz nada.
+const TROCA_SENHA_LIBERADOS = new Set([
+  '/minha-conta.html', '/login.html',
+  '/api/me', '/api/login', '/api/logout',
+  '/api/usuarios/minha-senha', '/api/usuarios/regras-senha',
+]);
+app.use((req, res, next) => {
+  if (req.session?.trocar_senha !== true || TROCA_SENHA_LIBERADOS.has(req.path)) return next();
+  if (req.path.startsWith('/api/')) {
+    return res.status(403).json({ error: 'Troque sua senha antes de continuar.', trocar_senha: true });
+  }
+  // Páginas (e entradas de sistema sem extensão) vão para a troca; css/js/imagens passam.
+  const ehPagina = req.method === 'GET' && (req.path.endsWith('.html') || !path.extname(req.path));
+  if (ehPagina) return res.redirect('/minha-conta.html?obrigatoria=1');
+  next();
+});
+
 // Respostas de API nunca vão para cache (2026-10-28). Em produção há um IIS
 // com ARR na frente; sem Cache-Control, a tela inicial chegou a receber
 // /api/session/empresa e /api/sistemas/disponiveis antigos ("Nenhum sistema
@@ -283,6 +302,8 @@ function requireAdminPage(req, res, next) {
 
 const SHARED_AUTH_PAGES = new Set([
   '/configuracoes.html',
+  // Minha conta / Alterar senha (2026-12-06): rotina única de todos os sistemas.
+  '/minha-conta.html',
 ]);
 
 app.use((req, res, next) => {

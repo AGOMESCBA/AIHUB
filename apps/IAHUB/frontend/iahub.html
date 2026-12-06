@@ -218,7 +218,14 @@
       .hub-logout span { display: none; }
     }
 
+    .hub-logout.hub-senha { border-color: var(--border-hi); color: var(--text-md); background: var(--bg-card); }
+    .hub-logout.hub-senha:hover {
+      background: var(--accent-glow); border-color: var(--accent); color: var(--accent);
+      box-shadow: 0 8px 20px rgba(37,99,235,.12);
+    }
     :root[data-theme="dark"] .hub-shell { background: var(--bg-base); }
+    :root[data-theme="dark"] .hub-logout.hub-senha { border-color: var(--border-hi); color: var(--text-md); background: var(--bg-card); }
+    :root[data-theme="dark"] .hub-logout.hub-senha:hover { background: rgba(91,141,239,.14); border-color: var(--accent); color: #a9c3f5; box-shadow: none; }
     :root[data-theme="dark"] .systems-panel {
       border-color: var(--border); background: var(--bg-card);
       box-shadow: 0 22px 56px rgba(0,0,0,.35);
@@ -267,6 +274,14 @@
         <span class="topbar-title">IAHub</span>
         <div class="topbar-actions">
           <div class="topbar-company-slot"></div>
+          <button class="hub-logout hub-senha" onclick="window._abrirTrocarSenha?.()" title="Alterar minha senha">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <span>Alterar senha</span>
+          </button>
           <button class="hub-logout" onclick="logout()" title="Sair">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

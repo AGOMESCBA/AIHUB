@@ -65,6 +65,29 @@ class FileSessionStore extends session.Store {
     this.set(sid, sess, cb);
   }
 
+  // Encerra todas as sessões de um usuário, menos a indicada (2026-12-06):
+  // usado na troca de senha — quem tinha a senha antiga e está logado em outro
+  // lugar sai. Retorna quantas sessões foram encerradas.
+  destruirSessoesDoUsuario(userId, exceto = null) {
+    let total = 0;
+    if (userId === undefined || userId === null) return total;
+    const arquivoExceto = exceto ? path.basename(this._file(exceto)) : null;
+    try {
+      for (const f of fs.readdirSync(SESSIONS_DIR)) {
+        if (!f.endsWith('.json') || f === arquivoExceto) continue;
+        const caminho = path.join(SESSIONS_DIR, f);
+        try {
+          const { sess } = JSON.parse(fs.readFileSync(caminho, 'utf8'));
+          if (sess?.user_id !== undefined && String(sess.user_id) === String(userId)) {
+            fs.unlinkSync(caminho);
+            total++;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return total;
+  }
+
   clearExpiredAndActive() {
     try {
       fs.readdirSync(SESSIONS_DIR)

@@ -9,6 +9,11 @@ function obterIp(req) {
     || 'desconhecido';
 }
 
+function _trocaObrigatoriaLigada() {
+  try { return require('../seguranca/database').getConfig().senha_troca_primeiro_acesso === true; }
+  catch (_) { return false; }
+}
+
 module.exports = function registerAuthRoutes(app) {
 
   // ── Login ──────────────────────────────────────────────────────────────────
@@ -51,6 +56,10 @@ module.exports = function registerAuthRoutes(app) {
       req.session.user_id       = usuario.id;
       req.session.role          = usuario.role;
       req.session.empresas      = usuario.empresas;
+      // Troca obrigatória (2026-12-06): senha definida pelo administrador e
+      // ainda não trocada pelo usuário. Só vale com a chave ligada em
+      // IA Gestão › Segurança; o bloqueio das telas fica no index.js.
+      if (usuario.trocar_senha === true && _trocaObrigatoriaLigada()) req.session.trocar_senha = true;
 
       tentativas.resetar(ip);
       registrarAuditoria({ usuario: usuario.usuario, acao: 'login_sucesso', ip });
@@ -85,6 +94,7 @@ module.exports = function registerAuthRoutes(app) {
       empresas:     req.session.empresas,
       empresa_id:   req.session.empresa_id   ?? null,
       empresa_nome: req.session.empresa_nome ?? null,
+      trocar_senha: req.session.trocar_senha === true,
     });
   });
 

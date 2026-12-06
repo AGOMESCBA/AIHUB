@@ -360,6 +360,12 @@
       document.getElementById('fUf').value = fonte.uf || 'BR';
       document.getElementById('fNome').value = fonte.nome || '';
       document.getElementById('fUrl').value = fonte.config?.base_url || fonte.config?.url || '';
+      document.getElementById('fUsuario').value = fonte.config?.usuario || '';
+      const fSenhaEl = document.getElementById('fSenha');
+      if (fSenhaEl) {
+        fSenhaEl.value = '';
+        fSenhaEl.placeholder = fonte.config?.senha_configurada ? '•••••••• (senha salva — deixe em branco para manter)' : 'Deixe em branco se não exigir senha';
+      }
       document.getElementById('fDescricao').value = fonte.descricao_didatica || '';
     } else {
       document.getElementById('fSegmento').value = 'Sistema S';
@@ -604,6 +610,8 @@
     ev.preventDefault();
     const id = document.getElementById('fId').value;
     const token = document.getElementById('fToken').value.trim();
+    const usuario = document.getElementById('fUsuario')?.value.trim() || '';
+    const senha = document.getElementById('fSenha')?.value || '';
     const payload = {
       codigo: document.getElementById('fCodigo').value.trim(),
       nome: document.getElementById('fNome').value.trim(),
@@ -616,6 +624,8 @@
       config: {
         base_url: document.getElementById('fUrl').value.trim(),
         ...(token ? { api_key_configurada: true, api_key: token } : {}),
+        ...(usuario ? { usuario } : {}),
+        ...(senha ? { senha_configurada: true, senha } : {}),
       },
     };
     if (id) {

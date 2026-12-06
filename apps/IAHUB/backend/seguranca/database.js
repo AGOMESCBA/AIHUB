@@ -12,6 +12,9 @@ const DEFAULTS = {
   login_max_tentativas:   5,
   login_bloqueio_min:     15,
   senha_nivel_minimo:     'medio',  // 'basico' | 'medio' | 'forte'
+  // 2026-12-06: obriga a trocar a senha definida pelo administrador no próximo
+  // login. Recurso novo — começa DESLIGADO; liga em IA Gestão › Segurança.
+  senha_troca_primeiro_acesso: false,
 };
 
 function getConfig() {
@@ -33,6 +36,10 @@ function salvarConfig(dados) {
     senha_nivel_minimo:   ['basico', 'medio', 'forte'].includes(dados.senha_nivel_minimo)
                             ? dados.senha_nivel_minimo
                             : DEFAULTS.senha_nivel_minimo,
+    // Só muda se a tela enviar o campo (telas antigas não enviam e não podem desligá-lo).
+    senha_troca_primeiro_acesso: typeof dados.senha_troca_primeiro_acesso === 'boolean'
+                            ? dados.senha_troca_primeiro_acesso
+                            : atual.senha_troca_primeiro_acesso === true,
     atualizado_em: new Date().toISOString(),
   };
   fs.writeFileSync(ARQUIVO, JSON.stringify(novo, null, 2), 'utf8');

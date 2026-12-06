@@ -554,4 +554,21 @@ module.exports = [
          '{"base_url":"https://licitacao.fiepi.com.br/api/licitacoes/"}', '{}', 'pausado');
     `,
   },
+  {
+    versao: 15,
+    descricao: 'Cadastra DOU Seção 3 (INLabs) e TCE-RS LicitaCon (Streaming ZIP/CSV)',
+    sql: `
+      INSERT OR IGNORE INTO sources
+        (id, codigo, nome, tipo, ativo, entidade, regiao, uf, segmento, descricao_didatica, config_json, checkpoint_json, ultimo_status)
+      VALUES
+        ('fnt_dou_inlabs', 'dou_inlabs', 'DOU — Diário Oficial da União (Seção 3 via INLabs)', 'api', 0,
+         'Imprensa Nacional / Governo Federal', 'Nacional', 'DF', 'Diários Oficiais',
+         'Coleta editais e avisos da Seção 3 do DOU via pacote XML oficial do INLabs (exige e-mail e senha gratuitos do portal INLabs).',
+         '{"base_url":"https://inlabs.in.gov.br"}', '{}', 'pausado'),
+        ('fnt_tce_rs', 'tce_rs', 'TCE-RS — LicitaCon Dados Abertos (Streaming)', 'api', 0,
+         'Tribunal de Contas (RS)', 'Sul', 'RS', 'Tribunais de Contas',
+         'Lê o consolidado oficial do LicitaCon/TCE-RS em streaming ZIP/CSV e remove o arquivo temporário automaticamente ao finalizar.',
+         '{"base_url":"https://dados.tce.rs.gov.br/dados/licitacon/licitacao/ano/2026.csv.zip"}', '{}', 'pausado');
+    `,
+  },
 ];

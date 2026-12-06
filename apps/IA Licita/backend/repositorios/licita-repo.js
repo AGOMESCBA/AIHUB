@@ -70,6 +70,9 @@ class LicitaRepositorio {
       if (f.config && f.config.api_key) {
         f.config = { ...f.config, api_key: '***', api_key_configurada: true };
       }
+      if (f.config && f.config.senha) {
+        f.config = { ...f.config, senha: '***', senha_configurada: true };
+      }
       return f;
     });
   }
@@ -116,6 +119,10 @@ class LicitaRepositorio {
     const novoConfig = config ? { ...atual.config, ...config } : atual.config;
     if (config && !config.api_key && atual.config?.api_key) {
       novoConfig.api_key = atual.config.api_key;
+    }
+    if (config && (!config.senha || config.senha === '***') && atual.config?.senha) {
+      novoConfig.senha = atual.config.senha;
+      novoConfig.senha_configurada = true;
     }
     this.conn()
       .prepare("UPDATE sources SET nome = ?, tipo = ?, segmento = ?, entidade = ?, regiao = ?, uf = ?, descricao_didatica = ?, config_json = ?, atualizado_em = datetime('now') WHERE id = ?")

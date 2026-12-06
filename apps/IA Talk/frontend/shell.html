@@ -63,6 +63,9 @@
     </div>
     <div class="sidebar-nav"></div>
     <div class="sidebar-footer">
+      <button class="nav-item sub sidebar-logout-btn" type="button" id="btn-alterar-senha" title="Alterar minha senha (vale para todos os sistemas do IAHub)">
+        <span class="nav-icon" aria-hidden="true">🔒</span><span class="nav-label">Alterar senha</span>
+      </button>
       <button class="nav-item sub sidebar-logout-btn" type="button" id="btn-sair" title="Sair do IA Talk">
         <span class="nav-icon" aria-hidden="true">↩</span><span class="nav-label">Sair</span>
       </button>
@@ -149,6 +152,12 @@
       } catch (err) { TalkUI.toast(err.message, 'erro'); }
     });
   }
+
+  // Alterar senha: rotina única do IAHub (dono do cadastro de usuários), em nova aba.
+  $('btn-alterar-senha').addEventListener('click', () => {
+    const tema = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    window.open('/minha-conta.html?tema=' + tema, '_blank');
+  });
 
   $('btn-sair').addEventListener('click', async () => {
     try {

@@ -65,7 +65,7 @@
   let gruposDisponiveis = [];
   let editando = null;
   let fontesCarregadas = [], registrosCarregados = [];
-  const gruposNoticias=new Map();
+  const gruposNoticias=new Map(), gruposFontes=new Map();
   let existemMais = false;
   const filtroSistema = document.getElementById('filtro-sistema');
   const filtroSituacao = document.getElementById('filtro-situacao');
@@ -109,12 +109,19 @@
     filtroSistema.replaceChildren(new Option('Todos os sistemas', ''), ...sistemas.map(s => new Option(s, s)));
     filtroSistema.value = sistemas.includes(escolhido) ? escolhido : '';
   }
+  function atualizarBotaoGruposFontes() {
+    const botao=document.getElementById('alternar-grupos-fontes');if(!botao)return;
+    const grupos=[...lista.querySelectorAll('.grupo-fontes')],abertos=grupos.length>0&&grupos.every(g=>g.open);
+    botao.disabled=!grupos.length;botao.textContent=abertos?'▾ Recolher sistemas':'▸ Expandir sistemas';botao.setAttribute('aria-expanded',String(abertos));
+  }
   function desenharFontes() {
       const alternar=document.getElementById('alternar-fontes');
       if(alternar) { const ligar=fontesCarregadas.some(f=>!f.ativa); alternar.disabled=!fontesCarregadas.length; alternar.textContent=ligar?'Ligar fontes':'Desligar fontes'; alternar.title='Altera todas as fontes da empresa, inclusive as ocultas pelo filtro de sistema.'; }
       const fontes = fontesCarregadas.filter(f => !filtroSistema?.value || f.sistema === filtroSistema.value); lista.replaceChildren();
       if (!fontes.length) lista.append(texto('p', 'Nenhuma fonte cadastrada para esta empresa.', 'descricao'));
+      const secoes=new Map();
       for (const f of fontes) {
+        if(!secoes.has(f.sistema)) {const grupo=document.createElement('details');grupo.className='grupo-fontes';grupo.open=gruposFontes.get(f.sistema)!==false;const quantidade=fontes.filter(item=>item.sistema===f.sistema).length;grupo.append(texto('summary',`${f.sistema} · ${quantidade} fonte(s)`));const grade=document.createElement('div');grade.className='cartoes';grupo.append(grade);grupo.addEventListener('toggle',()=>{gruposFontes.set(f.sistema,grupo.open);atualizarBotaoGruposFontes();});secoes.set(f.sistema,grade);lista.append(grupo);}
         const card = document.createElement('article'); card.className = 'cartao cartao-noticia cartao-fonte';
         const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(f.sistema)?'\u25c8':'\u2726','noticia-icone'),texto('div',f.sistema,'etiqueta'));
         card.append(faixa, texto('h2', f.nome), texto('p', f.observacao || 'Sem descri\u00e7\u00e3o cadastrada.', 'noticia-resumo'));
@@ -147,9 +154,11 @@
         });
         const alternarFonte=texto('button',f.ativa?'⏸ Desligar':'▶ Ligar','btn'); alternarFonte.type='button'; alternarFonte.title=(f.ativa?'Desligar ':'Ligar ')+f.nome+' para o agendamento'; alternarFonte.setAttribute('aria-label',alternarFonte.title);
         alternarFonte.addEventListener('click',async()=>{ alternarFonte.disabled=true; try { await api(`${base}/${f.id}/situacao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:!f.ativa})}); await carregar(); mensagem.textContent=`Fonte “${f.nome}” ${f.ativa?'desligada':'ligada'} para o agendamento.`; } catch(err) { mensagem.textContent=err.message; alternarFonte.disabled=false; } });
-        const situacao=texto('span',f.ativa?'Ativa para agendamento':'Desligada para agendamento','fonte-status '+(f.ativa?'fonte-ativa':'fonte-desligada')); const acoes=document.createElement('div'); acoes.className='acoes fonte-acoes'; acoes.append(editar,alternarFonte,coletar); link.className='fonte-link'; card.append(situacao,link,acoes); lista.append(card);
+        const situacao=texto('span',f.ativa?'Ativa para agendamento':'Desligada para agendamento','fonte-status '+(f.ativa?'fonte-ativa':'fonte-desligada')); const acoes=document.createElement('div'); acoes.className='acoes fonte-acoes'; acoes.append(editar,alternarFonte,coletar); link.className='fonte-link'; card.append(situacao,link,acoes); secoes.get(f.sistema).append(card);
       }
+      atualizarBotaoGruposFontes();
   }
+  document.getElementById('alternar-grupos-fontes')?.addEventListener('click',()=>{const grupos=[...lista.querySelectorAll('.grupo-fontes')],abrir=!grupos.every(g=>g.open);for(const g of grupos)g.open=abrir;atualizarBotaoGruposFontes();});
   async function carregarRegistros() {
     try {
       const [registros, historico] = await Promise.all([api('/api/ia-service/noticias/registros'), api('/api/ia-service/noticias/coletas')]);

@@ -773,7 +773,7 @@
                       <div class="form-group">
                         <label class="form-label">Senha <span style="color:#dc2626">*</span></label>
                         <div class="pass-wrap">
-                          <input id="usu-f-senha" type="password" class="form-control" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+                          <input id="usu-f-senha" type="password" class="form-control" placeholder="Conforme a política de senha (IA Gestão › Segurança)" autocomplete="new-password">
                           <button type="button" class="pass-toggle" onclick="toggleSenha('usu-f-senha')" title="Mostrar/ocultar">👁</button>
                         </div>
                         <div id="usu-err-senha" class="field-error"></div>
@@ -959,10 +959,18 @@
                   <label class="form-label">Nível mínimo de força</label>
                   <select id="seg-cfg-senha" class="form-control">
                     <option value="basico">Básico — mín. 6 caracteres</option>
-                    <option value="medio">Médio — mín. 8 chars + maiúscula + número</option>
-                    <option value="forte">Forte — mín. 10 chars + maiúscula + número + especial</option>
+                    <option value="medio">Médio — mín. 8 caracteres + maiúscula + minúscula + número</option>
+                    <option value="forte">Forte — mín. 10 caracteres + maiúscula + minúscula + número + especial</option>
                   </select>
-                  <div class="hint">Aplica-se ao cadastro e alteração de senhas de usuários.</div>
+                  <div class="hint">Aplica-se ao cadastro, à redefinição pelo administrador e à troca pelo próprio usuário (Alterar senha). Senhas já cadastradas não são afetadas.</div>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-hi);font-weight:600">
+                    <input type="checkbox" id="seg-cfg-troca-obrig" style="width:15px;height:15px"> Exigir troca da senha definida pelo administrador
+                  </label>
+                  <div class="hint">Quando ligado, o usuário que recebeu uma senha criada ou redefinida pelo administrador precisa trocá-la no próximo login antes de usar qualquer sistema. Começa desligado.</div>
                 </div>
               </div>
             </div>
@@ -1478,7 +1486,7 @@
     <div class="form-group" style="margin-bottom:16px">
       <label class="form-label">Nova senha <span style="color:#dc2626">*</span></label>
       <div class="pass-wrap">
-        <input id="usu-ms-senha" type="password" class="form-control" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+        <input id="usu-ms-senha" type="password" class="form-control" placeholder="Conforme a política de senha (IA Gestão › Segurança)" autocomplete="new-password">
         <button type="button" class="pass-toggle" onclick="toggleSenha('usu-ms-senha')" title="Mostrar/ocultar">👁</button>
       </div>
     </div>
@@ -3304,6 +3312,7 @@ async function segCarregarConfig() {
     document.getElementById('seg-cfg-tentativas').value = cfg.login_max_tentativas;
     document.getElementById('seg-cfg-bloqueio').value   = cfg.login_bloqueio_min;
     document.getElementById('seg-cfg-senha').value      = cfg.senha_nivel_minimo;
+    document.getElementById('seg-cfg-troca-obrig').checked = cfg.senha_troca_primeiro_acesso === true;
   } catch (_) {
     document.getElementById('seg-save-error').textContent = 'Erro ao carregar configurações.';
     document.getElementById('seg-save-error').style.display = 'block';
@@ -3320,6 +3329,7 @@ async function segSalvar() {
     login_max_tentativas: document.getElementById('seg-cfg-tentativas').value,
     login_bloqueio_min:   document.getElementById('seg-cfg-bloqueio').value,
     senha_nivel_minimo:   document.getElementById('seg-cfg-senha').value,
+    senha_troca_primeiro_acesso: document.getElementById('seg-cfg-troca-obrig').checked,
   };
   const btn = document.getElementById('seg-btn-salvar');
   btn.textContent = 'Salvando...';

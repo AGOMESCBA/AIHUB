@@ -11,6 +11,8 @@ const { ConectorPncp, detectarRetificacao } = require('../backend/lib/pncp');
 const { ConectorComprasGov } = require('../backend/lib/compras-gov');
 const { ConectorSistemaS } = require('../backend/lib/sistema-s');
 const { ConectorQueridoDiario } = require('../backend/lib/querido-diario');
+const { ConectorTceRs } = require('../backend/lib/tce-rs');
+const { ConectorDouInlabs } = require('../backend/lib/dou-inlabs');
 const { baixarAnexoSeguro } = require('../backend/lib/seguranca-download');
 const { extrairTextoPdf } = require('../backend/lib/leitor-pdf');
 const { gerarPromptParecer, validarParecerJson, chamarLLMJson } = require('../backend/lib/ia-julgador');
@@ -28,6 +30,8 @@ class ProcessadorLicita {
     this.conectorComprasGov = new ConectorComprasGov();
     this.conectorSistemaS = new ConectorSistemaS();
     this.conectorQueridoDiario = new ConectorQueridoDiario();
+    this.conectorTceRs = new ConectorTceRs();
+    this.conectorDouInlabs = new ConectorDouInlabs();
     this._timer = null;
     this._ativos = 0;
     this._maxConcorrencia = 4;
@@ -163,6 +167,18 @@ class ProcessadorLicita {
       } else if (fonte.codigo === 'querido_diario') {
         const res = await this.conectorQueridoDiario.coletar({
           baseUrl: fonteConfig.base_url || 'https://queridodiario.ok.org.br/api',
+        });
+        itens = res.itens;
+      } else if (fonte.codigo === 'tce_rs') {
+        const res = await this.conectorTceRs.coletar({
+          baseUrl: fonteConfig.base_url || '',
+        });
+        itens = res.itens;
+      } else if (fonte.codigo === 'dou_inlabs') {
+        const res = await this.conectorDouInlabs.coletar({
+          baseUrl: fonteConfig.base_url || 'https://inlabs.in.gov.br',
+          usuario: fonteConfig.usuario || process.env.INLABS_EMAIL || '',
+          senha: fonteConfig.senha || process.env.INLABS_SENHA || '',
         });
         itens = res.itens;
       } else if (

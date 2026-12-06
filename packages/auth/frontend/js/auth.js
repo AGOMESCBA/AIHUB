@@ -581,10 +581,6 @@ function _atualizarSidebarUsuario(me) {
       <div class="user-info-text">
         <div class="user-name">${me.user || '—'}</div>
         <div class="user-role">${roleLabel}</div>
-        <button class="user-change-pass" onclick="window._abrirTrocarSenha?.()" title="Alterar senha">
-          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          Alterar senha
-        </button>
       </div>`;
     nav.parentNode.insertBefore(div, nav);
   }
@@ -592,7 +588,17 @@ function _atualizarSidebarUsuario(me) {
   // Substitui o footer por botão de logout maior e centralizado
   const footer = sidebar.querySelector('.sidebar-footer');
   if (footer) {
+    // "Alterar senha" fixo acima do Sair (2026-12-06): antes só existia uma
+    // etiqueta pequena sob o nome, invisível com o menu recolhido.
     footer.innerHTML = `
+      <button class="btn-logout btn-change-pass" onclick="window._abrirTrocarSenha?.()" title="Alterar minha senha">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+          <rect x="3" y="11" width="18" height="11" rx="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <span class="btn-logout-text">Alterar senha</span>
+      </button>
       <button class="btn-logout" onclick="logout()" title="Sair do sistema">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
@@ -820,121 +826,48 @@ window.addEventListener('storage', (e) => {
     location.reload();
 });
 
-// ── Modal: Trocar senha ───────────────────────────────────────────────────────
+// ── Minha conta / Alterar senha ───────────────────────────────────────────────
+// 2026-12-06: rotina única de troca de senha de todos os sistemas. A tela é
+// /minha-conta.html (IAHub); aqui ela abre numa janela sobreposta (iframe, mesma
+// origem), sem tirar o usuário do sistema/aba em que está. O nome
+// window._abrirTrocarSenha é mantido — botões antigos continuam funcionando.
 (function () {
-  function _injetarModalSenha() {
-    if (document.getElementById('_modal-trocar-senha')) return;
-
-    const overlay = document.createElement('div');
-    overlay.id = '_modal-trocar-senha-overlay';
-    overlay.onclick = fechar;
-    overlay.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998';
-
-    const modal = document.createElement('div');
-    modal.id = '_modal-trocar-senha';
-    modal.style.cssText = 'display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:28px 32px;width:100%;max-width:400px;box-shadow:0 8px 32px rgba(0,0,0,.2);font-family:inherit';
-    modal.innerHTML = `
-      <div style="font-size:16px;font-weight:700;color:var(--text-hi);margin-bottom:4px">Alterar senha</div>
-      <div style="font-size:13px;color:var(--text-lo);margin-bottom:20px">Defina uma nova senha para sua conta.</div>
-      <div style="margin-bottom:12px">
-        <label style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-lo);display:block;margin-bottom:5px">Senha atual</label>
-        <div style="position:relative;display:flex;align-items:center">
-          <input id="_ts-atual" type="password" placeholder="••••••••" style="width:100%;padding:8px 38px 8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-body);color:var(--text-hi);font-size:13px;outline:none;box-sizing:border-box">
-          <button type="button" onclick="_tsToggle('_ts-atual')" style="position:absolute;right:8px;background:none;border:none;cursor:pointer;color:var(--text-lo);padding:0;display:flex">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-        </div>
-      </div>
-      <div style="margin-bottom:12px">
-        <label style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-lo);display:block;margin-bottom:5px">Nova senha</label>
-        <div style="position:relative;display:flex;align-items:center">
-          <input id="_ts-nova" type="password" placeholder="Mínimo 8 caracteres" style="width:100%;padding:8px 38px 8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-body);color:var(--text-hi);font-size:13px;outline:none;box-sizing:border-box">
-          <button type="button" onclick="_tsToggle('_ts-nova')" style="position:absolute;right:8px;background:none;border:none;cursor:pointer;color:var(--text-lo);padding:0;display:flex">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-        </div>
-      </div>
-      <div style="margin-bottom:18px">
-        <label style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-lo);display:block;margin-bottom:5px">Confirmar nova senha</label>
-        <div style="position:relative;display:flex;align-items:center">
-          <input id="_ts-conf" type="password" placeholder="Repita a nova senha" style="width:100%;padding:8px 38px 8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-body);color:var(--text-hi);font-size:13px;outline:none;box-sizing:border-box">
-          <button type="button" onclick="_tsToggle('_ts-conf')" style="position:absolute;right:8px;background:none;border:none;cursor:pointer;color:var(--text-lo);padding:0;display:flex">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-        </div>
-      </div>
-      <div id="_ts-alert" style="display:none;font-size:12px;padding:8px 12px;border-radius:8px;margin-bottom:14px"></div>
-      <div style="display:flex;gap:10px;justify-content:flex-end">
-        <button onclick="_tsFechar()" style="padding:8px 16px;border:1px solid var(--border);border-radius:8px;background:none;color:var(--text-md);font-size:13px;cursor:pointer">Cancelar</button>
-        <button onclick="_tsSalvar()" style="padding:8px 18px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;cursor:pointer">Salvar</button>
-      </div>`;
-
-    document.body.appendChild(overlay);
-    document.body.appendChild(modal);
-
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
-
-    function fechar() {
-      overlay.style.display = 'none';
-      modal.style.display   = 'none';
-    }
-    window._tsFechar = fechar;
+  let _focoAnterior = null;
+  function _fechar() {
+    document.getElementById('_minha-conta-overlay')?.remove();
+    document.removeEventListener('keydown', _esc);
+    // Devolve o foco a quem abriu a janela (teclado / leitor de tela).
+    try { _focoAnterior?.focus?.(); } catch (_) {}
+    _focoAnterior = null;
   }
+  function _esc(e) { if (e.key === 'Escape') _fechar(); }
 
-  window._tsToggle = function (id) {
-    const el = document.getElementById(id);
-    if (el) el.type = el.type === 'password' ? 'text' : 'password';
-  };
-
-  window._tsSalvar = async function () {
-    const atual = document.getElementById('_ts-atual').value;
-    const nova  = document.getElementById('_ts-nova').value;
-    const conf  = document.getElementById('_ts-conf').value;
-    const alert = document.getElementById('_ts-alert');
-
-    function erro(msg) {
-      alert.textContent = msg;
-      alert.style.cssText = 'display:block;font-size:12px;padding:8px 12px;border-radius:8px;margin-bottom:14px;color:#dc2626;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.2)';
-    }
-    function ok(msg) {
-      alert.textContent = msg;
-      alert.style.cssText = 'display:block;font-size:12px;padding:8px 12px;border-radius:8px;margin-bottom:14px;color:#059669;background:rgba(5,150,105,.08);border:1px solid rgba(5,150,105,.2)';
-    }
-
-    if (!atual)        return erro('Informe a senha atual.');
-    if (nova.length < 8) return erro('A nova senha deve ter no mínimo 8 caracteres.');
-    if (nova !== conf) return erro('As senhas não coincidem.');
-
-    try {
-      const r    = await fetch('/api/usuarios/minha-senha', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ senha_atual: atual, nova_senha: nova }),
-      });
-      const data = await r.json();
-      if (r.ok && data.ok) {
-        ok('✓ Senha alterada com sucesso!');
-        setTimeout(window._tsFechar, 1800);
-      } else {
-        erro(data.error || data.detail || 'Erro ao alterar a senha.');
-      }
-    } catch (e) {
-      erro('Erro de comunicação: ' + e.message);
-    }
-  };
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data || typeof e.data.tipo !== 'string') return;
+    if (e.data.tipo === 'iahub:minha-conta:fechar') _fechar();
+  });
 
   window._abrirTrocarSenha = function () {
-    _injetarModalSenha();
-    document.getElementById('_ts-atual').value = '';
-    document.getElementById('_ts-nova').value  = '';
-    document.getElementById('_ts-conf').value  = '';
-    document.getElementById('_ts-alert').style.display = 'none';
-    document.getElementById('_modal-trocar-senha-overlay').style.display = 'block';
-    document.getElementById('_modal-trocar-senha').style.display = 'block';
-    document.getElementById('_ts-atual').focus();
+    if (document.getElementById('_minha-conta-overlay')) return;
+    const tema = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    _focoAnterior = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.id = '_minha-conta-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Alterar senha');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:16px';
+    overlay.addEventListener('click', e => { if (e.target === overlay) _fechar(); });
+    const frame = document.createElement('iframe');
+    frame.title = 'Alterar senha';
+    frame.src = '/minha-conta.html?embed=1&tema=' + tema;
+    frame.style.cssText = 'width:100%;max-width:500px;height:min(660px,calc(100vh - 32px));border:0;border-radius:14px;background:var(--bg-card,#fff);box-shadow:0 20px 50px rgba(0,0,0,.3)';
+    overlay.appendChild(frame);
+    document.body.appendChild(overlay);
+    document.addEventListener('keydown', _esc);
+    frame.addEventListener('load', () => { try { frame.contentWindow.focus(); } catch (_) {} });
   };
-
-  document.addEventListener('DOMContentLoaded', _injetarModalSenha);
+  window._tsFechar = _fechar;
 })();
 
 // ── Campos de pesquisa e filtros de coluna sem preenchimento automático ───────
