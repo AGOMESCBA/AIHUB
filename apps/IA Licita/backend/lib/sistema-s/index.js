@@ -21,6 +21,27 @@ const PORTAIS_INDUSTRIA_API = [
     urlSite: 'https://licitacoes.sistemafibra.org.br/',
     ufPadrao: 'DF',
   },
+  {
+    match: ['fiero.org.br'],
+    baseUrl: 'https://licitacao.fiero.org.br/api/licitacoes/',
+    entidade: 'FIERO — SESI / SENAI / IEL Rondônia',
+    urlSite: 'https://licitacao.fiero.org.br/',
+    ufPadrao: 'RO',
+  },
+  {
+    match: ['fiepb.org.br'],
+    baseUrl: 'https://licitacoes.fiepb.org.br/api/licitacoes/',
+    entidade: 'FIEPB — SESI / SENAI / IEL Paraíba',
+    urlSite: 'https://licitacoes.fiepb.org.br/',
+    ufPadrao: 'PB',
+  },
+  {
+    match: ['fiepi.com.br'],
+    baseUrl: 'https://licitacao.fiepi.com.br/api/licitacoes/',
+    entidade: 'FIEPI — SESI / SENAI / IEL Piauí',
+    urlSite: 'https://licitacao.fiepi.com.br/',
+    ufPadrao: 'PI',
+  },
 ];
 
 function parseDotNetDate(valor) {

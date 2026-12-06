@@ -527,4 +527,31 @@ module.exports = [
         );
     `,
   },
+  {
+    versao: 13,
+    descricao: 'Promove FIERO (Rondônia) para API JSON direta (licitacao.fiero.org.br)',
+    sql: `
+      UPDATE sources
+      SET tipo = 'api',
+          config_json = '{"base_url":"https://licitacao.fiero.org.br/api/licitacoes/"}'
+      WHERE codigo = 'sistema_s_fiero_ro';
+    `,
+  },
+  {
+    versao: 14,
+    descricao: 'Cadastra FIEPB (Paraíba) e FIEPI (Piauí) com API JSON direta',
+    sql: `
+      INSERT OR IGNORE INTO sources
+        (id, codigo, nome, tipo, ativo, entidade, regiao, uf, segmento, descricao_didatica, config_json, checkpoint_json, ultimo_status)
+      VALUES
+        ('fnt_ne_fiepb', 'sistema_s_fiepb_pb', 'FIEPB — SESI / SENAI / IEL Paraíba', 'api', 0,
+         'Sistema S — Indústria', 'Nordeste', 'PB', 'Sistema S',
+         'API JSON direta das licitações da FIEPB / SESI / SENAI / IEL na Paraíba.',
+         '{"base_url":"https://licitacoes.fiepb.org.br/api/licitacoes/"}', '{}', 'pausado'),
+        ('fnt_ne_fiepi', 'sistema_s_fiepi_pi', 'FIEPI — SESI / SENAI / IEL Piauí', 'api', 0,
+         'Sistema S — Indústria', 'Nordeste', 'PI', 'Sistema S',
+         'API JSON direta das licitações da FIEPI / SESI / SENAI / IEL no Piauí.',
+         '{"base_url":"https://licitacao.fiepi.com.br/api/licitacoes/"}', '{}', 'pausado');
+    `,
+  },
 ];

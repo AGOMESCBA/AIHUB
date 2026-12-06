@@ -8,6 +8,7 @@
   const progressoColeta = new Map();
   let pollingTimer = null;
   let coletaIniciadaEmMs = 0;
+  let bannerLoteRecolhido = false;
 
   function renderizarProgressoColeta() {
     const banner = document.getElementById('bannerColetaAoVivo');
@@ -24,7 +25,9 @@
       const htmlTecnico = it.detalheTecnico
         ? `<details class="lic-banner-tecnico"><summary>Ver detalhe técnico</summary><pre>${escaparHtml(it.detalheTecnico)}</pre></details>`
         : '';
-      banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo"><div>${escaparHtml(it.mensagem)}</div>${htmlSugestao}${htmlTecnico}</div>`;
+      banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo" style="flex:1;min-width:0;"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;"><span>${escaparHtml(it.mensagem)}</span><button class="btn btn-ghost" type="button" data-acao="fechar-banner-unico" title="Fechar aviso" style="height:24px;padding:0 7px;font-size:12px;flex-shrink:0;">✕</button></div>${htmlSugestao}${htmlTecnico}</div>`;
+      const btnFecharUnico = banner.querySelector('button[data-acao="fechar-banner-unico"]');
+      if (btnFecharUnico) btnFecharUnico.addEventListener('click', () => { banner.hidden = true; });
       banner.hidden = false;
       return;
     }
@@ -71,12 +74,30 @@
     const btnResumo = emAndamento === 0
       ? '<div style="margin-top:8px;"><button class="btn btn-ghost" type="button" data-acao="ver-resumo-coleta" style="height:28px;padding:0 10px;font-size:12px;">Ver resumo desta coleta no Histórico →</button></div>'
       : '';
+    const seta = bannerLoteRecolhido ? '▸' : '▾';
     banner.innerHTML = `<strong>${iconeGeral}</strong><div class="lic-banner-corpo" style="flex:1;min-width:0;">`
+      + `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">`
       + `<div><strong>${emAndamento > 0 ? 'Coleta em andamento' : 'Coleta finalizada'}:</strong> ${itens.length} fonte(s) · ${concluidas} concluída(s) · ${comErro} com erro${emAndamento ? ` · ${emAndamento} em andamento` : ''}`
       + ` — <strong>${soma('lidos')}</strong> lido(s), <strong style="color:var(--accent);">${soma('novos')}</strong> novo(s), ${soma('retificados')} retificado(s)</div>`
-      + `${tabelaHtml}${btnResumo}</div>`;
+      + `<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">`
+      + `<button class="btn btn-ghost" type="button" data-acao="toggle-banner-lote" title="${bannerLoteRecolhido ? 'Expandir detalhes' : 'Recolher detalhes'}" style="height:26px;padding:0 8px;font-size:12px;">${seta}</button>`
+      + `<button class="btn btn-ghost" type="button" data-acao="fechar-banner-lote" title="Fechar aviso" style="height:26px;padding:0 8px;font-size:12px;">✕</button>`
+      + `</div></div>`
+      + `<div data-lote-corpo ${bannerLoteRecolhido ? 'hidden' : ''}>${tabelaHtml}${btnResumo}</div></div>`;
     const btn = banner.querySelector('button[data-acao="ver-resumo-coleta"]');
     if (btn) btn.addEventListener('click', () => abrirHistoricoDaColeta());
+    const btnToggle = banner.querySelector('button[data-acao="toggle-banner-lote"]');
+    if (btnToggle) {
+      btnToggle.addEventListener('click', () => {
+        bannerLoteRecolhido = !bannerLoteRecolhido;
+        const corpo = banner.querySelector('[data-lote-corpo]');
+        if (corpo) corpo.hidden = bannerLoteRecolhido;
+        btnToggle.textContent = bannerLoteRecolhido ? '▸' : '▾';
+        btnToggle.title = bannerLoteRecolhido ? 'Expandir detalhes' : 'Recolher detalhes';
+      });
+    }
+    const btnFechar = banner.querySelector('button[data-acao="fechar-banner-lote"]');
+    if (btnFechar) btnFechar.addEventListener('click', () => { banner.hidden = true; });
     banner.hidden = false;
   }
 
@@ -96,7 +117,9 @@
     const htmlTecnico = detalheTecnico
       ? `<details class="lic-banner-tecnico"><summary>Ver detalhe técnico</summary><pre>${escaparHtml(detalheTecnico)}</pre></details>`
       : '';
-    banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo"><div>${escaparHtml(mensagem)}</div>${htmlSugestao}${htmlTecnico}</div>`;
+    banner.innerHTML = `<strong>${icone}</strong><div class="lic-banner-corpo" style="flex:1;min-width:0;"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;"><span>${escaparHtml(mensagem)}</span><button class="btn btn-ghost" type="button" data-acao="fechar-banner-simples" title="Fechar aviso" style="height:24px;padding:0 7px;font-size:12px;flex-shrink:0;">✕</button></div>${htmlSugestao}${htmlTecnico}</div>`;
+    const btnFechar = banner.querySelector('button[data-acao="fechar-banner-simples"]');
+    if (btnFechar) btnFechar.addEventListener('click', () => { banner.hidden = true; });
     banner.hidden = false;
   }
 
