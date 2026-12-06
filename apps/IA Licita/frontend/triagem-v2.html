@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Editais Captados (Nova Visão) · IA Licita</title>
+  <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
+  <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita-mobile.css" />
+</head>
+<body class="lic-pagina">
+  <main class="lic-conteudo">
+    <div class="head-row" style="margin-bottom:10px;">
+      <div>
+        <div class="page-kicker">Captação Nacional · Nova Experiência</div>
+        <h1 class="head-title">Editais Captados v2 <span class="head-count" id="totalMatches"></span></h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-ghost" id="btnAlternarModo" type="button" title="Alternar entre Tabela e Cards">▤ Cards</button>
+        <button class="btn btn-ghost" id="btnToggleSplit" type="button" title="Mostrar ou ocultar barra lateral de detalhes">◫ Barra lateral</button>
+        <button class="btn btn-ghost" id="btnToggleFiltrosCol" type="button" title="Mostrar ou ocultar filtros por coluna">⧩ Filtros da grade</button>
+        <button class="btn btn-ghost" id="btn-grupo" type="button">+ Agrupar</button>
+        <button class="btn btn-ghost" id="btnExpandirGrupos" type="button" title="Expandir todos os grupos" hidden>⊞ Expandir</button>
+        <button class="btn btn-ghost" id="btnRecolherGrupos" type="button" title="Recolher todos os grupos" hidden>⊟ Recolher</button>
+        <button class="btn btn-primary" id="btnAtualizar" type="button">↻ Atualizar</button>
+      </div>
+    </div>
+
+    <!-- Faixa de KPIs clicáveis (atalhos rápidos de triagem) -->
+    <section class="lic-v2-kpis" aria-label="Resumo operacional">
+      <button class="lic-v2-kpi ativo" type="button" data-kpi="todos">
+        <div class="lic-v2-kpi-top">
+          <span>Na Fila de Triagem</span>
+          <span class="lic-pill lic-pill--info">Ativo</span>
+        </div>
+        <div class="lic-v2-kpi-val">
+          <strong id="kpiFilaQtd">0</strong>
+          <small id="kpiFilaValor">R$ 0</small>
+        </div>
+      </button>
+
+      <button class="lic-v2-kpi" type="button" data-kpi="urgentes">
+        <div class="lic-v2-kpi-top">
+          <span>Prazo Crítico (≤ 7 dias)</span>
+          <span class="lic-pill lic-pill--aviso">Urgente</span>
+        </div>
+        <div class="lic-v2-kpi-val">
+          <strong id="kpiUrgentesQtd">0</strong>
+          <small>Clique p/ filtrar</small>
+        </div>
+      </button>
+
+      <button class="lic-v2-kpi" type="button" data-kpi="alta_aderencia">
+        <div class="lic-v2-kpi-top">
+          <span>Alta Aderência (IA ≥ 75%)</span>
+          <span class="lic-pill lic-pill--ok">Recomendados</span>
+        </div>
+        <div class="lic-v2-kpi-val">
+          <strong id="kpiAltaQtd">0</strong>
+          <small>Top oportunidades</small>
+        </div>
+      </button>
+
+      <button class="lic-v2-kpi" type="button" data-kpi="retificados">
+        <div class="lic-v2-kpi-top">
+          <span>Alertas / Retificados</span>
+          <span class="lic-pill lic-pill--erro">Atenção</span>
+        </div>
+        <div class="lic-v2-kpi-val">
+          <strong id="kpiRetificadosQtd">0</strong>
+          <small>Alterados na origem</small>
+        </div>
+      </button>
+    </section>
+
+    <!-- Abas de etapa + Busca global única (sem duplicar filtros das colunas) -->
+    <div class="lic-bloco" id="blocoFiltrosTriagem">
+      <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+        <span>Etapas e Busca Global</span>
+        <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+      </button>
+      <div class="lic-bloco-corpo">
+        <div class="lic-tabs-pills" id="tabsStatus" role="tablist" aria-label="Filtrar editais por etapa">
+          <button class="lic-tab-pill ativo" type="button" data-status="">Na Fila <span class="lic-tab-count" id="cntFila">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="qualificado">Qualificados <span class="lic-tab-count" id="cntQualificados">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="pendente_ia">Aguardando IA <span class="lic-tab-count" id="cntPendentes">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="favorito">★ Favoritos <span class="lic-tab-count" id="cntFavoritos">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="aprovado_kanban">No Funil <span class="lic-tab-count" id="cntKanban">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="vencido">Vencidos / Encerrados <span class="lic-tab-count" id="cntVencidos">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="descartado_regras|descartado_usuario">Descartados <span class="lic-tab-count" id="cntDescartados">0</span></button>
+        </div>
+
+        <div class="lic-toolbar-compact">
+          <input class="form-control lic-busca" id="filtroBusca" type="search" placeholder="Busca global em órgão, objeto, processo, município ou fonte..." />
+          <select class="form-control" id="filtroSegmento" style="width:auto;min-width:150px;">
+            <option value="">Todos segmentos</option>
+          </select>
+          <select class="form-control" id="filtroFonte" style="width:auto;min-width:150px;max-width:260px;" title="Fonte de onde o edital foi coletado">
+            <option value="">Todas as fontes</option>
+          </select>
+          <button class="btn btn-ghost" id="btnLimparFiltros" type="button" style="height:34px;font-size:12px;">Limpar filtros</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="grupo-area" class="filter-bar" style="display:none;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--text-lo)" id="grupo-status">Sem agrupamento ativo</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-ghost" id="btnExpandirGruposArea" type="button" style="height:26px;padding:0 10px;font-size:11.5px;">⊞ Expandir todos</button>
+          <button class="btn btn-ghost" id="btnRecolherGruposArea" type="button" style="height:26px;padding:0 10px;font-size:11.5px;">⊟ Recolher todos</button>
+        </div>
+      </div>
+      <div class="gp-chips-row" id="gp-chips-row"><span class="gp-label">Agrupar por:</span></div>
+      <div id="dz"></div>
+    </div>
+
+    <!-- Barra de ações em lote (aparece ao selecionar linhas) -->
+    <div class="lic-v2-bulk" id="barraLote" hidden>
+      <div class="lic-v2-bulk-info">
+        <strong id="txtQtdLote">0 selecionados</strong>
+        <button type="button" class="lic-v2-bulk-clear" id="btnLimparLote">Limpar seleção</button>
+      </div>
+      <div class="lic-v2-bulk-actions">
+        <button class="btn btn-ghost" type="button" data-bulk="aprovar_kanban">✓ Aprovar p/ Funil</button>
+        <button class="btn btn-ghost" type="button" data-bulk="favoritar">★ Favoritar</button>
+        <button class="btn btn-ghost lic-v2-btn-perigo" type="button" data-bulk="descartar">✕ Descartar em lote</button>
+      </div>
+    </div>
+
+    <!-- Split-View: Lista à esquerda + Barra Lateral Raio-X à direita -->
+    <section class="lic-v2-split" id="layoutSplit">
+      <div class="lic-inbox-lista" id="areaListaTabela">
+        <div id="gradeMatches"></div>
+      </div>
+      <div class="lic-cards-grid" id="listaCardsEditais" hidden></div>
+
+      <aside class="lic-v2-lateral" id="painelRaioX" aria-label="Detalhes do Edital">
+        <div class="lic-estado-vazio">
+          <strong>Selecione um edital</strong>
+          <span>Clique em qualquer linha à esquerda (ou use ↑ / ↓) para ver o Raio-X completo, parecer da IA e anexos.</span>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- Modal rápido de motivo de descarte -->
+  <div class="lic-v2-modal-backdrop" id="modalDescarte" hidden>
+    <div class="lic-v2-modal" role="dialog" aria-modal="true" aria-labelledby="tituloModalDescarte">
+      <div class="lic-v2-modal-hdr">
+        <div>
+          <h3 id="tituloModalDescarte">Descartar Edital</h3>
+          <p id="subtituloModalDescarte">Selecione o motivo para registrar na auditoria e melhorar a triagem:</p>
+        </div>
+        <button class="btn btn-ghost" type="button" id="btnFecharModalDescarte" style="height:28px;padding:0 9px;">✕</button>
+      </div>
+      <div class="lic-v2-motivos-grid">
+        <button class="lic-v2-motivo-btn" type="button" data-motivo="Fora do escopo técnico">🎯 Fora do escopo técnico</button>
+        <button class="lic-v2-motivo-btn" type="button" data-motivo="Valor abaixo do mínimo">💰 Valor abaixo do mínimo</button>
+        <button class="lic-v2-motivo-btn" type="button" data-motivo="Região / logística inviável">📍 Região / logística inviável</button>
+        <button class="lic-v2-motivo-btn" type="button" data-motivo="Prazo insuficiente">⏱️ Prazo insuficiente</button>
+      </div>
+      <div class="lic-v2-modal-outro">
+        <input class="form-control" id="inputMotivoOutro" type="text" placeholder="Ou digite outro motivo personalizado..." />
+        <button class="btn btn-primary" id="btnConfirmarMotivoOutro" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+  <script src="/app/ia-licita/ui/js/grid-group-panel.js"></script>
+  <script src="/app/ia-licita/socket.io/socket.io.js"></script>
+  <script src="/app/ia-licita/js/licita-comum.js"></script>
+  <script src="/app/ia-licita/js/triagem-v2.js"></script>
+</body>
+</html>

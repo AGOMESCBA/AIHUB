@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
   <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita-mobile.css" />
 </head>
 <body class="lic-pagina">
   <main class="lic-conteudo">
@@ -22,34 +23,46 @@
       </div>
     </div>
 
-    <!-- Abas rápidas com contadores reais (1 clique) -->
-    <div class="lic-tabs-pills" id="tabsStatus" role="tablist" aria-label="Filtrar editais por etapa">
-      <button class="lic-tab-pill ativo" type="button" data-status="">Na Fila <span class="lic-tab-count" id="cntFila">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="qualificado">Qualificados <span class="lic-tab-count" id="cntQualificados">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="pendente_ia">Aguardando IA <span class="lic-tab-count" id="cntPendentes">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="favorito">Favoritos <span class="lic-tab-count" id="cntFavoritos">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="aprovado_kanban">No Funil <span class="lic-tab-count" id="cntKanban">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="vencido">Vencidos / Encerrados <span class="lic-tab-count" id="cntVencidos">0</span></button>
-      <button class="lic-tab-pill" type="button" data-status="descartado_regras|descartado_usuario">Descartados <span class="lic-tab-count" id="cntDescartados">0</span></button>
-    </div>
+    <!-- Etapas + pesquisa em seção recolhível (ganha altura para a lista) -->
+    <div class="lic-bloco" id="blocoFiltrosTriagem">
+      <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+        <span>Etapas, Pesquisa e Filtros</span>
+        <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+      </button>
+      <div class="lic-bloco-corpo">
+        <!-- Abas rápidas com contadores reais (1 clique) -->
+        <div class="lic-tabs-pills" id="tabsStatus" role="tablist" aria-label="Filtrar editais por etapa">
+          <button class="lic-tab-pill ativo" type="button" data-status="">Na Fila <span class="lic-tab-count" id="cntFila">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="qualificado">Qualificados <span class="lic-tab-count" id="cntQualificados">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="pendente_ia">Aguardando IA <span class="lic-tab-count" id="cntPendentes">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="favorito">Favoritos <span class="lic-tab-count" id="cntFavoritos">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="aprovado_kanban">No Funil <span class="lic-tab-count" id="cntKanban">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="vencido">Vencidos / Encerrados <span class="lic-tab-count" id="cntVencidos">0</span></button>
+          <button class="lic-tab-pill" type="button" data-status="descartado_regras|descartado_usuario">Descartados <span class="lic-tab-count" id="cntDescartados">0</span></button>
+        </div>
 
-    <!-- Barra única compacta de pesquisa e filtros -->
-    <div class="lic-toolbar-compact">
-      <input class="form-control lic-busca" id="filtroBusca" type="search" placeholder="Buscar por objeto, órgão, processo ou município..." />
-      <select class="form-control" id="filtroSegmento" style="width:auto;min-width:140px;">
-        <option value="">Todos segmentos</option>
-      </select>
-      <select class="form-control" id="filtroUf" style="width:auto;min-width:105px;">
-        <option value="">Todas UFs</option>
-      </select>
-      <input class="form-control" id="filtroMunicipio" type="search" placeholder="Município..." style="width:150px;" />
-      <select class="form-control" id="filtroPrazo" style="width:auto;min-width:150px;">
-        <option value="">Qualquer prazo</option>
-        <option value="futuras">Abertas / Futuras</option>
-        <option value="7dias">Abre em até 7 dias</option>
-        <option value="encerradas">Já encerradas</option>
-      </select>
-      <label class="lic-check-inline" style="font-size:12.5px;"><input id="filtroRetificados" type="checkbox" /> Retificados</label>
+        <!-- Barra única compacta de pesquisa e filtros -->
+        <div class="lic-toolbar-compact">
+          <input class="form-control lic-busca" id="filtroBusca" type="search" placeholder="Buscar por objeto, órgão, processo ou município..." />
+          <select class="form-control" id="filtroSegmento" style="width:auto;min-width:140px;">
+            <option value="">Todos segmentos</option>
+          </select>
+          <select class="form-control" id="filtroFonte" style="width:auto;min-width:140px;max-width:240px;" title="Fonte de onde o edital foi coletado">
+            <option value="">Todas as fontes</option>
+          </select>
+          <select class="form-control" id="filtroUf" style="width:auto;min-width:105px;">
+            <option value="">Todas UFs</option>
+          </select>
+          <input class="form-control" id="filtroMunicipio" type="search" placeholder="Município..." style="width:150px;" />
+          <select class="form-control" id="filtroPrazo" style="width:auto;min-width:150px;">
+            <option value="">Qualquer prazo</option>
+            <option value="futuras">Abertas / Futuras</option>
+            <option value="7dias">Abre em até 7 dias</option>
+            <option value="encerradas">Já encerradas</option>
+          </select>
+          <label class="lic-check-inline" style="font-size:12.5px;"><input id="filtroRetificados" type="checkbox" /> Retificados</label>
+        </div>
+      </div>
     </div>
 
     <div id="grupo-area" class="filter-bar" style="display:none;margin-bottom:10px;">

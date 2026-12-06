@@ -17,14 +17,21 @@ const REGRAS_DIAGNOSTICO = [
   },
   {
     categoria: 'timeout',
-    testar: (err, msg) => /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|exceeded/i.test(`${err?.code || ''} ${msg}`),
+    // Também os códigos do Chromium (fontes "scraper"): net::ERR_TIMED_OUT, net::ERR_CONNECTION_TIMED_OUT.
+    testar: (err, msg) => /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|exceeded|ERR_(CONNECTION_)?TIMED_OUT/i.test(`${err?.code || ''} ${msg}`),
     resumo: () => 'O portal demorou muito para responder e a conexão expirou (timeout).',
     sugestao: () => 'O site externo pode estar lento, sobrecarregado ou bloqueando conexões automáticas. Tente coletar novamente em alguns minutos.',
   },
   {
+    categoria: 'conexao_recusada',
+    testar: (err, msg) => /ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(`${err?.code || ''} ${msg}`),
+    resumo: () => 'O portal recusou a conexão: o servidor do site está fora do ar ou bloqueando acessos externos.',
+    sugestao: () => 'Abra o endereço no navegador. Se também não abrir, o problema é do próprio portal; o IA Licita tenta de novo nas próximas coletas.',
+  },
+  {
     categoria: 'dns_rede',
-    testar: (err, msg) => /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH/i.test(`${err?.code || ''} ${msg}`),
-    resumo: () => 'Não foi possível alcançar o endereço do portal (domínio não encontrado ou conexão recusada).',
+    testar: (err, msg) => /ENOTFOUND|EAI_AGAIN|ECONNRESET|ENETUNREACH|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_ADDRESS_UNREACHABLE|ERR_INTERNET_DISCONNECTED/i.test(`${err?.code || ''} ${msg}`),
+    resumo: () => 'Não foi possível alcançar o endereço do portal (domínio não encontrado ou conexão interrompida).',
     sugestao: () => 'Verifique se a URL cadastrada está digitada corretamente e se o site está no ar.',
   },
   {
@@ -61,8 +68,24 @@ const REGRAS_DIAGNOSTICO = [
   },
 ];
 
+// Remove códigos de cor de terminal (ex.: ESC[2m ... ESC[22m do Playwright) e quebras de linha.
+function limparMensagemErro(msg) {
+  return String(msg ?? '')
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .replace(/\[\d{1,2}(?:;\d{1,2})*m/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Falhas passageiras de rede (vale tentar de novo daqui a pouco). Domínio inexistente, HTTP 4xx,
+// CAPTCHA e conector ausente não entram: repetir não muda o resultado.
+function ehErroTransitorio(err) {
+  const texto = `${err?.code || ''} ${err?.message || err || ''}`;
+  return /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|Timeout ap[oó]s|timed out|Timeout \d+ms exceeded|ECONNREFUSED|ECONNRESET|EAI_AGAIN|socket hang up|HTTP 5\d{2}\b|ERR_CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT)|ERR_TIMED_OUT/i.test(texto);
+}
+
 function diagnosticarErroColeta(err, { fonte = null, url = null } = {}) {
-  const mensagemOriginal = String(err?.message || err || 'Erro desconhecido');
+  const mensagemOriginal = limparMensagemErro(err?.message || err || 'Erro desconhecido');
   const codigoOriginal = err?.code ? ` (${err.code})` : '';
   const urlAlvo = url || 'não informada';
 
@@ -89,4 +112,4 @@ function diagnosticarErroColeta(err, { fonte = null, url = null } = {}) {
   };
 }
 
-module.exports = { diagnosticarErroColeta };
+module.exports = { diagnosticarErroColeta, limparMensagemErro, ehErroTransitorio };

@@ -96,9 +96,10 @@ test('SQLite WAL + /api/saude + bloqueio 401 + isolamento multiempresa (404)', a
       nome_usuario: 'Analista',
       papel: 'gestor',
       rotinas: ['licita-perfis'],
+      // Formato atual do ticket do IAHub: cada empresa leva as rotinas do usuário nela.
       empresas_disponiveis: [
-        { id: 'emp_a', nome: 'Empresa A' },
-        { id: 'emp_b', nome: 'Empresa B' },
+        { id: 'emp_a', nome: 'Empresa A', rotinas: ['licita-perfis'] },
+        { id: 'emp_b', nome: 'Empresa B', rotinas: ['licita-perfis'] },
       ],
     });
     const rPermitido = await fetch(`${base}/app/ia-licita/api/perfis`, {
@@ -193,6 +194,33 @@ test('Segmentos CRUD + seed padrão + fonte com segmento + isolamento 404', asyn
     assert.equal(jLogs.resumo.ok, 1);
     assert.equal(jLogs.resumo.erro, 1);
     assert.equal(jLogs.resumo.taxa_sucesso, 50);
+
+    // Filtro de período do Histórico de Coletas (de/até em UTC; formato inválido é ignorado).
+    const logsPeriodo = async (qs) => (await (await fetch(`${base}/app/ia-licita/api/fontes/logs?${qs}`, { headers: headersA })).json());
+    assert.equal((await logsPeriodo('de=2000-01-01%2000:00:00')).itens.length, 2);
+    assert.equal((await logsPeriodo('de=2999-01-01%2000:00:00')).itens.length, 0);
+    assert.equal((await logsPeriodo('de=2999-01-01%2000:00:00')).resumo.total, 0);
+    assert.equal((await logsPeriodo('ate=2000-01-01')).itens.length, 0);
+    assert.equal((await logsPeriodo('de=ontem%27%20OR%201=1')).itens.length, 2);
+
+    // Filtro por fonte na Triagem (/matches?source_id=...), sempre dentro da empresa da sessão.
+    const outraFonte = db.prepare('SELECT id FROM sources WHERE id != ? LIMIT 1').get(jFonte.item.id);
+    assert.ok(outraFonte, 'precisa de uma segunda fonte cadastrada para o teste');
+    db.prepare("INSERT INTO capture_profiles (id, empresa_id, nome) VALUES ('prf_fonte_t', 'emp_seg_a', 'Perfil teste fonte')").run();
+    const inserirEdital = db.prepare(
+      "INSERT INTO tenders (id, source_id, canonical_hash, razao_social_orgao, numero_processo, objeto, objeto_normalizado) VALUES (?, ?, ?, 'Órgão Teste', ?, 'Objeto teste', 'objeto teste')"
+    );
+    inserirEdital.run('edt_fonte_1', jFonte.item.id, 'hash_fonte_1', '001');
+    inserirEdital.run('edt_fonte_2', outraFonte.id, 'hash_fonte_2', '002');
+    db.prepare("INSERT INTO profile_matches (id, empresa_id, tender_id, profile_id, status) VALUES ('mtc_fonte_1', 'emp_seg_a', 'edt_fonte_1', 'prf_fonte_t', 'pendente_ia')").run();
+    db.prepare("INSERT INTO profile_matches (id, empresa_id, tender_id, profile_id, status) VALUES ('mtc_fonte_2', 'emp_seg_a', 'edt_fonte_2', 'prf_fonte_t', 'pendente_ia')").run();
+    const matchesDe = async (qs, headers = headersA) => (await (await fetch(`${base}/app/ia-licita/api/matches?${qs}`, { headers })).json()).itens;
+    assert.equal((await matchesDe('')).length, 2);
+    const soDaFonte = await matchesDe(`source_id=${encodeURIComponent(jFonte.item.id)}`);
+    assert.equal(soDaFonte.length, 1);
+    assert.equal(soDaFonte[0].id, 'mtc_fonte_1');
+    assert.equal(soDaFonte[0].fonte_id, jFonte.item.id);
+    assert.equal((await matchesDe(`source_id=${encodeURIComponent(jFonte.item.id)}`, headersB)).length, 0);
 
     const rEditaisLog = await fetch(`${base}/app/ia-licita/api/fontes/logs/log_t1/editais`, { headers: headersA });
     assert.equal(rEditaisLog.status, 200);

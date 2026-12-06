@@ -13,6 +13,9 @@ const config = require('./config');
 const { middlewareErros } = require('./erros');
 const { abrirBanco } = require('./database');
 const { carregarSessao } = require('./acesso/middleware');
+const { lerSessaoCookie } = require('./acesso/ticket-hub');
+
+const SALA_AUTENTICADOS = 'autenticados';
 const { criarRotasApi } = require('./rotas/api');
 const { ProcessadorLicita } = require('../workers/processador');
 
@@ -29,6 +32,15 @@ function opcoesEstaticas() {
       }
     },
   };
+}
+
+// Socket.io: aceita só quem tem cookie de sessão válido; a empresa sai do cookie assinado.
+function autenticarSocket(socket, next) {
+  const ctx = lerSessaoCookie(socket.handshake?.headers?.cookie);
+  if (!ctx || !ctx.empresa_id || !ctx.usuario_id) return next(new Error('nao_autenticado'));
+  socket.data = socket.data || {};
+  socket.data.ctx = ctx;
+  return next();
 }
 
 function criarAplicacao({ db = null, onEnfileirar = null } = {}) {
@@ -96,9 +108,12 @@ function iniciarServidor() {
   });
 
   const nsp = io.of(config.SOCKET_NAMESPACE);
+  // Multiempresa: a empresa vem SEMPRE do cookie assinado (licita.sid), nunca do navegador.
+  // Sem sessão válida a conexão é recusada.
+  nsp.use(autenticarSocket);
   nsp.on('connection', (socket) => {
-    const empresaId = socket.handshake.auth?.empresa_id;
-    if (empresaId) socket.join(`empresa:${empresaId}`);
+    socket.join(SALA_AUTENTICADOS);
+    socket.join(`empresa:${socket.data.ctx.empresa_id}`);
   });
 
   const processador = new ProcessadorLicita({
@@ -106,8 +121,9 @@ function iniciarServidor() {
     emitirEvento: (empresaId, evento, dados) => {
       nsp.to(`empresa:${empresaId}`).emit(evento, dados);
     },
+    // Só eventos do catálogo global de fontes (sem dado de empresa), e só para sessões válidas.
     emitirGlobal: (evento, dados) => {
-      nsp.emit(evento, dados);
+      nsp.to(SALA_AUTENTICADOS).emit(evento, dados);
     },
   });
   processadorRef = processador;
@@ -127,4 +143,4 @@ if (require.main === module) {
   iniciarServidor();
 }
 
-module.exports = { criarAplicacao, iniciarServidor };
+module.exports = { criarAplicacao, iniciarServidor, autenticarSocket };

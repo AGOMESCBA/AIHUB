@@ -3,7 +3,7 @@
 // J2A Consultoria — CRUD didático em tela inteira de Fontes e APIs (Região, Pilar/Entidade, UF).
 
 (() => {
-  const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos } = window.LicitaUI;
+  const { escaparHtml, formatarData, requisitar, iniciarAjudaCampos, filtroCampos, filtroLista, cabecalhoGrupo, agrupamentoNaGrade, abrirCaixaInfo } = window.LicitaUI;
   const fontesColetando = new Set();
   const progressoColeta = new Map();
   let pollingTimer = null;
@@ -29,19 +29,62 @@
       return;
     }
 
-    const emAndamento = itens.filter((i) => i.fase === 'fila' || i.fase === 'iniciando' || i.fase === 'processando').length;
+    const emAndamentoFase = (f) => f === 'fila' || f === 'iniciando' || f === 'processando';
+    const emAndamento = itens.filter((i) => emAndamentoFase(i.fase)).length;
     const concluidas = itens.filter((i) => i.fase === 'concluido').length;
     const comErro = itens.filter((i) => i.fase === 'erro').length;
+    const soma = (campo) => itens.reduce((acc, i) => acc + Number(i[campo] || 0), 0);
     const tipoGeral = emAndamento > 0 ? 'ativo' : (comErro > 0 && concluidas === 0 ? 'erro' : 'ok');
     banner.className = `lic-banner-coleta ${tipoGeral}`;
     const iconeGeral = emAndamento > 0 ? '<span class="lic-spin" aria-hidden="true">⟳</span>' : (comErro > 0 ? '⚠' : '✔');
-    const linhasHtml = itens.map((it) => {
-      const ico = (it.fase === 'concluido') ? '✔' : (it.fase === 'erro' ? '⚠' : '<span class="lic-spin">⟳</span>');
-      const cor = it.fase === 'concluido' ? 'var(--lic-ok)' : (it.fase === 'erro' ? 'var(--lic-erro)' : 'var(--accent)');
-      return `<div style="font-size:12px;display:flex;gap:6px;align-items:baseline;"><span style="color:${cor};font-weight:700;">${ico}</span><strong>${escaparHtml(it.nome)}:</strong><span>${escaparHtml(it.mensagem)}</span></div>`;
+
+    // Ordem de leitura: erros, em andamento, quem trouxe mais novos, e por último quem não trouxe nada.
+    const peso = (i) => (i.fase === 'erro' ? 0 : (emAndamentoFase(i.fase) ? 1 : 2));
+    const ordenados = itens.slice().sort((a, b) => peso(a) - peso(b) || Number(b.novos || 0) - Number(a.novos || 0) || String(a.nome).localeCompare(String(b.nome)));
+    const num = (v, destaque) => {
+      if (v === null || v === undefined) return '<span style="color:var(--text-lo);">—</span>';
+      const n = Number(v || 0);
+      if (!n) return '<span style="color:var(--text-lo);">0</span>';
+      return destaque ? `<strong style="color:var(--accent);">${n}</strong>` : String(n);
+    };
+    const td = 'padding:3px 8px;border-bottom:1px solid var(--border);';
+    const tdN = `${td}text-align:right;white-space:nowrap;`;
+    const linhasHtml = ordenados.map((it) => {
+      const andamento = emAndamentoFase(it.fase);
+      let situacao;
+      if (it.fase === 'concluido') situacao = '<span style="color:var(--lic-ok);font-weight:700;">✔ Concluída</span>';
+      else if (it.fase === 'erro') situacao = `<span style="color:var(--lic-erro);font-weight:700;">⚠ Erro</span> <span style="color:var(--text-md);white-space:normal;">${escaparHtml(it.motivo || it.mensagem || '')}</span>`;
+      else situacao = `<span style="color:var(--accent);"><span class="lic-spin">⟳</span> ${it.fase === 'fila' ? 'Na fila' : (it.fase === 'processando' ? 'Aplicando perfis' : 'Coletando')}</span>`;
+      const semNada = it.fase === 'concluido' && !Number(it.novos || 0) && !Number(it.retificados || 0);
+      const estiloLinha = semNada ? 'opacity:.6;' : '';
+      const fim = it.fase === 'concluido';
+      return `<tr style="${estiloLinha}"><td style="${td}"><strong>${escaparHtml(it.nome)}</strong></td><td style="${td}">${situacao}</td>`
+        + `<td style="${tdN}">${andamento && it.lidos === undefined ? '…' : num(it.lidos)}</td>`
+        + `<td style="${tdN}">${fim ? num(it.novos, true) : '—'}</td>`
+        + `<td style="${tdN}">${fim ? num(it.retificados) : '—'}</td></tr>`;
     }).join('');
-    banner.innerHTML = `<strong>${iconeGeral}</strong><div class="lic-banner-corpo"><div><strong>Progresso das coletas:</strong> ${emAndamento} em andamento · ${concluidas} concluída(s) · ${comErro} erro(s)</div><div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;max-height:160px;overflow-y:auto;">${linhasHtml}</div></div>`;
+    const th = 'padding:3px 8px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--text-lo);border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg-card);';
+    const thN = `${th}text-align:right;`;
+    const tabelaHtml = `<div style="max-height:260px;overflow:auto;margin-top:6px;"><table style="width:100%;border-collapse:collapse;font-size:12px;">`
+      + `<thead><tr><th style="${th}">Fonte</th><th style="${th}">Situação</th><th style="${thN}">Lidos</th><th style="${thN}">Novos</th><th style="${thN}">Retif.</th></tr></thead>`
+      + `<tbody>${linhasHtml}</tbody></table></div>`;
+    const btnResumo = emAndamento === 0
+      ? '<div style="margin-top:8px;"><button class="btn btn-ghost" type="button" data-acao="ver-resumo-coleta" style="height:28px;padding:0 10px;font-size:12px;">Ver resumo desta coleta no Histórico →</button></div>'
+      : '';
+    banner.innerHTML = `<strong>${iconeGeral}</strong><div class="lic-banner-corpo" style="flex:1;min-width:0;">`
+      + `<div><strong>${emAndamento > 0 ? 'Coleta em andamento' : 'Coleta finalizada'}:</strong> ${itens.length} fonte(s) · ${concluidas} concluída(s) · ${comErro} com erro${emAndamento ? ` · ${emAndamento} em andamento` : ''}`
+      + ` — <strong>${soma('lidos')}</strong> lido(s), <strong style="color:var(--accent);">${soma('novos')}</strong> novo(s), ${soma('retificados')} retificado(s)</div>`
+      + `${tabelaHtml}${btnResumo}</div>`;
+    const btn = banner.querySelector('button[data-acao="ver-resumo-coleta"]');
+    if (btn) btn.addEventListener('click', () => abrirHistoricoDaColeta());
     banner.hidden = false;
+  }
+
+  // Mensagem de erro do coletor sem o prefixo "Erro em <fonte>:" (o nome já aparece na coluna Fonte).
+  function motivoSemNome(mensagem, nome) {
+    const txt = String(mensagem || '');
+    const prefixo = `Erro em ${nome}: `;
+    return txt.startsWith(prefixo) ? txt.slice(prefixo.length) : txt;
   }
 
   function atualizarBannerColeta({ tipo = 'ativo', mensagem, sugestao = '', detalheTecnico = '', girando = false }) {
@@ -77,6 +120,9 @@
               nome: log.fonte_nome,
               fase: 'concluido',
               mensagem: `${log.lidos || 0} lido(s), ${log.novos || 0} novo(s)`,
+              lidos: Number(log.lidos || 0),
+              novos: Number(log.novos || 0),
+              retificados: Number(log.retificados || 0),
             });
             mudou = true;
           } else if (log.status === 'erro') {
@@ -85,6 +131,7 @@
               nome: log.fonte_nome,
               fase: 'erro',
               mensagem: log.erro_resumo || 'Erro na coleta',
+              motivo: separarErro(log.erro_resumo || 'Erro na coleta').resumo,
             });
             mudou = true;
           }
@@ -218,6 +265,60 @@
   let tabelaLogs = null;
   let todosLogs = [];
   let tabelaEditaisLog = null;
+
+  // Agrupamento recolhível nas grades de histórico (preferência por empresa + usuário).
+  const gpLogs = agrupamentoNaGrade({
+    gradeId: 'gradeHistoricoColetas',
+    storageKey: 'licita_fontes_hist_group',
+    allFields: [
+      { field: 'dia', label: 'Dia' },
+      { field: 'fonte_segmento', label: 'Segmento' },
+      { field: 'fonte_nome', label: 'Fonte / API' },
+      { field: 'status', label: 'Resultado' },
+      { field: 'fonte_tipo', label: 'Tipo' },
+    ],
+    getTable: () => tabelaLogs,
+  });
+
+  // Cabeçalho do grupo com os totais do grupo (ex.: "PNCP (3) · 1.500 lidos · 42 novos · 5 aprovados").
+  const cabecalhoGrupoLogs = (() => {
+    const base = cabecalhoGrupo();
+    return (valor, qtd, dados) => {
+      const lista = Array.isArray(dados) ? dados : [];
+      const s = (c) => lista.reduce((acc, l) => acc + Number(l[c] || 0), 0);
+      const erros = lista.filter((l) => l.status === 'erro').length;
+      const fmt = (n) => n.toLocaleString('pt-BR');
+      const partes = [
+        `${fmt(s('lidos'))} lidos`,
+        `<strong style="color:${s('novos') ? 'var(--accent)' : 'inherit'};">${fmt(s('novos'))} novos</strong>`,
+        `${fmt(s('classif_aprovados'))} aprovados`,
+      ];
+      if (erros) partes.push(`<span style="color:var(--lic-erro);">${erros} com erro</span>`);
+      return `${base(valor, qtd)}<span style="font-weight:500;color:var(--text-md);margin-left:10px;font-size:12px;">· ${partes.join(' · ')}</span>`;
+    };
+  })();
+  const gpEditaisLog = agrupamentoNaGrade({
+    gradeId: 'gradeEditaisLog',
+    storageKey: 'licita_fontes_editais_log_group',
+    allFields: [
+      { field: 'uf', label: 'UF' },
+      { field: 'perfil_nome', label: 'Perfil' },
+      { field: 'match_status', label: 'Classificação' },
+    ],
+    getTable: () => tabelaEditaisLog,
+  });
+
+  // Erro gravado como "resumo [Técnico: ...]": a grade mostra o resumo; o técnico abre sob demanda.
+  // Remove também códigos de cor de terminal (ex.: [2m) que vêm do navegador automático.
+  function limparAnsi(txt) {
+    return String(txt || '').replace(/\u001b\[[0-9;]*m/g, '').replace(/\[(?:\d{1,2};?)+m/g, '');
+  }
+  function separarErro(txt) {
+    const limpo = limparAnsi(txt);
+    const i = limpo.indexOf(' [Técnico:');
+    if (i < 0) return { resumo: limpo, tecnico: '' };
+    return { resumo: limpo.slice(0, i).trim(), tecnico: limpo.slice(i + 10).replace(/\]\s*$/, '').trim() };
+  }
   let todosEditaisLog = [];
 
   function abrirFormulario(fonte = null) {
@@ -293,36 +394,42 @@
       layout: 'fitColumns',
       height: '66vh',
       groupBy: gp ? gp.getActiveFields() : [],
+      groupHeader: window.LicitaUI.cabecalhoGrupo(),
       groupStartOpen: true,
       placeholder: 'Nenhuma fonte cadastrada.',
-      columns: [
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'Segmento',
           field: 'segmento',
+          celular: false,
           width: 135,
           headerFilter: true,
         },
         {
           title: 'Região',
           field: 'regiao',
+          celular: false,
           width: 105,
           headerFilter: true,
         },
         {
           title: 'UF',
           field: 'uf',
+          celular: false,
           width: 65,
           headerFilter: true,
         },
         {
           title: 'Pilar / Entidade',
           field: 'entidade',
+          celular: false,
           width: 185,
           headerFilter: true,
         },
         {
           title: 'Instituição / Descrição / URL',
           field: 'nome',
+          celular: { minWidth: 140 },
           headerFilter: true,
           groupable: false,
           formatter: (cell) => {
@@ -335,6 +442,7 @@
         {
           title: 'Tipo',
           field: 'tipo',
+          celular: false,
           width: 90,
           headerFilter: 'select',
           headerFilterParams: { values: { '': 'Todos', api: 'API', scraper: 'Scraper' } },
@@ -342,6 +450,7 @@
         {
           title: 'Status',
           field: 'ativo',
+          celular: false,
           width: 110,
           headerFilter: 'select',
           headerFilterParams: { values: { '': 'Todos', true: 'Ativo', false: 'Desligado' } },
@@ -352,14 +461,24 @@
         {
           title: 'Última Coleta',
           field: 'ultima_execucao_em',
-          width: 135,
+          celular: false,
+          width: 150,
           headerFilter: true,
           groupable: false,
-          formatter: (cell) => escaparHtml(formatarData(cell.getValue())),
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const falhas = Number(d.falhas_seguidas || 0);
+            // 3+ erros seguidos desde o último sucesso: portal instável (só aviso; a coleta continua).
+            const aviso = falhas >= 3
+              ? `<div><span class="lic-pill lic-pill--aviso" title="${falhas} tentativas seguidas com erro desde a última coleta com sucesso. Veja o Histórico de Coletas.">Instável · ${falhas} falhas</span></div>`
+              : '';
+            return `${escaparHtml(formatarData(cell.getValue()))}${aviso}`;
+          },
         },
         {
           title: 'Ações',
           field: 'id',
+          celular: { width: 150, cssClass: 'lic-col-acoes' },
           width: 350,
           headerSort: false,
           groupable: false,
@@ -443,7 +562,7 @@
             }
           },
         },
-      ],
+      ]),
     });
     if (gp) {
       gp.refresh();
@@ -513,25 +632,36 @@
     const erro = lista.filter((l) => l.status === 'erro').length;
     const finalizadas = ok + erro;
     const taxa = finalizadas > 0 ? Math.round((ok / finalizadas) * 100) : 0;
-    const lidos = lista.reduce((acc, l) => acc + Number(l.lidos || 0), 0);
-    const novos = lista.reduce((acc, l) => acc + Number(l.novos || 0), 0);
-    el.innerHTML = `
-      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Tentativas</small><div style="font-size:20px;font-weight:700;">${total}</div></div>
-      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Com sucesso</small><div style="font-size:20px;font-weight:700;color:var(--lic-ok);">${ok}</div></div>
-      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Com erro</small><div style="font-size:20px;font-weight:700;color:var(--lic-erro);">${erro}</div></div>
-      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Taxa de sucesso</small><div style="font-size:20px;font-weight:700;">${taxa}%</div></div>
-      <div class="lic-card" style="padding:10px 14px;"><small style="color:var(--text-lo);">Lidos / Novos</small><div style="font-size:20px;font-weight:700;">${lidos} / ${novos}</div></div>
-    `;
+    const soma = (c) => lista.reduce((acc, l) => acc + Number(l[c] || 0), 0);
+    const fmt = (n) => Number(n).toLocaleString('pt-BR');
+    const fontesComNovos = new Set(lista.filter((l) => Number(l.novos || 0) > 0).map((l) => l.source_id)).size;
+    const card = (rotulo, valor, cor = '', dica = '') => `<div class="lic-card" style="padding:10px 14px;"${dica ? ` title="${escaparHtml(dica)}"` : ''}><small style="color:var(--text-lo);">${rotulo}</small><div style="font-size:20px;font-weight:700;${cor ? `color:${cor};` : ''}">${valor}</div></div>`;
+    el.innerHTML = [
+      card('Coletas', fmt(total), '', 'Execuções de coleta no período e filtros escolhidos'),
+      card('Com sucesso', fmt(ok), 'var(--lic-ok)'),
+      card('Com erro', fmt(erro), 'var(--lic-erro)'),
+      card('Taxa de sucesso', `${taxa}%`),
+      card('Editais lidos', fmt(soma('lidos')), '', 'Tudo que as fontes devolveram, inclusive o que já estava na base'),
+      card('Novos', fmt(soma('novos')), 'var(--accent)', 'Editais que entraram na base pela primeira vez'),
+      card('Aprovados nos perfis', fmt(soma('classif_aprovados')), 'var(--lic-ok)', 'Novos que passaram nas regras de algum perfil e seguiram para a análise da IA'),
+      card('Fontes com novos', fmt(fontesComNovos), '', 'Quantas fontes diferentes trouxeram pelo menos 1 edital novo'),
+    ].join('');
   }
 
   function aplicarFiltrosHistorico() {
     const busca = document.getElementById('filtroBuscaLog').value.trim().toLowerCase();
     const sourceId = document.getElementById('filtroFonteLog').value;
     const status = document.getElementById('filtroStatusLog').value;
+    const segmento = document.getElementById('filtroSegmentoLog').value;
+    const volume = document.getElementById('filtroVolumeLog').value;
 
     const filtrados = todosLogs.filter((l) => {
       if (sourceId && l.source_id !== sourceId) return false;
       if (status && l.status !== status) return false;
+      if (segmento && (l.fonte_segmento || '') !== segmento) return false;
+      if (volume === 'com_novos' && !(Number(l.novos || 0) > 0)) return false;
+      if (volume === 'com_aprovados' && !(Number(l.classif_aprovados || 0) > 0)) return false;
+      if (volume === 'sem_novos' && (l.status !== 'ok' || Number(l.novos || 0) > 0 || Number(l.retificados || 0) > 0)) return false;
       if (busca) {
         const alvo = `${l.fonte_nome || ''} ${l.fonte_codigo || ''} ${l.fonte_segmento || ''} ${l.erro_resumo || ''}`.toLowerCase();
         if (!alvo.includes(busca)) return false;
@@ -551,24 +681,37 @@
       data: filtrados,
       layout: 'fitColumns',
       height: '60vh',
-      placeholder: 'Nenhuma tentativa de coleta registrada ainda.',
-      columns: [
+      groupBy: gpLogs ? gpLogs.getActiveFields() : [],
+      groupHeader: cabecalhoGrupoLogs,
+      placeholder: 'Nenhuma coleta no período e filtros escolhidos.',
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'Início',
           field: 'inicio_em',
-          width: 155,
+          celular: false,
+          width: 145,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'dd/mm...',
+          headerFilterFunc: filtroCampos('inicio_em'),
           formatter: (cell) => escaparHtml(formatarDataHoraSegundos(cell.getValue())),
         },
         {
           title: 'Término',
           field: 'fim_em',
-          width: 155,
+          // Fora da grade para sobrar espaço à Fonte (Início + Tempo total já dizem quando terminou).
+          visible: false,
+          celular: false,
+          width: 145,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'dd/mm...',
+          headerFilterFunc: filtroCampos('fim_em'),
           formatter: (cell) => escaparHtml(formatarDataHoraSegundos(cell.getValue())),
         },
         {
-          title: 'Tempo Total',
+          title: 'Tempo',
           field: 'fim_em',
-          width: 100,
+          celular: false,
+          width: 78,
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return escaparHtml(formatarDuracao(d.inicio_em, d.fim_em));
@@ -577,14 +720,19 @@
         {
           title: 'Segmento',
           field: 'fonte_segmento',
-          width: 130,
+          celular: false,
+          width: 115,
           headerFilter: true,
         },
         {
           title: 'Fonte / API',
           field: 'fonte_nome',
           widthGrow: 1.5,
-          headerFilter: true,
+          minWidth: 230,
+          celular: { minWidth: 150 },
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Nome, código ou tipo...',
+          headerFilterFunc: filtroCampos('fonte_nome', 'fonte_codigo', 'fonte_tipo'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return `<strong style="color:var(--text-hi)">${escaparHtml(d.fonte_nome)}</strong><div><small style="color:var(--text-lo)">${escaparHtml(d.fonte_codigo)} · ${escaparHtml(d.fonte_tipo)}</small></div>`;
@@ -593,7 +741,9 @@
         {
           title: 'Resultado',
           field: 'status',
-          width: 115,
+          width: 105,
+          celular: { width: 92 },
+          ...filtroLista({ ok: 'Sucesso', erro: 'Erro', executando: 'Executando' }),
           formatter: (cell) => {
             const s = cell.getValue();
             if (s === 'ok') return '<span class="lic-pill lic-pill--ok">Sucesso</span>';
@@ -601,56 +751,98 @@
             return '<span class="lic-pill lic-pill--neutro">Executando</span>';
           },
         },
-        {
-          title: 'Lidos / Novos / Retif.',
-          field: 'lidos',
-          width: 145,
-          formatter: (cell) => {
-            const d = cell.getRow().getData();
-            return `${Number(d.lidos || 0)} / ${Number(d.novos || 0)} / ${Number(d.retificados || 0)}`;
-          },
-        },
-        {
-          title: 'Classificação',
-          field: 'classif_aprovados',
-          width: 170,
-          formatter: (cell) => {
-            const d = cell.getRow().getData();
-            const gravados = Number(d.editais_gravados || 0);
-            const aprov = Number(d.classif_aprovados || 0);
-            const desc = Number(d.classif_descartados || 0);
-            if (!gravados && !aprov && !desc) return '<span style="color:var(--text-lo);">—</span>';
-            return `<span class="lic-pill lic-pill--ok" title="Aprovados no filtro / Em análise IA">${aprov} aprov.</span> <span class="lic-pill lic-pill--neutro" title="Descartados pelas regras">${desc} desc.</span>`;
-          },
-        },
+        colunaNumero('Lidos', 'lidos', { celular: false, dica: 'Tudo que a fonte devolveu, inclusive o que já estava na base' }),
+        colunaNumero('Novos', 'novos', { cor: 'var(--accent)', dica: 'Editais que entraram na base pela primeira vez' }),
+        colunaNumero('Retif.', 'retificados', { celular: false, dica: 'Editais já conhecidos que mudaram (data, valor ou objeto)' }),
+        colunaNumero('Aprovados', 'classif_aprovados', { cor: 'var(--lic-ok)', dica: 'Novos que passaram nas regras de algum perfil e seguiram para a análise da IA' }),
+        colunaNumero('Descart.', 'classif_descartados', { celular: false, dica: 'Novos descartados pelas regras dos perfis' }),
         {
           title: 'Detalhes / Motivo',
           field: 'erro_resumo',
+          celular: false,
           widthGrow: 2,
+          minWidth: 170,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Filtrar motivo...',
+          headerFilterFunc: filtroCampos('erro_resumo'),
           formatter: (cell) => {
             const val = cell.getValue();
             if (!val) return '<span style="color:var(--text-lo);">Concluída sem ocorrências</span>';
-            return `<span style="color:var(--lic-erro);font-size:12px;white-space:normal;">${escaparHtml(val)}</span>`;
+            const { resumo, tecnico } = separarErro(val);
+            const btnTec = tecnico
+              ? ' <button class="btn btn-ghost" type="button" data-acao="ver-tecnico" style="height:22px;padding:0 7px;font-size:11px;margin-left:4px;" title="Ver o detalhe técnico do erro">Detalhe técnico</button>'
+              : '';
+            return `<span style="color:var(--lic-erro);font-size:12px;white-space:normal;">${escaparHtml(resumo)}</span>${btnTec}`;
+          },
+          cellClick: (e, cell) => {
+            if (!e.target.closest('button[data-acao="ver-tecnico"]')) return;
+            const { resumo, tecnico } = separarErro(cell.getValue());
+            abrirCaixaInfo({
+              titulo: 'Detalhe técnico da coleta',
+              html: `<p style="margin-top:0;">${escaparHtml(resumo)}</p><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--bg-base);padding:10px;border-radius:8px;border:1px solid var(--border);max-height:50vh;overflow:auto;">${escaparHtml(tecnico.split(' | ').join('\n'))}</pre>`,
+            });
           },
         },
         {
           title: 'Editais',
           field: 'id',
-          width: 115,
+          width: 190,
           headerSort: false,
           formatter: (cell) => {
             const d = cell.getRow().getData();
             const qtd = Number(d.editais_gravados || 0);
-            return `<button class="btn btn-ghost" style="height:28px;padding:0 9px;font-size:12px;" data-acao="ver-editais" ${qtd > 0 ? '' : 'disabled'} title="${qtd > 0 ? 'Ver quais editais foram gravados e como foram classificados' : 'Nenhum edital novo gravado nesta coleta'}">Ver (${qtd})</button>`;
+            const btnVer = `<button class="btn btn-ghost" style="height:28px;padding:0 9px;font-size:12px;" data-acao="ver-editais" ${qtd > 0 ? '' : 'disabled'} title="${qtd > 0 ? 'Ver quais editais foram gravados nesta coleta e como foram classificados' : 'Nenhum edital novo gravado nesta coleta'}">Ver (${qtd})</button>`;
+            const btnTriagem = `<button class="btn btn-ghost" style="height:28px;padding:0 9px;font-size:12px;margin-left:4px;" data-acao="ver-triagem" title="Abrir Editais Captados filtrado por esta fonte, para trabalhar os editais aprovados">Na Triagem</button>`;
+            return btnVer + btnTriagem;
           },
           cellClick: (e, cell) => {
+            if (e.target.closest('button[data-acao="ver-triagem"]')) {
+              abrirTriagemDaFonte(cell.getRow().getData());
+              return;
+            }
             const btn = e.target.closest('button[data-acao="ver-editais"]');
             if (!btn || btn.disabled) return;
             abrirEditaisDoLog(cell.getRow().getData());
           },
         },
-      ],
+      ]),
     });
+  }
+
+  // Abre Editais Captados (Nova Visão) já filtrado pela fonte, numa aba própria do shell.
+  function abrirTriagemDaFonte(logRow) {
+    const nome = String(logRow.fonte_nome || logRow.fonte_codigo || 'Fonte');
+    const qs = new URLSearchParams({ fonte: logRow.source_id, fonte_nome: nome });
+    const url = `/app/ia-licita/triagem-v2.html?${qs.toString()}`;
+    // O shell monta o título da aba como HTML: só texto simples, sem < > & ".
+    const titulo = `Editais · ${nome.replace(/[<>&"]/g, '').slice(0, 40)}`;
+    if (window.parent && window.parent !== window && typeof window.parent.abrirAbaLicita === 'function') {
+      window.parent.abrirAbaLicita(`triagem_fonte_${logRow.source_id}`, titulo, url);
+    } else {
+      window.open(url, '_blank');
+    }
+  }
+
+  // Coluna numérica ordenável: zero fica apagado; valor > 0 ganha a cor de destaque (quando houver).
+  function colunaNumero(titulo, campo, { cor = '', dica = '', celular } = {}) {
+    const col = {
+      title: titulo,
+      field: campo,
+      width: 84,
+      hozAlign: 'right',
+      sorter: 'number',
+      headerTooltip: dica || titulo,
+      formatter: (cell) => {
+        const d = cell.getRow().getData();
+        if (d.status === 'erro') return '<span style="color:var(--text-lo);">—</span>';
+        const n = Number(cell.getValue() || 0);
+        if (!n) return '<span style="color:var(--text-lo);">0</span>';
+        const txt = n.toLocaleString('pt-BR');
+        return cor ? `<strong style="color:${cor};">${txt}</strong>` : txt;
+      },
+    };
+    if (celular !== undefined) col.celular = celular;
+    return col;
   }
 
   function pillClassificacao(status) {
@@ -691,6 +883,8 @@
       data: filtrados,
       layout: 'fitColumns',
       height: '58vh',
+      groupBy: gpEditaisLog ? gpEditaisLog.getActiveFields() : [],
+      groupHeader: cabecalhoGrupo({ qualificado: 'Qualificado (IA)', aprovado_kanban: 'No Kanban', favorito: 'Favorito', pendente_ia: 'Aprovado (Aguard. IA)', descartado_regras: 'Descartado (Regras)', descartado_usuario: 'Descartado (Usuário)' }),
       placeholder: 'Nenhum edital encontrado nesta coleta.',
       columns: [
         { title: 'UF', field: 'uf', width: 60, headerFilter: true },
@@ -698,7 +892,9 @@
           title: 'Órgão / Processo',
           field: 'razao_social_orgao',
           widthGrow: 1.2,
-          headerFilter: true,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Órgão ou processo...',
+          headerFilterFunc: filtroCampos('razao_social_orgao', 'numero_processo'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return `<strong style="color:var(--text-hi)">${escaparHtml(d.razao_social_orgao)}</strong><div><small style="color:var(--text-lo)">${escaparHtml(d.numero_processo)} · ${escaparHtml(d.modalidade || '')}</small></div>`;
@@ -717,13 +913,16 @@
             return `<div style="white-space:normal;font-size:12.5px;">${escaparHtml(d.objeto)}${link}</div>`;
           },
         },
-        { title: 'Perfil', field: 'perfil_nome', width: 145, formatter: (cell) => escaparHtml(cell.getValue() || '—') },
-        { title: 'Classificação', field: 'match_status', width: 155, formatter: (cell) => pillClassificacao(cell.getValue()) },
+        { title: 'Perfil', field: 'perfil_nome', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', headerFilterFunc: filtroCampos('perfil_nome'), formatter: (cell) => escaparHtml(cell.getValue() || '—') },
+        { title: 'Classificação', field: 'match_status', width: 155, ...filtroLista({ qualificado: 'Qualificado (IA)', aprovado_kanban: 'No Kanban', favorito: 'Favorito', pendente_ia: 'Aguard. IA', descartado_regras: 'Descartado (Regras)', descartado_usuario: 'Descartado (Usuário)' }), formatter: (cell) => pillClassificacao(cell.getValue()) },
         { title: 'Score', field: 'score_lexico', width: 75, formatter: (cell) => (cell.getValue() !== null && cell.getValue() !== undefined ? `${cell.getValue()} pts` : '—') },
         {
           title: 'Motivo / Observação',
           field: 'motivo_descarte',
           widthGrow: 1.3,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Filtrar motivo...',
+          headerFilterFunc: filtroCampos('motivo_descarte'),
           formatter: (cell) => {
             const v = cell.getValue();
             return v ? `<span style="font-size:12px;color:var(--text-md);white-space:normal;">${escaparHtml(v)}</span>` : '<span style="color:var(--text-lo);">—</span>';
@@ -765,9 +964,124 @@
       + todasFontes.map((f) => `<option value="${escaparHtml(f.id)}">${escaparHtml(f.nome)}</option>`).join('');
     selFonte.value = atual || '';
 
-    const { itens } = await requisitar('/fontes/logs?limit=300');
-    todosLogs = itens || [];
+    const periodo = document.getElementById('filtroPeriodoLog').value;
+    const { de, ate } = intervaloDoPeriodo(periodo);
+    const qs = new URLSearchParams({ limit: String(LIMITE_LOGS) });
+    if (de) qs.set('de', de);
+    if (ate) qs.set('ate', ate);
+    const { itens } = await requisitar(`/fontes/logs?${qs.toString()}`);
+    let lista = itens || [];
+    if (periodo === 'ultima_rodada') lista = ultimaRodada(lista);
+    todosLogs = lista.map((l) => ({ ...l, dia: diaLocal(l.inicio_em) }));
+
+    // Segmentos presentes nas coletas carregadas (o valor escolhido é mantido se ainda existir).
+    const selSeg = document.getElementById('filtroSegmentoLog');
+    const segAtual = selSeg.value;
+    const segmentos = Array.from(new Set(todosLogs.map((l) => l.fonte_segmento).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    selSeg.innerHTML = '<option value="">Todos os segmentos</option>'
+      + segmentos.map((s) => `<option value="${escaparHtml(s)}">${escaparHtml(s)}</option>`).join('');
+    selSeg.value = segmentos.includes(segAtual) ? segAtual : '';
+
+    document.getElementById('avisoPeriodoLog').textContent = textoAvisoPeriodo(periodo, todosLogs, (itens || []).length);
     aplicarFiltrosHistorico();
+  }
+
+  const LIMITE_LOGS = 500;
+  // Coletas que começaram com menos de 5 minutos de intervalo entre si contam como a mesma rodada.
+  const INTERVALO_RODADA_MS = 5 * 60 * 1000;
+  // Quando o Histórico é aberto pelo painel ao vivo: início daquela coleta (ms).
+  let rodadaDesdeMs = 0;
+
+  function dataUtcSql(d) {
+    return d.toISOString().slice(0, 19).replace('T', ' ');
+  }
+
+  function meiaNoiteLocal(diasAtras = 0) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - diasAtras);
+    return d;
+  }
+
+  function intervaloDoPeriodo(periodo) {
+    if (periodo === 'hoje') return { de: dataUtcSql(meiaNoiteLocal(0)) };
+    if (periodo === '7d') return { de: dataUtcSql(meiaNoiteLocal(6)) };
+    if (periodo === '30d') return { de: dataUtcSql(meiaNoiteLocal(29)) };
+    if (periodo === 'desta_coleta' && rodadaDesdeMs) return { de: dataUtcSql(new Date(rodadaDesdeMs - 10000)) };
+    if (periodo === 'personalizado') {
+      const deTxt = document.getElementById('filtroDeLog').value;
+      const ateTxt = document.getElementById('filtroAteLog').value;
+      const r = {};
+      if (deTxt) r.de = dataUtcSql(new Date(`${deTxt}T00:00:00`));
+      if (ateTxt) {
+        const fim = new Date(`${ateTxt}T00:00:00`);
+        fim.setDate(fim.getDate() + 1);
+        r.ate = dataUtcSql(fim);
+      }
+      return r;
+    }
+    return {};
+  }
+
+  // Lista vem da mais recente para a mais antiga: pega a primeira e as anteriores enquanto não houver pausa longa.
+  function ultimaRodada(lista) {
+    if (!lista.length) return [];
+    const ms = (l) => parseDataUtc(l.inicio_em)?.getTime() || 0;
+    const rodada = [lista[0]];
+    for (let i = 1; i < lista.length; i += 1) {
+      if (ms(lista[i - 1]) - ms(lista[i]) > INTERVALO_RODADA_MS) break;
+      rodada.push(lista[i]);
+    }
+    return rodada;
+  }
+
+  function diaLocal(iso) {
+    const d = parseDataUtc(iso);
+    return d ? d.toLocaleDateString('pt-BR') : '(sem data)';
+  }
+
+  function textoAvisoPeriodo(periodo, lista, recebidas) {
+    const hora = (iso) => {
+      const d = parseDataUtc(iso);
+      return d ? d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    };
+    if (!lista.length) return 'Nenhuma coleta encontrada no período escolhido.';
+    const maisAntiga = lista[lista.length - 1].inicio_em;
+    const maisRecente = lista[0].inicio_em;
+    let txt = `Mostrando ${lista.length} coleta(s), de ${hora(maisAntiga)} até ${hora(maisRecente)}.`;
+    if (periodo === 'ultima_rodada') txt = `Última rodada: ${lista.length} coleta(s) seguidas, iniciadas entre ${hora(maisAntiga)} e ${hora(maisRecente)}.`;
+    if (periodo !== 'ultima_rodada' && recebidas >= LIMITE_LOGS) {
+      txt += ` Atenção: o limite é de ${LIMITE_LOGS} coletas por consulta — escolha um período menor para ver as mais antigas.`;
+    }
+    return txt;
+  }
+
+  function sincronizarPeriodoLog() {
+    const personalizado = document.getElementById('filtroPeriodoLog').value === 'personalizado';
+    document.getElementById('grupoDatasLog').style.display = personalizado ? 'inline-flex' : 'none';
+  }
+
+  // Atalho do painel ao vivo: abre o Histórico mostrando só a coleta que acabou de rodar.
+  function abrirHistoricoDaColeta() {
+    const sel = document.getElementById('filtroPeriodoLog');
+    let opt = sel.querySelector('option[value="desta_coleta"]');
+    if (coletaIniciadaEmMs) {
+      rodadaDesdeMs = coletaIniciadaEmMs;
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = 'desta_coleta';
+        sel.insertBefore(opt, sel.firstChild);
+      }
+      opt.textContent = `Coleta iniciada em ${new Date(rodadaDesdeMs).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+      sel.value = 'desta_coleta';
+    } else {
+      sel.value = 'ultima_rodada';
+    }
+    ['filtroFonteLog', 'filtroSegmentoLog', 'filtroStatusLog', 'filtroVolumeLog', 'filtroBuscaLog'].forEach((id) => {
+      document.getElementById(id).value = '';
+    });
+    sincronizarPeriodoLog();
+    abrirHistorico('');
   }
 
   function abrirHistorico(sourceId = '') {
@@ -884,10 +1198,21 @@
   });
   document.getElementById('filtroBuscaEditalLog').addEventListener('input', aplicarFiltrosEditaisLog);
   document.getElementById('filtroClassifEditalLog').addEventListener('change', aplicarFiltrosEditaisLog);
-  document.getElementById('btnAtualizarHistorico').addEventListener('click', () => carregarHistorico(null));
+  document.getElementById('btnAtualizarHistorico').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, () => carregarHistorico(null)));
   document.getElementById('filtroBuscaLog').addEventListener('input', aplicarFiltrosHistorico);
   document.getElementById('filtroFonteLog').addEventListener('change', aplicarFiltrosHistorico);
   document.getElementById('filtroStatusLog').addEventListener('change', aplicarFiltrosHistorico);
+  document.getElementById('filtroSegmentoLog').addEventListener('change', aplicarFiltrosHistorico);
+  document.getElementById('filtroVolumeLog').addEventListener('change', aplicarFiltrosHistorico);
+  const recarregarHistoricoPeriodo = () => carregarHistorico(null).catch((err) => {
+    document.getElementById('avisoPeriodoLog').textContent = `Erro ao carregar: ${err.message}`;
+  });
+  document.getElementById('filtroPeriodoLog').addEventListener('change', () => {
+    sincronizarPeriodoLog();
+    if (document.getElementById('filtroPeriodoLog').value !== 'personalizado') recarregarHistoricoPeriodo();
+  });
+  document.getElementById('filtroDeLog').addEventListener('change', recarregarHistoricoPeriodo);
+  document.getElementById('filtroAteLog').addEventListener('change', recarregarHistoricoPeriodo);
 
   async function alternarStatusLote(ativo) {
     const ids = fontesFiltradasAtuais.map((f) => f.id);
@@ -936,7 +1261,7 @@
 
   document.getElementById('btnLigarTodas').addEventListener('click', () => alternarStatusLote(true));
   document.getElementById('btnDesligarTodas').addEventListener('click', () => alternarStatusLote(false));
-  document.getElementById('btnColetarTodas').addEventListener('click', coletarTodasAtivas);
+  document.getElementById('btnColetarTodas').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, coletarTodasAtivas));
 
   document.getElementById('btnDescobrirPortal').addEventListener('click', async () => {
     const urlInput = document.getElementById('fUrlDescobrir');
@@ -986,7 +1311,7 @@
   document.getElementById('btnIncluirFonte').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarFonte').addEventListener('click', voltarParaLista);
   document.getElementById('btnCancelarFonte').addEventListener('click', voltarParaLista);
-  document.getElementById('btnAtualizarFontes').addEventListener('click', carregar);
+  document.getElementById('btnAtualizarFontes').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregar));
   document.getElementById('filtroBuscaFonte').addEventListener('input', aplicarFiltros);
   document.getElementById('filtroSegmentoFonte').addEventListener('change', aplicarFiltros);
   document.getElementById('filtroRegiaoFonte').addEventListener('change', aplicarFiltros);
@@ -1008,6 +1333,7 @@
           nome: ev.nome || ev.source_id,
           fase: ev.fase,
           mensagem: ev.mensagem,
+          lidos: ev.lidos,
         });
         renderizarProgressoColeta();
         aplicarFiltros();
@@ -1017,6 +1343,9 @@
           nome: ev.nome || ev.source_id,
           fase: 'concluido',
           mensagem: ev.mensagem,
+          lidos: Number(ev.lidos || 0),
+          novos: Number(ev.novos || 0),
+          retificados: Number(ev.retificados || 0),
         });
         renderizarProgressoColeta();
         carregar();
@@ -1027,6 +1356,7 @@
           nome: ev.nome || ev.source_id,
           fase: 'erro',
           mensagem: ev.mensagem,
+          motivo: motivoSemNome(ev.mensagem, ev.nome || ev.source_id),
           sugestao: ev.sugestao || '',
           detalheTecnico: ev.detalhe_tecnico || '',
         });

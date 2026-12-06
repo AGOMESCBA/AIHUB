@@ -285,7 +285,13 @@ class ConectorSistemaS {
     const { chromium } = require('playwright');
     const browser = await chromium.launch({ headless: true });
     try {
-      const page = await browser.newPage({ userAgent: 'IAHub-Licita/1.0 (+https://iahub.com.br)' });
+      // Identificação de navegador comum em português: alguns portais recusam acessos que se
+      // apresentam como robô ("IAHub-Licita/1.0"), mesmo sendo página pública de licitação.
+      const page = await browser.newPage({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+        locale: 'pt-BR',
+        extraHTTPHeaders: { 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.6' },
+      });
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
 
       const temCaptcha = await page.evaluate(() => {

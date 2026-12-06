@@ -55,7 +55,15 @@ class LicitaRepositorio {
   // --- Fontes ---
   listarFontes() {
     const rows = this.conn()
-      .prepare('SELECT id, codigo, nome, tipo, ativo, segmento, entidade, regiao, uf, descricao_didatica, config_json, checkpoint_json, ultimo_status, ultima_execucao_em FROM sources ORDER BY segmento ASC, regiao ASC, entidade ASC, uf ASC, nome ASC')
+      // falhas_seguidas: tentativas com erro desde o último sucesso (só leitura; a tela marca "Instável").
+      .prepare(`SELECT s.id, s.codigo, s.nome, s.tipo, s.ativo, s.segmento, s.entidade, s.regiao, s.uf, s.descricao_didatica,
+                       s.config_json, s.checkpoint_json, s.ultimo_status, s.ultima_execucao_em,
+                       (SELECT COUNT(*) FROM source_execution_logs l
+                         WHERE l.source_id = s.id AND l.status = 'erro'
+                           AND l.inicio_em > COALESCE((SELECT MAX(o.inicio_em) FROM source_execution_logs o
+                                                        WHERE o.source_id = s.id AND o.status = 'ok'), '')) AS falhas_seguidas
+                  FROM sources s
+                 ORDER BY s.segmento ASC, s.regiao ASC, s.entidade ASC, s.uf ASC, s.nome ASC`)
       .all();
     return rows.map((r) => {
       const f = hidratarFonte(r);
@@ -131,11 +139,15 @@ class LicitaRepositorio {
     return { ok: true };
   }
 
-  listarLogsExecucao(ctx, { sourceId = null, status = null, limit = 200 } = {}) {
+  listarLogsExecucao(ctx, { sourceId = null, status = null, de = null, ate = null, limit = 200 } = {}) {
     const emp = escopo(ctx);
     const db = this.conn();
     const conds = [];
     const params = [];
+    // Período em UTC no mesmo formato gravado pelo SQLite (AAAA-MM-DD HH:MM:SS); formato inválido é ignorado.
+    const dataValida = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/.test(v) ? v : null);
+    const deUtc = dataValida(de);
+    const ateUtc = dataValida(ate);
     if (sourceId) {
       conds.push('l.source_id = ?');
       params.push(sourceId);
@@ -143,6 +155,14 @@ class LicitaRepositorio {
     if (status) {
       conds.push('l.status = ?');
       params.push(status);
+    }
+    if (deUtc) {
+      conds.push('l.inicio_em >= ?');
+      params.push(deUtc);
+    }
+    if (ateUtc) {
+      conds.push('l.inicio_em < ?');
+      params.push(ateUtc);
     }
     const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const limite = Math.max(1, Math.min(500, Number(limit) || 200));
@@ -676,6 +696,11 @@ class LicitaRepositorio {
       conds.push('s.entidade = ?');
       params.push(String(filtros.entidade).trim());
     }
+    // Fonte de origem do edital (atalho "Ver na Triagem" do Histórico de Coletas).
+    if (filtros.source_id) {
+      conds.push('t.source_id = ?');
+      params.push(String(filtros.source_id).trim());
+    }
     if (filtros.somente_retificados === 'true' || filtros.somente_retificados === true) {
       conds.push('t.is_retificado = 1');
     }
@@ -695,7 +720,8 @@ class LicitaRepositorio {
                 t.numero_processo, t.ano, t.modalidade, t.objeto, t.valor_estimado,
                 t.valor_sigiloso, t.data_publicacao, t.data_abertura, t.url_oficial,
                 t.is_retificado, t.versao_edital,
-                s.segmento AS fonte_segmento, s.entidade AS fonte_entidade, s.nome AS fonte_nome
+                s.segmento AS fonte_segmento, s.entidade AS fonte_entidade, s.nome AS fonte_nome,
+                t.source_id AS fonte_id
          FROM profile_matches m
          JOIN capture_profiles p ON p.id = m.profile_id
          JOIN tenders t ON t.id = m.tender_id

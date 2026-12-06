@@ -14,12 +14,14 @@ const { ConectorQueridoDiario } = require('../backend/lib/querido-diario');
 const { baixarAnexoSeguro } = require('../backend/lib/seguranca-download');
 const { extrairTextoPdf } = require('../backend/lib/leitor-pdf');
 const { gerarPromptParecer, validarParecerJson, chamarLLMJson } = require('../backend/lib/ia-julgador');
-const { diagnosticarErroColeta } = require('../backend/lib/diagnostico-erro');
+const { diagnosticarErroColeta, limparMensagemErro, ehErroTransitorio } = require('../backend/lib/diagnostico-erro');
 const { calcularProximaExecucao } = require('../backend/lib/agendador');
 
 class ProcessadorLicita {
-  constructor({ db, emitirEvento = () => {}, emitirGlobal = () => {} }) {
+  constructor({ db, emitirEvento = () => {}, emitirGlobal = () => {}, esperaNovaTentativaMs = 15000 }) {
     this.db = db;
+    // Coleta agendada: espera antes da 2ª tentativa numa falha passageira de rede.
+    this.esperaNovaTentativaMs = esperaNovaTentativaMs;
     this.emitirEvento = emitirEvento;
     this.emitirGlobal = emitirGlobal;
     this.conectorPncp = new ConectorPncp();
@@ -386,26 +388,42 @@ class ProcessadorLicita {
     const detalhes = [];
 
     for (const f of fontes) {
-      try {
-        const res = await this._executarColeta({ source_id: f.id, ignorarInativo: true });
-        fontesOk += 1;
-        totalLidos += Number(res?.lidos || 0);
-        totalNovos += Number(res?.novos || 0);
-        detalhes.push({
-          source_id: f.id,
-          nome: f.nome,
-          status: 'ok',
-          lidos: Number(res?.lidos || 0),
-          novos: Number(res?.novos || 0),
-        });
-      } catch (err) {
-        fontesErro += 1;
-        detalhes.push({
-          source_id: f.id,
-          nome: f.nome,
-          status: 'erro',
-          erro: err.message,
-        });
+      let tentativas = 0;
+      // Falha passageira (tempo esgotado, conexão recusada/interrompida, HTTP 5xx): 1 nova tentativa
+      // depois de alguns segundos. Erros permanentes (domínio inexistente, 4xx, CAPTCHA) não repetem.
+      // A coleta manual já repete pela fila (até 3 tentativas), por isso só o agendamento faz isso aqui.
+      for (;;) {
+        tentativas += 1;
+        try {
+          const res = await this._executarColeta({ source_id: f.id, ignorarInativo: true });
+          fontesOk += 1;
+          totalLidos += Number(res?.lidos || 0);
+          totalNovos += Number(res?.novos || 0);
+          detalhes.push({
+            source_id: f.id,
+            nome: f.nome,
+            status: 'ok',
+            lidos: Number(res?.lidos || 0),
+            novos: Number(res?.novos || 0),
+            tentativas,
+          });
+          break;
+        } catch (err) {
+          if (tentativas < 2 && ehErroTransitorio(err)) {
+            await new Promise((r) => setTimeout(r, this.esperaNovaTentativaMs));
+            continue;
+          }
+          fontesErro += 1;
+          const diag = diagnosticarErroColeta(err, { fonte: f });
+          detalhes.push({
+            source_id: f.id,
+            nome: f.nome,
+            status: 'erro',
+            erro: `${diag.resumoUsuario} (${limparMensagemErro(err.message)})`,
+            tentativas,
+          });
+          break;
+        }
       }
     }
 
@@ -426,7 +444,8 @@ class ProcessadorLicita {
       .prepare("UPDATE capture_schedules SET ultima_execucao_em = datetime('now'), atualizado_em = datetime('now') WHERE id = ?")
       .run(sch.id);
 
-    this.emitirGlobal('agendamento:status', {
+    // Agendamento pertence a uma empresa: o aviso vai só para ela (antes ia para todas).
+    this.emitirEvento(sch.empresa_id, 'agendamento:status', {
       schedule_id: sch.id,
       run_id: runId,
       status: statusFinal,

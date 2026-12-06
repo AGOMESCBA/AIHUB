@@ -1,0 +1,89 @@
+/* IA Licita no celular (2026-12-05). Mesmo padrão do IA Service (iaservice-mobile.css):
+   tudo dentro de @media, o desktop não muda. O limite de 900px é o mesmo de
+   toggleSidebar() em shell.html e de LicitaUI.ehCelular() em js/licita-comum.js. */
+@media (max-width: 900px) {
+  /* ── Shell: menu vira gaveta aberta pelo ☰ (classe .sidebar-open no .layout) ── */
+  :root { --sidebar-w: min(300px, calc(100vw - 48px)); }
+  .layout { height: 100dvh; }
+  .main,
+  .layout.sidebar-pinned .main { margin-left: 0; }
+  .sidebar,
+  .sidebar:hover,
+  .sidebar.pinned { width: var(--sidebar-w); height: 100dvh; box-shadow: none; transform: translateX(-102%); transition: transform var(--transition), box-shadow var(--transition); }
+  .layout.sidebar-open .sidebar { transform: translateX(0); box-shadow: var(--shadow-md); }
+  .sidebar .logo-text,
+  .sidebar .nav-label,
+  .sidebar .nav-arrow,
+  .sidebar .nav-section-title { opacity: 1; }
+  /* Sem hover no toque: a regra "menu retraído" do iahub.css manteria as seções fechadas. */
+  .sidebar:not(:hover):not(.pinned) .nav-section-body.open { max-height: 600px !important; }
+  .sidebar .nav-section-hdr,
+  .sidebar .nav-item { padding-top: 11px; padding-bottom: 11px; }
+  .sidebar-overlay { position: fixed; inset: 0; z-index: 190; background: rgba(15, 23, 42, .36); opacity: 0; pointer-events: none; transition: opacity var(--transition); }
+  .sidebar-overlay.active { opacity: 1; pointer-events: auto; }
+
+  /* ── Topo: nada sai da tela; botões só com ícone; empresa encurta ── */
+  .lic-topbar { padding: 0 8px; gap: 6px; }
+  .lic-topbar .topbar-menu-btn { width: 40px; height: 40px; }
+  .lic-topbar .topbar-user { display: none; }
+  .lic-topbar .topbar-title { font-size: 14px; text-overflow: ellipsis; }
+  .lic-acoes { gap: 6px; flex-shrink: 1; min-width: 0; }
+  .lic-acoes .shell-nav-btn { width: 36px; height: 36px; padding: 0; flex-shrink: 0; }
+  .lic-acoes .shell-nav-btn span { display: none; }
+  .lic-acoes .lic-icone-btn { width: 36px; height: 36px; flex-shrink: 0; }
+  .lic-empresa-pill { min-width: 0; max-width: 34vw; height: 36px; padding: 0 8px; display: block; line-height: 34px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #menu-empresas { right: 8px !important; max-width: calc(100vw - 16px); }
+  #menu-empresas button { padding: 11px 10px !important; }
+
+  /* ── Abas do shell ── */
+  .mdi-tabbar .mdi-tab { flex-basis: clamp(150px, 46vw, 210px); max-width: 210px; padding: 8px 8px 9px 10px; }
+  .mdi-tabbar .mdi-tab-close { width: 28px; height: 28px; }
+
+  /* ── Páginas internas ── */
+  .lic-conteudo { padding: 12px max(12px, env(safe-area-inset-right, 0px)) 24px max(12px, env(safe-area-inset-left, 0px)); }
+  .head-title { font-size: 18px; }
+  .btn { -webkit-tap-highlight-color: transparent; }
+  /* Abaixo de 16px o iPhone amplia a tela ao focar o campo. */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+  .lic-toolbar-compact .form-control,
+  .filter-bar-row .form-control { flex: 1 1 140px; min-width: 0 !important; width: auto !important; height: 40px; }
+  .lic-toolbar-compact .form-control.lic-busca,
+  .filter-bar-row .form-control.lic-busca { flex: 1 1 100%; max-width: none; }
+  .filter-bar-row .btn { height: 40px; }
+
+  /* Abas de etapa (Editais Captados): uma linha que rola de lado em vez de 4 linhas. */
+  #tabsStatus { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  #tabsStatus::-webkit-scrollbar { display: none; }
+  #tabsStatus .lic-tab-pill { flex-shrink: 0; }
+
+  /* Grades: coluna de Ações estreita com botões quebrando linha (ver LicitaUI.colunasParaTela). */
+  .tabulator .tabulator-row .tabulator-cell.lic-col-acoes { white-space: normal; display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .tabulator .tabulator-row .tabulator-cell.lic-col-acoes .btn { margin: 0; min-height: 32px; }
+  .lic-inbox-lista,
+  .lic-inbox-cheia .lic-inbox-lista { height: 68dvh; }
+
+  /* Gaveta de leitura do edital: botões em cima, nome do órgão com a largura toda. */
+  .lic-drawer-painel { height: 100dvh; }
+  .lic-drawer-hdr { flex-direction: column-reverse; align-items: stretch; padding: 10px 12px; gap: 8px; }
+  .lic-drawer-hdr > div:last-child { justify-content: flex-end; }
+  #btnDrawerExpandir { display: none !important; }
+  .lic-drawer-body { padding: 12px; }
+
+  /* Análise do edital: uma coluna, parecer primeiro, documento depois. */
+  .lic-edital-workspace { grid-template-columns: minmax(0, 1fr); }
+  .lic-edital-workspace > .lic-edital-pane:last-child { order: -1; }
+  .lic-edital-pane { min-height: 0; padding: 12px; }
+  #visualizadorPdf { min-height: 55dvh !important; }
+  #formPergunta { flex-wrap: wrap; }
+  #formPergunta .form-control { flex: 1 1 100% !important; }
+
+  /* Modais e listas de seleção. */
+  .lic-modal-backdrop { padding: 8px; }
+  .lic-modal { max-height: 94dvh; }
+  .lic-modal-body { padding: 14px; }
+  #listaFontesCheck { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+@media (max-width: 480px) {
+  .lic-meta-grid { grid-template-columns: minmax(0, 1fr); }
+}

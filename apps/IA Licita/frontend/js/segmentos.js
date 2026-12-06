@@ -73,12 +73,14 @@
       layout: 'fitColumns',
       height: '66vh',
       groupBy: gp ? gp.getActiveFields() : [],
+      groupHeader: window.LicitaUI.cabecalhoGrupo(),
       groupStartOpen: true,
       placeholder: 'Nenhum segmento cadastrado.',
-      columns: [
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'Nome do Segmento',
           field: 'nome',
+          celular: { width: undefined, minWidth: 140 },
           width: 240,
           headerFilter: true,
           groupable: false,
@@ -87,6 +89,7 @@
         {
           title: 'Descrição',
           field: 'descricao',
+          celular: false,
           headerFilter: true,
           groupable: false,
           formatter: (cell) => `<span style="color:var(--text-md)">${escaparHtml(cell.getValue() || '—')}</span>`,
@@ -94,6 +97,7 @@
         {
           title: 'Situação',
           field: 'ativo',
+          celular: false,
           width: 120,
           headerFilter: 'select',
           headerFilterParams: { values: { '': 'Todos', true: 'Ativo', false: 'Pausado' } },
@@ -104,6 +108,7 @@
         {
           title: 'Ações',
           field: 'id',
+          celular: { width: 150, cssClass: 'lic-col-acoes' },
           width: 240,
           headerSort: false,
           groupable: false,
@@ -135,7 +140,7 @@
             }
           },
         },
-      ],
+      ]),
     });
     if (gp) {
       gp.refresh();
@@ -168,7 +173,7 @@
   document.getElementById('btnIncluirSegmento').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarSegmento').addEventListener('click', voltarParaLista);
   document.getElementById('btnCancelarSegmento').addEventListener('click', voltarParaLista);
-  document.getElementById('btnAtualizarSegmentos').addEventListener('click', carregar);
+  document.getElementById('btnAtualizarSegmentos').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregar));
   document.getElementById('filtroBuscaSegmento').addEventListener('input', aplicarFiltros);
   document.getElementById('filtroAtivoSegmento').addEventListener('change', aplicarFiltros);
 

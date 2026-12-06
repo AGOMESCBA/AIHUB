@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css" />
   <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" />
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css" />
+  <link rel="stylesheet" href="/app/ia-licita/css/licita-mobile.css" />
 </head>
 <body class="lic-pagina">
   <main class="lic-conteudo">
@@ -213,9 +214,17 @@
           <button class="btn btn-primary" type="button" id="btnAtualizarHistorico">Atualizar</button>
         </div>
       </div>
-      <p class="head-sub">Acompanhe todas as tentativas de coleta (sucesso, erro ou em andamento), duração, volume de editais lidos e motivos técnicos para avaliar cada fonte.</p>
+      <p class="head-sub">Veja o que cada fonte trouxe: escolha o <strong>período</strong>, filtre e agrupe. <strong>Novos</strong> são editais que entraram na base; <strong>Aprovados</strong> passaram nas regras de algum perfil e seguiram para a análise da IA. Clique em <strong>Ver</strong> para abrir os editais da coleta.</p>
 
-      <div class="lic-cards-resumo" id="resumoHistoricoColetas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+      <div class="lic-bloco" id="blocoResumoHistColetas">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Resumo das Coletas</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="lic-cards-resumo" id="resumoHistoricoColetas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px;"></div>
+        </div>
+      </div>
 
       <div class="lic-bloco" id="blocoPesquisaHistorico">
         <button class="lic-bloco-hdr" type="button" aria-expanded="true">
@@ -225,9 +234,24 @@
         <div class="lic-bloco-corpo">
           <div class="filter-bar" style="margin-bottom:0;">
             <div class="filter-bar-row">
-              <input class="form-control lic-busca" id="filtroBuscaLog" type="search" placeholder="Buscar por fonte, código ou mensagem de erro..." />
+              <select class="form-control" id="filtroPeriodoLog" title="Período das coletas">
+                <option value="ultima_rodada">Última rodada</option>
+                <option value="hoje">Hoje</option>
+                <option value="7d" selected>Últimos 7 dias</option>
+                <option value="30d">Últimos 30 dias</option>
+                <option value="personalizado">Escolher datas...</option>
+                <option value="tudo">Todo o histórico (últimas 500)</option>
+              </select>
+              <span id="grupoDatasLog" style="display:none;gap:6px;align-items:center;">
+                <input class="form-control" id="filtroDeLog" type="date" title="De" />
+                <span style="color:var(--text-lo);font-size:12px;">até</span>
+                <input class="form-control" id="filtroAteLog" type="date" title="Até" />
+              </span>
               <select class="form-control" id="filtroFonteLog">
                 <option value="">Todas as fontes</option>
+              </select>
+              <select class="form-control" id="filtroSegmentoLog">
+                <option value="">Todos os segmentos</option>
               </select>
               <select class="form-control" id="filtroStatusLog">
                 <option value="">Todos os resultados</option>
@@ -235,7 +259,15 @@
                 <option value="erro">Com erro</option>
                 <option value="executando">Em andamento</option>
               </select>
+              <select class="form-control" id="filtroVolumeLog">
+                <option value="">Com ou sem novos</option>
+                <option value="com_novos">Só as que trouxeram novos</option>
+                <option value="com_aprovados">Só com aprovados nos perfis</option>
+                <option value="sem_novos">Só as que não trouxeram nada</option>
+              </select>
+              <input class="form-control lic-busca" id="filtroBuscaLog" type="search" placeholder="Buscar por fonte, código ou erro..." />
             </div>
+            <div id="avisoPeriodoLog" style="font-size:12px;color:var(--text-lo);margin-top:6px;"></div>
           </div>
         </div>
       </div>
@@ -258,7 +290,15 @@
       </div>
       <p class="head-sub" id="subEditaisLog">Editais gravados na base durante esta coleta e como foram classificados pelos seus perfis.</p>
 
-      <div class="lic-cards-resumo" id="resumoEditaisLog" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+      <div class="lic-bloco" id="blocoResumoEditaisLog">
+        <button class="lic-bloco-hdr" type="button" aria-expanded="true">
+          <span>Resumo da Coleta</span>
+          <span class="lic-bloco-seta" aria-hidden="true">▾</span>
+        </button>
+        <div class="lic-bloco-corpo">
+          <div class="lic-cards-resumo" id="resumoEditaisLog" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;"></div>
+        </div>
+      </div>
 
       <div class="lic-bloco">
         <button class="lic-bloco-hdr" type="button" aria-expanded="true">

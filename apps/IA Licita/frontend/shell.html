@@ -6,6 +6,7 @@
   <title>IA Licita</title>
   <link rel="stylesheet" href="/app/ia-licita/ui/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css">
+  <link rel="stylesheet" href="/app/ia-licita/css/licita-mobile.css" />
   <link rel="stylesheet" href="/app/ia-licita/ui/js/inicio-sistemas.css">
   <script>window._iahubRotinasReady = new Promise((r) => { window._licitaRotinasProntas = r; });</script>
   <style>
@@ -57,6 +58,10 @@
         <a href="/app/ia-licita/triagem.html" class="nav-item sub" data-rotina="licita-triagem" data-desc="Inbox ampla de editais com gaveta de leitura, análise por IA e aba de vencidos.">
           <span class="nav-icon" aria-hidden="true">📋</span>
           <span class="nav-label">Editais Captados</span>
+        </a>
+        <a href="/app/ia-licita/triagem-v2.html" class="nav-item sub" data-rotina="licita-triagem" data-tab-id="licita-triagem-v2" data-desc="Nova visão: KPIs clicáveis, filtros por coluna, grupos colapsáveis, lote e barra lateral.">
+          <span class="nav-icon" aria-hidden="true">✨</span>
+          <span class="nav-label">Editais Captados (Nova Visão)</span>
         </a>
       </div>
 
@@ -213,6 +218,8 @@
 
       const iframe = document.createElement('iframe');
       iframe.className = 'mdi-iframe';
+      iframe.setAttribute('allow', 'fullscreen');
+      iframe.setAttribute('allowfullscreen', '');
       iframe.src = url;
       iframe.addEventListener('load', propagarTema);
 
@@ -232,7 +239,7 @@
     const info = abas.get(id);
     if (info) document.getElementById('shell-title').textContent = info.titulo;
     document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
-      a.classList.toggle('active', a.dataset.rotina === id);
+      a.classList.toggle('active', (a.dataset.tabId || a.dataset.rotina) === id);
     });
   }
 
@@ -261,7 +268,7 @@
     link.addEventListener('click', (ev) => {
       ev.preventDefault();
       const titulo = link.querySelector('.nav-label')?.textContent || 'Tela';
-      window.abrirAbaLicita(link.dataset.rotina, titulo, link.getAttribute('href'));
+      window.abrirAbaLicita(link.dataset.tabId || link.dataset.rotina, titulo, link.getAttribute('href'));
       window.closeSidebarDrawer();
     });
   });
@@ -271,9 +278,13 @@
     location.href = '/iahub.html';
   });
 
+  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
   fetch('/app/ia-licita/api/sessao')
     .then((r) => r.ok ? r.json() : Promise.reject(new Error('Sessão expirada')))
     .then(({ sessao }) => {
+      // Escopo das preferências de tela (multiempresa / multiusuário), lido pelas abas.
+      try { sessionStorage.setItem('licita_escopo', `${sessao.empresa_id}:${sessao.usuario_id}`); } catch (_) {}
       const btnEmp = document.getElementById('badge-empresa');
       const menuEmp = document.getElementById('menu-empresas');
       btnEmp.textContent = sessao.nome_empresa || sessao.empresa_id;
@@ -289,16 +300,22 @@
       // Troca de empresa (multiempresa)
       const disponiveis = Array.isArray(sessao.empresas_disponiveis) ? sessao.empresas_disponiveis : [];
       if (disponiveis.length > 1) {
-        menuEmp.innerHTML = disponiveis.map((e) => `<button type="button" data-id="${e.id}" style="display:block;width:100%;text-align:left;padding:7px 10px;border:none;background:none;color:var(--text-hi);cursor:pointer;border-radius:6px;font-weight:${e.id === sessao.empresa_id ? '800' : '500'};">${e.nome}</button>`).join('');
+        menuEmp.innerHTML = disponiveis.map((e) => `<button type="button" data-id="${escHtml(e.id)}" style="display:block;width:100%;text-align:left;padding:7px 10px;border:none;background:none;color:var(--text-hi);cursor:pointer;border-radius:6px;font-weight:${e.id === sessao.empresa_id ? '800' : '500'};">${escHtml(e.nome)}</button>`).join('');
         btnEmp.addEventListener('click', () => { menuEmp.hidden = !menuEmp.hidden; });
         menuEmp.addEventListener('click', async (ev) => {
           const id = ev.target.closest('button[data-id]')?.dataset.id;
           if (!id || id === sessao.empresa_id) return;
-          await fetch('/app/ia-licita/api/sessao/empresa', {
+          const resp = await fetch('/app/ia-licita/api/sessao/empresa', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ empresa_id: id }),
           });
+          if (!resp.ok) {
+            const corpo = await resp.json().catch(() => ({}));
+            menuEmp.hidden = true;
+            window.alert(corpo?.erro?.mensagem || 'Não foi possível trocar de empresa.');
+            return;
+          }
           location.reload();
         });
       } else {

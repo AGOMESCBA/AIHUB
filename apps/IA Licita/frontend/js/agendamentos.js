@@ -3,7 +3,7 @@
 // J2A Consultoria — Tela de Agendamentos de Coleta e Histórico de Execuções (padrão IA Command).
 
 (() => {
-  const { escaparHtml, formatarData, requisitar } = window.LicitaUI;
+  const { escaparHtml, formatarData, requisitar, filtroCampos, filtroLista, filtroAtivo, cabecalhoGrupo, agrupamentoNaGrade } = window.LicitaUI;
 
   const vistaLista = document.getElementById('vista-lista');
   const vistaForm = document.getElementById('vista-formulario');
@@ -17,6 +17,34 @@
   let todasFontes = [];
   let todosRuns = [];
   let fontesMarcadas = new Set();
+
+  // Agrupamento recolhível em cada grade (preferência por empresa + usuário).
+  const gpAgend = agrupamentoNaGrade({
+    gradeId: 'gradeAgendamentos',
+    storageKey: 'licita_agendamentos_group',
+    allFields: [
+      { field: 'ativo', label: 'Situação' },
+      { field: 'modo_frequencia', label: 'Frequência' },
+      { field: 'escopo_fontes', label: 'Fontes' },
+      { field: 'ultimo_resultado', label: 'Último resultado' },
+    ],
+    getTable: () => tabela,
+  });
+  const gpHist = agrupamentoNaGrade({
+    gradeId: 'gradeHistoricoRuns',
+    storageKey: 'licita_agend_hist_group',
+    allFields: [
+      { field: 'agendamento_nome', label: 'Agendamento' },
+      { field: 'status', label: 'Resultado' },
+    ],
+    getTable: () => tabelaHist,
+  });
+  const gpDetalhe = agrupamentoNaGrade({
+    gradeId: 'gradeDetalheRun',
+    storageKey: 'licita_agend_detalhe_group',
+    allFields: [{ field: 'status', label: 'Status' }],
+    getTable: () => tabelaDetalhe,
+  });
 
   function parseDataUtc(iso) {
     if (!iso) return null;
@@ -81,12 +109,17 @@
       data: filtrados,
       layout: 'fitColumns',
       height: '64vh',
+      groupBy: gpAgend ? gpAgend.getActiveFields() : [],
+      groupHeader: cabecalhoGrupo(),
       placeholder: 'Nenhum agendamento criado ainda. Clique em "+ Novo Agendamento".',
-      columns: [
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'Agendamento',
           field: 'nome',
           widthGrow: 1.4,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Filtrar...',
+          headerFilterFunc: filtroCampos('nome'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             const cor = !d.ativo ? '#94a3b8' : (d.ultimo_resultado === 'erro' ? '#ef4444' : '#22c55e');
@@ -96,13 +129,17 @@
         {
           title: 'Frequência / Horários',
           field: 'modo_frequencia',
+          celular: false,
           widthGrow: 1.5,
+          ...filtroLista({ horarios: 'Horários fixos', intervalo: 'A cada X horas' }),
           formatter: (cell) => escaparHtml(descreverFrequencia(cell.getRow().getData())),
         },
         {
           title: 'Fontes',
           field: 'escopo_fontes',
+          celular: false,
           width: 170,
+          ...filtroLista({ todas_ativas: 'Todas as ativas', selecionadas: 'Selecionadas' }),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return d.escopo_fontes === 'selecionadas'
@@ -113,7 +150,11 @@
         {
           title: 'Última / Próxima',
           field: 'proxima_execucao_em',
+          celular: false,
           width: 175,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'dd/mm...',
+          headerFilterFunc: filtroCampos('ultima_execucao_em', 'proxima_execucao_em'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return `<div style="font-size:12px;"><div>Últ: ${escaparHtml(formatarData(d.ultima_execucao_em))}</div><div style="color:var(--text-lo);">Próx: ${escaparHtml(formatarData(d.proxima_execucao_em))}</div></div>`;
@@ -122,7 +163,9 @@
         {
           title: 'Situação',
           field: 'ativo',
+          celular: false,
           width: 105,
+          ...filtroAtivo('Ativo', 'Pausado'),
           formatter: (cell) => cell.getValue()
             ? '<span class="lic-pill lic-pill--ok">Ativo</span>'
             : '<span class="lic-pill lic-pill--neutro">Pausado</span>',
@@ -130,6 +173,7 @@
         {
           title: 'Ações',
           field: 'id',
+          celular: { width: 150, cssClass: 'lic-col-acoes' },
           width: 320,
           headerSort: false,
           formatter: (cell) => {
@@ -176,7 +220,7 @@
             }
           },
         },
-      ],
+      ]),
     });
   }
 
@@ -265,16 +309,19 @@
       data: filtrados,
       layout: 'fitColumns',
       height: '60vh',
+      groupBy: gpHist ? gpHist.getActiveFields() : [],
+      groupHeader: cabecalhoGrupo(),
       placeholder: 'Nenhuma execução registrada ainda.',
       columns: [
-        { title: 'Início', field: 'inicio_em', width: 150, formatter: (c) => escaparHtml(formatarSegundos(c.getValue())) },
-        { title: 'Término', field: 'fim_em', width: 150, formatter: (c) => escaparHtml(formatarSegundos(c.getValue())) },
+        { title: 'Início', field: 'inicio_em', width: 150, headerFilter: 'input', headerFilterPlaceholder: 'dd/mm...', headerFilterFunc: filtroCampos('inicio_em'), formatter: (c) => escaparHtml(formatarSegundos(c.getValue())) },
+        { title: 'Término', field: 'fim_em', width: 150, headerFilter: 'input', headerFilterPlaceholder: 'dd/mm...', headerFilterFunc: filtroCampos('fim_em'), formatter: (c) => escaparHtml(formatarSegundos(c.getValue())) },
         { title: 'Tempo Total', field: 'fim_em', width: 100, formatter: (c) => escaparHtml(formatarDuracao(c.getRow().getData().inicio_em, c.getValue())) },
-        { title: 'Agendamento', field: 'agendamento_nome', widthGrow: 1.4 },
+        { title: 'Agendamento', field: 'agendamento_nome', widthGrow: 1.4, headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', headerFilterFunc: filtroCampos('agendamento_nome') },
         {
           title: 'Resultado',
           field: 'status',
           width: 115,
+          ...filtroLista({ ok: 'Sucesso', parcial: 'Parcial', erro: 'Erro', executando: 'Executando' }),
           formatter: (c) => {
             const s = c.getValue();
             if (s === 'ok') return '<span class="lic-pill lic-pill--ok">Sucesso</span>';
@@ -326,20 +373,23 @@
       data: detalhes,
       layout: 'fitColumns',
       height: '62vh',
+      groupBy: gpDetalhe ? gpDetalhe.getActiveFields() : [],
+      groupHeader: cabecalhoGrupo(),
       placeholder: 'Sem detalhes por fonte nesta rodada.',
       columns: [
-        { title: 'Fonte', field: 'nome', widthGrow: 1.5 },
+        { title: 'Fonte', field: 'nome', widthGrow: 1.5, headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', headerFilterFunc: filtroCampos('nome') },
         {
           title: 'Status',
           field: 'status',
           width: 110,
+          ...filtroLista({ ok: 'Sucesso', erro: 'Erro' }),
           formatter: (c) => c.getValue() === 'ok'
             ? '<span class="lic-pill lic-pill--ok">Sucesso</span>'
             : '<span class="lic-pill lic-pill--erro">Erro</span>',
         },
         { title: 'Lidos', field: 'lidos', width: 90, formatter: (c) => String(c.getValue() || 0) },
         { title: 'Novos', field: 'novos', width: 90, formatter: (c) => String(c.getValue() || 0) },
-        { title: 'Observação / Erro', field: 'erro', widthGrow: 2, formatter: (c) => escaparHtml(c.getValue() || '—') },
+        { title: 'Observação / Erro', field: 'erro', widthGrow: 2, headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', headerFilterFunc: filtroCampos('erro'), formatter: (c) => escaparHtml(c.getValue() || '—') },
       ],
     });
   }
@@ -418,10 +468,10 @@
   document.getElementById('btnNovoAgendamento').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarForm').addEventListener('click', () => mostrarVista('lista'));
   document.getElementById('btnCancelarForm').addEventListener('click', () => mostrarVista('lista'));
-  document.getElementById('btnAtualizarAgendamentos').addEventListener('click', carregar);
+  document.getElementById('btnAtualizarAgendamentos').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregar));
   document.getElementById('btnHistoricoGeral').addEventListener('click', () => abrirHistorico(''));
   document.getElementById('btnVoltarHist').addEventListener('click', () => mostrarVista('lista'));
-  document.getElementById('btnAtualizarHist').addEventListener('click', () => carregarHistorico(null));
+  document.getElementById('btnAtualizarHist').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, () => carregarHistorico(null)));
   document.getElementById('btnVoltarDetalheRun').addEventListener('click', () => mostrarVista('hist'));
   document.getElementById('filtroBuscaAgend').addEventListener('input', aplicarFiltros);
   document.getElementById('filtroStatusAgend').addEventListener('change', aplicarFiltros);

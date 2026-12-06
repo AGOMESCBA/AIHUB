@@ -27,7 +27,14 @@
   try {
     const salvo = localStorage.getItem(MODO_KEY);
     if (salvo === 'cards' || salvo === 'tabela') modoVisao = salvo;
+    else if (window.LicitaUI.ehCelular()) modoVisao = 'cards'; // celular sem escolha salva: cards leem melhor
   } catch (_) {}
+
+  // Nomes das etapas para o filtro da coluna e para o título dos grupos.
+  const ROTULOS_ETAPA = {
+    qualificado: 'Qualificado', aprovado_kanban: 'No Funil', favorito: 'Favorito', pendente_ia: 'Aguardando IA',
+    vencido: 'Vencido / Encerrado', descartado_regras: 'Descartado (Regras)', descartado_usuario: 'Descartado (Usuário)',
+  };
 
   const gp = window.LicitaUI.iniciarAgrupamentoGrid({
     storageKey: 'licita_triagem_group',
@@ -42,6 +49,51 @@
     ],
     getTable: () => tabela,
   });
+
+  // Filtro por fonte (mesma regra da Nova Visão): opções do cadastro de fontes quando o usuário tem a
+  // rotina de Fontes; sem ela, das fontes presentes nos editais carregados. ?fonte= vale só na abertura.
+  const fontesConhecidas = new Map();
+  let fonteDoLink = '';
+  (() => {
+    const p = new URLSearchParams(window.location.search);
+    const id = p.get('fonte');
+    if (id) {
+      fontesConhecidas.set(id, p.get('fonte_nome') || id);
+      fonteDoLink = id;
+    }
+  })();
+
+  function renderizarOpcoesFonte() {
+    const sel = document.getElementById('filtroFonte');
+    if (!sel) return;
+    const atual = fonteDoLink || sel.value;
+    fonteDoLink = '';
+    const ordenadas = [...fontesConhecidas.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    sel.innerHTML = '<option value="">Todas as fontes</option>'
+      + ordenadas.map(([id, nome]) => `<option value="${escaparHtml(id)}">${escaparHtml(nome)}</option>`).join('');
+    sel.value = fontesConhecidas.has(atual) ? atual : '';
+  }
+
+  function registrarFontesDosItens(itens) {
+    let novas = false;
+    (itens || []).forEach((i) => {
+      if (i.fonte_id && !fontesConhecidas.has(i.fonte_id)) {
+        fontesConhecidas.set(i.fonte_id, i.fonte_nome || i.fonte_id);
+        novas = true;
+      }
+    });
+    if (novas) renderizarOpcoesFonte();
+  }
+
+  async function carregarFontesFiltro() {
+    try {
+      const { itens } = await requisitar('/fontes');
+      (itens || []).forEach((f) => fontesConhecidas.set(f.id, f.nome || f.codigo || f.id));
+    } catch (_) {
+      // sem a rotina de Fontes: as opções saem dos editais carregados
+    }
+    renderizarOpcoesFonte();
+  }
 
   async function carregarSegmentosFiltro() {
     try {
@@ -202,21 +254,30 @@
       height: '74vh',
       selectableRows: 1,
       groupBy: gp ? gp.getActiveFields() : [],
+      groupHeader: window.LicitaUI.cabecalhoGrupo(ROTULOS_ETAPA),
       groupStartOpen: true,
       placeholder: 'Nenhum edital encontrado nesta etapa com os filtros atuais.',
-      columns: [
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'UF',
           field: 'uf',
+          celular: false,
           width: 64,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'UF',
+          headerFilterFunc: window.LicitaUI.filtroCampos('uf'),
           hozAlign: 'center',
           formatter: (c) => `<span class="lic-uf-badge">${escaparHtml(c.getValue() || 'BR')}</span>`,
         },
         {
           title: 'Órgão & Objeto',
           field: 'objeto',
+          celular: { minWidth: 180 },
           minWidth: 340,
           widthGrow: 3,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Órgão, objeto ou município...',
+          headerFilterFunc: window.LicitaUI.filtroCampos('razao_social_orgao', 'objeto', 'municipio_nome'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             const ret = d.is_retificado ? ' <span class="lic-pill lic-pill--aviso">Retificado</span>' : '';
@@ -231,7 +292,11 @@
         {
           title: 'Processo / Fonte',
           field: 'numero_processo',
+          celular: false,
           width: 190,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'Processo, modalidade, fonte...',
+          headerFilterFunc: window.LicitaUI.filtroCampos('numero_processo', 'ano', 'modalidade', 'fonte_nome', 'fonte_entidade'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return `
@@ -246,6 +311,7 @@
         {
           title: 'Valor',
           field: 'valor_estimado',
+          celular: false,
           width: 135,
           formatter: (cell) => {
             const d = cell.getRow().getData();
@@ -255,7 +321,11 @@
         {
           title: 'Abertura / Prazo',
           field: 'data_abertura',
+          celular: { width: 112 },
           width: 155,
+          headerFilter: 'input',
+          headerFilterPlaceholder: 'dd/mm...',
+          headerFilterFunc: window.LicitaUI.filtroCampos('data_abertura'),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return `
@@ -269,7 +339,9 @@
         {
           title: 'Etapa / Aderência',
           field: 'status',
+          celular: false,
           width: 165,
+          ...window.LicitaUI.filtroLista(ROTULOS_ETAPA),
           formatter: (cell) => {
             const d = cell.getRow().getData();
             const aderencia = d.ai_score !== null && d.ai_score !== undefined
@@ -286,12 +358,13 @@
         {
           title: 'Ler',
           field: 'id',
+          celular: false,
           width: 92,
           headerSort: false,
           hozAlign: 'right',
           formatter: () => `<button class="btn btn-ghost" type="button" style="height:28px;padding:0 10px;font-size:12px;">Abrir ⤢</button>`,
         },
-      ],
+      ]),
     });
 
     tabela.on('rowClick', (_e, row) => {
@@ -316,9 +389,11 @@
     const uf = document.getElementById('filtroUf').value;
     const municipio = document.getElementById('filtroMunicipio').value.trim();
     const ret = document.getElementById('filtroRetificados').checked;
+    const fonte = document.getElementById('filtroFonte').value;
 
     if (busca) qsBase.set('busca', busca);
     if (segmento) qsBase.set('segmento', segmento);
+    if (fonte) qsBase.set('source_id', fonte);
     if (uf) qsBase.set('uf', uf);
     if (municipio) qsBase.set('municipio', municipio);
     if (ret) qsBase.set('somente_retificados', 'true');
@@ -338,6 +413,7 @@
       const ativos = resAtivos.itens || [];
       const vencidos = resVenc.itens || [];
       const descartados = resDesc.itens || [];
+      registrarFontesDosItens([...ativos, ...vencidos, ...descartados]);
       atualizarContadores(ativos, vencidos, descartados);
 
       if (!statusAtivo) {
@@ -555,12 +631,15 @@
     buscaTimer = setTimeout(carregarLista, 300);
   });
   document.getElementById('filtroSegmento').addEventListener('change', carregarLista);
+  document.getElementById('filtroFonte').addEventListener('change', carregarLista);
   document.getElementById('filtroUf').addEventListener('change', carregarLista);
   document.getElementById('filtroPrazo').addEventListener('change', aplicarFiltroLocal);
   document.getElementById('filtroRetificados').addEventListener('change', carregarLista);
-  document.getElementById('btnAtualizar').addEventListener('click', carregarLista);
+  document.getElementById('btnAtualizar').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregarLista));
 
   carregarSegmentosFiltro();
+  renderizarOpcoesFonte();
+  carregarFontesFiltro();
   carregarLista();
 
   if (typeof io === 'function') {

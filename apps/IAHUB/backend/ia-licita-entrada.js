@@ -36,10 +36,17 @@ function carregarOuCriarChaves(dir = pastaChaves()) {
   return crypto.createPrivateKey(fs.readFileSync(privada, 'utf8'));
 }
 
+// Cada empresa leva as rotinas do usuário NAQUELA empresa: ao trocar de empresa dentro do IA Licita,
+// as permissões passam a ser as da nova empresa (antes ficavam as da empresa de entrada).
 function empresasLiberadasLicita(usuario) {
+  const admin = usuario.role === 'admin';
   return empresasDb.listar()
     .filter((e) => sistemasDb.hasUserSystem(usuario.id, e.id, 'ia-licita'))
-    .map((e) => ({ id: String(e.id), nome: e.razao_social || e.nome || '' }));
+    .map((e) => ({
+      id: String(e.id),
+      nome: e.razao_social || e.nome || '',
+      rotinas: admin ? null : (permissoesDb.getRotinas(usuario.id, e.id) || []).filter((r) => String(r).startsWith('licita-')),
+    }));
 }
 
 function assinarTicket({ usuario, empresa, rotinas = null, empresasDisponiveis = [] }, { chavePrivada, agoraSeg = Math.floor(Date.now() / 1000) }) {

@@ -226,9 +226,137 @@ body.lic-pagina { background: var(--bg-base); overflow-y: auto; overflow-x: hidd
 /* ── Expandir Grade para Tela Cheia ───────────────────────────────────── */
 .grade { position: relative; }
 .lic-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
-.lic-btn-expandir { height: 26px !important; padding: 0 9px !important; font-size: 11.5px !important; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
+.lic-btn-expandir,
+.lic-btn-grupo { height: 26px !important; padding: 0 9px !important; font-size: 11.5px !important; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
+.lic-btn-grupo { margin-right: auto; }
 .grade.lic-grade-cheia,
 .lic-inbox-lista.lic-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; height: auto !important; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); display: flex; flex-direction: column; overflow: hidden; }
-.grade.lic-grade-cheia .tabulator,
-.lic-inbox-lista.lic-grade-cheia .tabulator { height: calc(100vh - 60px) !important; flex: 1; }
+.grade.lic-grade-cheia > .tabulator,
+.lic-inbox-lista.lic-grade-cheia > .tabulator { height: auto !important; flex: 1 1 auto; min-height: 0; }
+/* Monitor inteiro: a página vira tela cheia e a grade ocupa tudo, sem margem. */
+:fullscreen .grade.lic-grade-cheia,
+:fullscreen .lic-inbox-lista.lic-grade-cheia { inset: 0 !important; border-radius: 0; border: none; }
+:fullscreen { background: var(--bg-base); }
+
+/* ── Agrupamento recolhível dentro da grade ───────────────────────────── */
+.lic-grupo-area { display: none; padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
+.lic-grupo-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.lic-grupo-status { font-size: 12px; color: var(--text-lo); }
+/* Filtro por coluna no cabeçalho */
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input,
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter select { width: 100%; height: 26px; padding: 2px 6px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: var(--text-hi); box-sizing: border-box; }
+
+/* ── Ícones nos botões + giro do Atualizar (padrão IA Talk) ───────────── */
+.btn .lic-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 0; transition: transform .18s ease; }
+.btn .lic-ico-svg { display: block; }
+.btn.lic-btn-so-icone { gap: 0; }
+.btn:not(:disabled):not(.lic-btn-girando):hover .lic-ico-giro { transform: rotate(45deg); }
+.btn.lic-btn-voltar:not(:disabled):hover .lic-ico { transform: translateX(-3px); }
+.btn.lic-btn-avancar:not(:disabled):hover .lic-ico { transform: translateX(3px); }
+.btn.lic-btn-novo:not(:disabled):hover .lic-ico,
+.btn.lic-btn-fechar:not(:disabled):hover .lic-ico { transform: rotate(90deg); }
+.btn.lic-btn-salvar:not(:disabled):hover .lic-ico,
+.btn.lic-btn-favoritar:not(:disabled):hover .lic-ico { transform: scale(1.14); }
+.lic-btn-girando .lic-ico-giro,
+.lic-ico-girando { animation: lic-spin .8s linear infinite; }
+.lic-btn-girando { cursor: progress; }
+@media (prefers-reduced-motion: reduce) {
+  .btn .lic-ico { transition: none; }
+  .btn:not(:disabled):hover .lic-ico { transform: none; }
+  .lic-btn-girando .lic-ico-giro, .lic-ico-girando { animation-duration: 2.4s; }
+}
+
+/* ── Editais Captados v2 (Triagem Split-View + KPIs + Lote) ───────────── */
+.lic-v2-num { font-variant-numeric: tabular-nums; }
+.head-actions .btn.ativo { border-color: var(--accent); background: var(--bg-active, #eff6ff); color: var(--accent); }
+
+.lic-v2-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.lic-v2-kpi {
+  text-align: left; padding: 11px 14px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--bg-card); box-shadow: var(--shadow-sm);
+  cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.lic-v2-kpi:hover { border-color: var(--accent); transform: translateY(-1px); }
+.lic-v2-kpi.ativo { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+.lic-v2-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-md); }
+.lic-v2-kpi-val { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.lic-v2-kpi-val strong { font-size: 22px; font-weight: 800; color: var(--text-hi); font-variant-numeric: tabular-nums; }
+.lic-v2-kpi-val small { font-size: 11.5px; color: var(--text-lo); font-variant-numeric: tabular-nums; }
+
+.lic-v2-bulk {
+  position: sticky; top: 8px; z-index: 40;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 10px; border-radius: var(--radius);
+  background: var(--accent); color: #fff; box-shadow: var(--shadow-md);
+}
+.lic-v2-bulk[hidden] { display: none; }
+.lic-v2-bulk-info { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.lic-v2-bulk-clear { background: none; border: none; color: #fff; text-decoration: underline; cursor: pointer; font-size: 12px; opacity: .9; }
+.lic-v2-bulk-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lic-v2-bulk-actions .btn-ghost { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.28); color: #fff; height: 30px; font-size: 12px; }
+.lic-v2-bulk-actions .btn-ghost:hover { background: rgba(255,255,255,.26); }
+.lic-v2-bulk-actions .lic-v2-btn-perigo { background: #dc2626; border-color: #b91c1c; }
+
+.lic-v2-split { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr); gap: 12px; align-items: start; }
+.lic-v2-split.sem-split { grid-template-columns: minmax(0, 1fr); }
+.lic-v2-split.expandido { grid-template-columns: minmax(280px, 0.7fr) minmax(460px, 1.3fr); }
+.lic-v2-split .lic-inbox-lista { height: 72vh; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); overflow: hidden; display: flex; flex-direction: column; }
+.lic-v2-split .lic-inbox-lista > #gradeMatches { flex: 1 1 auto; min-height: 0; }
+.lic-v2-split .lic-inbox-lista .tabulator-cell { padding: 8px 10px !important; }
+.lic-v2-sem-filtros-col .tabulator-header-filter { display: none !important; }
+
+.lic-v2-lateral {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm); display: flex; flex-direction: column;
+  max-height: 72vh; overflow: hidden; position: sticky; top: 10px;
+}
+.lic-v2-lateral[hidden] { display: none; }
+
+.lic-v2-chk { width: 15px; height: 15px; cursor: pointer; accent-color: var(--accent); vertical-align: middle; }
+.lic-v2-row-acoes { display: inline-flex; align-items: center; gap: 4px; }
+.lic-v2-act {
+  width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text-md); cursor: pointer; font-size: 12px; font-weight: 700;
+  display: inline-grid; place-items: center; transition: all .15s;
+}
+.lic-v2-act:hover { border-color: var(--accent); color: var(--accent); background: var(--bg-hover); }
+.lic-v2-act--ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+.lic-v2-act--ok:hover { filter: brightness(.92); color: #fff; }
+.lic-v2-act.ativo { color: #d97706; border-color: #f59e0b; background: #fef3c7; }
+.lic-v2-act--erro:hover { border-color: #dc2626; color: #dc2626; background: #fee2e2; }
+
+.lic-v2-score { display: flex; flex-direction: column; gap: 3px; width: 100%; }
+.lic-v2-score-lbl { font-size: 11.5px; color: var(--text-hi); font-variant-numeric: tabular-nums; }
+.lic-v2-score-track { width: 76px; height: 5px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
+.lic-v2-score-fill { height: 100%; border-radius: 999px; background: var(--text-lo); }
+.lic-v2-score--ok .lic-v2-score-fill { background: #16a34a; }
+.lic-v2-score--info .lic-v2-score-fill { background: #2563eb; }
+.lic-v2-score--aviso .lic-v2-score-fill { background: #d97706; }
+.lic-v2-score-lex { font-size: 11px; color: var(--text-lo); }
+
+.lic-v2-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 980; display: grid; place-items: center; padding: 16px; }
+.lic-v2-modal-backdrop[hidden] { display: none; }
+.lic-v2-modal { width: 100%; max-width: 440px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 12px; }
+.lic-v2-modal-hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lic-v2-modal-hdr h3 { margin: 0; font-size: 15px; color: var(--text-hi); }
+.lic-v2-modal-hdr p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-md); }
+.lic-v2-motivos-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lic-v2-motivo-btn {
+  padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-base);
+  color: var(--text-hi); font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.lic-v2-motivo-btn:hover { border-color: var(--accent); background: var(--bg-active, #eff6ff); }
+.lic-v2-modal-outro { display: flex; gap: 8px; }
+.lic-v2-modal-outro .form-control { flex: 1; height: 34px; font-size: 12.5px; }
+
+@media (max-width: 1100px) {
+  .lic-v2-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lic-v2-split { grid-template-columns: minmax(0, 1fr); }
+  .lic-v2-lateral { position: fixed; inset: 12px; max-height: none; z-index: 970; box-shadow: 0 20px 60px rgba(15, 23, 42, .35); }
+}
+@media (max-width: 600px) {
+  .lic-v2-kpis { grid-template-columns: minmax(0, 1fr); }
+  .lic-v2-motivos-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 

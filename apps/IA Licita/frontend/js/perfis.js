@@ -135,9 +135,10 @@
       layout: 'fitColumns',
       height: '66vh',
       groupBy: gp ? gp.getActiveFields() : [],
+      groupHeader: window.LicitaUI.cabecalhoGrupo(),
       groupStartOpen: true,
       placeholder: 'Nenhum perfil cadastrado para esta empresa.',
-      columns: [
+      columns: window.LicitaUI.colunasParaTela([
         {
           title: 'Nome do Perfil',
           field: 'nome',
@@ -148,6 +149,7 @@
         {
           title: 'Abrangência',
           field: 'abrangencia_nacional',
+          celular: false,
           width: 180,
           headerFilter: true,
           formatter: (cell) => {
@@ -158,6 +160,7 @@
         {
           title: 'Corte IA',
           field: 'criterio_ia',
+          celular: false,
           width: 105,
           headerFilter: true,
           groupable: false,
@@ -166,6 +169,7 @@
         {
           title: 'Situação',
           field: 'ativo',
+          celular: false,
           width: 120,
           headerFilter: 'select',
           headerFilterParams: { values: { '': 'Todos', true: 'Ativo', false: 'Pausado' } },
@@ -176,6 +180,7 @@
         {
           title: 'Ações',
           field: 'id',
+          celular: { width: 150, cssClass: 'lic-col-acoes' },
           width: 280,
           headerSort: false,
           groupable: false,
@@ -245,7 +250,7 @@
             }
           },
         },
-      ],
+      ]),
     });
     if (gp) {
       gp.refresh();
@@ -293,7 +298,7 @@
   document.getElementById('btnIncluirPerfil').addEventListener('click', () => abrirFormulario(null));
   document.getElementById('btnVoltarPerfil').addEventListener('click', voltarParaLista);
   document.getElementById('btnCancelarPerfil').addEventListener('click', voltarParaLista);
-  document.getElementById('btnAtualizarPerfis').addEventListener('click', carregarPerfis);
+  document.getElementById('btnAtualizarPerfis').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregarPerfis));
   document.getElementById('filtroBuscaPerfil').addEventListener('input', aplicarFiltros);
   document.getElementById('filtroAtivoPerfil').addEventListener('change', aplicarFiltros);
 

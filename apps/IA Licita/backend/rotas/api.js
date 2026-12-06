@@ -75,7 +75,17 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
       if (!destino) {
         throw erro('nao_encontrado', 'Empresa não disponível para o seu usuário.');
       }
-      const novoCtx = { ...req.ctx, empresa_id: String(destino.id), nome_empresa: String(destino.nome || '') };
+      // As rotinas são as do usuário na empresa de DESTINO (assinadas pelo IAHub no ticket).
+      // Admin continua sem restrição (null). Sessão antiga sem essa informação: pede nova entrada
+      // pelo card em vez de levar as permissões da empresa anterior.
+      let rotinas = null;
+      if (req.ctx.papel !== 'admin') {
+        if (!Array.isArray(destino.rotinas)) {
+          throw erro('sem_permissao', 'Para trocar de empresa, entre novamente no IA Licita pelo card do IAHub.');
+        }
+        rotinas = destino.rotinas;
+      }
+      const novoCtx = { ...req.ctx, empresa_id: String(destino.id), nome_empresa: String(destino.nome || ''), rotinas };
       const cookieVal = encodeURIComponent(assinarSessaoCookie(novoCtx));
       res.setHeader(
         'Set-Cookie',
@@ -116,10 +126,12 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
 
   router.get('/fontes/logs', exigirRotina('licita-fontes'), (req, res, next) => {
     try {
-      const { source_id, status, limit } = req.query || {};
+      const { source_id, status, de, ate, limit } = req.query || {};
       const dados = repo.listarLogsExecucao(req.ctx, {
         sourceId: source_id || null,
         status: status || null,
+        de: de || null,
+        ate: ate || null,
         limit: limit ? Number(limit) : 200,
       });
       res.json(dados);
@@ -313,7 +325,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.post('/perfis', exigirPapel('admin', 'gestor'), (req, res, next) => {
+  router.post('/perfis', exigirRotina('licita-perfis'), exigirPapel('admin', 'gestor'), (req, res, next) => {
     try {
       const { nome } = req.body || {};
       if (!nome || String(nome).trim().length < 3) {
@@ -326,7 +338,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.put('/perfis/:id', exigirPapel('admin', 'gestor'), (req, res, next) => {
+  router.put('/perfis/:id', exigirRotina('licita-perfis'), exigirPapel('admin', 'gestor'), (req, res, next) => {
     try {
       const item = repo.atualizarPerfil(req.ctx, req.params.id, req.body || {});
       res.json({ item });
@@ -347,7 +359,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.post('/perfis/:id/testar', (req, res, next) => {
+  router.post('/perfis/:id/testar', exigirRotina('licita-perfis'), (req, res, next) => {
     try {
       const perfil = repo.obterPerfil(req.ctx, req.params.id);
       const editais = repo.ultimosEditaisParaTeste(100);
@@ -359,14 +371,14 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
   });
 
   // --- Matches / Caixa de Entrada Split-View ---
-  router.get('/matches', (req, res, next) => {
+  router.get('/matches', exigirRotina('licita-triagem'), (req, res, next) => {
     try {
       const itens = repo.listarMatches(req.ctx, req.query);
       res.json({ itens });
     } catch (e) { next(e); }
   });
 
-  router.get('/matches/:id', async (req, res, next) => {
+  router.get('/matches/:id', exigirRotina('licita-triagem'), async (req, res, next) => {
     try {
       const item = repo.obterMatchDetalhe(req.ctx, req.params.id);
       if (item.url_oficial && /pncp\.gov\.br\/app\/editais\//i.test(item.url_oficial)) {
@@ -396,7 +408,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.patch('/matches/:id/decisao', (req, res, next) => {
+  router.patch('/matches/:id/decisao', exigirRotina('licita-triagem'), (req, res, next) => {
     try {
       const item = repo.registrarDecisaoMatch(req.ctx, req.params.id, req.body || {});
       res.json({ item });
@@ -404,7 +416,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
   });
 
   // --- Anexos e "Pergunte ao Edital" ---
-  router.get('/anexos/:id/download', (req, res, next) => {
+  router.get('/anexos/:id/download', exigirRotina('licita-triagem'), (req, res, next) => {
     try {
       const anexo = repo.obterAnexoParaEmpresa(req.ctx, req.params.id);
       if (!anexo.storage_path || !fs.existsSync(anexo.storage_path)) {
@@ -414,7 +426,7 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
     } catch (e) { next(e); }
   });
 
-  router.post('/editais/:id/perguntar', async (req, res, next) => {
+  router.post('/editais/:id/perguntar', exigirRotina('licita-triagem'), async (req, res, next) => {
     try {
       const pergunta = String(req.body?.pergunta || '').trim();
       if (pergunta.length < 3) {
