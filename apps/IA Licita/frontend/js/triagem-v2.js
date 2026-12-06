@@ -6,7 +6,6 @@
   const { escaparHtml, formatarMoeda, formatarData, requisitar } = window.LicitaUI;
   const MODO_KEY = 'licita_triagem_v2_modo_visao';
   const SPLIT_KEY = 'licita_triagem_v2_split';
-  const FILTROS_COL_KEY = 'licita_triagem_v2_filtros_col';
 
   let tabela = null;
   let matchSelecionadoId = null;
@@ -18,7 +17,7 @@
   let modoVisao = 'tabela';
   let splitVisivel = true;
   let splitExpandido = false;
-  let filtrosColunaVisiveis = true;
+  let lateralTelaCheia = false;
   const selecionadosLote = new Set();
   let idsParaDescarte = [];
 
@@ -30,9 +29,6 @@
     const salvoSplit = localStorage.getItem(SPLIT_KEY);
     if (salvoSplit === '0') splitVisivel = false;
     else if (salvoSplit !== '1' && window.innerWidth <= 1100) splitVisivel = false;
-
-    const salvoFiltrosCol = localStorage.getItem(FILTROS_COL_KEY);
-    if (salvoFiltrosCol === '0') filtrosColunaVisiveis = false;
   } catch (_) {}
 
   const ROTULOS_ETAPA = {
@@ -59,20 +55,23 @@
     getTable: () => tabela,
   });
 
-  function atualizarVisibilidadeBotoesGrupo() {
-    const temGrupo = Boolean(gp && gp.getActiveFields && gp.getActiveFields().length > 0 && modoVisao === 'tabela');
-    const btnExp = document.getElementById('btnExpandirGrupos');
-    const btnRec = document.getElementById('btnRecolherGrupos');
-    if (btnExp) btnExp.hidden = !temGrupo;
-    if (btnRec) btnRec.hidden = !temGrupo;
-  }
-
-  function expandirOuRecolherTodosGrupos(abrir) {
-    if (!tabela || typeof tabela.getGroups !== 'function') return;
-    tabela.getGroups().forEach((g) => {
-      if (abrir && typeof g.show === 'function') g.show();
-      else if (!abrir && typeof g.hide === 'function') g.hide();
-    });
+  function aplicarTelaCheiaLateral(ativo) {
+    const painel = document.getElementById('painelRaioX');
+    const btn = document.getElementById('btnTelaCheiaLateral');
+    lateralTelaCheia = Boolean(ativo);
+    if (painel) painel.classList.toggle('lic-grade-cheia', lateralTelaCheia);
+    if (btn) {
+      btn.innerHTML = `<span class="lic-ico">${lateralTelaCheia ? '⤡' : '⤢'}</span><span>${lateralTelaCheia ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
+      btn.title = lateralTelaCheia ? 'Restaurar painel (Esc)' : 'Expandir painel para tela cheia (Esc para sair)';
+    }
+    if (lateralTelaCheia) {
+      const raiz = document.documentElement;
+      if (!document.fullscreenElement && document.fullscreenEnabled && typeof raiz.requestFullscreen === 'function') {
+        raiz.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      document.exitFullscreen().catch(() => {});
+    }
   }
 
   async function carregarSegmentosFiltro() {
@@ -255,14 +254,7 @@
       btnSplit.classList.toggle('ativo', splitVisivel);
       btnSplit.textContent = splitVisivel ? '◫ Ocultar lateral' : '◫ Barra lateral';
     }
-    if (tabela) requestAnimationFrame(() => tabela.redraw());
-  }
-
-  function aplicarModoFiltrosColuna() {
-    const area = document.getElementById('areaListaTabela');
-    const btn = document.getElementById('btnToggleFiltrosCol');
-    if (area) area.classList.toggle('lic-v2-sem-filtros-col', !filtrosColunaVisiveis);
-    if (btn) btn.classList.toggle('ativo', filtrosColunaVisiveis);
+    if (!splitVisivel && lateralTelaCheia) aplicarTelaCheiaLateral(false);
     if (tabela) requestAnimationFrame(() => tabela.redraw());
   }
 
@@ -271,21 +263,17 @@
     const areaTabela = document.getElementById('areaListaTabela');
     const areaCards = document.getElementById('listaCardsEditais');
     const btnGrupo = document.getElementById('btn-grupo');
-    const btnFiltrosCol = document.getElementById('btnToggleFiltrosCol');
     if (modoVisao === 'cards') {
       btn.textContent = '☰ Tabela';
       areaTabela.hidden = true;
       areaCards.hidden = false;
       if (btnGrupo) btnGrupo.disabled = true;
-      if (btnFiltrosCol) btnFiltrosCol.disabled = true;
     } else {
       btn.textContent = '▤ Cards';
       areaTabela.hidden = false;
       areaCards.hidden = true;
       if (btnGrupo) btnGrupo.disabled = false;
-      if (btnFiltrosCol) btnFiltrosCol.disabled = false;
     }
-    atualizarVisibilidadeBotoesGrupo();
     aplicarLayoutSplit();
   }
 
@@ -371,7 +359,6 @@
     if (tabela) {
       tabela.replaceData(itens);
       requestAnimationFrame(() => tabela.redraw());
-      atualizarVisibilidadeBotoesGrupo();
       return;
     }
 
@@ -583,19 +570,50 @@
           tabela.redraw(true);
         });
       }
-      aplicarModoFiltrosColuna();
+    });
+
+    tabela.on('dataFiltered', (_filters, rows) => {
+      sincronizarLateralComLista((rows || []).map((r) => r.getData()));
     });
 
     if (gp) {
       gp.refresh();
       gp.applyToTable();
     }
-    atualizarVisibilidadeBotoesGrupo();
+  }
+
+  function limparLateral() {
+    matchSelecionadoId = null;
+    const painel = document.getElementById('painelRaioXConteudo');
+    if (painel) {
+      painel.innerHTML = `
+        <div class="lic-estado-vazio">
+          <strong>Selecione um edital</strong>
+          <span>Clique em qualquer linha à esquerda (ou use ↑ / ↓) para ver o Raio-X completo, parecer da IA e anexos.</span>
+        </div>
+      `;
+    }
+  }
+
+  function sincronizarLateralComLista(lista) {
+    if (!Array.isArray(lista) || lista.length === 0) {
+      limparLateral();
+      return;
+    }
+    const aindaExiste = matchSelecionadoId && lista.some((i) => String(i.id) === String(matchSelecionadoId));
+    if (!aindaExiste) {
+      if (splitVisivel && !window.LicitaUI.ehCelular()) {
+        abrirOuAtualizarLateral(lista[0].id, false);
+      } else {
+        limparLateral();
+      }
+    }
   }
 
   function aplicarFiltrosLocais() {
     const filtrados = todosItensBrutos.filter(passaFiltroKpi);
     montarTabela(filtrados);
+    sincronizarLateralComLista(filtrados);
   }
 
   async function carregarLista() {
@@ -638,12 +656,8 @@
         todosItensBrutos = ativos.filter((i) => i.status === statusAtivo);
       }
       aplicarFiltrosLocais();
-
-      if (splitVisivel && !matchSelecionadoId && itensVisiveis.length > 0 && !window.LicitaUI.ehCelular()) {
-        abrirOuAtualizarLateral(itensVisiveis[0].id, false);
-      }
     } catch (err) {
-      document.getElementById('painelRaioX').innerHTML = `<div class="lic-estado-vazio"><strong>Erro ao carregar</strong><span>${escaparHtml(err.message)}</span></div>`;
+      document.getElementById('painelRaioXConteudo').innerHTML = `<div class="lic-estado-vazio"><strong>Erro ao carregar</strong><span>${escaparHtml(err.message)}</span></div>`;
     }
   }
 
@@ -661,7 +675,7 @@
       if (row) row.select();
     }
 
-    const painel = document.getElementById('painelRaioX');
+    const painel = document.getElementById('painelRaioXConteudo');
     painel.innerHTML = '<div class="lic-drawer-body"><div class="lic-estado-vazio"><strong>Carregando detalhes do edital...</strong></div></div>';
 
     try {
@@ -866,22 +880,13 @@
     }
   });
 
-  document.getElementById('btnToggleFiltrosCol').addEventListener('click', () => {
-    filtrosColunaVisiveis = !filtrosColunaVisiveis;
-    try { localStorage.setItem(FILTROS_COL_KEY, filtrosColunaVisiveis ? '1' : '0'); } catch (_) {}
-    aplicarModoFiltrosColuna();
+  document.getElementById('btnTelaCheiaLateral').addEventListener('click', () => {
+    aplicarTelaCheiaLateral(!lateralTelaCheia);
   });
 
-  document.getElementById('btnExpandirGrupos').addEventListener('click', () => expandirOuRecolherTodosGrupos(true));
-  document.getElementById('btnRecolherGrupos').addEventListener('click', () => expandirOuRecolherTodosGrupos(false));
-  document.getElementById('btnExpandirGruposArea').addEventListener('click', () => expandirOuRecolherTodosGrupos(true));
-  document.getElementById('btnRecolherGruposArea').addEventListener('click', () => expandirOuRecolherTodosGrupos(false));
-
-  const dzEl = document.getElementById('dz');
-  if (dzEl && typeof MutationObserver === 'function') {
-    new MutationObserver(() => atualizarVisibilidadeBotoesGrupo()).observe(dzEl, { childList: true, subtree: true });
-  }
-  document.getElementById('gp-chips-row').addEventListener('click', () => setTimeout(atualizarVisibilidadeBotoesGrupo, 50));
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && lateralTelaCheia) aplicarTelaCheiaLateral(false);
+  });
 
   document.querySelectorAll('.lic-v2-kpi').forEach((card) => {
     card.addEventListener('click', () => {
@@ -940,9 +945,15 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !document.getElementById('modalDescarte').hidden) {
-      fecharModalDescarte();
-      return;
+    if (e.key === 'Escape') {
+      if (lateralTelaCheia) {
+        aplicarTelaCheiaLateral(false);
+        return;
+      }
+      if (!document.getElementById('modalDescarte').hidden) {
+        fecharModalDescarte();
+        return;
+      }
     }
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -965,7 +976,6 @@
   document.getElementById('btnAtualizar').addEventListener('click', (ev) => window.LicitaUI.comGiro(ev.currentTarget, carregarLista));
 
   aplicarLayoutSplit();
-  aplicarModoFiltrosColuna();
   carregarSegmentosFiltro();
   renderizarOpcoesFonte();
   carregarFontesFiltro();
