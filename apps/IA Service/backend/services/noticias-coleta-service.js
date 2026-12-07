@@ -216,6 +216,30 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         }
       }
     }
+    const descartadasFila = [];
+    if (!artigosProntos && paginas.length && /softexpert\.com\/.*noticias|informa\.totvs\.com/i.test(fonte.url)) {
+      const extraidos = paginas.map(p => ({ p, a: artigo(p.raw, p.url) }));
+      const validos = extraidos.filter(x => x.a.titulo && x.a.conteudo.length >= 100);
+      if (validos.length) {
+        const filtrados = await instagram.filtrarCandidatos(
+          empresaId,
+          validos.map(x => ({ url: x.a.url, titulo: x.a.titulo, trecho: x.a.conteudo.slice(0, 600), publicadaEm: x.a.publicadaEm, links: x.a.links })),
+          fonte.sistema,
+          { classificarIA }
+        );
+        erros.push(...filtrados.avisos);
+        const aceitos = new Set(filtrados.artigos.map(x => x.url));
+        const mantidas = [];
+        for (const x of extraidos) {
+          if (x.a.titulo && x.a.conteudo.length >= 100 && !aceitos.has(x.a.url)) {
+            if (x.p.filaId) descartadasFila.push(x.p.filaId);
+          } else {
+            mantidas.push(x.p);
+          }
+        }
+        paginas = mantidas;
+      }
+    }
     const agora = new Date().toISOString();
     const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
@@ -241,6 +265,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         }
       }
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
+      for (const filaId of descartadasFila) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
       const itensParaProcessar = artigosProntos
         ? artigosProntos.map(a => ({ a, filaId: null, minimo: 20 }))
         : paginas.map(p => ({ a: artigo(p.raw, p.url), filaId: p.filaId, urlPagina: p.url, minimo: 100 }));

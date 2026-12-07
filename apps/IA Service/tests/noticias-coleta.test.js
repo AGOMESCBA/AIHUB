@@ -1135,6 +1135,24 @@ test('exclusao de fonte remove registros, fila e referencia em agendas mantendo 
   assert.deepEqual(require('../backend/services/noticias-agendas-service').obter(1004, ag.id).fontesIds, []);
 });
 
+test('portal de noticias da SoftExpert descarta premiacoes e propagandas via filtro de IA', async () => {
+  const url = 'https://www.softexpert.com/pt-BR/noticias/';
+  const fonte = fontes.criar(1006, { sistema: 'SoftExpert Suite', nome: 'SoftExpert notícias', url });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const buscar = async (destino) => {
+    if (destino === url) {
+      return { raw: '<h1>Noticias SoftExpert</h1><article>' + 'Portal oficial SoftExpert. '.repeat(8) + '<a href="/pt-BR/noticias/leaders-awards">SoftExpert Leaders Awards 2027</a><a href="/pt-BR/noticias/release-31">Atualização SoftExpert Suite 3.1</a></article>' };
+    }
+    if (destino.includes('leaders-awards')) {
+      return { raw: `<meta property="article:published_time" content="${hoje}"><h1>SoftExpert Leaders Awards: premiação</h1><article>` + 'Primeira premiação da SoftExpert destinada a clientes e parceiros. '.repeat(8) + '</article>' };
+    }
+    return { raw: `<meta property="article:published_time" content="${hoje}"><h1>Atualização SoftExpert Suite 3.1</h1><article>` + 'Nova versão traz melhorias técnicas de conformidade e workflow. '.repeat(8) + '</article>' };
+  };
+  const r = await coleta.executar(1006, fonte.id, { buscar, classificarIA: async () => null });
+  assert.equal(r.total, 1);
+  assert.equal(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=1006').get().titulo, 'Atualização SoftExpert Suite 3.1');
+});
+
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {
   const url = 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31';
   const fonte = fontes.criar(1000, { sistema: 'SoftExpert Suite', nome: 'SE 3.1', url });

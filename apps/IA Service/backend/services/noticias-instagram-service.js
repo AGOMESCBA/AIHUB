@@ -6,7 +6,7 @@ const technicalResearch = require('./technical-research-service');
 
 const PERFIS_RESERVADOS = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'developer', 'direct']);
 const RELEVANCIA_TECNICA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri|reforma|nota\s+t[ée]cnica/i;
-const PROPAGANDA = /\b(webinar|inscreva-se|garanta sua vaga|feira|congresso|vaga|trabalhe conosco|feliz|parab[eé]ns|sorteio|black friday|live gratuita)\b/i;
+const PROPAGANDA = /\b(webinar|inscreva-se|garanta sua vaga|feira|congresso|vaga|trabalhe conosco|feliz|parab[eé]ns|sorteio|black friday|live gratuita|premia[çc][ãa]o|pr[êe]mio|awards)\b/i;
 
 function ehUrlInstagram(valor) {
   try {
