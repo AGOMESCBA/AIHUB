@@ -1041,6 +1041,15 @@ test('fonte RSS e JSON Feed coleta publicacoes tecnicas e filtra propaganda', as
   });
   assert.equal(resJson.total, 1);
   assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=999').get().url, 'https://www.instagram.com/p/PROT1/');
+
+  const fontePt = fontes.criar(1001, { sistema: 'SoftExpert Suite', nome: 'RSS Idioma', url: 'https://rss.example/idioma.xml' });
+  const rssIdiomas = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+    <item><title>New SoftExpert Suite release with your team</title><link>https://www.instagram.com/p/EN1/</link><description>Discover how our new release improves your workflow and tools.</description><pubDate>${new Date().toUTCString()}</pubDate></item>
+    <item><title>Atualização SoftExpert Suite com melhorias fiscais</title><link>https://www.instagram.com/p/PT1/</link><description>Nova versão traz correção e atualização para módulos fiscais.</description><pubDate>${new Date().toUTCString()}</pubDate></item>
+  </channel></rss>`;
+  const resPt = await coleta.executar(1001, fontePt.id, { buscar: async () => ({ raw: rssIdiomas }), classificarIA: async () => null });
+  assert.equal(resPt.total, 1);
+  assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=1001').get().url, 'https://www.instagram.com/p/PT1/');
 });
 
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {

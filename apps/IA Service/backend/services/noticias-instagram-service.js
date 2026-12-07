@@ -62,11 +62,20 @@ function extrairData(texto) {
   return null;
 }
 
+function pareceEstrangeiro(texto) {
+  const s = String(texto || '');
+  const pt = (s.match(/[ãõçáéíóúâêôà]|\b(?:para|com|que|não|dos|das|uma|como|sobre|nova|novo|atualiza[çc][ãa]o|vers[ãa]o|boletim)\b/gi) || []).length;
+  if (pt > 0) return false;
+  const estr = (s.match(/\b(?:the|and|with|for|your|our|from|this|that|learn|discover|explore|join|proud|para|con|los|las|una|como|sobre|actualizaci[oó]n|descubre)\b/gi) || []).length;
+  return estr >= 2;
+}
+
 function filtrarPorRegra(itens, sistema) {
   const exigirProtheus = /protheus/i.test(sistema || '');
   return itens.filter(item => {
     const texto = `${item.titulo || ''} ${item.trecho || ''}`;
     if (PROPAGANDA.test(texto)) return false;
+    if (pareceEstrangeiro(texto)) return false;
     if (exigirProtheus && !/protheus/i.test(texto)) return false;
     return RELEVANCIA_TECNICA.test(texto);
   }).map(item => ({
@@ -96,6 +105,7 @@ async function classificarComIAPadrao(empresaId, itens, sistema) {
     'Formato de cada item: {"url":"...","relevante":true|false,"titulo":"...","resumo":"...","data":"YYYY-MM-DD" ou null}.',
     'Marque relevante=true SOMENTE para notícias técnicas, atualizações de produto, releases, boletins, boletins técnicos, novas funcionalidades, mudanças legais/tributárias, correções ou comunicados técnicos oficiais.',
     exigirProtheus ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, eventos, marketing ou vagas.' : 'Descarte propaganda, marketing institucional, webinars, eventos, feiras, vagas ou mensagens comemorativas.',
+    'Aceite APENAS publicações escritas em português (pt-BR); descarte publicações em inglês, espanhol ou outros idiomas.',
     'Nunca invente datas: só preencha "data" (YYYY-MM-DD) se estiver explícita no título ou trecho; caso contrário use null.'
   ].join('\n');
   const userPrompt = JSON.stringify(itens.map(i => ({ url: i.url, titulo: i.titulo, trecho: i.trecho })));
