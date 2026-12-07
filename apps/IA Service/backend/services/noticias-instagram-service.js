@@ -73,9 +73,9 @@ function filtrarPorRegra(itens, sistema) {
     url: item.url,
     titulo: String(item.titulo || 'Publicação no Instagram').slice(0, 500),
     conteudo: String(item.trecho || item.titulo || 'Publicação técnica identificada no Instagram.').slice(0, 100000),
-    links: [{ titulo: 'Publicação no Instagram', url: item.url }],
+    links: Array.isArray(item.links) && item.links.length ? item.links : [{ titulo: 'Publicação original', url: item.url }],
     limitado: false,
-    publicadaEm: extrairData(`${item.titulo || ''} ${item.trecho || ''}`)
+    publicadaEm: item.publicadaEm || extrairData(`${item.titulo || ''} ${item.trecho || ''}`)
   }));
 }
 
@@ -103,6 +103,45 @@ async function classificarComIAPadrao(empresaId, itens, sistema) {
   return parseRespostaIA(resposta?.texto || resposta);
 }
 
+async function filtrarCandidatos(empresaId, candidatos, sistema, { classificarIA } = {}) {
+  if (!candidatos.length) return { artigos: [], avisos: [] };
+  const avisos = [];
+  let selecionados = null;
+  try {
+    const avaliacoes = classificarIA
+      ? await classificarIA(candidatos, sistema)
+      : await classificarComIAPadrao(empresaId, candidatos, sistema);
+    if (Array.isArray(avaliacoes)) {
+      const mapa = new Map(candidatos.map(c => [c.url, c]));
+      selecionados = [];
+      for (const av of avaliacoes) {
+        if (!av || av.relevante !== true) continue;
+        const orig = mapa.get(normalizarUrlInstagram(av.url) || av.url);
+        if (!orig) continue;
+        const titulo = String(av.titulo || orig.titulo || 'Publicação').trim().slice(0, 500);
+        const conteudo = String(av.resumo || orig.trecho || orig.titulo || '').trim().slice(0, 100000);
+        if (!titulo || conteudo.length < 20) continue;
+        const data = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
+          ? av.data
+          : (orig.publicadaEm || extrairData(`${orig.titulo} ${orig.trecho}`));
+        selecionados.push({
+          url: orig.url,
+          titulo,
+          conteudo,
+          links: Array.isArray(orig.links) && orig.links.length ? orig.links : [{ titulo: 'Publicação original', url: orig.url }],
+          limitado: false,
+          publicadaEm: data
+        });
+      }
+    }
+  } catch (err) {
+    avisos.push(`Filtro por IA indisponível (${err.message}); aplicado filtro por palavras-chave.`);
+  }
+
+  if (!selecionados) selecionados = filtrarPorRegra(candidatos, sistema);
+  return { artigos: selecionados, avisos };
+}
+
 async function coletar(empresaId, fonte, { pesquisar, classificarIA } = {}) {
   const perfil = extrairPerfil(fonte.url);
   const consultas = consultasParaPerfil(perfil, fonte.sistema);
@@ -118,7 +157,7 @@ async function coletar(empresaId, fonte, { pesquisar, classificarIA } = {}) {
     throw new Error('Configure a Pesquisa Web da empresa para coletar notícias do Instagram.');
   }
   if (resultado?.erroBusca && !resultado.resultados?.length) {
-    throw new Error('Não foi possível consultar a pesquisa web para o Instagram. Verifique a configuração e tente novamente.');
+    throw new Error(`Não foi possível consultar a pesquisa web para o Instagram: ${resultado.erroBusca}`);
   }
 
   const vistos = new Set();
@@ -129,43 +168,7 @@ async function coletar(empresaId, fonte, { pesquisar, classificarIA } = {}) {
     vistos.add(url);
     candidatos.push({ url, titulo: String(r.titulo || '').trim(), trecho: String(r.trecho || '').trim() });
   }
-  if (!candidatos.length) return { artigos: [], avisos: [] };
-
-  const avisos = [];
-  let selecionados = null;
-  try {
-    const avaliacoes = classificarIA
-      ? await classificarIA(candidatos, fonte.sistema)
-      : await classificarComIAPadrao(empresaId, candidatos, fonte.sistema);
-    if (Array.isArray(avaliacoes)) {
-      const mapa = new Map(candidatos.map(c => [c.url, c]));
-      selecionados = [];
-      for (const av of avaliacoes) {
-        if (!av || av.relevante !== true) continue;
-        const orig = mapa.get(normalizarUrlInstagram(av.url) || av.url);
-        if (!orig) continue;
-        const titulo = String(av.titulo || orig.titulo || 'Publicação no Instagram').trim().slice(0, 500);
-        const conteudo = String(av.resumo || orig.trecho || orig.titulo || '').trim().slice(0, 100000);
-        if (!titulo || conteudo.length < 20) continue;
-        const data = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
-          ? av.data
-          : extrairData(`${orig.titulo} ${orig.trecho}`);
-        selecionados.push({
-          url: orig.url,
-          titulo,
-          conteudo,
-          links: [{ titulo: 'Publicação no Instagram', url: orig.url }],
-          limitado: false,
-          publicadaEm: data
-        });
-      }
-    }
-  } catch (err) {
-    avisos.push(`Filtro por IA indisponível (${err.message}); aplicado filtro por palavras-chave.`);
-  }
-
-  if (!selecionados) selecionados = filtrarPorRegra(candidatos, fonte.sistema);
-  return { artigos: selecionados, avisos };
+  return filtrarCandidatos(empresaId, candidatos, fonte.sistema, { classificarIA });
 }
 
-module.exports = { ehUrlInstagram, extrairPerfil, consultasParaPerfil, coletar };
+module.exports = { ehUrlInstagram, extrairPerfil, consultasParaPerfil, filtrarCandidatos, coletar };

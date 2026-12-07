@@ -1890,6 +1890,14 @@ const MIGRATIONS = [
       SELECT DISTINCT f.empresa_id, 'TOTVS Protheus', 'TOTVS — Central de Atendimento (Protheus)', 'https://centraldeatendimento.totvs.com/hc/pt-br', 'Portal geral da Central de Atendimento TOTVS; coleta os artigos atualizados recentemente do ERP Protheus.', 0, 0, datetime('now'), datetime('now')
       FROM noticias_fontes f;`,
   },
+  {
+    version: 95,
+    descricao: 'Atualiza URLs das fontes de Instagram para os feeds RSS.app configurados.',
+    sql: `UPDATE noticias_fontes SET url = 'https://rss.app/feeds/J3IqSicTdRIEf2FC.xml', observacao = 'Feed RSS do Instagram da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.', atualizado_em = datetime('now')
+      WHERE url = 'https://www.instagram.com/totvs/' AND NOT EXISTS (SELECT 1 FROM noticias_fontes f2 WHERE f2.empresa_id = noticias_fontes.empresa_id AND f2.url = 'https://rss.app/feeds/J3IqSicTdRIEf2FC.xml');
+      UPDATE noticias_fontes SET url = 'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml', observacao = 'Feed RSS do Instagram da SoftExpert filtrado por IA para publicações técnicas.', atualizado_em = datetime('now')
+      WHERE url = 'https://www.instagram.com/softexpert/' AND NOT EXISTS (SELECT 1 FROM noticias_fontes f2 WHERE f2.empresa_id = noticias_fontes.empresa_id AND f2.url = 'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml');`,
+  },
 ];
 
 module.exports = MIGRATIONS;

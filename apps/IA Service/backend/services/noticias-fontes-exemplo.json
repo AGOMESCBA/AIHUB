@@ -45,15 +45,15 @@
   {
     "sistema": "TOTVS Protheus",
     "nome": "TOTVS — Instagram (ERP Protheus)",
-    "url": "https://www.instagram.com/totvs/",
-    "observacao": "Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas do ERP Protheus.",
+    "url": "https://rss.app/feeds/J3IqSicTdRIEf2FC.xml",
+    "observacao": "Feed RSS do Instagram da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.",
     "ativa": false
   },
   {
     "sistema": "SoftExpert Suite",
     "nome": "SoftExpert — Instagram",
-    "url": "https://www.instagram.com/softexpert/",
-    "observacao": "Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas da SoftExpert.",
+    "url": "https://rss.app/feeds/jA60ZA39EsM7DJwr.xml",
+    "observacao": "Feed RSS do Instagram da SoftExpert filtrado por IA para publicações técnicas.",
     "ativa": false
   },
   {

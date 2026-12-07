@@ -42,6 +42,11 @@ stub('../backend/services/agente-local-service', {
   async executarSelectNaFonte(_empresaId, _fonteId, { sql, params }) {
     // SoftExpert lento para uma empresa: segura a leitura dela até soltar.
     if (origem.segurarEmpresa?.empresaId === _empresaId) await origem.segurarEmpresa.promessa;
+    if (sql.includes('FROM DYNSERVICOS')) {
+      if (origem.servicosErro) throw new Error(origem.servicosErro);
+      assert.match(sql, /FGENABLED = 1/);
+      return (origem.servicos || []).map(s => ({ SERVICO: s }));
+    }
     if (sql.includes('FROM ADUSER')) {
       return params.cdUser === '995' ? [{ CDUSER: 995, NMUSER: 'Jaade', IDUSER: '10677535000155', FGUSERENABLED: origem.usuarioAtivo ? 1 : 0 }] : [];
     }
@@ -1898,4 +1903,36 @@ test('config: marcação gravada, lida e mantida quando o Salvar da página não
   assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).servicosResponder, ['Melhoria Sistêmica']);
   await ligar({ servicosResponder: [] });
   assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).servicosResponder, []);
+});
+
+test('lista de serviços: só ativos do DYNSERVICOS + marcados; nome só de chamado (renomeado) fica fora; reserva sem cadastro', async () => {
+  const jadeRepo = require('../backend/repositories/jade-pa-repository');
+  const original = jadeRepo.contarChamadosPorServico;
+  let desdePedido;
+  jadeRepo.contarChamadosPorServico = (_e, _f, desde) => {
+    desdePedido = desde;
+    return [{ servico: 'Apoio em Duvidas Sistemicas', total: 10 }, { servico: 'Dúvidas Sistêmicas', total: 5 }, { servico: 'Rotina Padrão', total: 3 }];
+  };
+  try {
+    await ligar({ servicosResponder: ['Rotina Padrão'] });
+    origem.servicos = ['Apoio em Dúvidas Sistêmicas', 'Apoio na Geração de Relatórios'];
+    const r = await jade.listarServicos(EMPRESA, fonte.id);
+    assert.equal(desdePedido, '2025-01-01');
+    assert.equal(r.erroSoftExpert, null);
+    const porNome = Object.fromEntries(r.servicos.map(s => [s.nome, s]));
+    assert.deepEqual(Object.keys(porNome).sort(), ['Apoio em Dúvidas Sistêmicas', 'Apoio na Geração de Relatórios', 'Rotina Padrão']);
+    assert.equal(porNome['Apoio em Dúvidas Sistêmicas'].chamadosBase, 10, 'contagem casa pelo nome, ignorando acento');
+    assert.equal(porNome['Rotina Padrão'].marcado, true, 'marcado que saiu do cadastro continua listado para desmarcar');
+    assert.equal(porNome['Rotina Padrão'].noSoftExpert, false);
+    assert.equal(porNome['Rotina Padrão'].chamadosBase, 3);
+
+    origem.servicosErro = 'Agente Local fora do ar';
+    const reserva = await jade.listarServicos(EMPRESA, fonte.id);
+    assert.match(reserva.erroSoftExpert, /fora do ar/);
+    assert.deepEqual(reserva.servicos.map(s => s.nome).sort(), ['Apoio em Duvidas Sistemicas', 'Dúvidas Sistêmicas', 'Rotina Padrão']);
+  } finally {
+    jadeRepo.contarChamadosPorServico = original;
+    delete origem.servicos; delete origem.servicosErro;
+    await ligar({ servicosResponder: [] });
+  }
 });

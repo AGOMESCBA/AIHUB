@@ -1420,17 +1420,30 @@ async function listarServicos(empresaId, fonteId) {
     const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
       // GROUP BY, não DISTINCT: o Agente Local injeta "TOP n" logo após o SELECT
       // (erp_executor.py) e "SELECT TOP n DISTINCT" é erro de sintaxe no SQL Server.
-      sql: 'SELECT SERVICO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL GROUP BY SERVICO', params: {}, limit: 2000,
+      // Só serviços ativos (FGENABLED = 1). O mesmo nome pode existir em mais de
+      // um PRODUTO: o GROUP BY junta, porque o chamado só grava o nome.
+      sql: 'SELECT SERVICO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL AND FGENABLED = 1 GROUP BY SERVICO', params: {}, limit: 2000,
     });
     for (const r of rows || []) { const i = item(r.SERVICO ?? r.servico); if (i) i.noSoftExpert = true; }
   } catch (err) {
     erroSoftExpert = err.message;
   }
-  for (const r of repo.contarChamadosPorServico(empresaId, fonteId)) { const i = item(r.servico); if (i) i.chamadosBase += r.total; }
+  // A ligação com o chamado é pelo nome: DYNITSM.SERVICOS grava o texto (não há
+  // coluna de ID do serviço — conferido no INFORMATION_SCHEMA em 2026-12-07).
+  // Com o cadastro lido, a lista é só o cadastro ativo + os marcados (para poder
+  // desmarcar o que saiu); nome que só existe em chamado (serviço renomeado ou
+  // desativado) não entra. Sem o cadastro, os chamados desde 2025 viram a lista
+  // de reserva, com aviso.
+  const comCadastro = !erroSoftExpert;
   for (const nome of marcados) { const i = item(nome); if (i) { i.marcado = true; i.nome = i.noSoftExpert ? i.nome : nome; } }
+  for (const r of repo.contarChamadosPorServico(empresaId, fonteId, SERVICOS_DESDE)) {
+    if (comCadastro && !porChave.has(servicosResponder.chaveServico(r.servico))) continue;
+    const i = item(r.servico); if (i) i.chamadosBase += r.total;
+  }
   const servicos = [...porChave.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
-  return { servicos, marcados, erroSoftExpert, consultadoEm: new Date().toISOString() };
+  return { servicos, marcados, erroSoftExpert, chamadosDesde: SERVICOS_DESDE, consultadoEm: new Date().toISOString() };
 }
+const SERVICOS_DESDE = '2025-01-01';
 
 async function salvarConfig(empresaId, fonteId, dados = {}) {
   _fonteSoftExpert(empresaId, fonteId);

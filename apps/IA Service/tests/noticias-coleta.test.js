@@ -1001,3 +1001,44 @@ test('raiz da Central TOTVS coleta artigos Protheus recentes e ignora outras lin
   assert.equal(resultado.total, 1);
   assert.equal(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=997').get().titulo, 'Cross Segmento - Backoffice (Linha Protheus) - SIGAEST');
 });
+
+test('fonte RSS e JSON Feed coleta publicacoes tecnicas e filtra propaganda', async () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const fonteRss = fontes.criar(998, { sistema: 'SoftExpert Suite', nome: 'RSS SoftExpert', url: 'https://rss.example/softexpert.xml' });
+  const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>SoftExpert Instagram</title>
+      <item>
+        <title>Boletim Tecnico SoftExpert Suite 2.2 - Reforma Tributaria</title>
+        <link>https://www.instagram.com/p/SE123/</link>
+        <description><![CDATA[<p>Atualizacao tecnica dos modulos fiscais SoftExpert Suite.</p>]]></description>
+        <pubDate>${new Date().toUTCString()}</pubDate>
+      </item>
+      <item>
+        <title>Inscreva-se no nosso Webinar gratuito!</title>
+        <link>https://www.instagram.com/p/SE999/</link>
+        <description>Garanta sua vaga no evento promocional.</description>
+        <pubDate>${new Date().toUTCString()}</pubDate>
+      </item>
+    </channel></rss>`;
+  const resRss = await coleta.executar(998, fonteRss.id, {
+    buscar: async () => ({ raw: rssXml }),
+    classificarIA: async (itens) => itens.map(i => ({ url: i.url, relevante: i.url.includes('SE123'), titulo: i.titulo, resumo: i.trecho, data: hoje }))
+  });
+  assert.equal(resRss.total, 1);
+  assert.equal(db.prepare('SELECT url, publicada_em FROM noticias_registros WHERE empresa_id=998').get().url, 'https://www.instagram.com/p/SE123/');
+
+  const fonteJson = fontes.criar(999, { sistema: 'TOTVS Protheus', nome: 'JSON TOTVS', url: 'https://rss.example/totvs.json' });
+  const jsonFeed = JSON.stringify({
+    version: 'https://jsonfeed.org/version/1.1',
+    items: [
+      { url: 'https://www.instagram.com/p/PROT1/', title: 'Protheus - Nota Tecnica Reforma Tributaria', content_text: 'Atualizacao obrigatoria no ERP Protheus para IBS e CBS.', date_published: `${hoje}T10:00:00Z` },
+      { url: 'https://www.instagram.com/p/RM1/', title: 'Novidade Linha RM', content_text: 'Atualizacao exclusiva da linha RM.', date_published: `${hoje}T10:00:00Z` }
+    ]
+  });
+  const resJson = await coleta.executar(999, fonteJson.id, {
+    buscar: async () => ({ raw: jsonFeed }),
+    classificarIA: async () => null
+  });
+  assert.equal(resJson.total, 1);
+  assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=999').get().url, 'https://www.instagram.com/p/PROT1/');
+});

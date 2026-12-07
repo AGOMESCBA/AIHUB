@@ -6,9 +6,10 @@ const fontes = require('../repositories/noticias-fontes-repository');
 const web = require('./safe-web-fetch-service');
 const politica = require('./noticias-politica');
 const instagram = require('./noticias-instagram-service');
+const feed = require('./noticias-feed-service');
 
 const LIMITE_PAGINAS = 10;
-const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
+const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml', 'application/xml', 'text/xml', 'application/json', 'application/feed+json'] };
 const LIMITE_LOTE_BYTES = 25000000;
 const RELEVANCIA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri/i;
 async function lerPagina(url, buscar) {
@@ -172,36 +173,43 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     } else {
       const origem = await lerPagina(fonte.url, buscar);
       const base = origem.finalUrl || fonte.url;
-      const host = new URL(base).hostname;
-      const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
-      const encontrados = links(semNavegacao, base).filter(l => {
-        const u = new URL(l.url);
-        return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
-      });
-      if (host === 'protheus-release.totvs.io') {
-        try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }
-        catch (err) { erros.push(err.message); }
-      }
-      const incluirFila = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
-      db.transaction(() => {
-        conferirTrava();
-        for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
-        // Registros já importados (inclusive exemplos anteriores) não precisam
-        // ser baixados novamente quando aparecem pela primeira vez na fila.
-        db.prepare(`UPDATE noticias_fila SET verificado_em=?, ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL
-          AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
-          .run(new Date().toISOString(), empresaId, fonte.id);
-      })();
-      const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
-        ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
-      const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
-      paginas = (origemJaRegistrada || origem.indice) ? [] : [{ url: base, raw: origem.raw }];
-      let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
-      for (const candidato of candidatos) {
-        if (bytesLote >= LIMITE_LOTE_BYTES) break;
-        if (candidato.url === fonte.url) continue;
-        try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
-        catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+      if (!origem.indice && feed.ehFeed(origem.raw)) {
+        const candidatosFeed = feed.extrairItens(origem.raw, base);
+        const filtrados = await instagram.filtrarCandidatos(empresaId, candidatosFeed, fonte.sistema, { classificarIA });
+        artigosProntos = filtrados.artigos;
+        erros.push(...filtrados.avisos);
+      } else {
+        const host = new URL(base).hostname;
+        const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+        const encontrados = links(semNavegacao, base).filter(l => {
+          const u = new URL(l.url);
+          return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
+        });
+        if (host === 'protheus-release.totvs.io') {
+          try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }
+          catch (err) { erros.push(err.message); }
+        }
+        const incluirFila = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
+        db.transaction(() => {
+          conferirTrava();
+          for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
+          // Registros já importados (inclusive exemplos anteriores) não precisam
+          // ser baixados novamente quando aparecem pela primeira vez na fila.
+          db.prepare(`UPDATE noticias_fila SET verificado_em=?, ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL
+            AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
+            .run(new Date().toISOString(), empresaId, fonte.id);
+        })();
+        const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
+          ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
+        const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
+        paginas = (origemJaRegistrada || origem.indice) ? [] : [{ url: base, raw: origem.raw }];
+        let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
+        for (const candidato of candidatos) {
+          if (bytesLote >= LIMITE_LOTE_BYTES) break;
+          if (candidato.url === fonte.url) continue;
+          try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
+          catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+        }
       }
     }
     const agora = new Date().toISOString();

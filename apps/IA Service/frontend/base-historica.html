@@ -596,9 +596,9 @@
                 <div class="jade-serv-sub" title="Marque os serviços do SoftExpert em que a Jaade não pede informação ao cliente: ela escreve a orientação e o chamado segue como IA-RESPONDIDO para o consultor. Serviço novo no SoftExpert entra desmarcado.">Sem pedido de informação ao cliente: a Jaade orienta e o chamado segue ao consultor. Serviço novo entra desmarcado.</div>
               </div>
               <div class="jade-serv-stats">
-                <div class="jade-serv-stat"><strong id="jade-serv-st-total">—</strong><span>no SoftExpert</span><em id="jade-serv-st-total-sub"></em></div>
+                <div class="jade-serv-stat"><strong id="jade-serv-st-total">—</strong><span>ativos no SoftExpert</span><em id="jade-serv-st-total-sub"></em></div>
                 <div class="jade-serv-stat destaque"><strong id="jade-serv-st-marc">—</strong><span>marcados</span></div>
-                <div class="jade-serv-stat"><strong id="jade-serv-st-cham">—</strong><span>chamados da base</span><em id="jade-serv-st-cham-sub"></em></div>
+                <div class="jade-serv-stat"><strong id="jade-serv-st-cham">—</strong><span>chamados desde 2025</span><em id="jade-serv-st-cham-sub"></em></div>
               </div>
               <div class="jade-modal-acoes">
                 <button class="jade-modal-fechar" type="button" onclick="fecharServicosJade()" aria-label="Fechar">&times;</button>
@@ -620,7 +620,7 @@
             </div>
             <div class="jade-serv-lista">
               <table class="jade-serv-tab">
-                <thead><tr><th class="jade-serv-col-ck"><input type="checkbox" id="jade-serv-ck-todos" aria-label="Marcar ou desmarcar os listados" onclick="event.stopPropagation(); marcarVisiveisJade(this.checked)"></th><th>Serviço</th><th class="jade-serv-qtd-base">Chamados na base</th><th class="jade-serv-sit">Situação</th></tr></thead>
+                <thead><tr><th class="jade-serv-col-ck"><input type="checkbox" id="jade-serv-ck-todos" aria-label="Marcar ou desmarcar os listados" onclick="event.stopPropagation(); marcarVisiveisJade(this.checked)"></th><th>Serviço</th><th class="jade-serv-qtd-base" title="Chamados abertos desde 01/01/2025 na base histórica">Chamados desde 2025</th><th class="jade-serv-sit">Situação</th></tr></thead>
                 <tbody id="jade-serv-tbody"><tr><td colspan="4" class="jade-serv-vazio">Carregando serviços do SoftExpert…</td></tr></tbody>
               </table>
             </div>
@@ -1630,9 +1630,10 @@
       jadeServ.lista = (r.servicos || []).map(s => ({ ...s, chave: _chaveServicoJade(s.nome) }));
       jadeServ.marcados = new Set(jadeServ.lista.filter(s => s.marcado).map(s => s.chave));
       jadeServ.original = new Set(jadeServ.marcados);
+      jadeServ.erroSoftExpert = r.erroSoftExpert || null;
       const aviso = document.getElementById('jade-serv-aviso');
       if (r.erroSoftExpert) {
-        aviso.textContent = `Não foi possível ler o cadastro de serviços do SoftExpert (${r.erroSoftExpert}). A lista mostra só os serviços que já apareceram nos chamados da base histórica.`;
+        aviso.textContent = `Não foi possível ler o cadastro de serviços do SoftExpert (${r.erroSoftExpert}). Lista de reserva: serviços que apareceram nos chamados abertos desde 2025 (pode conter nomes antigos).`;
         aviso.title = aviso.textContent;
         aviso.hidden = false;
       }
@@ -1659,9 +1660,11 @@
     const tbody = document.getElementById('jade-serv-tbody');
     tbody.innerHTML = visiveis.length ? visiveis.map(s => {
       const marcado = jadeServ.marcados.has(s.chave);
-      const sit = s.noSoftExpert ? '<span class="jade-serv-tag se">No SoftExpert</span>'
-        : s.marcado ? '<span class="jade-serv-tag sumiu" title="Marcado antes, mas não está mais no cadastro DYNSERVICOS">Não existe mais no SoftExpert</span>'
-        : '<span class="jade-serv-tag base" title="Aparece em chamados antigos, mas não no cadastro DYNSERVICOS">Só em chamados antigos</span>';
+      // Com o cadastro lido, só aparecem ativos + marcados; "base" só existe na
+      // lista de reserva (SoftExpert fora do ar).
+      const sit = s.noSoftExpert ? '<span class="jade-serv-tag se">Ativo no SoftExpert</span>'
+        : s.marcado && !jadeServ.erroSoftExpert ? '<span class="jade-serv-tag sumiu" title="Marcado antes, mas não está ativo no cadastro DYNSERVICOS (renomeado ou desativado). Desmarque e marque o nome atual.">Desativado ou renomeado</span>'
+        : '<span class="jade-serv-tag base" title="Cadastro DYNSERVICOS não lido: nome tirado dos chamados abertos desde 2025">Dos chamados (cadastro não lido)</span>';
       const qtd = s.chamadosBase || 0;
       return `<tr class="${marcado ? 'marcado' : ''}" data-chave="${escapeHtml(s.chave)}">
         <td class="jade-serv-col-ck"><input type="checkbox" ${marcado ? 'checked' : ''} aria-label="${escapeHtml(s.nome)}" tabindex="-1"></td>
@@ -1680,7 +1683,7 @@
     const lista = jadeServ.lista;
     const noSe = lista.filter(s => s.noSoftExpert).length;
     document.getElementById('jade-serv-st-total').textContent = noSe.toLocaleString('pt-BR');
-    document.getElementById('jade-serv-st-total-sub').textContent = lista.length > noSe ? `+ ${lista.length - noSe} antigos` : '';
+    document.getElementById('jade-serv-st-total-sub').textContent = lista.length > noSe ? (jadeServ.erroSoftExpert ? `+ ${lista.length - noSe} dos chamados` : `+ ${lista.length - noSe} desativados marcados`) : '';
     document.getElementById('jade-serv-st-marc').textContent = jadeServ.marcados.size.toLocaleString('pt-BR');
     const total = lista.reduce((a, s) => a + (s.chamadosBase || 0), 0);
     const marc = lista.filter(s => jadeServ.marcados.has(s.chave)).reduce((a, s) => a + (s.chamadosBase || 0), 0);

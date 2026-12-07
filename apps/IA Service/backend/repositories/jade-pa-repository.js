@@ -142,9 +142,11 @@ function salvarConfig(empresaId, fonteId, dados) {
 }
 
 // Tela de serviços da Jaade: quantos chamados da base histórica desta fonte têm cada serviço.
-function contarChamadosPorServico(empresaId, fonteId) {
+// desde: data ISO (AAAA-MM-DD); data_abertura é gravada em ISO pela importação.
+function contarChamadosPorServico(empresaId, fonteId, desde = null) {
   return getDB().prepare(`SELECT servico, COUNT(*) AS total FROM chamados
-    WHERE empresa_id = ? AND fonte_id = ? AND servico IS NOT NULL AND TRIM(servico) <> '' GROUP BY servico`).all(Number(empresaId), fonteId);
+    WHERE empresa_id = ? AND fonte_id = ? AND servico IS NOT NULL AND TRIM(servico) <> ''
+      AND (? IS NULL OR data_abertura >= ?) GROUP BY servico`).all(Number(empresaId), fonteId, desde, desde);
 }
 
 function listarConfigsAtivas() {
