@@ -18,5 +18,8 @@ test('envio ao IA Talk usa contrato de lote e modelo para grupo', async () => {
     assert.match(chamada.url, /\/api\/v1\/lotes$/);
     assert.equal(chamada.opcoes.headers['Idempotency-Key'], 'chave-unica');
     assert.deepEqual(chamada.corpo.mensagens[0], { id_mensagem: 'noticia-7', modelo: 'msg_iaservice_noticia', destino: { tipo: 'grupo', codigo: 'suporte' }, variaveis: { sistema: 'TOTVS Protheus', titulo: 'Atualização', url: 'https://exemplo.com/noticia' } });
+
+    await talk.enviarNoticiaModelo(1, { tipo: 'telefone', numero: '+5565999999999' }, { id: 8, sistema: 'TOTVS Protheus', titulo: 'Atualização', resumo: 'Resumo inicial do card', url: 'https://exemplo.com/noticia' }, 'chave-resumo');
+    assert.deepEqual(chamada.corpo.mensagens[0].variaveis, { sistema: 'TOTVS Protheus', titulo: 'Atualização — Resumo inicial do card', url: 'https://exemplo.com/noticia' });
   } finally { parametros.valores = originalValores; global.fetch = originalFetch; }
 });

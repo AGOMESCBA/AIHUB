@@ -280,6 +280,8 @@
     .jade-serv-qtd strong { font-size:22px; font-weight:800; color:var(--text-hi); line-height:1; }
     .jade-serv-card .jd-chip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .jade-serv-card .btn { align-self:flex-start; }
+    .jade-serv-btn { display:inline-flex; align-items:center; gap:7px; color:var(--accent); background:var(--bg-active); border-color:color-mix(in srgb, var(--accent) 30%, var(--border)); font-weight:600; transition:background .18s ease, color .18s ease, border-color .18s ease; }
+    .jade-serv-btn:hover { background:var(--accent); color:#fff; border-color:var(--accent); }
     .jade-serv-modal { width:min(1240px, 100%); }
     .jade-serv-topo { padding:12px 16px 12px 20px; align-items:center; }
     .jade-serv-topo .jade-modal-titulo { font-size:17px; margin-top:0; }
@@ -507,7 +509,7 @@
               <div class="jade-serv-card">
                 <div class="jade-serv-qtd"><strong id="jade-serv-qtd">0</strong><span id="jade-serv-qtd-rot">serviços marcados</span></div>
                 <div class="jd-chips" id="jade-serv-chips"></div>
-                <button class="btn btn-ghost" type="button" onclick="abrirServicosJade()">Escolher serviços</button>
+                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
               </div>
               <div class="form-hint">Chamado com um serviço marcado recebe a orientação da Jaade direto como IA-RESPONDIDO, sem pedido de informação ao cliente.</div>
             </div>
