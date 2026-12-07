@@ -1153,6 +1153,29 @@ test('portal de noticias da SoftExpert descarta premiacoes e propagandas via fil
   assert.equal(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=1006').get().titulo, 'Atualização SoftExpert Suite 3.1');
 });
 
+test('deduplica mesma noticia por URL entre fontes diferentes da mesma empresa', async () => {
+  const fA = fontes.criar(1007, { sistema: 'TOTVS Protheus', nome: 'Fonte A', url: 'https://a.example/' });
+  const fB = fontes.criar(1007, { sistema: 'TOTVS Protheus', nome: 'Fonte B', url: 'https://a.example/indice-b' });
+  const fOutra = fontes.criar(1008, { sistema: 'TOTVS Protheus', nome: 'Outra Emp', url: 'https://a.example/indice-c' });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const artigoHtml = `<meta property="article:published_time" content="${hoje}"><h1>Protheus Nota Tecnica 99</h1><article>` + 'Conteudo tecnico identico Protheus. '.repeat(8) + '</article>';
+
+  const rA = await coleta.executar(1007, fA.id, {
+    buscar: async (u) => u === fA.url ? { raw: '<article>' + 'Indice A. '.repeat(15) + '<a href="https://a.example/protheus-nt99">Protheus NT 99</a></article>' } : { raw: artigoHtml }
+  });
+  assert.equal(rA.total, 1);
+  const rB = await coleta.executar(1007, fB.id, {
+    buscar: async (u) => u === fB.url ? { raw: '<article>' + 'Indice B. '.repeat(15) + '<a href="https://a.example/protheus-nt99">Protheus NT 99</a></article>' } : { raw: artigoHtml }
+  });
+  assert.equal(rB.total, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=1007').get().n, 1);
+
+  const rOutra = await coleta.executar(1008, fOutra.id, {
+    buscar: async (u) => u === fOutra.url ? { raw: '<article>' + 'Indice C. '.repeat(15) + '<a href="https://a.example/protheus-nt99">Protheus NT 99</a></article>' } : { raw: artigoHtml }
+  });
+  assert.equal(rOutra.total, 1);
+});
+
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {
   const url = 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31';
   const fonte = fontes.criar(1000, { sistema: 'SoftExpert Suite', nome: 'SE 3.1', url });

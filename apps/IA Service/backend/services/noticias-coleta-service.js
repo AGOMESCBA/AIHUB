@@ -251,6 +251,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const localizar = db.prepare('SELECT id,publicada_em FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
+    const existeEmOutraFonte = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id<>? AND url=? LIMIT 1');
     const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=?, ignorado_periodo=0 WHERE empresa_id=? AND fonte_id=? AND id=?');
     const ignorarAntiga=db.prepare('UPDATE noticias_fila SET verificado_em=?,ultimo_erro=NULL,ignorado_periodo=1 WHERE empresa_id=? AND fonte_id=? AND id=?');
     db.transaction(() => {
@@ -288,6 +289,10 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         if (a.limitado) erros.push(`${item.urlPagina || a.url}: texto ou links excederam o limite de armazenamento.`);
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
+        if (!anterior && existeEmOutraFonte.get(empresaId, fonte.id, a.url)) {
+          if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
+          continue;
+        }
         const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm).changes;
         total += alterado;
         if (alterado) {

@@ -18,7 +18,7 @@ module.exports = function registrarNoticias(app) {
     return res.status(500).json({ error: 'Não foi possível processar as fontes.' });
   };
   app.get(base, acesso, (req, res) => {
-    try { res.json(fontes.listar(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
+    try { res.set('Cache-Control', 'no-store').json(fontes.listar(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
   app.post(base + '/buscar', acesso, admin, async (req, res) => {
     try {
