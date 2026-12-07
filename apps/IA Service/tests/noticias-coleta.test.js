@@ -978,3 +978,26 @@ test('envio no WhatsApp inclui resumo inicial do card tanto em texto direto quan
     assert.match(noticiaModelo.resumo, /Para garantir a seguranca/);
   } finally { numeros.listar = original; }
 });
+
+test('raiz da Central TOTVS coleta artigos Protheus recentes e ignora outras linhas', async () => {
+  const raizUrl = 'https://centraldeatendimento.totvs.com/hc/pt-br';
+  const artigoProtheus = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/56893631982483-Protheus-SIGAEST';
+  const fonte = fontes.criar(997, { sistema: 'TOTVS Protheus', nome: 'Central Geral', url: raizUrl });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const buscar = async (destino) => {
+    if (destino === raizUrl || destino === artigoProtheus) throw new Error('HTTP 403');
+    if (destino.includes('/api/v2/help_center/pt-br/articles.json')) {
+      return { raw: JSON.stringify({ articles: [
+        { html_url: artigoProtheus, title: 'Cross Segmento - Backoffice (Linha Protheus) - SIGAEST' },
+        { html_url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/111-Logix', title: 'Linha Logix - NFE' }
+      ] }) };
+    }
+    if (destino.includes('/articles/56893631982483.json')) {
+      return { raw: JSON.stringify({ article: { title: 'Cross Segmento - Backoffice (Linha Protheus) - SIGAEST', updated_at: `${hoje}T10:00:00Z`, body: '<p>' + 'Atualizacao Protheus SIGAEST. '.repeat(10) + '</p>' } }) };
+    }
+    throw new Error('URL inesperada: ' + destino);
+  };
+  const resultado = await coleta.executar(997, fonte.id, { buscar });
+  assert.equal(resultado.total, 1);
+  assert.equal(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=997').get().titulo, 'Cross Segmento - Backoffice (Linha Protheus) - SIGAEST');
+});

@@ -738,6 +738,15 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     }
   });
 
+  // Serviços do SoftExpert (DYNSERVICOS) para marcar os que vão direto como IA-RESPONDIDO.
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/servicos', async (req, res) => {
+    try {
+      res.json(await jadePaService.listarServicos(req.svcEmpresaId, req.params.id));
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/lotes/:loteId', (req, res) => {
     try { res.json(jadePaService.getLote(req.svcEmpresaId, req.params.id, req.params.loteId)); }
     catch (err) { _handleErro(res, err); }
@@ -770,11 +779,11 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.put('/api/ia-service/base-historica/fontes/:id/jade-pa', async (req, res) => {
     try {
       const {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       } = req.body || {};
       res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       }));
     } catch (err) {

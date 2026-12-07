@@ -37,9 +37,9 @@
   },
   {
     "sistema": "TOTVS Protheus",
-    "nome": "TOTVS — Contabilidade Gerencial (Reforma Tributária)",
-    "url": "https://centraldeatendimento.totvs.com/hc/pt-br/sections/56479483719059-Contabilidade-gerencial-Reforma-Tribut%C3%A1ria",
-    "observacao": "Seção oficial da Central de Atendimento TOTVS com artigos do Protheus sobre Reforma Tributária.",
+    "nome": "TOTVS — Central de Atendimento (Protheus)",
+    "url": "https://centraldeatendimento.totvs.com/hc/pt-br",
+    "observacao": "Portal geral da Central de Atendimento TOTVS; coleta os artigos atualizados recentemente do ERP Protheus.",
     "ativa": false
   },
   {

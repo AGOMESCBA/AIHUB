@@ -3,8 +3,9 @@
 // é apagado por limpezas do chat nem pela exclusão da fonte.
 const crypto = require('crypto');
 const { getDB } = require('../database');
+const servicosResponder = require('../services/jade-pa-servicos');
 
-const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
+const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
   canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [] };
 
 function _listaChamados(valor) {
@@ -61,7 +62,7 @@ function _config(row, empresaId, fonteId) {
     devolucaoAtiva: row.devolucao_ativa === 1, referenciaAtiva: row.referencia_ativa === 1, avisoArquivosAtivo: row.aviso_arquivos_ativo === 1,
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
     processamentosSimultaneos: row.processamentos_simultaneos ?? PADRAO.processamentosSimultaneos,
-    usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
+    usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), servicosResponder: servicosResponder.listaServicos(row.servicos_responder), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
     proximoCicloEm: row.proximo_ciclo_em ?? null,
     leiturasHoje: { total: hoje ? row.leituras_dia_total ?? 0 : 0, semChamados: hoje ? row.leituras_dia_sem_chamados ?? 0 : 0 },
     leiturasAcumuladas: { desde: row.leituras_desde ?? null, total: row.leituras_total ?? 0, semChamados: row.leituras_sem_chamados ?? 0 },
@@ -95,6 +96,7 @@ function salvarConfig(empresaId, fonteId, dados) {
     processamentosSimultaneos: dados.processamentosSimultaneos === undefined ? atual.processamentosSimultaneos : _inteiro(dados.processamentosSimultaneos, 1, 10, 'Processamentos simultâneos'),
     usuarioSoftexpert: dados.usuarioSoftexpert === undefined ? atual.usuarioSoftexpert : (String(dados.usuarioSoftexpert ?? '').trim() || null),
     somenteChamados: dados.somenteChamados === undefined ? atual.somenteChamados : _listaChamados(dados.somenteChamados),
+    servicosResponder: dados.servicosResponder === undefined ? atual.servicosResponder : servicosResponder.validarServicos(dados.servicosResponder),
     gruposAvisoFalha: dados.gruposAvisoFalha === undefined ? atual.gruposAvisoFalha : _listaGrupos(dados.gruposAvisoFalha),
     gruposAvisoSucesso: dados.gruposAvisoSucesso === undefined ? atual.gruposAvisoSucesso : _listaGrupos(dados.gruposAvisoSucesso),
     canalAviso: dados.canalAviso === undefined ? atual.canalAviso : dados.canalAviso,
@@ -111,8 +113,8 @@ function salvarConfig(empresaId, fonteId, dados) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
   getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
-      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
       referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
@@ -120,13 +122,14 @@ function salvarConfig(empresaId, fonteId, dados) {
       somente_chamados = excluded.somente_chamados, grupos_aviso_falha = excluded.grupos_aviso_falha,
       grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, atualizado_em = excluded.atualizado_em,
       canal_aviso = excluded.canal_aviso, destinatarios_aviso_falha = excluded.destinatarios_aviso_falha,
-      destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso`)
+      destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso, servicos_responder = excluded.servicos_responder`)
     .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
       novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null, new Date().toISOString(),
       novo.canalAviso, novo.destinatariosAvisoFalha.length ? JSON.stringify(novo.destinatariosAvisoFalha) : null,
-      novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null);
+      novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null,
+      novo.servicosResponder.length ? JSON.stringify(novo.servicosResponder) : null);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos
@@ -136,6 +139,12 @@ function salvarConfig(empresaId, fonteId, dados) {
       .run(new Date(proximo).toISOString(), Number(empresaId), fonteId);
   }
   return getConfig(empresaId, fonteId);
+}
+
+// Tela de serviços da Jaade: quantos chamados da base histórica desta fonte têm cada serviço.
+function contarChamadosPorServico(empresaId, fonteId) {
+  return getDB().prepare(`SELECT servico, COUNT(*) AS total FROM chamados
+    WHERE empresa_id = ? AND fonte_id = ? AND servico IS NOT NULL AND TRIM(servico) <> '' GROUP BY servico`).all(Number(empresaId), fonteId);
 }
 
 function listarConfigsAtivas() {
@@ -506,7 +515,7 @@ function listarExecucoes(empresaId, { limite = 100 } = {}) {
 }
 
 module.exports = {
-  PADRAO, getConfig, salvarConfig, listarConfigsAtivas, tentarTravarCiclo, cicloDevido, liberarCicloInterrompido, renovarTrava, liberarCiclo, criarLote, finalizarLote, listarLotes, loteEmAndamento, listarExecucoesSemLote, limparLogs,
+  PADRAO, getConfig, salvarConfig, contarChamadosPorServico, listarConfigsAtivas, tentarTravarCiclo, cicloDevido, liberarCicloInterrompido, renovarTrava, liberarCiclo, criarLote, finalizarLote, listarLotes, loteEmAndamento, listarExecucoesSemLote, limparLogs,
   registrarDetectado, registrarEvento, listarEventos, contarDetectadosDesde, listarParaGerar, marcarGerando, listarParaEnviar, contarTentativa, devolverTentativaGeracao,
   atualizar, getExecucao, listarExecucoes, listarParaAvisar, reservarAviso, liberarAviso, anexarAvisosAoResumo,
 };

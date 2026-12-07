@@ -8,9 +8,10 @@
   <link rel="stylesheet" href="/app/ia-licita/css/licita.css">
   <style>
     body.lic-pagina { background: #f3f6fc; color-scheme: light; }
-    .guia { --bg-base: #f5f7fc; --bg-card: #ffffff; --bg-hover: #edf2fa; --border: #dce4f0; --text-hi: #14233c; --text-md: #4e607a; --text-lo: #71839b; --accent: #0284c7; --accent-glow: rgba(2,132,199,.09); display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+    .guia { --bg-base: #f5f7fc; --bg-card: #ffffff; --bg-hover: #edf2fa; --border: #dce4f0; --text-hi: #14233c; --text-md: #4e607a; --text-lo: #71839b; --accent: #0284c7; --accent-glow: rgba(2,132,199,.09); display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 32px; max-width: 1200px; margin: 0 auto; padding: 28px 20px 60px; }
     .guia-indice { position: sticky; top: 20px; align-self: start; font-size: 13px; }
-    .guia-indice b { display: block; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-lo); margin-bottom: 8px; }
+    .guia-indice b { display: block; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-lo); margin: 12px 0 6px; }
+    .guia-indice b:first-child { margin-top: 0; }
     .guia-indice a { display: block; padding: 6px 10px; color: var(--text-md); text-decoration: none; border-left: 2px solid var(--border); }
     .guia-indice a:hover { color: var(--accent); border-left-color: var(--accent); }
     .guia-topo { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
@@ -20,32 +21,49 @@
     .guia .sub { color: var(--text-md); margin: 2px 0 0; }
     .guia section { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; margin-top: 16px; box-shadow: var(--shadow-sm); scroll-margin-top: 16px; }
     .guia h2 { margin: 0 0 10px; font-size: 17px; color: var(--text-hi); }
-    .guia p, .guia li { color: var(--text-md); line-height: 1.6; max-width: 78ch; font-size: 14px; }
+    .guia h3 { margin: 16px 0 6px; font-size: 14.5px; color: var(--text-hi); }
+    .guia p, .guia li { color: var(--text-md); line-height: 1.6; max-width: 82ch; font-size: 14px; }
     .guia ol, .guia ul { padding-left: 20px; margin: 8px 0; }
     .guia code { background: var(--bg-hover); padding: 2px 6px; border-radius: 4px; font-size: 12.5px; }
     .guia .dica { border-left: 3px solid var(--accent); background: var(--accent-glow); padding: 10px 14px; border-radius: 6px; margin-top: 12px; color: var(--text-hi); font-size: 13.5px; }
     .guia .aviso { border-left: 3px solid #d97706; background: #fff7e7; padding: 10px 14px; border-radius: 6px; margin-top: 12px; color: #805400; font-size: 13.5px; }
     .fluxo-resumo { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
     .fluxo-resumo a { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-base); color: var(--accent); font-weight: 700; text-decoration: none; font-size: 13px; }
+    .fluxo-pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+    .fluxo-etapa { background: var(--bg-base); border: 1px solid var(--border); border-radius: 8px; padding: 12px; position: relative; }
+    .fluxo-etapa-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 800; margin-bottom: 6px; }
+    .fluxo-etapa strong { display: block; font-size: 13px; color: var(--text-hi); margin-bottom: 4px; }
+    .fluxo-etapa span { display: block; font-size: 12px; line-height: 1.45; color: var(--text-md); }
     .guia-tabela { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
-    .guia-tabela th, .guia-tabela td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text-md); }
+    .guia-tabela th, .guia-tabela td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text-md); vertical-align: top; }
     .guia-tabela th { background: var(--bg-base); color: var(--text-hi); font-size: 11.5px; text-transform: uppercase; }
+    @media (max-width: 960px) { .fluxo-pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 860px) { .guia { grid-template-columns: 1fr; } .guia-indice { position: static; } }
+    @media (max-width: 540px) { .fluxo-pipeline { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body class="lic-pagina">
 <div class="guia">
-    <aside class="guia-indice">
-      <b>Sequência de Configuração</b>
-      <a href="#visao">Visão Geral</a>
-      <a href="#passo-1">1. Liberar no IAHub</a>
-      <a href="#passo-2">2. Perfis de Captação</a>
-      <a href="#passo-3">3. Fontes e Coleta Manual</a>
-      <a href="#passo-4">4. Triagem e Checagem</a>
-      <a href="#infra">5. Serviço e Ambiente</a>
-      <a href="#arquivos">6. Fontes de Código</a>
-      <a href="#banco">7. Banco de Dados</a>
-    </aside>
+  <aside class="guia-indice">
+    <b>Processo &amp; Fluxos</b>
+    <a href="#visao">Visão Geral e Arquitetura</a>
+    <a href="#fluxo-motor">Fluxo do Motor (5 Etapas)</a>
+    <a href="#fluxo-diario">Fluxo Diário de Operação</a>
+
+    <b>Configuração &amp; Rotinas</b>
+    <a href="#passo-1">1. Liberar no IAHub</a>
+    <a href="#passo-2">2. Segmentos</a>
+    <a href="#passo-3">3. Perfis de Captação</a>
+    <a href="#passo-4">4. Fontes e Conectores</a>
+    <a href="#passo-5">5. Agendamentos</a>
+    <a href="#passo-6">6. Editais Captados (v1 e v2)</a>
+    <a href="#passo-7">7. Análise &amp; Pergunte ao Edital</a>
+
+    <b>Referência Técnica</b>
+    <a href="#infra">8. Serviço e Variáveis</a>
+    <a href="#arquivos">9. Fontes de Código</a>
+    <a href="#banco">10. Banco de Dados</a>
+  </aside>
 
   <main>
     <div class="guia-topo">
@@ -53,138 +71,197 @@
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/></svg>
       </div>
       <div>
-        <h1>Guia de Configuração · IA Licita</h1>
-        <p class="sub">Passo a passo na sequência exata para colocar a captação e triagem de editais em operação.</p>
+        <h1>Guia de Configuração e Operação · IA Licita</h1>
+        <p class="sub">Como o motor funciona, ordem exata de configuração e detalhamento de todas as rotinas do sistema.</p>
       </div>
     </div>
 
     <div class="fluxo-resumo">
-      <a href="#passo-1">1. IA Gestão (Empresa/Usuário)</a>
-      <a href="#passo-2">2. Perfis de Captação</a>
-      <a href="#passo-3">3. Fontes e Coleta Manual</a>
-      <a href="#passo-4">4. Triagem &amp; Pergunte ao Edital</a>
+      <a href="#passo-1">1. IA Gestão</a>
+      <a href="#passo-2">2. Segmentos</a>
+      <a href="#passo-3">3. Perfis de Captação</a>
+      <a href="#passo-4">4. Fontes e Coleta</a>
+      <a href="#passo-5">5. Agendamentos</a>
+      <a href="#passo-6">6. Triagem (v1 / v2)</a>
+      <a href="#passo-7">7. Pergunte ao Edital</a>
     </div>
 
     <section id="visao">
-      <h2>Como o IA Licita funciona</h2>
-      <p>O <strong>IA Licita</strong> roda em processo próprio (<code>IAHub-Licita</code>, porta <code>3060</code>) com banco SQLite dedicado em modo WAL e é acessado exclusivamente pelo Card do <strong>IAHub</strong>. Todo dado operacional é isolado por <code>empresa_id</code>.</p>
-      <div class="dica"><strong>Funil inteligente em 2 estágios:</strong> primeiro o motor léxico filtra os editais por UF, valor, modalidade e palavras-chave com custo zero; apenas os editais aprovados vão para download de anexos e análise da IA.</div>
+      <h2>Visão Geral e Isolamento</h2>
+      <p>O <strong>IA Licita</strong> é a plataforma de captação automatizada, triagem inteligente e análise documental de licitações do ecossistema <strong>IAHub</strong>. Roda em serviço Windows dedicado (<code>IAHub-Licita</code>, porta <code>3060</code>) com banco SQLite próprio em modo WAL e isolamento estrito por <code>empresa_id</code>.</p>
+      <div class="dica"><strong>Princípio do Funil em 2 Estágios (Custo Zero na Filtragem):</strong> primeiro o motor léxico avalia 100% dos editais captados por UF, valor, modalidade e palavras-chave sem gastar tokens de IA; apenas os editais aprovados seguem para download de anexos, leitura de PDFs e parecer da IA.</div>
     </section>
 
-    <section id="passo-1">
-      <h2>Passo 1 — Liberar acesso no IAHub (IA Gestão)</h2>
-      <ol>
-        <li>Acesse o <strong>IAHub</strong> com um usuário administrador e abra o card <strong>IA Gestão</strong>.</li>
-        <li>Vá em <strong>Empresas › Sistemas</strong>, selecione a empresa desejada e ative o sistema <strong>IA Licita</strong> (<code>ia-licita</code>).</li>
-        <li>Vá em <strong>Usuários › Permissões</strong>, selecione o usuário e a empresa, e marque as rotinas desejadas:
-          <ul>
-            <li><code>licita-triagem</code> — Caixa de Entrada (Triagem), Checagem Lado a Lado e Pergunte ao Edital.</li>
-            <li><code>licita-perfis</code> — Cadastro e teste de Perfis de Captação.</li>
-            <li><code>licita-fontes</code> — Cadastro, ativação e disparo manual de Fontes e APIs.</li>
-          </ul>
-        </li>
-        <li>Volte à tela inicial do <strong>IAHub</strong>, selecione a empresa e clique no card <strong>IA Licita</strong>.</li>
-      </ol>
-      <div class="aviso">Sem a rotina marcada em <strong>IA Gestão</strong>, a API do IA Licita bloqueia a rota com erro <code>403 sem_permissao</code> (administradores têm acesso completo).</div>
+    <section id="fluxo-motor">
+      <h2>Como o Motor Funciona (Fluxo em 5 Etapas)</h2>
+      <p>Da coleta na origem até a decisão comercial do analista, cada edital percorre este ciclo dentro do worker assíncrono (<code>workers/processador.js</code>):</p>
+      <div class="fluxo-pipeline">
+        <div class="fluxo-etapa">
+          <span class="fluxo-etapa-num">1</span>
+          <strong>Captação</strong>
+          <span>Coleta incremental via APIs (PNCP, Compras.gov, Sistema S, DOU INLabs, TCE-RS Streaming) ou Scraper.</span>
+        </div>
+        <div class="fluxo-etapa">
+          <span class="fluxo-etapa-num">2</span>
+          <strong>Deduplicação</strong>
+          <span>Gera <code>canonical_hash</code> SHA-256 para evitar duplicidade entre fontes e detectar retificações.</span>
+        </div>
+        <div class="fluxo-etapa">
+          <span class="fluxo-etapa-num">3</span>
+          <strong>Motor Léxico</strong>
+          <span>Aplica regras de cada perfil ativo (obrigatórios, desejáveis, exclusões, UF, valor e prazo).</span>
+        </div>
+        <div class="fluxo-etapa">
+          <span class="fluxo-etapa-num">4</span>
+          <strong>PDF &amp; Julgador IA</strong>
+          <span>Baixa anexos (anti-SSRF), extrai texto por página e gera nota (0–100%) + riscos críticos.</span>
+        </div>
+        <div class="fluxo-etapa">
+          <span class="fluxo-etapa-num">5</span>
+          <strong>Triagem &amp; Q&amp;A</strong>
+          <span>Analista aprova p/ Funil, favorita ou descarta com motivo, e consulta o PDF via <em>Pergunte ao Edital</em>.</span>
+        </div>
+      </div>
+      <div class="aviso"><strong>Editais já encerrados na origem:</strong> se a data de abertura captada já estiver no passado, o sistema registra o match diretamente com status <code>vencido</code> (aba <em>Vencidos / Encerrados</em>) para manter a fila principal limpa.</div>
     </section>
 
-    <section id="passo-2">
-      <h2>Passo 2 — Criar seu primeiro Perfil de Captação (<code>Perfis de Captação</code>)</h2>
-      <p>Crie um perfil separado para cada linha de serviço (ex.: <strong>TOTVS Protheus</strong> e <strong>SoftExpert</strong>) <strong>antes</strong> de disparar a primeira coleta. O sistema avalia cada edital contra todos os perfis ativos de forma independente.</p>
-      <ol>
-        <li>No menu lateral do IA Licita, clique em <strong>Configuração › Perfis de Captação</strong> e depois em <strong>+ Incluir Perfil</strong> (canto superior direito).</li>
-        <li>Escolha a abrangência (<strong>Brasil Todo</strong> ou UFs específicas, ex.: <code>MT, RO, AC, AM, TO</code>) e use os modelos abaixo como referência:</li>
-      </ol>
-
+    <section id="fluxo-diario">
+      <h2>Fluxo Diário de Operação (Exemplo Prático)</h2>
+      <p>No dia a dia, com os perfis e agendamentos configurados, a rotina da equipe de licitações segue quatro passos:</p>
       <table class="guia-tabela">
         <thead>
-          <tr><th>Campo</th><th>Perfil 1: TOTVS Protheus</th><th>Perfil 2: SoftExpert (SE Suite / BPMS / ECM)</th></tr>
+          <tr><th>Passo</th><th>Tela / Rotina</th><th>Ação do Analista</th><th>Resultado</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Nome do Perfil</strong></td>
-            <td><code>TOTVS Protheus</code></td>
-            <td><code>SoftExpert (SE Suite / BPMS / ECM)</code></td>
+            <td><strong>1</strong></td>
+            <td><code>Fontes e Conectores</code></td>
+            <td>Conferir o histórico das coletas agendadas ou clicar em <strong>Coletar Ligadas</strong> (se quiser rodada imediata).</td>
+            <td>Acompanha em tempo real Lidos, Novos, Retificados, Tempo e eventuais erros por portal.</td>
           </tr>
           <tr>
-            <td><strong>Termos Obrigatórios</strong></td>
-            <td><code>protheus|totvs|advpl|tlpp|fluig</code></td>
-            <td><code>softexpert|se suite|bpms|ecm|ged|itsm|gestao de processos</code></td>
+            <td><strong>2</strong></td>
+            <td><code>Editais Captados v2</code></td>
+            <td>Filtrar pelos KPIs do topo (<em>Prazo Crítico ≤ 7d</em>, <em>Alta Aderência ≥ 75%</em>, <em>Retificados</em>) ou pelas colunas da grade.</td>
+            <td>Prioriza oportunidades de maior retorno e urgência sem poluição visual.</td>
           </tr>
           <tr>
-            <td><strong>Termos Desejáveis</strong></td>
-            <td><code>sustentacao</code>, <code>horas tecnicas</code>, <code>fabrica de software</code>, <code>consultoria</code>, <code>manutencao</code></td>
-            <td><code>implantacao</code>, <code>sustentacao</code>, <code>workflow</code>, <code>documentos</code>, <code>qualidade</code>, <code>horas tecnicas</code></td>
+            <td><strong>3</strong></td>
+            <td><code>Raio-X Lateral</code></td>
+            <td>Navegar com <code>↑</code> / <code>↓</code> lendo parecer da IA, alertas e termos; usar ações rápidas (<code>✓ Funil</code>, <code>★</code>, <code>✕</code> com motivo) ou seleção em lote.</td>
+            <td>Triagem rápida com registro de motivo de descarte para auditoria.</td>
           </tr>
           <tr>
-            <td><strong>Exclusões Negativas</strong></td>
-            <td><code>aquisicao de computadores</code>, <code>impressora</code>, <code>erp hospitalar</code>, <code>erp escolar</code></td>
-            <td><code>aquisicao de computadores</code>, <code>impressora</code>, <code>scanner</code></td>
-          </tr>
-          <tr>
-            <td><strong>Escopo Técnico (IA)</strong></td>
-            <td>Consultoria, implantação, sustentação, suporte funcional/técnico, horas técnicas ADVPL/TLPP e integrações para ERP TOTVS Protheus e Fluig.</td>
-            <td>Consultoria, implantação, parametrização, sustentação e horas técnicas para SoftExpert Excellence Suite (SE Suite), BPMS, ECM/GED, Gestão da Qualidade, Riscos e ITSM.</td>
+            <td><strong>4</strong></td>
+            <td><code>Análise do Edital</code></td>
+            <td>Clicar em <strong>Analisar &amp; IA</strong> para abrir o visualizador de anexos + <strong>Pergunte ao Edital</strong>.</td>
+            <td>Valida requisitos de habilitação, atestados e prazos com citação exata de arquivo e página.</td>
           </tr>
         </tbody>
       </table>
+    </section>
 
-      <ol start="3">
-        <li>Clique em <strong>Salvar Perfil</strong> no cabeçalho superior.</li>
+    <section id="passo-1">
+      <h2>1. Liberar Acesso no IAHub (IA Gestão)</h2>
+      <ol>
+        <li>Acesse o <strong>IAHub</strong> como administrador e abra <strong>IA Gestão</strong>.</li>
+        <li>Em <strong>Empresas › Sistemas</strong>, habilite o sistema <strong>IA Licita</strong> (<code>ia-licita</code>) para a empresa desejada.</li>
+        <li>Em <strong>Usuários › Permissões</strong>, libere as rotinas necessárias por empresa/usuário:
+          <ul>
+            <li><code>licita-triagem</code> — Editais Captados (v1 e Nova Visão v2), Análise do Edital e Pergunte ao Edital.</li>
+            <li><code>licita-perfis</code> — Cadastro, edição e teste de Perfis de Captação.</li>
+            <li><code>licita-fontes</code> — Cadastro, ativação, descoberta, coleta manual, histórico e Limpar Base.</li>
+            <li><code>licita-segmentos</code> — Organização das verticais/segmentos das fontes.</li>
+            <li><code>licita-agendamentos</code> — Rotinas automáticas em segundo plano e histórico de execuções.</li>
+          </ul>
+        </li>
       </ol>
-      <div class="dica">O caractere <code>|</code> significa <strong>OU</strong>; cada linha é uma regra obrigatória. Depois que já tiver editais no banco, use o botão <strong>Testar</strong> na grade de perfis para validar suas regras sem gastar tokens de IA.</div>
+      <div class="aviso">Sem a rotina marcada em <strong>IA Gestão</strong>, a API bloqueia o acesso com <code>403 sem_permissao</code> (administradores têm acesso total).</div>
+    </section>
+
+    <section id="passo-2">
+      <h2>2. Organizar Verticais (<code>Configuração › Segmentos</code>)</h2>
+      <p>Antes ou depois de cadastrar fontes, você pode estruturar os grupos de negócio (ex.: <em>Sistema S</em>, <em>Governo / Público</em>, <em>Tribunais de Contas</em>, <em>Diários Oficiais</em>, <em>Agro</em>). Cada segmento pode ser ativado/desativado e serve como filtro rápido tanto em <strong>Fontes e Conectores</strong> quanto em <strong>Editais Captados</strong>.</p>
     </section>
 
     <section id="passo-3">
-      <h2>Passo 3 — Segmentos, Fontes, Descoberta Automática e Coleta (<code>Fontes e Conectores</code>)</h2>
+      <h2>3. Criar Regras de Busca (<code>Configuração › Perfis de Captação</code>)</h2>
+      <p>Crie um perfil independente para cada linha de serviço ou produto da empresa (ex.: <strong>TOTVS Protheus</strong> e <strong>SoftExpert</strong>). Cada edital captado é cruzado contra todos os perfis ativos da empresa.</p>
       <ol>
-        <li><strong>Segmentos:</strong> antes ou depois de cadastrar fontes, você pode organizar suas verticais de negócio em <strong>Configuração › Segmentos</strong> (ex.: <em>Sistema S</em>, <em>Governo / Público</em>, <em>Agro</em>).</li>
-        <li>No menu lateral, clique em <strong>Configuração › Fontes e Conectores</strong>. Use os filtros por coluna (<strong>Segmento</strong>, <strong>Região</strong>, <strong>Pilar / Entidade</strong>, <strong>Status</strong>), clique em <strong>Tela cheia</strong> para expandir a grade ou em <strong>+ Mostrar agrupamento</strong> para agrupar os portais.</li>
-        <li>Já vêm pré-cadastradas fontes nacionais e da <strong>Região Norte (AC, AM, AP, PA, RO, RR, TO)</strong>:
+        <li>Clique em <strong>+ Incluir Perfil</strong> e defina abrangência (<strong>Brasil Todo</strong> ou UFs específicas), modalidades e faixa de valor.</li>
+        <li>Configure as <strong>Regras Léxicas</strong>:
           <ul>
-            <li><strong>Sistema S — Indústria:</strong> Portal da Indústria Nacional (API JSON oficial) + Federações do Norte (<code>FIEAC</code>, <code>FIEAM</code> com API direta, <code>FIEAP</code>, <code>FIEPA Redes</code>, <code>FIERO</code>, <code>FIER</code>, <code>FIETO / SESI-TO</code>).</li>
-            <li><strong>Sistema S — Comércio:</strong> <code>Fecomércio / SESC / SENAC</code> dos estados do Norte.</li>
-            <li><strong>Sistema S — Serviços:</strong> <code>SEST / SENAT</code> Nacional (API JSON), <code>SEBRAE SCF</code> (API JSON) e portais estaduais <code>SEBRAE</code> do Norte.</li>
-            <li><strong>Governo / Público:</strong> <code>PNCP</code>, <code>Compras.gov.br</code> (API Dados Abertos) e <code>Querido Diário</code> (Diários Oficiais Municipais).</li>
+            <li><strong>Termos Obrigatórios:</strong> cada linha é obrigatória; use <code>|</code> para <strong>OU</strong> (ex.: <code>protheus|totvs|advpl|fluig</code>).</li>
+            <li><strong>Termos Desejáveis:</strong> somam pontos de aderência (<code>lexical_score</code>).</li>
+            <li><strong>Exclusões Negativas:</strong> qualquer ocorrência descarta automaticamente o edital antes de gastar IA.</li>
           </ul>
         </li>
-        <li><strong>Descoberta Automática de Portais:</strong> para cadastrar um portal novo sem precisar inspecionar código manualmente, clique em <strong>+ Incluir Fonte</strong>, cole o endereço da página de licitações no bloco <strong>✨ Descoberta Automática de Portal</strong> e clique em <strong>🔍 Analisar e Preencher</strong>. O sistema abre a página em navegador headless, intercepta chamadas XHR/Fetch para detectar se existe <strong>API JSON aberta</strong> (ex.: <code>licitacoes.fieam.com.br</code>) ou sugere modo <strong>Scraper</strong> (ou alerta em caso de bloqueio por CAPTCHA), preenchendo os campos automaticamente.</li>
-        <li><strong>Coleta e Acompanhamento:</strong> você pode ligar/desligar fontes individualmente ou usar os botões de lote (<strong>Ligar Todas</strong>, <strong>Desligar Todas</strong>, <strong>Coletar Ativas</strong>). Durante a coleta, um painel em tempo real mostra uma tabela com uma linha por fonte (<strong>Situação</strong>, <strong>Lidos</strong>, <strong>Novos</strong>, <strong>Retif.</strong>) e os totais no topo: primeiro as fontes com erro, depois as que estão rodando e, em seguida, as que trouxeram mais editais novos. Quando todas terminam, o botão <strong>Ver resumo desta coleta no Histórico</strong> abre a consulta já filtrada naquela rodada. Se precisar reiniciar os testes, use <strong>Limpar Base</strong> para remover os editais e logs mantendo as fontes e perfis configurados.</li>
-        <li><strong>Histórico de Coletas — o que cada fonte trouxe:</strong> abra pelo botão <strong>Histórico de Coletas</strong> (topo da tela), pelo ícone de histórico (🕒) de uma fonte ou pelo botão do painel ao vivo.
-          <ul>
-            <li><strong>Os números:</strong> <em>Lidos</em> = tudo que a fonte devolveu (inclusive o que já estava na base); <em>Novos</em> = editais que entraram na base pela primeira vez; <em>Aprovados</em> = novos que passaram nas regras de algum perfil e seguiram para a análise da IA (o número que mostra se veio algo útil); <em>Descart.</em> = novos descartados pelas regras.</li>
-            <li><strong>Período:</strong> <em>Última rodada</em> (coletas iniciadas com menos de 5 minutos de intervalo entre si), <em>Hoje</em>, <em>Últimos 7 dias</em> (padrão), <em>Últimos 30 dias</em>, <em>Escolher datas</em> ou <em>Todo o histórico</em>. Cada consulta traz até 500 coletas; se passar disso, a tela avisa para escolher um período menor.</li>
-            <li><strong>Filtros:</strong> Fonte, Segmento, Resultado (sucesso / erro / em andamento), <em>Só as que trouxeram novos</em>, <em>Só com aprovados nos perfis</em>, <em>Só as que não trouxeram nada</em> (útil para avaliar se vale manter a fonte ligada) e busca por nome, código ou mensagem de erro. Os cartões do topo (Coletas, Sucesso, Erro, Lidos, Novos, Aprovados, Fontes com novos) se recalculam conforme os filtros.</li>
-            <li><strong>Agrupar:</strong> por <em>Dia</em>, <em>Segmento</em>, <em>Fonte</em>, <em>Resultado</em> ou <em>Tipo</em>. O cabeçalho de cada grupo mostra os totais do grupo (lidos, novos, aprovados e erros). Clique no título de uma coluna numérica para ordenar.</li>
-            <li><strong>Ver os editais:</strong> o botão <strong>Ver (n)</strong> de cada linha abre os editais daquela coleta, com órgão, objeto, perfil, classificação, motivo e link para o portal. Em linhas com erro, <strong>Detalhe técnico</strong> mostra a mensagem completa. O botão <strong>Na Triagem</strong> abre <em>Editais Captados (Nova Visão)</em> numa aba própria, já filtrado por aquela fonte, para você trabalhar os editais aprovados. As duas telas de Editais Captados também têm o filtro <strong>Fonte</strong> na barra de filtros.</li>
-            <li><strong>Exemplos:</strong> <em>"O que a coleta de agora trouxe de útil?"</em> → <em>Ver resumo desta coleta</em> e ordenar por Aprovados. <em>"Qual fonte rende mais no mês?"</em> → Período 30 dias, agrupar por Fonte. <em>"Quais fontes estão falhando?"</em> → Resultado: Com erro, agrupar por Fonte.</li>
-          </ul>
-        </li>
+        <li>Preencha o <strong>Escopo Técnico (IA)</strong> e a nota de corte para o Julgador IA.</li>
       </ol>
+      <div class="dica"><strong>Botão Testar:</strong> na grade de perfis, clique em <strong>Testar</strong> para simular as regras sobre os editais já armazenados no banco sem custo de tokens e validar imediatamente o que seria aprovado ou descartado.</div>
     </section>
 
     <section id="passo-4">
-      <h2>Passo 4 — Conferir e Analisar os Editais (<code>Editais Captados</code> &amp; <code>Análise do Edital</code>)</h2>
-      <ol>
-        <li>No menu lateral, clique em <strong>Operação &amp; Editais › Editais Captados</strong>.</li>
-        <li>Use as abas rápidas no topo (<strong>Na Fila</strong>, <strong>Qualificados</strong>, <strong>Aguardando IA</strong>, <strong>Favoritos</strong>, <strong>No Funil</strong>, <strong>Vencidos / Encerrados</strong>, <strong>Descartados</strong>), a busca textual e os filtros por <strong>Segmento</strong>, <strong>UF</strong>, <strong>Município</strong> ou <strong>Prazo</strong>. Editais já vencidos no momento da captura são gravados direto na aba <strong>Vencidos / Encerrados</strong> para não poluir <em>Na Fila</em>.</li>
-        <li>A grade ocupa 100% da tela (com alternador opcional <strong>▤ Cards</strong> para telas menores). Ao clicar em qualquer edital, abre a <strong>Gaveta Ampla de Leitura</strong> com objeto completo, anexos, termos encontrados, navegação <strong>← Anterior / Próximo →</strong>, botão <strong>⤢ 90% Tela</strong> e ações rápidas (<strong>Aprovar p/ Funil</strong>, <strong>Favoritar</strong>, <strong>Descartar</strong>, <strong>Portal ↗</strong> e <strong>Analisar &amp; IA</strong>).</li>
-        <li>Ao clicar em <strong>Analisar &amp; IA</strong>, uma nova aba abre a tela dedicada de <strong>Análise do Edital</strong> com <strong>Documentos e Anexos</strong>, <strong>Itens / Lotes</strong>, <strong>Resumo e Parecer IA</strong> e <strong>Perguntar ao Edital</strong>.</li>
-      </ol>
+      <h2>4. Fontes, Conectores, Credenciais e Limpeza (<code>Fontes e Conectores</code>)</h2>
+      <h3>Fontes Nativas Disponíveis</h3>
+      <ul>
+        <li><strong>Governo / Público:</strong> <code>PNCP</code> (API Nacional Lei 14.133) e <code>Compras.gov.br</code> (Dados Abertos).</li>
+        <li><strong>Diários Oficiais:</strong> <code>Querido Diário</code> (diários municipais) e <code>DOU — Seção 3 via INLabs</code> (pacote XML oficial da Imprensa Nacional; exige e-mail/senha gratuitos do INLabs nos campos <strong>10</strong> e <strong>11</strong> ao editar a fonte).</li>
+        <li><strong>Tribunais de Contas:</strong> <code>TCE-RS — LicitaCon Dados Abertos (Streaming)</code> — lê somente o <code>licitacao.csv</code> via <em>HTTP Range (206)</em> direto em streaming sem baixar o pacote completo de 292 MB nem manter arquivos temporários em disco.</li>
+        <li><strong>Sistema S (Indústria, Comércio e Serviços):</strong> Portal da Indústria Nacional, APIs JSON diretas de Federações (<code>FIEAM/AM</code>, <code>FIBRA/DF</code>, <code>FIERO/RO</code>, <code>FIEPB/PB</code>, <code>FIEPI/PI</code>), <code>SEBRAE SCF</code>, <code>SEST / SENAT</code> e portais regionais.</li>
+      </ul>
+
+      <h3>Descoberta Automática e Credenciais</h3>
+      <ul>
+        <li><strong>✨ Descoberta Automática:</strong> ao clicar em <strong>+ Incluir Fonte</strong>, informe a URL da página de licitações e clique em <strong>Analisar e Preencher</strong>. O descobridor inspeciona chamadas XHR/Fetch para detectar APIs JSON abertas ou configurar o modo Scraper (alertando caso haja CAPTCHA).</li>
+        <li><strong>Credenciais seguras:</strong> campos <strong>9 (Token/API Key)</strong>, <strong>10 (Usuário/E-mail)</strong> e <strong>11 (Senha)</strong> nunca retornam em texto puro na listagem (são mascarados como <code>***</code> e preservados ao editar outros campos).</li>
+      </ul>
+
+      <h3>Coleta, Painel ao Vivo, Histórico e Limpar Base</h3>
+      <ul>
+        <li><strong>Ações em lote:</strong> use <strong>▶ Ligar Todas</strong> (atua apenas nas fontes desligadas exibidas na grade), <strong>⏸ Desligar Todas</strong> e <strong>⟳ Coletar Ligadas</strong> (prioriza o <code>TCE-RS</code> no início da fila para rodar em paralelo desde o começo).</li>
+        <li><strong>Painel ao vivo:</strong> exibe barra recolhível (<code>▾</code> / <code>▸</code>) e botão fechar (<code>✕</code>), com tabela ordenável por clique em qualquer coluna (<code>Fonte</code>, <code>Situação</code>, <code>Lidos</code>, <code>Novos</code>, <code>Retif.</code> e <code>Tempo</code> ao vivo).</li>
+        <li><strong>Histórico de Coletas:</strong> filtra por rodada, período, fonte, segmento, resultado (sucesso/erro) e permite abrir os editais daquela coleta direto na triagem.</li>
+        <li><strong>Limpar Base:</strong> apaga editais, anexos físicos e logs por período ou no modo <strong>Limpar tudo</strong> (com opção de preservar favoritos/funil). No modo total com histórico marcado, também limpa <code>job_queue</code> pendente, <code>notification_logs</code>, <code>schedule_runs</code> e zera o <code>checkpoint_json</code> das fontes para recomeçar as pesquisas do zero.</li>
+      </ul>
     </section>
 
     <section id="passo-5">
-      <h2>Passo 5 — Automatizar a Busca em Segundo Plano (<code>Agendamentos</code>)</h2>
+      <h2>5. Automatizar Coletas (<code>Configuração › Agendamentos</code>)</h2>
       <ol>
-        <li>No menu lateral, clique em <strong>Configuração › Agendamentos</strong> e clique em <strong>+ Novo Agendamento</strong>.</li>
-        <li>Defina um nome (ex.: <em>Varredura Diária Sistema S + PNCP</em>), escolha a frequência em <strong>Vezes por dia / Intervalo</strong> (ex.: a cada 6 horas, 4 vezes por dia ou 1 vez ao dia) e selecione quais fontes ativas participam da rotina (ou deixe todas as fontes ativas selecionadas).</li>
-        <li>Com o agendamento ligado, o motor interno (<code>agendador.js</code>) executa automaticamente em segundo plano no servidor, busca os novos editais, aplica os <strong>Perfis de Busca</strong> (termos obrigatórios, desejáveis e negativos) e abastece a Inbox de <strong>Editais Captados</strong> sem intervenção manual.</li>
-        <li>Na própria tela de <strong>Agendamentos</strong> você acompanha a última execução, a próxima execução prevista, pode disparar manualmente com <strong>Executar Agora</strong> e consultar o histórico de rodadas (sucessos, falhas e quantidade de editais captados).</li>
+        <li>Clique em <strong>+ Novo Agendamento</strong>, dê um nome (ex.: <em>Varredura Diária Nacional</em>) e defina frequência/horários.</li>
+        <li>Selecione as fontes ligadas que farão parte da rotina.</li>
+        <li>O motor <code>agendador.js</code> dispara as coletas em segundo plano, aplica os perfis e registra cada rodada em <code>schedule_runs</code>. Você pode usar <strong>Executar Agora</strong> para testes sob demanda.</li>
       </ol>
     </section>
 
+    <section id="passo-6">
+      <h2>6. Triagem na Caixa de Entrada (<code>Editais Captados</code> &amp; <code>Nova Visão v2</code>)</h2>
+      <p>O sistema oferece duas interfaces compartilhando os mesmos dados em tempo real (via Socket.IO):</p>
+      <ul>
+        <li><strong>Editais Captados (Clássica — <code>triagem.html</code>):</strong> grade Tabulator em 100% da largura (ou modo <strong>Cards</strong>) com barra de filtros no topo e abertura do Raio-X em gaveta lateral sobreposta (com botão <code>⤢ 90% Tela</code>).</li>
+        <li><strong>Editais Captados v2 (Nova Visão — <code>triagem-v2.html</code>):</strong>
+          <ul>
+            <li><strong>Frame único recolhível (<code>▾</code>):</strong> reúne <strong>4 KPIs clicáveis</strong> (<em>Na Fila</em>, <em>Prazo Crítico ≤ 7d</em>, <em>Alta Aderência IA ≥ 75%</em>, <em>Alertas / Retificados</em>), abas de etapa e busca global + Segmento + Fonte.</li>
+            <li><strong>Filtros por coluna na grade:</strong> cada coluna (<code>UF</code>, <code>Órgão/Município/Objeto</code>, <code>Processo/Fonte</code>, <code>Valor Est.</code>, <code>Abertura/Prazo</code>, <code>Etapa/Aderência</code>) possui filtro direto no cabeçalho, além de grupos colapsáveis.</li>
+            <li><strong>Ações rápidas e em lote:</strong> botões de 1 clique na linha (<code>✓</code> Funil, <code>★</code> Favoritar, <code>✕</code> Descartar com escolha rápida de motivo) e checkboxes com barra flutuante para decisões em lote.</li>
+            <li><strong>Split-View simétrico + Tela cheia:</strong> barra lateral fixa à direita (sincronizada automaticamente com os filtros da grade), com botões <strong>Tela cheia</strong> individual no painel de dados ou <strong>⤢ Tela cheia (2 telas)</strong> expandindo grade e detalhes juntos no monitor inteiro (<code>Esc</code> restaura).</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <section id="passo-7">
+      <h2>7. Análise Profunda &amp; "Pergunte ao Edital" (<code>edital.html</code>)</h2>
+      <p>Ao clicar em <strong>Analisar &amp; IA</strong> dentro de qualquer edital, uma aba dedicada abre o ambiente lado a lado:</p>
+      <ul>
+        <li><strong>Esquerda:</strong> lista e visualizador de anexos (Edital, Termo de Referência, Minuta), Itens/Lotes do PNCP e texto extraído por página.</li>
+        <li><strong>Direita:</strong> parecer executivo estruturado da IA (nota, escopo, exigências técnicas e alertas críticos) e chat <strong>Pergunte ao Edital</strong> com perguntas rápidas e respostas obrigando <strong>citação de arquivo, página e trecho</strong>.</li>
+      </ul>
+    </section>
+
     <section id="infra">
-      <h2>5. Referência Técnica — Serviço e Variáveis de Ambiente</h2>
+      <h2>8. Referência Técnica — Serviço e Variáveis de Ambiente</h2>
       <table class="guia-tabela">
         <thead><tr><th>Item</th><th>Valor / Descrição</th></tr></thead>
         <tbody>
@@ -192,113 +269,57 @@
           <tr><td><code>IA_LICITA_PORT</code></td><td>Porta local do serviço (padrão <code>3060</code>)</td></tr>
           <tr><td><code>IA_LICITA_URL</code></td><td>No <code>.env</code> do IAHub em dev local: <code>http://127.0.0.1:3060/app/ia-licita</code></td></tr>
           <tr><td><code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code></td><td>Chaves de IA para análise de Termos de Referência e Pergunte ao Edital</td></tr>
+          <tr><td><code>INLABS_EMAIL</code> / <code>INLABS_SENHA</code></td><td>Fallback opcional de ambiente para o conector DOU INLabs (quando não informado na UI da fonte)</td></tr>
           <tr><td><code>apps/IA Licita/data/ia-licita.db</code></td><td>Banco SQLite próprio em modo WAL</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="arquivos">
-      <h2>6. Referência Técnica — Fontes de Código (<code>apps/IA Licita/</code>)</h2>
-      <p>Mapa dos principais arquivos do sistema e suas responsabilidades:</p>
+      <h2>9. Referência Técnica — Fontes de Código (<code>apps/IA Licita/</code>)</h2>
       <table class="guia-tabela">
         <thead><tr><th>Arquivo</th><th>Responsabilidade</th></tr></thead>
         <tbody>
-          <tr><td><code>backend/servidor.js</code></td><td>Processo principal Express 4 + Socket.IO 4 (<code>IAHub-Licita</code>, porta 3060); protege telas HTML sem sessão.</td></tr>
+          <tr><td><code>backend/servidor.js</code></td><td>Servidor Express 4 + Socket.IO 4 (<code>IAHub-Licita</code>, porta 3060); protege telas HTML sem sessão.</td></tr>
           <tr><td><code>backend/config.js</code></td><td>Parâmetros de processo (porta, pastas de dados, anexos e caminho do banco SQLite).</td></tr>
-          <tr><td><code>backend/erros.js</code></td><td>Padronização de erros HTTP (<code>ErroAplicacao</code> e <code>middlewareErros</code>).</td></tr>
-          <tr><td><code>backend/contratos/index.js</code></td><td>Enums congelados (<code>STATUS_MATCH</code>, <code>ESTAGIOS_KANBAN</code>, <code>PAPEIS</code>) e gerador de IDs com prefixo.</td></tr>
-          <tr><td><code>backend/acesso/ticket-hub.js</code></td><td>Valida ticket Ed25519 emitido pelo IAHub e assina o cookie <code>licita.sid</code> (HMAC-SHA256).</td></tr>
-          <tr><td><code>backend/acesso/middleware.js</code></td><td>Middlewares <code>carregarSessao</code>, <code>exigirAutenticacao</code>, <code>exigirPapel</code> e <code>exigirRotina</code>.</td></tr>
-          <tr><td><code>backend/database/index.js</code></td><td>Abre SQLite em modo WAL (<code>foreign_keys = ON</code>) e aplica migrations pendentes.</td></tr>
-          <tr><td><code>backend/database/migrations.js</code></td><td>Migrations versionadas (v1–v5): tabelas, índices, seeds de fontes nacionais/Norte e controle multiempresa.</td></tr>
-          <tr><td><code>backend/repositorios/base.js</code></td><td>Helper <code>escopo(ctx)</code> que extrai <code>empresa_id</code> da sessão para isolamento estrito.</td></tr>
-          <tr><td><code>backend/repositorios/licita-repo.js</code></td><td>Repositório principal: fontes, perfis (com <code>garantirPerfisPadrao</code>), matches, anexos, Q&amp;A e fila.</td></tr>
-          <tr><td><code>backend/rotas/api.js</code></td><td>API REST sob <code>/app/ia-licita/api/*</code> (saúde, handoff Hub, fontes, perfis, matches, anexos, Q&amp;A).</td></tr>
-          <tr><td><code>backend/lib/http-ipv4.js</code></td><td>Cliente HTTP/HTTPS com IPv4 forçado (<code>family: 4</code>) e suporte a redirects.</td></tr>
+          <tr><td><code>backend/erros.js</code> / <code>contratos/index.js</code></td><td>Padronização de erros HTTP (<code>ErroAplicacao</code>), enums congelados e gerador de IDs.</td></tr>
+          <tr><td><code>backend/acesso/ticket-hub.js</code> / <code>middleware.js</code></td><td>Valida ticket Ed25519 do IAHub, assina <code>licita.sid</code> e aplica <code>exigirPapel</code> / <code>exigirRotina</code>.</td></tr>
+          <tr><td><code>backend/database/index.js</code> / <code>migrations.js</code></td><td>SQLite WAL (<code>foreign_keys = ON</code>) e migrations versionadas (v1–v15).</td></tr>
+          <tr><td><code>backend/repositorios/licita-repo.js</code></td><td>Repositório principal: fontes (com mascaramento de tokens/senhas), segmentos, perfis, matches, limpeza completa, agendamentos e Q&amp;A.</td></tr>
+          <tr><td><code>backend/rotas/api.js</code></td><td>API REST sob <code>/app/ia-licita/api/*</code> (fontes, lote com prioridade TCE-RS, segmentos, perfis, agendamentos, matches, anexos, Q&amp;A).</td></tr>
+          <tr><td><code>backend/lib/http-ipv4.js</code> / <code>zip-stream.js</code></td><td>Cliente HTTP IPv4 e leitor de ZIP em streaming local e remoto via HTTP Range (206).</td></tr>
+          <tr><td><code>backend/lib/diagnostico-erro.js</code></td><td>Classifica falhas de coleta (credenciais, timeout, SSL, DNS, CAPTCHA, HTTP) em mensagens claras.</td></tr>
           <tr><td><code>backend/lib/motor-lexico/index.js</code></td><td>Filtro léxico custo zero: normalização sem acentos, <code>AND/OR</code>, pesos, exclusões, UF, valor e prazo.</td></tr>
-          <tr><td><code>backend/lib/pncp/index.js</code></td><td>Conector oficial PNCP, hash SHA-256 canônico e detecção de retificações.</td></tr>
-          <tr><td><code>backend/lib/sistema-s/index.js</code></td><td>Conector Portal da Indústria (API JSON oficial) e fallback Playwright para portais do Sistema S.</td></tr>
-          <tr><td><code>backend/lib/querido-diario/index.js</code></td><td>Conector da API aberta Querido Diário (Open Knowledge Brasil).</td></tr>
-          <tr><td><code>backend/lib/seguranca-download/index.js</code></td><td>Download seguro anti-SSRF (bloqueia IPs privados/loopback), valida MIME, limite 50 MB e SHA-256.</td></tr>
-          <tr><td><code>backend/lib/leitor-pdf/index.js</code></td><td>Extração de texto paginada via <code>pdf-parse</code> com detecção de necessidade de OCR.</td></tr>
-          <tr><td><code>backend/lib/ia-julgador/index.js</code></td><td>Camada LLM (Gemini/Groq) com <code>&lt;document_content&gt;</code> anti-prompt injection, parecer JSON e Q&amp;A citado.</td></tr>
-          <tr><td><code>workers/processador.js</code></td><td>Worker de fila (<code>job_queue</code>) para coleta, download de anexos e análise IA com eventos Socket.IO.</td></tr>
-          <tr><td><code>frontend/shell.html</code></td><td>Shell no padrão IAHub/IA Talk (sidebar recolhível, abas MDI, Início com Cards, tema e troca de empresa).</td></tr>
-          <tr><td><code>frontend/triagem.html</code> / <code>js/triagem.js</code></td><td>Caixa de Entrada Split-View (KPIs, pesquisa/agrupamento Tabulator + painel Raio-X).</td></tr>
-          <tr><td><code>frontend/edital.html</code> / <code>js/edital.js</code></td><td>Checagem Lado a Lado: visualizador de anexos + parecer IA + Pergunte ao Edital com citações.</td></tr>
-          <tr><td><code>frontend/perfis.html</code> / <code>js/perfis.js</code></td><td>CRUD em tela inteira de Perfis de Captação com agrupamento e teste de regras.</td></tr>
-          <tr><td><code>frontend/fontes.html</code> / <code>js/fontes.js</code></td><td>CRUD didático em tela inteira de Fontes e APIs (Região, Pilar/Entidade, UF, disparo manual).</td></tr>
+          <tr><td><code>backend/lib/pncp/index.js</code> / <code>compras-gov/index.js</code></td><td>Conectores oficiais PNCP (hash canônico + retificações) e Compras.gov.br Dados Abertos.</td></tr>
+          <tr><td><code>backend/lib/sistema-s/index.js</code></td><td>Conectores JSON diretos (Portal da Indústria, FIEAM, FIBRA, FIERO, FIEPB, FIEPI, SEBRAE SCF, SEST/SENAT) + fallback Playwright.</td></tr>
+          <tr><td><code>backend/lib/querido-diario/index.js</code> / <code>dou-inlabs/index.js</code></td><td>Diários municipais (Querido Diário) e DOU Seção 3 via pacotes XML do INLabs.</td></tr>
+          <tr><td><code>backend/lib/tce-rs/index.js</code></td><td>Conector TCE-RS LicitaCon em streaming CSV/Range com suporte a campos multilinhas.</td></tr>
+          <tr><td><code>backend/lib/seguranca-download/</code> / <code>leitor-pdf/</code> / <code>ia-julgador/</code></td><td>Download anti-SSRF (até 50 MB), extração paginada de PDF e camada LLM anti-prompt injection.</td></tr>
+          <tr><td><code>workers/processador.js</code></td><td>Worker assíncrono (<code>job_queue</code>) para coleta (com duração por fonte), anexos, IA e agendamentos.</td></tr>
+          <tr><td><code>frontend/shell.html</code></td><td>Shell MDI com sidebar recolhível, cards iniciais, tema claro/escuro e troca de empresa.</td></tr>
+          <tr><td><code>frontend/triagem.html</code> / <code>triagem-v2.html</code></td><td>Caixas de Entrada de Editais Captados (versão clássica e v2 Split-View com KPIs, lote e tela cheia dupla).</td></tr>
+          <tr><td><code>frontend/edital.html</code> / <code>perfis.html</code> / <code>fontes.html</code> / <code>segmentos.html</code> / <code>agendamentos.html</code></td><td>Telas operacionais de análise lado a lado, regras de busca, conectores, verticais e agendamentos.</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="banco">
-      <h2>7. Referência Técnica — Banco de Dados SQLite (<code>ia-licita.db</code>)</h2>
-      <p>Schema completo das tabelas, chaves (<strong>PK</strong> = Chave Primária, <strong>FK</strong> = Chave Estrangeira, <strong>UQ</strong> = Único) e finalidade dos campos:</p>
-
+      <h2>10. Referência Técnica — Banco de Dados SQLite (<code>ia-licita.db</code>)</h2>
+      <p>Principais tabelas, chaves (<strong>PK</strong>, <strong>FK</strong>, <strong>UQ</strong>) e finalidade:</p>
       <table class="guia-tabela">
         <thead><tr><th>Tabela</th><th>Chaves</th><th>Campos e Descrição</th></tr></thead>
         <tbody>
-          <tr>
-            <td><code>sources</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>UQ:</strong> <code>codigo</code></td>
-            <td><code>codigo</code> (identificador único), <code>nome</code> (nome visível), <code>tipo</code> (<code>api</code> ou <code>scraper</code>), <code>ativo</code> (0/1), <code>entidade</code> (pilar Indústria/Comércio/Serviços/Governo), <code>regiao</code> (Nacional/Norte/etc.), <code>uf</code>, <code>descricao_didatica</code> (explicação ao usuário), <code>config_json</code> (URL base, paginação, token), <code>checkpoint_json</code> (última data coletada), <code>ultimo_status</code>, <code>ultima_execucao_em</code>.</td>
-          </tr>
-          <tr>
-            <td><code>source_execution_logs</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>source_id</code> → <code>sources(id)</code></td>
-            <td><code>inicio_em</code>, <code>fim_em</code>, <code>status</code> (executando/ok/erro), <code>lidos</code> (total lido), <code>novos</code> (inseridos), <code>retificados</code> (alterados), <code>erro_resumo</code> (mensagem de falha).</td>
-          </tr>
-          <tr>
-            <td><code>tenders</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>source_id</code> → <code>sources(id)</code><br><strong>UQ:</strong> <code>canonical_hash</code></td>
-            <td><code>canonical_hash</code> (SHA-256 para deduplicação entre fontes), <code>cnpj_orgao</code>, <code>razao_social_orgao</code>, <code>esfera</code>, <code>poder</code>, <code>uf</code>, <code>municipio_ibge</code>, <code>municipio_nome</code>, <code>numero_processo</code>, <code>ano</code>, <code>modalidade</code>, <code>objeto</code>, <code>objeto_normalizado</code> (sem acentos para busca), <code>valor_estimado</code>, <code>valor_sigiloso</code> (0/1), <code>data_publicacao</code>, <code>data_abertura</code>, <code>url_oficial</code>, <code>is_retificado</code> (0/1), <code>versao_edital</code>, <code>raw_payload_json</code> (JSON original).</td>
-          </tr>
-          <tr>
-            <td><code>tender_attachments</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code> → <code>tenders(id)</code></td>
-            <td><code>nome_arquivo</code>, <code>tipo_documento</code> (edital/tr/minuta/planilha/outro), <code>url_origem</code>, <code>storage_path</code> (caminho local após download), <code>sha256</code> (integridade), <code>tamanho_bytes</code>, <code>texto_extraido</code> (texto paginado do PDF), <code>total_paginas</code>, <code>ocr_aplicado</code> (0/1), <code>status_download</code> (pendente/baixado/erro).</td>
-          </tr>
-          <tr>
-            <td><code>capture_profiles</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>empresa_id</code></td>
-            <td><code>empresa_id</code> (isolamento multiempresa), <code>nome</code>, <code>descricao</code>, <code>ativo</code> (0/1), <code>prioridade</code>, <code>abrangencia_nacional</code> (0/1), <code>ufs_json</code>, <code>municipios_ibge_json</code>, <code>modalidades_json</code>, <code>valor_minimo</code>, <code>valor_maximo</code>, <code>aceitar_valor_sigiloso</code>, <code>prazo_minimo_horas</code>, <code>regras_lexicas_json</code> (obrigatórios/desejáveis/exclusões/score mínimo), <code>criterio_ia_json</code> (escopo/atestados/eliminatórias/nota de corte), <code>notificacoes_json</code>, <code>versao</code> (controle de concorrência).</td>
-          </tr>
-          <tr>
-            <td><code>profile_matches</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code>, <code>profile_id</code><br><strong>UQ:</strong> <code>(tender_id, profile_id)</code></td>
-            <td><code>empresa_id</code>, <code>lexical_score</code> (pontos do filtro léxico), <code>matched_terms_json</code> (termos encontrados), <code>ai_score</code> (nota 0–100 da IA), <code>ai_analysis_json</code> (parecer estruturado), <code>status</code> (pendente_ia/descartado_regras/qualificado/aprovado_kanban/descartado_usuario/favorito), <code>motivo_descarte</code>, <code>usuario_decisao_id</code>, <code>decisao_em</code>.</td>
-          </tr>
-          <tr>
-            <td><code>tender_qa_history</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>tender_id</code> → <code>tenders(id)</code></td>
-            <td><code>empresa_id</code>, <code>usuario_id</code>, <code>pergunta</code> (texto do analista), <code>resposta</code> (resposta da IA), <code>citacoes_json</code> (array com arquivo, página e trecho literal).</td>
-          </tr>
-          <tr>
-            <td><code>crm_opportunities</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>FK:</strong> <code>match_id</code>, <code>tender_id</code><br><strong>UQ:</strong> <code>(empresa_id, tender_id)</code></td>
-            <td><code>empresa_id</code>, <code>estagio</code> (nova/analise/esclarecimento/proposta/disputa/ganho/perdido), <code>responsavel_id</code>, <code>valor_proposto</code>, <code>valor_vencedor</code>, <code>concorrente_vencedor</code>, <code>motivo_perda</code>, <code>checklist_json</code>, <code>notas_json</code>.</td>
-          </tr>
-          <tr>
-            <td><code>notification_logs</code></td>
-            <td><strong>PK:</strong> <code>id</code></td>
-            <td><code>empresa_id</code>, <code>profile_id</code>, <code>match_id</code>, <code>canal</code> (whatsapp/email/webhook), <code>destino</code>, <code>status</code> (enviado/erro), <code>detalhe_erro</code>.</td>
-          </tr>
-          <tr>
-            <td><code>audit_logs</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>empresa_id</code></td>
-            <td><code>empresa_id</code>, <code>usuario_id</code>, <code>acao</code>, <code>entidade</code>, <code>entidade_id</code>, <code>dados_json</code> (trilha de auditoria).</td>
-          </tr>
-          <tr>
-            <td><code>job_queue</code></td>
-            <td><strong>PK:</strong> <code>id</code><br><strong>IDX:</strong> <code>(status, executar_apos)</code></td>
-            <td><code>tipo</code> (coleta/download_anexo/analise_ia/notificacao), <code>payload_json</code> (parâmetros da tarefa), <code>status</code> (pendente/processando/concluido/erro), <code>tentativas</code>, <code>executar_apos</code> (agendamento/backoff), <code>erro_ultimo</code>.</td>
-          </tr>
-          <tr>
-            <td><code>licita_empresas_inicializadas</code></td>
-            <td><strong>PK:</strong> <code>empresa_id</code></td>
-            <td><code>inicializado_em</code> — registra que a empresa já recebeu os perfis padrão iniciais (<code>TOTVS Protheus</code> e <code>SoftExpert</code>), evitando recriação após exclusão.</td>
-          </tr>
+          <tr><td><code>segments</code></td><td><strong>PK:</strong> <code>id</code> · <strong>UQ:</strong> <code>nome</code></td><td>Verticais de negócio para agrupar e filtrar fontes e editais (<code>ativo</code>, <code>ordem</code>).</td></tr>
+          <tr><td><code>sources</code></td><td><strong>PK:</strong> <code>id</code> · <strong>UQ:</strong> <code>codigo</code></td><td>Portais/APIs cadastrados, <code>tipo</code> (<code>api</code>/<code>scraper</code>), <code>segmento</code>, <code>regiao</code>, <code>uf</code>, <code>config_json</code>, <code>checkpoint_json</code>, <code>ultimo_status</code>.</td></tr>
+          <tr><td><code>source_execution_logs</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>source_id</code></td><td>Histórico de coletas (<code>inicio_em</code>, <code>fim_em</code>, <code>status</code>, <code>lidos</code>, <code>novos</code>, <code>retificados</code>, <code>erro_resumo</code>).</td></tr>
+          <tr><td><code>tenders</code></td><td><strong>PK:</strong> <code>id</code> · <strong>UQ:</strong> <code>canonical_hash</code></td><td>Editais deduplicados (<code>cnpj_orgao</code>, <code>uf</code>, <code>municipio_nome</code>, <code>objeto</code>, <code>valor_estimado</code>, <code>data_abertura</code>, <code>is_retificado</code>).</td></tr>
+          <tr><td><code>tender_attachments</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>tender_id</code> (CASCADE)</td><td>Anexos (<code>url_origem</code>, <code>storage_path</code>, <code>sha256</code>, <code>texto_extraido</code>, <code>total_paginas</code>, <code>status_download</code>).</td></tr>
+          <tr><td><code>capture_profiles</code></td><td><strong>PK:</strong> <code>id</code> · <strong>IDX:</strong> <code>empresa_id</code></td><td>Perfis por empresa com abrangência, filtros, <code>regras_lexicas_json</code> e <code>criterio_ia_json</code>.</td></tr>
+          <tr><td><code>profile_matches</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>tender_id</code>, <code>profile_id</code> (CASCADE)</td><td>Cruzamento edital × perfil (<code>lexical_score</code>, <code>ai_score</code>, <code>ai_analysis_json</code>, <code>status</code>, <code>motivo_descarte</code>).</td></tr>
+          <tr><td><code>tender_qa_history</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>tender_id</code> (CASCADE)</td><td>Perguntas e respostas citadas do <em>Pergunte ao Edital</em> por empresa/usuário.</td></tr>
+          <tr><td><code>crm_opportunities</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>match_id</code>, <code>tender_id</code> (CASCADE)</td><td>Oportunidades aprovadas para o funil comercial.</td></tr>
+          <tr><td><code>capture_schedules</code> / <code>schedule_runs</code></td><td><strong>PK:</strong> <code>id</code> · <strong>FK:</strong> <code>schedule_id</code> (CASCADE)</td><td>Agendamentos automáticos por empresa e histórico de rodadas executadas.</td></tr>
+          <tr><td><code>job_queue</code> / <code>notification_logs</code> / <code>audit_logs</code></td><td><strong>PK:</strong> <code>id</code></td><td>Fila persistida de tarefas assíncronas, histórico de alertas e trilha de auditoria.</td></tr>
         </tbody>
       </table>
     </section>

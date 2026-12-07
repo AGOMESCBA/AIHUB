@@ -1840,3 +1840,62 @@ test('aviso pelo IA Talk: uma pessoa recusada não impede as outras; IA Talk for
   assert.ok(talk.envios.some(e => e.texto.includes('#037903')), 'na leitura seguinte o aviso sai');
   assert.equal(whats.length, 0);
 });
+
+// ── Serviços direto como IA-RESPONDIDO (DYNSERVICOS.SERVICO, 2026-12-07) ──
+test('serviço marcado: análise e texto sem pedido, pedido da IA recusado e sai IA-RESPONDIDO', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'DUVIDAS  sistemicas' });
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: ['Dúvidas Sistêmicas'] });
+    chamadoNaOrigem('037610');
+    respostasIA = [DEVOLVER, RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    const exec = execs()[0];
+    assert.equal(exec.decisao, 'responder');
+    assert.match(turnos[0].opts.texto, /segue direto para o consultor, sem pedido de informação ao cliente/);
+    assert.match(chamadasIA.at(-1)[2], /A decisão é SEMPRE "responder"/);
+    const eventos = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos;
+    assert.ok(eventos.some(e => e.etapa === 'importacao' && /marcado para ir direto como IA-RESPONDIDO/.test(e.resumo || e.mensagem || '')));
+    const retorno = eventos.find(e => e.etapa === 'retorno' && e.detalhes?.decisao);
+    assert.match(retorno.detalhes.servicoDireto, /DUVIDAS {2}sistemicas/);
+    assert.ok(retorno.detalhes.recusas.some(r => /pedido de informação num serviço marcado/.test(r)));
+  } finally { chamadoRepo.getChamadoPorNumero = original; }
+});
+
+test('serviço não marcado segue a decisão normal (pedido de informação continua possível)', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'Erro Crítico' });
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: ['Dúvidas Sistêmicas'] });
+    chamadoNaOrigem('037611');
+    respostasIA = [DEVOLVER];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.equal(execs()[0].decisao, 'devolver');
+    assert.ok(!turnos[0].opts.texto.includes('segue direto para o consultor'));
+    assert.ok(!chamadasIA.at(-1)[2].includes('SEMPRE "responder"'));
+  } finally { chamadoRepo.getChamadoPorNumero = original; }
+});
+
+test('comparação do serviço: nome inteiro, sem acento/maiúsculas/pontuação; nunca pedaço', () => {
+  const s = require('../backend/services/jade-pa-servicos');
+  const marcados = ['Apoio em Duvidas Sistemicas', 'Dúvidas Sistêmicas', 'Aplicação de Patch'];
+  assert.equal(s.servicoMarcado('apoio em dúvidas sistêmicas', marcados), 'Apoio em Duvidas Sistemicas');
+  assert.equal(s.servicoMarcado(' DUVIDAS SISTEMICAS. ', marcados), 'Dúvidas Sistêmicas');
+  assert.equal(s.servicoMarcado('Aplicação de Pacotes / Patch / Binário', marcados), null);
+  assert.equal(s.servicoMarcado('Dúvidas', marcados), null);
+  assert.equal(s.servicoMarcado(null, marcados), null);
+  assert.equal(s.servicoMarcado('Dúvidas Sistêmicas', []), null);
+  assert.deepEqual(s.listaServicos(['Dúvidas Sistêmicas', 'duvidas sistemicas', ' ', null]), ['Dúvidas Sistêmicas']);
+  assert.throws(() => s.validarServicos('Dúvida'), /lista inválida/);
+  assert.throws(() => s.validarServicos(Array.from({ length: s.MAX_SERVICOS + 1 }, (_, i) => `Serviço ${i}`)), /no máximo/);
+  assert.deepEqual(s.validarServicos(null), []);
+});
+
+test('config: marcação gravada, lida e mantida quando o Salvar da página não a envia', async () => {
+  await ligar({ servicosResponder: ['Melhoria Sistêmica', 'melhoria sistemica'] });
+  assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).servicosResponder, ['Melhoria Sistêmica']);
+  await ligar({ intervaloMinutos: 7 });
+  assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).servicosResponder, ['Melhoria Sistêmica']);
+  await ligar({ servicosResponder: [] });
+  assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).servicosResponder, []);
+});

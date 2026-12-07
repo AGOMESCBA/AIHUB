@@ -1883,6 +1883,13 @@ const MIGRATIONS = [
     descricao: 'Jaade no PA: serviços (DYNSERVICOS.SERVICO) marcados na tela que levam o chamado direto como IA-RESPONDIDO, sem pedido de informação ao cliente (pedido do usuário, 2026-12-07). Lista de nomes em JSON; NULL = nenhum marcado (como hoje).',
     sql: `ALTER TABLE jade_pa_config ADD COLUMN servicos_responder TEXT DEFAULT NULL;`,
   },
+  {
+    version: 94,
+    descricao: 'Cadastra fonte geral da Central de Atendimento TOTVS (Protheus) desligada por padrão.',
+    sql: `INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
+      SELECT DISTINCT f.empresa_id, 'TOTVS Protheus', 'TOTVS — Central de Atendimento (Protheus)', 'https://centraldeatendimento.totvs.com/hc/pt-br', 'Portal geral da Central de Atendimento TOTVS; coleta os artigos atualizados recentemente do ERP Protheus.', 0, 0, datetime('now'), datetime('now')
+      FROM noticias_fontes f;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

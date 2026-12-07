@@ -30,6 +30,7 @@ const { _trechoValido } = require('./base-conhecimento-avaliacao-service');
 const { redigirTexto } = require('./redaction-service');
 const avisoService = require('./jade-pa-aviso-service');
 const iatalkEnvio = require('./iatalk-envio-service');
+const servicosResponder = require('./jade-pa-servicos');
 const jobsModo = require('../../../../modules/jobs/modo');
 const jobsRepo = require('../../../../modules/jobs/repositorio');
 
@@ -125,7 +126,12 @@ function tituloWorkflowJade(exec) {
   return `Jaade - PA do chamado ${exec.numeroChamado} - ${quando}`;
 }
 
-const TEXTO_ANALISE_PA = 'Este chamado acabou de ser aberto pelo cliente e está no Primeiro Atendimento (triagem), sem nenhum posicionamento ainda. Faça uma pré-análise inicial com base no texto do chamado e nos anexos sincronizados, quando existirem: identifique o problema relatado, hipóteses prováveis de causa, possíveis soluções que o próprio cliente consiga testar e quais informações ou evidências ainda faltam para avançar. Deixe claro no nível de confiança que esta é uma análise preliminar, sem confirmação humana.';
+// Serviços marcados na tela (servicosResponder, DYNSERVICOS.SERVICO): o chamado segue
+// direto como IA-RESPONDIDO, sem pedido de informação ao cliente (pedido do usuário, 2026-12-07).
+const TEXTO_ANALISE_SEM_PEDIDO = 'Pelo serviço escolhido na abertura, este chamado segue direto para o consultor, sem pedido de informação ao cliente. Não monte lista do que pedir ao cliente: o que ainda faltar, indique como verificação que o consultor fará no sistema do cliente.';
+const INSTRUCAO_SEM_PEDIDO = '\nATENÇÃO, regra deste chamado, acima de qualquer outra regra de decisão: pelo serviço escolhido na abertura, ele segue direto para o consultor. A decisão é SEMPRE "responder": escreva uma ORIENTAÇÃO PRELIMINAR com o que o chamado, os anexos e a análise permitem (hipóteses como hipóteses, verificações possíveis). Não peça informações, documentos, evidências ou retorno ao cliente; o que faltar, o consultor verifica. Não invente causa ou procedimento sem base.';
+
+const TEXTO_ANALISE_PA ='Este chamado acabou de ser aberto pelo cliente e está no Primeiro Atendimento (triagem), sem nenhum posicionamento ainda. Faça uma pré-análise inicial com base no texto do chamado e nos anexos sincronizados, quando existirem: identifique o problema relatado, hipóteses prováveis de causa, possíveis soluções que o próprio cliente consiga testar e quais informações ou evidências ainda faltam para avançar. Deixe claro no nível de confiança que esta é uma análise preliminar, sem confirmação humana.';
 
 // Abertura e fecho por decisão (2026-12-01, #037197): o pedido de informação volta
 // ao cliente, então não pode prometer "direcionado a um atendente". O prompt pede
@@ -298,9 +304,11 @@ function linhaCadastro(chamado) {
     .filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}: ${String(v).trim()}`).join(' · ');
 }
 
-function _textoAnalise(chamado, referencias) {
+function _textoAnalise(chamado, referencias, { semPedido = false } = {}) {
   const cadastro = linhaCadastro(chamado);
   let texto = cadastro ? `${TEXTO_ANALISE_PA}\n\nCadastro do chamado, escolhido pelo cliente na abertura (dado confirmado): ${cadastro}.` : TEXTO_ANALISE_PA;
+  // Serviço marcado para ir direto ao consultor: o que falta vira verificação do consultor, não pedido ao cliente.
+  if (semPedido) texto += `\n\n${TEXTO_ANALISE_SEM_PEDIDO}`;
   if (referencias?.length) texto += `\n\nO cliente informou chamado(s) sobre o mesmo assunto. Use o histórico abaixo: o que já foi tentado, o que funcionou ou não e o que ficou pendente (por exemplo, chamado aberto com o fabricante). Avance a partir desse ponto e não repita pedidos já atendidos lá.\n\n${_blocoReferencias(referencias)}`;
   return texto;
 }
@@ -606,7 +614,7 @@ function simularReferenciasNoRodape(texto, numeroProprio, referencias, indicesSe
   return saida;
 }
 
-async function gerarTextoCliente(empresaId, dados, { simularReferencias = false, aviso = null } = {}) {
+async function gerarTextoCliente(empresaId, dados, { simularReferencias = false, aviso = null, semPedido = false } = {}) {
   const { keys, cfg } = aiConfigService.resolverKeysEOrdem(empresaId);
   // A IA seleciona índices; os números são inseridos pelo servidor.
   const numeroAtual = String(dados.chamado.numero || '');
@@ -630,12 +638,19 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
   // Versões recusadas vão para a auditoria (motivo de cada uma).
   const recusas = [];
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
-    const resultado = await aiProviderClient.chamarIA(keys, cfg, SYSTEM_PROMPT_CLIENTE + instrucaoSelecao + instrucaoReferencia, entrada, [], { maxTokens: 2000, timeoutMs: 90000 });
+    const resultado = await aiProviderClient.chamarIA(keys, cfg, SYSTEM_PROMPT_CLIENTE + instrucaoSelecao + instrucaoReferencia + (semPedido ? INSTRUCAO_SEM_PEDIDO : ''), entrada, [], { maxTokens: 2000, timeoutMs: 90000 });
     const json = resultado.truncado ? null : _extrairJson(resultado.texto);
     const textoIa = normalizarTextoSoftExpert(json?.texto);
     if (!json || !['responder', 'devolver'].includes(json.decisao) || !textoIa) {
       ultimoProblema = resultado.truncado ? 'resposta da IA cortada' : 'resposta da IA sem o formato esperado';
       recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
+      continue;
+    }
+    // Serviço marcado para ir direto como IA-RESPONDIDO: pedido de informação nunca é aceito.
+    if (semPedido && json.decisao !== 'responder') {
+      ultimoProblema = 'pedido de informação num serviço marcado para ir direto como IA-RESPONDIDO';
+      recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
+      entrada = `${_montarEntrada(dadosSemCitacoes)}${blocoSelecao}${blocoAviso}\n\nATENÇÃO: a versão anterior foi recusada porque pediu informações ao cliente. Este chamado exige decisão "responder": escreva a orientação preliminar sem pedir nada ao cliente.`;
       continue;
     }
     const texto = padronizarAberturaEFecho(textoIa, json.decisao);
@@ -767,6 +782,11 @@ async function processarExecucao(cfg, fonte, exec) {
       tipo: chamado.tipoChamadoFinal || chamado.tipoChamado,
       descricao: _limitar(chamado.descricao, 4000),
     });
+    // Checagem antes da análise: serviço marcado na tela segue direto como IA-RESPONDIDO.
+    const servicoDireto = servicosResponder.servicoMarcado(chamado.servico, cfg.servicosResponder);
+    if (servicoDireto) {
+      _evento(exec, 'importacao', 'info', `Serviço "${chamado.servico}" marcado para ir direto como IA-RESPONDIDO: sem pedido de informação ao cliente.`);
+    }
     etapa = 'anexos';
     let falhaAnexos = null;
     await anexosSoftExpertService.sincronizarAnexosParaAtendimento(empresaId, chamado.id, atendimento.id).catch((err) => {
@@ -799,7 +819,7 @@ async function processarExecucao(cfg, fonte, exec) {
     }
     etapa = 'analise';
     const inicioAnalise = Date.now();
-    const analise = await _obterAnaliseTecnica(empresaId, atendimento.id, anexos, chamado.id, _textoAnalise(chamado, referenciasCliente));
+    const analise = await _obterAnaliseTecnica(empresaId, atendimento.id, anexos, chamado.id, _textoAnalise(chamado, referenciasCliente, { semPedido: !!servicoDireto }));
     const fontes = fontesDaAnalise(empresaId, atendimento.id, analise.id);
     _evento(exec, 'analise', 'ok',
       `Análise técnica com pesquisa feita em ${Math.round((Date.now() - inicioAnalise) / 1000)} s e gravada no chat da J2iA — ${fontes.length ? `${fontes.length} página(s) oficial(is) lida(s)` : 'nenhuma página oficial lida'}`,
@@ -824,7 +844,7 @@ async function processarExecucao(cfg, fonte, exec) {
     let gerado, conferencia, aviso = null;
     const divergencias = [];
     for (let versao = 1; versao <= 2; versao++) {
-      gerado = await gerarTextoCliente(empresaId, { chamado, anexos, analise, fontes, referencias, referenciasCliente, arquivosNaoLidos }, { aviso });
+      gerado = await gerarTextoCliente(empresaId, { chamado, anexos, analise, fontes, referencias, referenciasCliente, arquivosNaoLidos }, { aviso, semPedido: !!servicoDireto });
       conferencia = await conferirStatus(empresaId, gerado.texto);
       if (conferencia.decisao === gerado.decisao && !(gerado.decisao === 'responder' && conferencia.solicitaRetorno)) break;
       divergencias.push(`Versão ${versao}: escrita como ${nome(gerado.decisao)}, lida como ${nome(conferencia.decisao)}${conferencia.solicitaRetorno && gerado.decisao === 'responder' ? ' com pedido de retorno ao cliente' : ''} (${conferencia.motivo})`);
@@ -846,7 +866,7 @@ async function processarExecucao(cfg, fonte, exec) {
     if (textoFinal !== comArquivos) recusas.push('Aviso de arquivos não lidos descartado (texto longo demais)');
     _evento(exec, 'retorno', recusas.length ? 'aviso' : 'ok',
       `Retorno ao cliente escrito — status: ${devolver ? 'pedido de informação (IA-INFORMACAO)' : 'respondido (IA-RESPONDIDO)'}, conferido${recusas.length ? ` (${recusas.length} versão(ões) recusada(s) antes)` : ''}`,
-      { regraSemPedido: 1, decisao: devolver ? 'Pedido de informação (IA-INFORMACAO)' : 'Respondido (IA-RESPONDIDO)', motivo, conferenciaStatus: `${conferencia.tipo} — ${conferencia.motivo} (${conferencia.modelo})`, referenciasAutorizadas: referencias.map(r => r.numero), referenciasSelecionadas: gerado.referenciasSelecionadas,
+      { regraSemPedido: 1, servicoDireto: servicoDireto ? `${chamado.servico} — marcado para ir direto como IA-RESPONDIDO` : undefined, decisao: devolver ? 'Pedido de informação (IA-INFORMACAO)' : 'Respondido (IA-RESPONDIDO)', motivo, conferenciaStatus: `${conferencia.tipo} — ${conferencia.motivo} (${conferencia.modelo})`, referenciasAutorizadas: referencias.map(r => r.numero), referenciasSelecionadas: gerado.referenciasSelecionadas,
         referenciasCliente: gerado.referenciasCitadas?.length ? gerado.referenciasCitadas : undefined,
         arquivosNaoLidos: arquivosNaoLidos.length ? arquivosNaoLidos.map(a => `${a.nome}: ${_orientacaoArquivo(a)}`) : undefined, modelo: [gerado.provider, gerado.model].filter(Boolean).join(' · '),
         recusas: recusas.length ? recusas : undefined, texto: textoFinal });
@@ -1378,6 +1398,40 @@ function getConfig(empresaId, fonteId) {
   return repo.getConfig(empresaId, fonteId);
 }
 
+/**
+ * Tela "Serviços direto como IA-RESPONDIDO": cadastro do SoftExpert
+ * (DYNSERVICOS.SERVICO, só leitura) + quantos chamados da base têm cada um +
+ * o que está marcado. SoftExpert fora do ar não impede a tela: segue com a
+ * base histórica e avisa. Marcado que sumiu do cadastro continua listado.
+ */
+async function listarServicos(empresaId, fonteId) {
+  _fonteSoftExpert(empresaId, fonteId);
+  const { chaveServico } = servicosResponder;
+  const marcados = repo.getConfig(empresaId, fonteId).servicosResponder;
+  const porChave = new Map();
+  const item = (nome) => {
+    const chave = chaveServico(nome);
+    if (!chave) return null;
+    if (!porChave.has(chave)) porChave.set(chave, { nome: String(nome).replace(/\s+/g, ' ').trim(), noSoftExpert: false, chamadosBase: 0, marcado: false });
+    return porChave.get(chave);
+  };
+  let erroSoftExpert = null;
+  try {
+    const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
+      // GROUP BY, não DISTINCT: o Agente Local injeta "TOP n" logo após o SELECT
+      // (erp_executor.py) e "SELECT TOP n DISTINCT" é erro de sintaxe no SQL Server.
+      sql: 'SELECT SERVICO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL GROUP BY SERVICO', params: {}, limit: 2000,
+    });
+    for (const r of rows || []) { const i = item(r.SERVICO ?? r.servico); if (i) i.noSoftExpert = true; }
+  } catch (err) {
+    erroSoftExpert = err.message;
+  }
+  for (const r of repo.contarChamadosPorServico(empresaId, fonteId)) { const i = item(r.servico); if (i) i.chamadosBase += r.total; }
+  for (const nome of marcados) { const i = item(nome); if (i) { i.marcado = true; i.nome = i.noSoftExpert ? i.nome : nome; } }
+  const servicos = [...porChave.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
+  return { servicos, marcados, erroSoftExpert, consultadoEm: new Date().toISOString() };
+}
+
 async function salvarConfig(empresaId, fonteId, dados = {}) {
   _fonteSoftExpert(empresaId, fonteId);
   const atual = repo.getConfig(empresaId, fonteId);
@@ -1556,7 +1610,7 @@ function iniciarAgendamento() {
 module.exports = {
   iniciarAgendamento, executarCiclo, executarAgora, executarAvulsa, JOB_ID_SERVICO, instanciaServico, processarExecucao, gerarTextoCliente, conferirStatus, verificarVazamento,
   normalizarTextoSoftExpert, padronizarAberturaEFecho, ABERTURA, FECHO, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
-  listarElegiveisNaOrigem, getConfig, salvarConfig, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
+  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
   numerosDeReferencia, secaoArquivosNaoLidos, conferirIaTalk, entregaDoAviso,
   linhaCadastro,
   _test: { tick: _tick, inserirAntesDaAssinatura: _inserirAntesDaAssinatura, textoAnalise: _textoAnalise },

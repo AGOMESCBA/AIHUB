@@ -31,8 +31,12 @@ async function lerPagina(url, buscar) {
       } catch (_) { throw erroOriginal; }
     }
     const mColecao = /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/(sections|categories)\/(\d+)/i.exec(u.pathname);
-    if (!mColecao) throw erroOriginal;
-    const api = `https://centraldeatendimento.totvs.com/api/v2/help_center/${mColecao[1].toLowerCase()}/${mColecao[2].toLowerCase()}/${mColecao[3]}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`;
+    const mRaiz = !mColecao && /^\/(?:hc(?:\/([a-z]{2}(?:-[a-z]{2})?))?\/?)?$/i.exec(u.pathname);
+    if (!mColecao && !mRaiz) throw erroOriginal;
+    const locale = (mColecao ? mColecao[1] : (mRaiz[1] || 'pt-br')).toLowerCase();
+    const api = mColecao
+      ? `https://centraldeatendimento.totvs.com/api/v2/help_center/${locale}/${mColecao[2].toLowerCase()}/${mColecao[3]}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`
+      : `https://centraldeatendimento.totvs.com/api/v2/help_center/${locale}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`;
     try {
       const resposta = await buscar(api, { ...OPCOES, contentTypes: ['application/json'] });
       const artigos = JSON.parse(resposta.raw)?.articles;
