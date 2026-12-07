@@ -1042,3 +1042,21 @@ test('fonte RSS e JSON Feed coleta publicacoes tecnicas e filtra propaganda', as
   assert.equal(resJson.total, 1);
   assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=999').get().url, 'https://www.instagram.com/p/PROT1/');
 });
+
+test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {
+  const url = 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31';
+  const fonte = fontes.criar(1000, { sistema: 'SoftExpert Suite', nome: 'SE 3.1', url });
+  const visitados = [];
+  const buscar = async (destino) => {
+    visitados.push(destino);
+    if (destino === url) {
+      return { raw: '<h1>SoftExpert 3.1</h1><article>' + 'Novidades da versao 3.1. '.repeat(10) + '<a href="/en_US/sesuite-31/news_31">US English</a><a href="/sesuite-31/configuration_3100">Clique aqui</a><a href="/sesuite-31/analytics_3100">Analytics</a></article>' };
+    }
+    return { raw: `<h1>Modulo ${destino.split('/').pop()}</h1><article>` + 'Melhorias e correcoes da versao 3.1. '.repeat(10) + '</article>' };
+  };
+  const r = await coleta.executar(1000, fonte.id, { buscar });
+  assert.equal(r.total, 3);
+  assert.ok(visitados.includes('https://documents.softexpert.com/sesuite-31/configuration_3100'));
+  assert.ok(visitados.includes('https://documents.softexpert.com/sesuite-31/analytics_3100'));
+  assert.ok(!visitados.some(u => u.includes('/en_US/')));
+});

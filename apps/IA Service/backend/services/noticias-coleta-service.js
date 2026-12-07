@@ -179,11 +179,15 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         artigosProntos = filtrados.artigos;
         erros.push(...filtrados.avisos);
       } else {
-        const host = new URL(base).hostname;
+        const baseUrl = new URL(base);
+        const host = baseUrl.hostname;
+        const mSoftExpertVersao = host === 'documents.softexpert.com' && /\/(sesuite-\d+)\/news_\d+\/?$/i.exec(baseUrl.pathname);
         const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
         const encontrados = links(semNavegacao, base).filter(l => {
           const u = new URL(l.url);
-          return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
+          if (!hostPermitido(host, u.hostname) || u.href === base || /\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname)) return false;
+          if (mSoftExpertVersao && u.hostname === 'documents.softexpert.com' && u.pathname.toLowerCase().startsWith(`/${mSoftExpertVersao[1].toLowerCase()}/`)) return true;
+          return RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
         });
         if (host === 'protheus-release.totvs.io') {
           try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }

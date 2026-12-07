@@ -58,6 +58,13 @@
   },
   {
     "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — novidades da versão 3.1",
+    "url": "https://documents.softexpert.com/pt_BR/sesuite-31/news_31",
+    "observacao": "Novidades por módulo da versão 3.1 do SoftExpert Suite (páginas sem data de publicação).",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
     "nome": "SoftExpert — novidades por versão",
     "url": "https://documents.softexpert.com/pt_BR/release-notes/release-intro",
     "observacao": "Índice oficial de novidades e requisitos por versão.",

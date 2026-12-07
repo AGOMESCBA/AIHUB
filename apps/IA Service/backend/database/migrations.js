@@ -1898,6 +1898,13 @@ const MIGRATIONS = [
       UPDATE noticias_fontes SET url = 'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml', observacao = 'Feed RSS do Instagram da SoftExpert filtrado por IA para publicações técnicas.', atualizado_em = datetime('now')
       WHERE url = 'https://www.instagram.com/softexpert/' AND NOT EXISTS (SELECT 1 FROM noticias_fontes f2 WHERE f2.empresa_id = noticias_fontes.empresa_id AND f2.url = 'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml');`,
   },
+  {
+    version: 96,
+    descricao: 'Cadastra fonte SoftExpert novidades da versao 3.1 desligada por padrao.',
+    sql: `INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
+      SELECT DISTINCT f.empresa_id, 'SoftExpert Suite', 'SoftExpert — novidades da versão 3.1', 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31', 'Novidades por módulo da versão 3.1 do SoftExpert Suite (páginas sem data de publicação).', 0, 0, datetime('now'), datetime('now')
+      FROM noticias_fontes f;`,
+  },
 ];
 
 module.exports = MIGRATIONS;
