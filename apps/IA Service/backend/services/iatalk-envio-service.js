@@ -63,7 +63,8 @@ async function listarListasDestinatarios(empresaId) {
 /** Pede ao IA Talk o envio individual aos integrantes ativos de uma lista. */
 async function enviarListaNoticias(empresaId, listaId, noticia, chave, modeloCodigo) {
   const { token } = _credencial(empresaId);
-  const corpo={modelo:modeloCodigo,referencia:`noticia-${noticia.id}`,variaveis:{sistema:noticia.sistema,titulo:noticia.titulo,url:noticia.url}};
+  const variaveis={sistema:noticia.sistema,titulo:noticia.titulo,...(noticia.resumo?{resumo:noticia.resumo}:{}),url:noticia.url};
+  const corpo={modelo:modeloCodigo,referencia:`noticia-${noticia.id}`,variaveis};
   let r;
   try { r=await _chamar(token,`/listas-destinatarios/${encodeURIComponent(listaId)}/enviar`,{metodo:'POST',chave,corpo}); }
   catch(e) {
@@ -114,7 +115,8 @@ async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase, origem 
 /** Envia um item pelo modelo do IA Talk para telefone ou grupo autorizado. */
 async function enviarNoticiaModelo(empresaId, destino, noticia, chave, modeloCodigo = 'msg_iaservice_noticia') {
   const { token } = _credencial(empresaId);
-  const corpo = { desc_lote: `noticia-${noticia.id}`, mensagens: [{ id_mensagem: `noticia-${noticia.id}`, modelo: modeloCodigo, destino, variaveis: { sistema: noticia.sistema, titulo: noticia.titulo, url: noticia.url } }] };
+  const variaveis = { sistema: noticia.sistema, titulo: noticia.titulo, ...(noticia.resumo ? { resumo: noticia.resumo } : {}), url: noticia.url };
+  const corpo = { desc_lote: `noticia-${noticia.id}`, mensagens: [{ id_mensagem: `noticia-${noticia.id}`, modelo: modeloCodigo, destino, variaveis }] };
   const r = await _chamar(token, '/lotes', { metodo: 'POST', chave, corpo });
   const item = r.itens?.[0];
   const mensagemId = item?.envios?.[0]?.id;

@@ -1864,6 +1864,25 @@ const MIGRATIONS = [
     descricao: 'Origem das listas nos envios individuais de notícias.',
     sql: `ALTER TABLE noticias_agenda_envios ADD COLUMN listas_origem_json TEXT NOT NULL DEFAULT '[]';`,
   },
+  {
+    version: 92,
+    descricao: 'Cadastra novas fontes de notícias (Central TOTVS Reforma Tributária e Instagram) desligadas por padrão para empresas com fontes existentes.',
+    sql: `INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
+      SELECT DISTINCT f.empresa_id, v.sistema, v.nome, v.url, v.observacao, 0, 0, datetime('now'), datetime('now')
+      FROM noticias_fontes f
+      JOIN (
+        SELECT 'TOTVS Protheus' AS sistema, 'TOTVS — Contabilidade Gerencial (Reforma Tributária)' AS nome, 'https://centraldeatendimento.totvs.com/hc/pt-br/sections/56479483719059-Contabilidade-gerencial-Reforma-Tribut%C3%A1ria' AS url, 'Seção oficial da Central de Atendimento TOTVS com artigos do Protheus sobre Reforma Tributária.' AS observacao
+        UNION ALL
+        SELECT 'TOTVS Protheus', 'TOTVS — Instagram (ERP Protheus)', 'https://www.instagram.com/totvs/', 'Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas do ERP Protheus.'
+        UNION ALL
+        SELECT 'SoftExpert Suite', 'SoftExpert — Instagram', 'https://www.instagram.com/softexpert/', 'Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas da SoftExpert.'
+      ) v;`,
+  },
+  {
+    version: 93,
+    descricao: 'Jaade no PA: serviços (DYNSERVICOS.SERVICO) marcados na tela que levam o chamado direto como IA-RESPONDIDO, sem pedido de informação ao cliente (pedido do usuário, 2026-12-07). Lista de nomes em JSON; NULL = nenhum marcado (como hoje).',
+    sql: `ALTER TABLE jade_pa_config ADD COLUMN servicos_responder TEXT DEFAULT NULL;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

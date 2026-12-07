@@ -21,7 +21,7 @@ test('exemplos são desativados, idempotentes e isolados por empresa', () => {
   assert.equal(repetida.noticiasIncluidas, 0);
   assert.equal(repo.listar(102).length, 0);
   assert.ok(repo.listar(101).every(f => f.ativa === 0));
-  assert.equal(repo.importarExemplos(102).incluidos, 9);
+  assert.equal(repo.importarExemplos(102).incluidos, require('../backend/services/noticias-fontes-exemplo.json').length);
   assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=101').get().n, 3);
 });
 

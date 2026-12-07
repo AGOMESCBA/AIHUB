@@ -1,0 +1,171 @@
+'use strict';
+
+const aiConfig = require('./ai-config-service');
+const aiProvider = require('./ai-provider-client');
+const technicalResearch = require('./technical-research-service');
+
+const PERFIS_RESERVADOS = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'developer', 'direct']);
+const RELEVANCIA_TECNICA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri|reforma|nota\s+t[ée]cnica/i;
+const PROPAGANDA = /\b(webinar|inscreva-se|garanta sua vaga|feira|congresso|vaga|trabalhe conosco|feliz|parab[eé]ns|sorteio|black friday|live gratuita)\b/i;
+
+function ehUrlInstagram(valor) {
+  try {
+    const u = new URL(String(valor || ''));
+    return u.protocol === 'https:' && (u.hostname === 'instagram.com' || u.hostname === 'www.instagram.com');
+  } catch (_) {
+    return false;
+  }
+}
+
+function extrairPerfil(valor) {
+  const u = new URL(valor);
+  const m = /^\/([a-zA-Z0-9._]{1,60})(?:\/|$)/.exec(u.pathname);
+  if (!m) throw new Error('Informe a URL de um perfil público do Instagram (ex.: https://www.instagram.com/softexpert/).');
+  const perfil = m[1].toLowerCase();
+  if (PERFIS_RESERVADOS.has(perfil)) throw new Error('Informe a URL do perfil do Instagram, não de uma publicação específica.');
+  return perfil;
+}
+
+function consultasParaPerfil(perfil, sistema) {
+  if (/protheus/i.test(sistema || '')) {
+    return [
+      `site:instagram.com/${perfil} (Protheus OR release OR atualização OR boletim OR "boletim técnico" OR "reforma tributária" OR legislação OR "nota técnica" OR eSocial)`,
+      `site:instagram.com/${perfil}/p/ Protheus`
+    ];
+  }
+  return [
+    `site:instagram.com/${perfil} (release OR atualização OR novidade OR boletim OR "boletim técnico" OR versão OR funcionalidade OR legislação OR "reforma tributária" OR módulo)`,
+    `site:instagram.com/${perfil}/p/`
+  ];
+}
+
+function normalizarUrlInstagram(valor) {
+  try {
+    const u = new URL(valor);
+    if (u.protocol !== 'https:' || (u.hostname !== 'instagram.com' && u.hostname !== 'www.instagram.com')) return null;
+    u.search = '';
+    u.hash = '';
+    return u.href;
+  } catch (_) {
+    return null;
+  }
+}
+
+function extrairData(texto) {
+  const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(String(texto || ''));
+  if (iso && !Number.isNaN(Date.parse(`${iso[1]}T00:00:00Z`))) return iso[1];
+  const br = /\b(\d{2})\/(\d{2})\/(\d{4})\b/.exec(String(texto || ''));
+  if (br) {
+    const candidata = `${br[3]}-${br[2]}-${br[1]}`;
+    if (!Number.isNaN(Date.parse(`${candidata}T00:00:00Z`))) return candidata;
+  }
+  return null;
+}
+
+function filtrarPorRegra(itens, sistema) {
+  const exigirProtheus = /protheus/i.test(sistema || '');
+  return itens.filter(item => {
+    const texto = `${item.titulo || ''} ${item.trecho || ''}`;
+    if (PROPAGANDA.test(texto)) return false;
+    if (exigirProtheus && !/protheus/i.test(texto)) return false;
+    return RELEVANCIA_TECNICA.test(texto);
+  }).map(item => ({
+    url: item.url,
+    titulo: String(item.titulo || 'Publicação no Instagram').slice(0, 500),
+    conteudo: String(item.trecho || item.titulo || 'Publicação técnica identificada no Instagram.').slice(0, 100000),
+    links: [{ titulo: 'Publicação no Instagram', url: item.url }],
+    limitado: false,
+    publicadaEm: extrairData(`${item.titulo || ''} ${item.trecho || ''}`)
+  }));
+}
+
+function parseRespostaIA(texto) {
+  const m = /\[[\s\S]*\]/.exec(String(texto || ''));
+  if (!m) return null;
+  const parsed = JSON.parse(m[0]);
+  return Array.isArray(parsed) ? parsed : null;
+}
+
+async function classificarComIAPadrao(empresaId, itens, sistema) {
+  const { keys, cfg } = aiConfig.resolverKeysEOrdem(empresaId);
+  if (!Object.values(keys).some(Boolean)) return null;
+  const exigirProtheus = /protheus/i.test(sistema || '');
+  const systemPrompt = [
+    `Você é um curador técnico de notícias para o sistema "${sistema}".`,
+    'Analise cada resultado do Instagram e retorne APENAS um array JSON válido, sem texto fora do JSON.',
+    'Formato de cada item: {"url":"...","relevante":true|false,"titulo":"...","resumo":"...","data":"YYYY-MM-DD" ou null}.',
+    'Marque relevante=true SOMENTE para notícias técnicas, atualizações de produto, releases, boletins, boletins técnicos, novas funcionalidades, mudanças legais/tributárias, correções ou comunicados técnicos oficiais.',
+    exigirProtheus ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, eventos, marketing ou vagas.' : 'Descarte propaganda, marketing institucional, webinars, eventos, feiras, vagas ou mensagens comemorativas.',
+    'Nunca invente datas: só preencha "data" (YYYY-MM-DD) se estiver explícita no título ou trecho; caso contrário use null.'
+  ].join('\n');
+  const userPrompt = JSON.stringify(itens.map(i => ({ url: i.url, titulo: i.titulo, trecho: i.trecho })));
+  const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], { maxTokens: 1500, temperature: 0.1 });
+  return parseRespostaIA(resposta?.texto || resposta);
+}
+
+async function coletar(empresaId, fonte, { pesquisar, classificarIA } = {}) {
+  const perfil = extrairPerfil(fonte.url);
+  const consultas = consultasParaPerfil(perfil, fonte.sistema);
+  const executarPesquisa = pesquisar || (async (c) => {
+    const searchConfig = aiConfig.resolverConfigPesquisa(empresaId);
+    return technicalResearch.pesquisar(
+      { aprofundamento: { consultas: c, rodada: 1, objetivo: `coletar notícias técnicas do Instagram @${perfil}` } },
+      { searchConfig, limitePorConsulta: 10, abrirResultados: async () => [] }
+    );
+  });
+  const resultado = await executarPesquisa(consultas);
+  if (resultado && resultado.configurado === false) {
+    throw new Error('Configure a Pesquisa Web da empresa para coletar notícias do Instagram.');
+  }
+  if (resultado?.erroBusca && !resultado.resultados?.length) {
+    throw new Error('Não foi possível consultar a pesquisa web para o Instagram. Verifique a configuração e tente novamente.');
+  }
+
+  const vistos = new Set();
+  const candidatos = [];
+  for (const r of resultado?.resultados || []) {
+    const url = normalizarUrlInstagram(r.url);
+    if (!url || vistos.has(url)) continue;
+    vistos.add(url);
+    candidatos.push({ url, titulo: String(r.titulo || '').trim(), trecho: String(r.trecho || '').trim() });
+  }
+  if (!candidatos.length) return { artigos: [], avisos: [] };
+
+  const avisos = [];
+  let selecionados = null;
+  try {
+    const avaliacoes = classificarIA
+      ? await classificarIA(candidatos, fonte.sistema)
+      : await classificarComIAPadrao(empresaId, candidatos, fonte.sistema);
+    if (Array.isArray(avaliacoes)) {
+      const mapa = new Map(candidatos.map(c => [c.url, c]));
+      selecionados = [];
+      for (const av of avaliacoes) {
+        if (!av || av.relevante !== true) continue;
+        const orig = mapa.get(normalizarUrlInstagram(av.url) || av.url);
+        if (!orig) continue;
+        const titulo = String(av.titulo || orig.titulo || 'Publicação no Instagram').trim().slice(0, 500);
+        const conteudo = String(av.resumo || orig.trecho || orig.titulo || '').trim().slice(0, 100000);
+        if (!titulo || conteudo.length < 20) continue;
+        const data = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
+          ? av.data
+          : extrairData(`${orig.titulo} ${orig.trecho}`);
+        selecionados.push({
+          url: orig.url,
+          titulo,
+          conteudo,
+          links: [{ titulo: 'Publicação no Instagram', url: orig.url }],
+          limitado: false,
+          publicadaEm: data
+        });
+      }
+    }
+  } catch (err) {
+    avisos.push(`Filtro por IA indisponível (${err.message}); aplicado filtro por palavras-chave.`);
+  }
+
+  if (!selecionados) selecionados = filtrarPorRegra(candidatos, fonte.sistema);
+  return { artigos: selecionados, avisos };
+}
+
+module.exports = { ehUrlInstagram, extrairPerfil, consultasParaPerfil, coletar };

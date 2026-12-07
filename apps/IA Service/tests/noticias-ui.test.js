@@ -83,6 +83,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
     await page.locator('.fonte-secao > summary').click();
     assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
+    assert.equal(await page.locator('#fontes .cartao-fonte .fonte-link').textContent(), fonteTeste.url);
     assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
     await page.locator('#fontes').getByRole('button',{name:'Editar'}).click();
     assert.equal(await page.getByLabel('Permitir envio automático de notícias sem data').isChecked(),false);
@@ -350,5 +351,31 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('heading', { name: 'Histórico de coletas' }).isVisible(), true);
     assert.equal(consultas.includes('/api/ia-service/noticias/registros'), false);
     assert.equal(consultas.includes('/api/ia-service/noticias/fontes'), false);
+  } finally { await browser.close(); }
+});
+
+test('tela de notícias ordena cartões por data de publicação da mais recente para a mais antiga', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const frontend = path.join(__dirname, '../frontend');
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/noticias.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias.html')) });
+      if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
+      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/ia-service/noticias/coletas') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/ia-service/noticias/registros') return route.fulfill({ json: [
+        { id: 1, sistema: 'SoftExpert Suite', fonte: 'F', titulo: 'Sem data', conteudo: 'C', links: [], ativa: 1, publicada_em: null },
+        { id: 2, sistema: 'SoftExpert Suite', fonte: 'F', titulo: 'Antiga', conteudo: 'C', links: [], ativa: 1, publicada_em: '2026-10-01' },
+        { id: 3, sistema: 'SoftExpert Suite', fonte: 'F', titulo: 'Mais recente', conteudo: 'C', links: [], ativa: 1, publicada_em: '2026-12-06' },
+        { id: 4, sistema: 'SoftExpert Suite', fonte: 'F', titulo: 'Intermediária', conteudo: 'C', links: [], ativa: 1, publicada_em: '2026-11-15' }
+      ] });
+      return route.fulfill({ status: 200, body: '' });
+    });
+    await page.goto('https://test.invalid/noticias.html');
+    await page.waitForSelector('#registros article');
+    const titulos = await page.locator('#registros article h2').allTextContents();
+    assert.deepEqual(titulos, ['Mais recente', 'Intermediária', 'Antiga', 'Sem data']);
   } finally { await browser.close(); }
 });

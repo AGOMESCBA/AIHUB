@@ -8,7 +8,7 @@ function listar(empresaId, offset = 0) {
     FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
     WHERE r.empresa_id=? AND r.ativa=1
       AND (lower(f.sistema) NOT LIKE '%totvs protheus%' OR lower(r.titulo) LIKE '%protheus%' OR lower(r.url) LIKE '%protheus%' OR lower(r.url) LIKE '%/display/public/prot/%' OR lower(r.url) LIKE '%/display/prot/%')
-    ORDER BY r.publicada_em DESC, r.id DESC LIMIT 51 OFFSET ?`).all(empresaId, inicio);
+    ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.id DESC LIMIT 51 OFFSET ?`).all(empresaId, inicio);
   return { itens: rows.slice(0, 50).map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })), mais: rows.length > 50, proximoOffset: inicio + 50 };
 }
 module.exports = { listar };

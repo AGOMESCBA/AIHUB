@@ -5,6 +5,7 @@ const database = require('../database');
 const fontes = require('../repositories/noticias-fontes-repository');
 const web = require('./safe-web-fetch-service');
 const politica = require('./noticias-politica');
+const instagram = require('./noticias-instagram-service');
 
 const LIMITE_PAGINAS = 10;
 const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml'] };
@@ -14,16 +15,30 @@ async function lerPagina(url, buscar) {
   try { return await buscar(url, OPCOES); }
   catch (erroOriginal) {
     const u = new URL(url);
-    const m = u.hostname === 'centraldeatendimento.totvs.com' && /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/articles\/(\d+)/i.exec(u.pathname);
-    if (!m) throw erroOriginal;
-    const api = `https://centraldeatendimento.totvs.com/api/v2/help_center/${m[1].toLowerCase()}/articles/${m[2]}.json`;
+    if (u.hostname !== 'centraldeatendimento.totvs.com') throw erroOriginal;
+    const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const mArtigo = /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/articles\/(\d+)/i.exec(u.pathname);
+    if (mArtigo) {
+      const api = `https://centraldeatendimento.totvs.com/api/v2/help_center/${mArtigo[1].toLowerCase()}/articles/${mArtigo[2]}.json`;
+      try {
+        const resposta = await buscar(api, { ...OPCOES, contentTypes: ['application/json'] });
+        const artigo = JSON.parse(resposta.raw)?.article;
+        if (typeof artigo?.body !== 'string' || !artigo.body.trim()) throw new Error('Artigo sem conteúdo.');
+        const titulo = esc(artigo.title || '');
+        const brutoData = artigo.updated_at || artigo.created_at || '';
+        const data = /^\d{4}-\d{2}-\d{2}/.test(brutoData) ? brutoData.slice(0, 10) : '';
+        return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${data}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
+      } catch (_) { throw erroOriginal; }
+    }
+    const mColecao = /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/(sections|categories)\/(\d+)/i.exec(u.pathname);
+    if (!mColecao) throw erroOriginal;
+    const api = `https://centraldeatendimento.totvs.com/api/v2/help_center/${mColecao[1].toLowerCase()}/${mColecao[2].toLowerCase()}/${mColecao[3]}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`;
     try {
       const resposta = await buscar(api, { ...OPCOES, contentTypes: ['application/json'] });
-      const artigo = JSON.parse(resposta.raw)?.article;
-      if (typeof artigo?.body !== 'string' || !artigo.body.trim()) throw new Error('Artigo sem conteúdo.');
-      const titulo = String(artigo.title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const data = /^\d{4}-\d{2}-\d{2}/.test(artigo.created_at || '') ? artigo.created_at.slice(0, 10) : '';
-      return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${data}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
+      const artigos = JSON.parse(resposta.raw)?.articles;
+      if (!Array.isArray(artigos)) throw new Error('Lista de artigos inválida.');
+      const itens = artigos.filter(a => a?.html_url && a?.title).map(a => `<li><a href="${esc(a.html_url)}">${esc(a.title)}</a></li>`).join('');
+      return { ...resposta, finalUrl: url, indice: true, raw: `<h1>Central TOTVS</h1><article><ul>${itens}</ul></article>` };
     } catch (_) { throw erroOriginal; }
   }
 }
@@ -111,7 +126,7 @@ function artigo(html, url) {
   return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm };
 }
 
-async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = {}) {
+async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA } = {}) {
   const fonte = fontes.listar(empresaId).find(f => f.id === Number(fonteId));
   if (!fonte) throw Object.assign(new Error('Fonte não encontrada.'), { status: 404 });
   const db = database.getDB();
@@ -143,39 +158,47 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
   let total = 0, antigasIgnoradas=0, semDataAguardando=0;
   const periodoDias=politica.obter(empresaId).periodoDias;
   try {
-    const origem = await lerPagina(fonte.url, buscar);
-    const base = origem.finalUrl || fonte.url;
-    const host = new URL(base).hostname;
-    const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
-    const encontrados = links(semNavegacao, base).filter(l => {
-      const u = new URL(l.url);
-      return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
-    });
-    if (host === 'protheus-release.totvs.io') {
-      try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }
-      catch (err) { erros.push(err.message); }
-    }
-    const incluirFila = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
-    db.transaction(() => {
-      conferirTrava();
-      for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
-      // Registros já importados (inclusive exemplos anteriores) não precisam
-      // ser baixados novamente quando aparecem pela primeira vez na fila.
-      db.prepare(`UPDATE noticias_fila SET verificado_em=?, ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL
-        AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
-        .run(new Date().toISOString(), empresaId, fonte.id);
-    })();
-    const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
-      ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
-    const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
-    const paginas = origemJaRegistrada ? [] : [{ url: base, raw: origem.raw }];
+    let artigosProntos = null;
+    let paginas = [];
     const falhasFila = [];
-    let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
-    for (const candidato of candidatos) {
-      if (bytesLote >= LIMITE_LOTE_BYTES) break;
-      if (candidato.url === fonte.url) continue;
-      try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
-      catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+    if (instagram.ehUrlInstagram(fonte.url)) {
+      const ig = await instagram.coletar(empresaId, fonte, { pesquisar, classificarIA });
+      artigosProntos = ig.artigos;
+      erros.push(...ig.avisos);
+    } else {
+      const origem = await lerPagina(fonte.url, buscar);
+      const base = origem.finalUrl || fonte.url;
+      const host = new URL(base).hostname;
+      const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+      const encontrados = links(semNavegacao, base).filter(l => {
+        const u = new URL(l.url);
+        return hostPermitido(host, u.hostname) && u.href !== base && !/\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname) && RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
+      });
+      if (host === 'protheus-release.totvs.io') {
+        try { encontrados.push(...await linksProtheusEstaticos(origem.raw, base, buscar)); }
+        catch (err) { erros.push(err.message); }
+      }
+      const incluirFila = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
+      db.transaction(() => {
+        conferirTrava();
+        for (const candidato of encontrados) incluirFila.run(empresaId, fonte.id, candidato.url, new Date().toISOString());
+        // Registros já importados (inclusive exemplos anteriores) não precisam
+        // ser baixados novamente quando aparecem pela primeira vez na fila.
+        db.prepare(`UPDATE noticias_fila SET verificado_em=?, ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL
+          AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
+          .run(new Date().toISOString(), empresaId, fonte.id);
+      })();
+      const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
+        ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
+      const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
+      paginas = (origemJaRegistrada || origem.indice) ? [] : [{ url: base, raw: origem.raw }];
+      let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
+      for (const candidato of candidatos) {
+        if (bytesLote >= LIMITE_LOTE_BYTES) break;
+        if (candidato.url === fonte.url) continue;
+        try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
+        catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+      }
     }
     const agora = new Date().toISOString();
     const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em)
@@ -202,23 +225,26 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
         }
       }
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
-      for (const pagina of paginas) {
-        const a = artigo(pagina.raw, pagina.url);
+      const itensParaProcessar = artigosProntos
+        ? artigosProntos.map(a => ({ a, filaId: null, minimo: 20 }))
+        : paginas.map(p => ({ a: artigo(p.raw, p.url), filaId: p.filaId, urlPagina: p.url, minimo: 100 }));
+      for (const item of itensParaProcessar) {
+        const a = item.a;
         // Fontes TOTVS podem misturar linhas de produto. Só registrar como
         // Protheus quando a própria publicação trouxer essa identificação.
         if (/totvs\s+protheus/i.test(fonte.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`)) {
-          if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
+          if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }
-        if (!a.titulo || a.conteudo.length < 100) {
-          erros.push(`${pagina.url}: conteúdo insuficiente.`);
-          if (pagina.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, pagina.filaId);
+        if (!a.titulo || a.conteudo.length < item.minimo) {
+          erros.push(`${item.urlPagina || a.url}: conteúdo insuficiente.`);
+          if (item.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, item.filaId);
           continue;
         }
         const anterior=localizar.get(empresaId,fonte.id,a.url);
         const avaliacao=politica.avaliar(a.publicadaEm||anterior?.publicada_em,periodoDias,!!fonteAtual.enviar_sem_data,inicio);
-        if(avaliacao==='antiga') { antigasIgnoradas++; if(pagina.filaId) ignorarAntiga.run(agora,empresaId,fonte.id,pagina.filaId); continue; }
-        if (a.limitado) erros.push(`${pagina.url}: texto ou links excederam o limite de armazenamento.`);
+        if(avaliacao==='antiga') { antigasIgnoradas++; if(item.filaId) ignorarAntiga.run(agora,empresaId,fonte.id,item.filaId); continue; }
+        if (a.limitado) erros.push(`${item.urlPagina || a.url}: texto ou links excederam o limite de armazenamento.`);
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
         const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm).changes;
@@ -230,7 +256,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro } = 
             for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
             if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora); }
         }
-        if (pagina.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, pagina.filaId);
+        if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
       }
     })();
     const filaRestante = db.prepare('SELECT count(*) AS total FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND verificado_em IS NULL').get(empresaId, fonte.id).total;

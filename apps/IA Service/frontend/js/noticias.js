@@ -125,7 +125,7 @@
         const card = document.createElement('article'); card.className = 'cartao cartao-noticia cartao-fonte';
         const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(f.sistema)?'\u25c8':'\u2726','noticia-icone'),texto('div',f.sistema,'etiqueta'));
         card.append(faixa, texto('h2', f.nome), texto('p', f.observacao || 'Sem descri\u00e7\u00e3o cadastrada.', 'noticia-resumo'));
-        const link = texto('a', 'Abrir fonte'); const urlFonte = enderecoSeguro(f.url); if (urlFonte) link.href = urlFonte; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        const urlFonte = enderecoSeguro(f.url); const link = texto('a', urlFonte || 'Endereço inválido'); if (urlFonte) link.href = urlFonte; link.title = 'Abrir fonte'; link.target = '_blank'; link.rel = 'noopener noreferrer';
         const editar = texto('button', 'Editar', 'btn'); editar.type = 'button';
         editar.addEventListener('click', () => {
           editando = f;
@@ -177,6 +177,14 @@
     const grupos=[...document.querySelectorAll('#registros .grupo-noticias')], todosAbertos=grupos.length>0&&grupos.every(g=>g.open);
     botao.disabled=grupos.length===0; botao.textContent=todosAbertos?'▾ Recolher sistemas':'▸ Expandir sistemas'; botao.setAttribute('aria-expanded',String(todosAbertos));
   }
+  function chaveDataNoticia(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; }
+  function compararNoticiasPorDataDesc(a, b) {
+    const da = chaveDataNoticia(a.publicada_em), db = chaveDataNoticia(b.publicada_em);
+    if (da === db) return 0;
+    if (!da) return 1;
+    if (!db) return -1;
+    return db < da ? -1 : 1;
+  }
   function desenharRegistros() {
       const area = document.getElementById('registros'); area.replaceChildren();
       const termo = (filtroTexto?.value || '').trim().toLocaleLowerCase('pt-BR');
@@ -185,9 +193,21 @@
       const mais = document.getElementById('mais-noticias'); if (mais) mais.hidden = !existemMais;
       const aviso = document.getElementById('aviso-limite'); if (aviso) aviso.hidden = !existemMais;
       if (!registros.length) area.append(texto('p', 'Nenhuma notícia encontrada para os filtros selecionados.', 'descricao'));
-      const secoes=new Map();
+      const gruposPorSistema = new Map();
       for (const r of registros) {
-        if(!secoes.has(r.sistema)) { const grupo=document.createElement('details'); grupo.className='grupo-noticias'; grupo.open=gruposNoticias.get(r.sistema)!==false; const quantidade=registros.filter(item=>item.sistema===r.sistema).length; grupo.append(texto('summary',`${r.sistema} · ${quantidade} notícia(s)`)); const grade=document.createElement('div'); grade.className='cartoes'; grupo.append(grade); grupo.addEventListener('toggle',()=>{gruposNoticias.set(r.sistema,grupo.open);atualizarBotaoSistemas();}); secoes.set(r.sistema,grade); area.append(grupo); }
+        if (!gruposPorSistema.has(r.sistema)) gruposPorSistema.set(r.sistema, []);
+        gruposPorSistema.get(r.sistema).push(r);
+      }
+      const secoes = new Map();
+      for (const [sistema, listaSistema] of gruposPorSistema) {
+        listaSistema.sort(compararNoticiasPorDataDesc);
+        const grupo = document.createElement('details'); grupo.className = 'grupo-noticias'; grupo.open = gruposNoticias.get(sistema) !== false;
+        grupo.append(texto('summary', `${sistema} · ${listaSistema.length} notícia(s)`));
+        const grade = document.createElement('div'); grade.className = 'cartoes'; grupo.append(grade);
+        grupo.addEventListener('toggle', () => { gruposNoticias.set(sistema, grupo.open); atualizarBotaoSistemas(); });
+        secoes.set(sistema, grade); area.append(grupo);
+      }
+      for (const [sistema, listaSistema] of gruposPorSistema) for (const r of listaSistema) {
         const card = document.createElement('article'); card.className = 'cartao';
         card.classList.add('cartao-noticia');
         const detalhes = document.createElement('details');

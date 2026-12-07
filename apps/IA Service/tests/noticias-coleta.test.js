@@ -725,7 +725,7 @@ test('falha total para grupo é registrada como erro', async () => {
 test('carga automática é única, restrita à J2A e preserva base já existente', () => {
   const empresas = [{ id: 51, razao_social: 'J2A Consultoria' }, { id: 52, razao_social: 'J2A TESTE' }, { id: 53, razao_social: 'Outra empresa' }];
   assert.equal(cargaInicial.executar(empresas).situacao, 'exemplos_inseridos');
-  assert.equal(fontes.listar(51).length, 9);
+  assert.equal(fontes.listar(51).length, require('../backend/services/noticias-fontes-exemplo.json').length);
   assert.equal(fontes.listar(52).length, 0);
   assert.equal(fontes.listar(53).length, 0);
   assert.equal(cargaInicial.executar(empresas).situacao, 'ja_verificada');
@@ -904,4 +904,77 @@ test('falha ao consultar numeros autorizados aparece no historico sem perder a p
  const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar,empresa=993;
  numeros.listar=()=>[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}];
  try {const a=svc.salvar(empresa,null,{nome:'Diagnostico',ativa:true,tipo:'intervalo',intervaloMinutos:60,timezone:'America/Cuiaba',horario:{},destinatarios:[{id:'ana',nome:'Ana',telefone:'5565999999999'}],grupos:[],talkModelo:true,talkGrupos:[]});const f=fontes.criar(empresa,{sistema:'SoftExpert',nome:'Fonte',url:'https://diagnostico.example/'});await coleta.executar(empresa,f.id,{buscar:async()=>({raw:'<h1>Comunicado</h1><article>'+('Texto tecnico. '.repeat(30))+'</article>'})});numeros.listar=()=>{throw new Error('Cadastro indisponivel');};const r=await svc.executar(empresa,a.id,{consultar:async()=>({})});assert.match(r.erros.join(' '),/Ana.*Cadastro indisponivel.*continua pendente/);assert.equal(db.prepare('SELECT situacao FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).situacao,'pendente');} finally {numeros.listar=original;}
+});
+
+test('secao da Central TOTVS coleta artigos Protheus via API oficial usando data de atualizacao', async () => {
+  const secaoUrl = 'https://centraldeatendimento.totvs.com/hc/pt-br/sections/56479483719059-Reforma-Tributaria';
+  const artigoUrl = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/56892316883219-Protheus-SIGACTB';
+  const fonte = fontes.criar(994, { sistema: 'TOTVS Protheus', nome: 'Central Reforma', url: secaoUrl });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const visitados = [];
+  const buscar = async (destino) => {
+    visitados.push(destino);
+    if (destino === secaoUrl || destino === artigoUrl) throw new Error('HTTP 403');
+    if (destino.includes('/sections/56479483719059/articles.json')) {
+      return { raw: JSON.stringify({ articles: [{ html_url: artigoUrl, title: 'Cross Segmento - Linha Protheus - SIGACTB' }, { html_url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/999-Datasul', title: 'Linha Datasul - Fiscal' }] }) };
+    }
+    if (destino.includes('/articles/56892316883219.json')) {
+      return { raw: JSON.stringify({ article: { title: 'Cross Segmento - Linha Protheus - SIGACTB', created_at: '2020-01-01T00:00:00Z', updated_at: `${hoje}T12:00:00Z`, body: '<p>' + 'Atualizacao contabil Protheus. '.repeat(10) + '</p>' } }) };
+    }
+    throw new Error('URL inesperada: ' + destino);
+  };
+  const resultado = await coleta.executar(994, fonte.id, { buscar });
+  assert.equal(resultado.total, 1);
+  assert.ok(visitados.some(u => u.includes('/sections/56479483719059/articles.json')));
+  const salvo = db.prepare('SELECT titulo, publicada_em FROM noticias_registros WHERE empresa_id=994').get();
+  assert.equal(salvo.titulo, 'Cross Segmento - Linha Protheus - SIGACTB');
+  assert.equal(salvo.publicada_em, hoje);
+});
+
+test('fonte Instagram usa pesquisa web e filtro por IA para separar noticias tecnicas de propaganda', async () => {
+  const fonteTotvs = fontes.criar(995, { sistema: 'TOTVS Protheus', nome: 'Instagram TOTVS', url: 'https://www.instagram.com/totvs/' });
+  const hoje = new Date().toISOString().slice(0, 10);
+  const pesquisar = async (consultas) => {
+    assert.ok(consultas.some(c => c.includes('site:instagram.com/totvs') && c.includes('Protheus')));
+    return {
+      configurado: true,
+      resultados: [
+        { url: 'https://www.instagram.com/totvs/p/ABC123/?utm_source=ig', titulo: 'Atualizacao Protheus Reforma Tributaria', trecho: `Publicado em ${hoje}: nova entrega tecnica do ERP Protheus.` },
+        { url: 'https://www.instagram.com/totvs/p/MKT999/', titulo: 'TOTVS Universo - Inscreva-se no evento', trecho: 'Venha participar do maior evento de tecnologia!' },
+        { url: 'https://www.instagram.com/totvs/p/RM888/', titulo: 'Novidade Linha RM', trecho: 'Atualizacao exclusiva da linha RM.' }
+      ]
+    };
+  };
+  const classificarIA = async (itens) => itens.map(i => ({
+    url: i.url,
+    relevante: i.url.includes('ABC123'),
+    titulo: i.titulo,
+    resumo: i.trecho,
+    data: i.url.includes('ABC123') ? hoje : null
+  }));
+  const resultado = await coleta.executar(995, fonteTotvs.id, { pesquisar, classificarIA });
+  assert.equal(resultado.total, 1);
+  const salvos = db.prepare('SELECT url, titulo, publicada_em FROM noticias_registros WHERE empresa_id=995').all();
+  assert.equal(salvos.length, 1);
+  assert.equal(salvos[0].url, 'https://www.instagram.com/totvs/p/ABC123/');
+  assert.equal(salvos[0].publicada_em, hoje);
+});
+
+test('envio no WhatsApp inclui resumo inicial do card tanto em texto direto quanto em modelo', async () => {
+  const svc = require('../backend/services/noticias-agendas-service'), numeros = require('../../IAHUB/backend/platform-numeros-ia-service'), original = numeros.listar, empresa = 996;
+  numeros.listar = e => e === empresa ? [{ id: 'ana', nome: 'Ana', numero: '5565999999999', situacao: 'ativo' }] : [];
+  try {
+    const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'Fonte', url: 'https://resumo.example/' });
+    await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: '<h1>Atualizacao Protheus</h1><article>Para garantir a seguranca e a conformidade do ambiente, atualize os artefatos obrigatorios ate 07/12/2026 conforme orientacao oficial da TOTVS.</article>' }) });
+    const reg = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=?').get(empresa);
+    let textoEnviado = null, noticiaModelo = null;
+    const agendaDireta = svc.salvar(empresa, null, { nome: 'Direta', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: false, talkGrupos: [] });
+    await svc.testarNoticia(empresa, agendaDireta.id, reg.id, { enviarPessoas: async (_e, _p, texto) => { textoEnviado = texto; return { destinatarios: [{ mensagemId: 'm1' }] }; }, consultar: async () => ({}) });
+    assert.match(textoEnviado, /Atualizacao Protheus/);
+    assert.match(textoEnviado, /Para garantir a seguranca/);
+
+    const agendaModelo = svc.salvar(empresa, null, { nome: 'Modelo', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: true, talkGrupos: [] });
+    await svc.testarNoticia(empresa, agendaModelo.id, reg.id, { enviarModelo: async (_e, _d, noticia) => { noticiaModelo = noticia; return { mensagemId: 'm2' }; }, consultar: async () => ({}) });
+    assert.match(noticiaModelo.resumo, /Para garantir a seguranca/);
+  } finally { numeros.listar = original; }
 });

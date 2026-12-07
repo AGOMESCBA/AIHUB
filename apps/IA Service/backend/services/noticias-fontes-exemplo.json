@@ -36,6 +36,27 @@
     "ativa": false
   },
   {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — Contabilidade Gerencial (Reforma Tributária)",
+    "url": "https://centraldeatendimento.totvs.com/hc/pt-br/sections/56479483719059-Contabilidade-gerencial-Reforma-Tribut%C3%A1ria",
+    "observacao": "Seção oficial da Central de Atendimento TOTVS com artigos do Protheus sobre Reforma Tributária.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — Instagram (ERP Protheus)",
+    "url": "https://www.instagram.com/totvs/",
+    "observacao": "Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas do ERP Protheus.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — Instagram",
+    "url": "https://www.instagram.com/softexpert/",
+    "observacao": "Monitoramento via Pesquisa Web e filtro por IA para publicações técnicas da SoftExpert.",
+    "ativa": false
+  },
+  {
     "sistema": "SoftExpert Suite",
     "nome": "SoftExpert — novidades por versão",
     "url": "https://documents.softexpert.com/pt_BR/release-notes/release-intro",

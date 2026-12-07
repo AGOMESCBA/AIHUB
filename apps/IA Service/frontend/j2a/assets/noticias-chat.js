@@ -14,12 +14,20 @@
       const links=el('div',null,'news-links'); for(const item of Array.isArray(n.links)?n.links:[]) { const a=link(item.titulo || 'Documento',item.url); if(a) links.append(a); } if(links.childElementCount) detalhes.append(el('strong','Links e documentos'),links); else detalhes.append(el('p','Nenhum link adicional informado.','news-warning'));
       card.append(detalhes); const original=link('Abrir publicação original ↗',n.url); if(original) card.append(original); return card;
     }
+    function chaveData(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; }
+    function compararDataDesc(a, b) {
+      const da = chaveData(a.publicada_em), db = chaveData(b.publicada_em);
+      if (da === db) return 0;
+      if (!da) return 1;
+      if (!db) return -1;
+      return db < da ? -1 : 1;
+    }
     function renderizar() {
       const abertos=new Set([...alvo.querySelectorAll('.news-group[open]')].map(d=>d.dataset.sistema)); alvo.replaceChildren();
       const hero=el('header',null,'news-hero'); hero.append(el('h2','Notícias de sistemas'),el('p','Atualizações oficiais para consulta, agrupadas por sistema.')); alvo.append(hero);
       if(!itens.length&&!carregando) alvo.append(el('p','Nenhuma notícia ativa encontrada para esta empresa.','news-empty'));
       const grupos=new Map(); for(const n of itens) { const sistema=n.sistema||'Outros sistemas'; if(!grupos.has(sistema)) grupos.set(sistema,[]); grupos.get(sistema).push(n); }
-      for(const [sistema,noticias] of grupos) { const grupo=el('details',null,'news-group'); grupo.dataset.sistema=sistema; grupo.open=abertos.has(sistema); const sum=el('summary',sistema); sum.append(el('span',`${noticias.length} notícia(s)`)); const cards=el('div',null,'news-cards'); noticias.forEach(n=>cards.append(cartao(n))); grupo.append(sum,cards); alvo.append(grupo); }
+      for(const [sistema,noticias] of grupos) { noticias.sort(compararDataDesc); const grupo=el('details',null,'news-group'); grupo.dataset.sistema=sistema; grupo.open=abertos.has(sistema); const sum=el('summary',sistema); sum.append(el('span',`${noticias.length} notícia(s)`)); const cards=el('div',null,'news-cards'); noticias.forEach(n=>cards.append(cartao(n))); grupo.append(sum,cards); alvo.append(grupo); }
       if(carregando) alvo.append(el('p','Carregando notícias...','news-status'));
       if(mais&&!carregando) { const acoes=el('div',null,'news-actions'), botao=el('button','Carregar mais','secondary-button'); botao.type='button'; botao.addEventListener('click',()=>carregar(false)); acoes.append(botao); alvo.append(acoes); }
     }

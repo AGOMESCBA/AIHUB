@@ -46,3 +46,28 @@ test('cartões agrupam notícias, mostram conteúdo e não executam HTML ou link
     assert.equal(await page.locator('#news').textContent(),'');
   } finally { await browser.close(); }
 });
+
+test('chat ordena notícias por data da mais recente para a mais antiga e deixa sem data por último', async () => {
+  const banco = new Database(':memory:');
+  for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
+  try {
+    const fonteId = Number(banco.prepare("INSERT INTO noticias_fontes (empresa_id,sistema,nome,url,criado_em,atualizado_em) VALUES (1,'SoftExpert Suite','Fonte','https://example.com','2026','2026')").run().lastInsertRowid);
+    const ins = banco.prepare("INSERT INTO noticias_registros (empresa_id,fonte_id,url,titulo,conteudo,links_json,hash,criado_em,atualizado_em,ativa,publicada_em) VALUES (1,?,?,?,'C','[]','h','2026-12-01','2026-12-01',1,?)");
+    ins.run(fonteId,'https://example.com/sem-data','Sem data',null);
+    ins.run(fonteId,'https://example.com/antiga','Antiga','2026-10-01');
+    ins.run(fonteId,'https://example.com/recente','Recente','2026-12-05');
+    ins.run(fonteId,'https://example.com/vazia','Data vazia','');
+    const res = require('../backend/repositories/noticias-chat-repository').listar(1, 0);
+    assert.deepEqual(res.itens.map(i=>i.titulo), ['Recente','Antiga','Data vazia','Sem data']);
+  } finally { database.getDB=getOriginal; banco.close(); }
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage(); await page.setContent('<main id="news"></main>');
+    await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname,'../frontend/j2a/assets/noticias-chat.js'),'utf8') });
+    await page.evaluate(async()=>{ const view=window.IaNoticiasChat.criar({alvo:document.querySelector('#news'),buscar:async()=>({itens:[{sistema:'SoftExpert Suite',titulo:'Antiga',publicada_em:'2026-10-01',links:[]},{sistema:'SoftExpert Suite',titulo:'Sem data',publicada_em:null,links:[]},{sistema:'SoftExpert Suite',titulo:'Recente',publicada_em:'2026-12-05',links:[]}],mais:false,proximoOffset:50})}); await view.carregar(); });
+    const titulos = await page.locator('.news-card h3').allTextContents();
+    assert.deepEqual(titulos, ['Recente', 'Antiga', 'Sem data']);
+  } finally { await browser.close(); }
+});
