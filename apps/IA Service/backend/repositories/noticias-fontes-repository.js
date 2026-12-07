@@ -101,4 +101,38 @@ function alterarSituacaoEmLote(empresaId, ativa) {
   }).immediate();
 }
 
-module.exports = { validar, listar, criar, atualizar, importarExemplos, alterarSituacaoEmLote, alterarSituacao };
+function excluir(empresaId, id) {
+  const fonteId = Number(id);
+  if (!Number.isSafeInteger(fonteId) || fonteId < 1) throw Object.assign(new Error('Fonte inválida.'), { status: 400 });
+  const db = getDB();
+  return db.transaction(() => {
+    const anterior = db.prepare('SELECT id, nome FROM noticias_fontes WHERE empresa_id=? AND id=?').get(empresaId, fonteId);
+    if (!anterior) return null;
+    const agora = new Date().toISOString();
+    if (db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND expira_em>?').get(empresaId, fonteId, agora)) {
+      throw Object.assign(new Error('Aguarde a coleta em andamento antes de excluir a fonte.'), { status: 409 });
+    }
+    if (db.prepare("SELECT 1 FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? AND r.fonte_id=? AND e.situacao='enviando' LIMIT 1").get(empresaId, fonteId)) {
+      throw Object.assign(new Error('Aguarde o envio em andamento antes de excluir a fonte.'), { status: 409 });
+    }
+    const registros = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=? AND fonte_id=?').all(empresaId, fonteId);
+    const delPend = db.prepare("DELETE FROM noticias_agenda_envios WHERE empresa_id=? AND registro_id=? AND situacao='pendente'");
+    for (const r of registros) delPend.run(empresaId, r.id);
+    db.prepare('DELETE FROM noticias_registros WHERE empresa_id=? AND fonte_id=?').run(empresaId, fonteId);
+    db.prepare('DELETE FROM noticias_fila WHERE empresa_id=? AND fonte_id=?').run(empresaId, fonteId);
+    const agendas = db.prepare('SELECT id, fontes_ids_json FROM noticias_agendas WHERE empresa_id=? AND fontes_ids_json IS NOT NULL').all(empresaId);
+    const updAgenda = db.prepare('UPDATE noticias_agendas SET fontes_ids_json=? WHERE empresa_id=? AND id=?');
+    for (const a of agendas) {
+      try {
+        const ids = JSON.parse(a.fontes_ids_json);
+        if (Array.isArray(ids) && ids.includes(fonteId)) {
+          updAgenda.run(JSON.stringify(ids.filter(x => x !== fonteId)), empresaId, a.id);
+        }
+      } catch (_) {}
+    }
+    db.prepare('DELETE FROM noticias_fontes WHERE empresa_id=? AND id=?').run(empresaId, fonteId);
+    return anterior;
+  }).immediate();
+}
+
+module.exports = { validar, listar, criar, atualizar, excluir, importarExemplos, alterarSituacaoEmLote, alterarSituacao };

@@ -17,13 +17,13 @@ test('fontes são agrupadas por sistema e mantêm o estado ao atualizar',async()
       if(['/api/ia-service/noticias/registros','/api/ia-service/noticias/coletas'].includes(u.pathname))return route.fulfill({json:[]});
       return route.fulfill({status:200,body:''});
     });
-    await page.goto('https://test.invalid/noticias.html');await page.locator('.fonte-secao > summary').click();
+    await page.goto('https://test.invalid/noticias.html');await page.getByRole('tab',{name:/Fontes/}).click();
     await page.waitForFunction(()=>document.querySelectorAll('#fontes .grupo-fontes').length===2);
     const grupos=page.locator('#fontes .grupo-fontes');assert.match(await grupos.nth(0).locator('summary').textContent(),/SoftExpert Suite · 2 fonte/);assert.match(await grupos.nth(1).locator('summary').textContent(),/TOTVS Protheus · 1 fonte/);
     await grupos.nth(0).locator('summary').click();assert.equal(await grupos.nth(0).evaluate(e=>e.open),false);
     await page.locator('#alternar-grupos-fontes').click();assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),2);
     await page.locator('#alternar-grupos-fontes').click();assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),0);
-    await page.getByText('Filtros de notícias',{exact:true}).click();await page.locator('#filtro-sistema').selectOption('SoftExpert Suite');
+    await page.getByRole('tab',{name:/Notícias/}).click();await page.getByText('Filtros de notícias',{exact:true}).click();await page.locator('#filtro-sistema').selectOption('SoftExpert Suite');await page.getByRole('tab',{name:/Fontes/}).click();
     assert.equal(await page.locator('#fontes .grupo-fontes').count(),1);assert.equal(await page.locator('#fontes .grupo-fontes').evaluate(e=>e.open),false);
     await page.locator('#alternar-grupos-fontes').click();assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),1);
   } finally {await browser.close();}

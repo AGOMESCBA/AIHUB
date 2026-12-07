@@ -1091,6 +1091,50 @@ test('rota de desativar em lote respeita semData, periodo, todas e isolamento po
   } finally { permissoes.getRotinas = orig; }
 });
 
+test('busca de novas fontes usa curadoria por IA para descartar links comerciais e duplicados', async () => {
+  const buscaFontes = require('../backend/services/noticias-busca-fontes-service');
+  const existentes = [{ nome: 'Existente', url: 'https://centraldeatendimento.totvs.com/hc/pt-br' }];
+  const itens = await buscaFontes.buscar(1, 'TOTVS Protheus', existentes, {
+    pesquisar: async (consultas) => {
+      assert.equal(consultas.length, 3);
+      return {
+        configurado: true,
+        resultados: [
+          { url: 'https://centraldeatendimento.totvs.com/hc/pt-br', titulo: 'Ja cadastrada', trecho: 'Repetida' },
+          { url: 'https://www.totvs.com/erp/protheus-comercial', titulo: 'Contrate o Protheus', trecho: 'Pagina comercial de vendas', oficial: true },
+          { url: 'https://tdn.totvs.com/display/public/PROT/Atualizacoes', titulo: 'TDN Protheus', trecho: 'Notas de release e atualizacoes', oficial: true },
+        ],
+      };
+    },
+    classificarIA: async (candidatos) => candidatos.map(c => ({
+      url: c.url,
+      manter: c.url.includes('tdn.totvs.com'),
+      nome: 'TDN Protheus — Atualizações',
+      descricao: 'Portal oficial de notas de release do Protheus.',
+    })),
+  });
+  assert.equal(itens.length, 1);
+  assert.equal(itens[0].url, 'https://tdn.totvs.com/display/public/PROT/Atualizacoes');
+  assert.equal(itens[0].nome, 'TDN Protheus — Atualizações');
+});
+
+test('exclusao de fonte remove registros, fila e referencia em agendas mantendo isolamento', () => {
+  const f1 = fontes.criar(1004, { sistema: 'SoftExpert Suite', nome: 'Excluir', url: 'https://excluir.example/' });
+  const f2 = fontes.criar(1005, { sistema: 'SoftExpert Suite', nome: 'Outra', url: 'https://outra.example/' });
+  db.prepare("INSERT INTO noticias_registros (empresa_id,fonte_id,url,titulo,conteudo,links_json,hash,criado_em,atualizado_em,ativa) VALUES (1004,?,'https://excluir.example/1','N1','C','[]','h','2026','2026',1)").run(f1.id);
+  db.prepare("INSERT INTO noticias_fila (empresa_id,fonte_id,url,descoberto_em) VALUES (1004,?,'https://excluir.example/2','2026')").run(f1.id);
+  const ag = require('../backend/services/noticias-agendas-service').salvar(1004, null, { nome: 'Ag', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [], grupos: [], talkModelo: false, talkGrupos: [], fontesIds: [f1.id] });
+
+  assert.equal(fontes.excluir(1005, f1.id), null);
+  const removida = fontes.excluir(1004, f1.id);
+  assert.equal(removida.id, f1.id);
+  assert.equal(fontes.listar(1004).length, 0);
+  assert.equal(fontes.listar(1005).length, 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=1004').get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_fila WHERE empresa_id=1004').get().n, 0);
+  assert.deepEqual(require('../backend/services/noticias-agendas-service').obter(1004, ag.id).fontesIds, []);
+});
+
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {
   const url = 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31';
   const fonte = fontes.criar(1000, { sistema: 'SoftExpert Suite', nome: 'SE 3.1', url });

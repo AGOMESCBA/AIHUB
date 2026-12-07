@@ -24,17 +24,13 @@ module.exports = function registrarNoticias(app) {
     try {
       const sistema = String(req.body?.sistema || '').trim();
       if (!['TOTVS Protheus', 'SoftExpert Suite'].includes(sistema)) return res.status(400).json({error:'Selecione um sistema válido.'});
-      const pesquisa = require('../services/technical-research-service');
-      const searchConfig = require('../services/ai-config-service').resolverConfigPesquisa(req.svcEmpresaId);
-      const consultas = sistema === 'TOTVS Protheus' ? ['TOTVS Protheus notícias boletins atualizações fontes oficiais'] : ['SoftExpert Suite notícias boletins novidades fontes oficiais'];
-      const resultado = await pesquisa.pesquisar({ aprofundamento:{consultas,rodada:1,objetivo:'descobrir fontes de notícias'} }, { searchConfig, limitePorConsulta:10, abrirResultados:async()=>[] });
-      if (!resultado.configurado) return res.status(503).json({error:'Configure a Pesquisa Web da empresa para buscar novas fontes.'});
-      if (resultado.erroBusca && !resultado.resultados?.length) return res.status(502).json({error:'Não foi possível consultar a pesquisa web. Verifique a configuração e tente novamente.'});
-      const vistas=new Set(fontes.listar(req.svcEmpresaId).map(f=>chaveFonte(f.url)).filter(Boolean));
-      const itens=[];
-      for(const r of resultado.resultados || []) { const url=chaveFonte(r.url); if(!url||vistas.has(url))continue; vistas.add(url); itens.push({url,nome:String(r.titulo||url).slice(0,200),descricao:String(r.trecho||'').slice(0,500),oficial:!!r.oficial}); }
+      const buscaFontes = require('../services/noticias-busca-fontes-service');
+      const itens = await buscaFontes.buscar(req.svcEmpresaId, sistema, fontes.listar(req.svcEmpresaId));
       res.json({fontes:itens});
-    } catch(err) { tratar(res,err); }
+    } catch(err) {
+      if ([502, 503].includes(err.status)) return res.status(err.status).json({ error: err.message });
+      tratar(res,err);
+    }
   });
   app.post(base + '/adicionar-encontradas', acesso, admin, (req,res) => {
     try {
@@ -332,6 +328,13 @@ module.exports = function registrarNoticias(app) {
       const fonte = fontes.atualizar(req.svcEmpresaId, req.params.id, req.body || {});
       if (!fonte) return res.status(404).json({ error: 'Fonte não encontrada.' });
       res.json(fonte);
+    } catch (err) { tratar(res, err); }
+  });
+  app.delete(`${base}/:id`, acesso, admin, (req, res) => {
+    try {
+      const removida = fontes.excluir(req.svcEmpresaId, req.params.id);
+      if (!removida) return res.status(404).json({ error: 'Fonte não encontrada.' });
+      res.json({ excluida: true, id: removida.id });
     } catch (err) { tratar(res, err); }
   });
 };

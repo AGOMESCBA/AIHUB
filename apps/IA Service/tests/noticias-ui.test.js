@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, estadoAgenda=null; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -26,9 +26,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/fontes/buscar') return route.fulfill({json:{fontes:[{nome:'Nova fonte',url:'https://example.com/noticias',descricao:'Boletins'}]}});
       if (url.pathname === '/api/ia-service/noticias/fontes/adicionar-encontradas') {fontesAdicionadas=route.request().postDataJSON();return route.fulfill({json:{incluidos:1,repetidos:0}});}
       if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
+      if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='DELETE') { excluidaFonte=true; return route.fulfill({json:{excluida:true,id:10}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='PUT') { const dados=route.request().postDataJSON(); Object.assign(fonteTeste,dados,{enviar_sem_data:dados.enviarSemData?1:0}); return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
-      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: [fonteTeste] });
+      if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: excluidaFonte ? [] : [fonteTeste] });
       if (url.pathname === '/api/ia-service/noticias/configuracao') { if(route.request().method()==='PUT') periodoColeta=route.request().postDataJSON().periodoDias; return route.fulfill({json:{periodoDias:periodoColeta}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return falhaRegistros ? route.fulfill({status:500,json:{error:'Falha de teste ao atualizar'}}) : route.fulfill({ json: [noticia, outra] });
@@ -71,17 +72,19 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('fonte(s) adicionada(s)'));
     assert.equal(fontesAdicionadas.sistema,'SoftExpert Suite');
     assert.equal(fontesAdicionadas.fontes[0].url,'https://example.com/noticias');
-    await page.locator('.fonte-secao > summary').click();
+    await page.getByRole('tab', { name: /Fontes/ }).click();
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
+    await page.getByRole('tab', { name: /Notícias/ }).click();
     await page.waitForSelector('#registros article');
     await page.getByRole('button', { name: /Atualizar notícias/ }).click();
     await page.getByText(/Notícias atualizadas/).waitFor();
     falhaRegistros=true; await page.getByRole('button', { name: /Atualizar notícias/ }).click();
     await page.getByText('Falha de teste ao atualizar').waitFor(); falhaRegistros=false;
     await page.getByRole('button', { name: 'Coletar todos' }).click();
+    await page.getByRole('button', { name: 'Iniciar coleta' }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
-    await page.locator('.fonte-secao > summary').click();
+    await page.getByRole('tab', { name: /Fontes/ }).click();
     assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
     assert.equal(await page.locator('#fontes .cartao-fonte .fonte-link').textContent(), fonteTeste.url);
     assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
@@ -103,7 +106,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:'Desligar Fonte de teste para o agendamento'}).waitFor(); assert.equal(fonteTeste.ativa,true);
     await page.getByRole('button',{name:'Desligar Fonte de teste para o agendamento'}).click();
     await page.getByRole('button',{name:'Ligar Fonte de teste para o agendamento'}).waitFor(); assert.equal(fonteTeste.ativa,false);
-    await page.locator('.fonte-secao > summary').click();
+    await page.getByRole('tab', { name: /Notícias/ }).click();
     assert.equal(await page.locator('#registros article h2').first().textContent(), noticia.titulo);
     assert.equal(await page.locator('#registros img').count(), 0);
     assert.equal(await page.locator('#registros article').first().locator('a[href]').count(), 0);
@@ -166,6 +169,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.keyboard.press('Escape');
     assert.equal(await lista.evaluate(el => el.classList.contains('lista-cheia')), false);
     assert.equal(await page.getByRole('link', { name: 'Guia de notícias' }).count(), 0);
+    await page.getByRole('tab', { name: /Fontes/ }).click();
+    page.once('dialog', d => d.accept());
+    await page.locator('#fontes').getByRole('button', { name: 'Excluir' }).click();
+    await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('excluída'));
+    assert.equal(excluidaFonte, true);
     await page.goto('https://test.invalid/noticias-agendamento.html');
     await page.getByRole('button', { name: /Novo agendamento/ }).waitFor({ state: 'visible' });
     await page.locator('#atualizar').click();

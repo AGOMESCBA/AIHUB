@@ -109,7 +109,7 @@ async function classificarComIAPadrao(empresaId, itens, sistema) {
     'Nunca invente datas: só preencha "data" (YYYY-MM-DD) se estiver explícita no título ou trecho; caso contrário use null.'
   ].join('\n');
   const userPrompt = JSON.stringify(itens.map(i => ({ url: i.url, titulo: i.titulo, trecho: i.trecho })));
-  const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], { maxTokens: 1500, temperature: 0.1 });
+  const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], { maxTokens: 1500, temperature: 0.1, timeoutMs: 20000, totalTimeoutMs: 35000, maxProviderRounds: 1 });
   return parseRespostaIA(resposta?.texto || resposta);
 }
 
