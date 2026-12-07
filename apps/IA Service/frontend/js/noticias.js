@@ -84,6 +84,8 @@
   const filtroTexto = document.getElementById('filtro-texto');
   filtroTexto?.addEventListener('focus', () => { filtroTexto.readOnly = false; }, { once: true });
   const filtroIdade = document.getElementById('filtro-idade');
+  const filtroDataInicio = document.getElementById('filtro-data-inicio');
+  const filtroDataFim = document.getElementById('filtro-data-fim');
   const criterioDias = document.getElementById('criterio-dias');
   if (criterioDias) {
     try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['10', '15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
@@ -94,7 +96,7 @@
     if (!Number.isFinite(data)) return 'sem-data';
     const hoje = new Date();
     const dataHoje = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-    return (dataHoje - data) / 86400000 > Number(criterioDias?.value || 90) ? 'antiga' : 'nova';
+    return (dataHoje - data) / 86400000 > Number(criterioDias?.value || 30) ? 'antiga' : 'nova';
   }
   async function api(url, options) {
     const r = await fetch(url, options);
@@ -203,7 +205,19 @@
   function desenharRegistros() {
       const area = document.getElementById('registros'); area.replaceChildren();
       const termo = (filtroTexto?.value || '').trim().toLocaleLowerCase('pt-BR');
-      const registros = registrosCarregados.filter(r => (!/totvs\s+protheus/i.test(r.sistema) || /protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${r.titulo} ${r.url}`)) && (!filtroSistema?.value || r.sistema === filtroSistema.value) && (filtroSituacao?.value === 'todas' || (filtroSituacao?.value === 'inativas' ? r.ativa === 0 : r.ativa !== 0)) && (!filtroIdade?.value || filtroIdade.value === 'todas' || filtroIdade.value === idadeNoticia(r)) && (!termo || `${r.titulo} ${r.fonte} ${r.conteudo}`.toLocaleLowerCase('pt-BR').includes(termo)));
+      const dataIni = filtroDataInicio?.value || '', dataFim = filtroDataFim?.value || '';
+      const registros = registrosCarregados.filter(r => {
+        if (/totvs\s+protheus/i.test(r.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${r.titulo} ${r.url}`)) return false;
+        if (filtroSistema?.value && r.sistema !== filtroSistema.value) return false;
+        if (filtroSituacao?.value !== 'todas' && (filtroSituacao?.value === 'inativas' ? r.ativa !== 0 : r.ativa === 0)) return false;
+        if (filtroIdade?.value && filtroIdade.value !== 'todas' && filtroIdade.value !== idadeNoticia(r)) return false;
+        if (dataIni || dataFim) {
+          const pub = chaveDataNoticia(r.publicada_em);
+          if (!pub || (dataIni && pub < dataIni) || (dataFim && pub > dataFim)) return false;
+        }
+        if (termo && !`${r.titulo} ${r.fonte} ${r.conteudo}`.toLocaleLowerCase('pt-BR').includes(termo)) return false;
+        return true;
+      });
       const total = document.getElementById('total-noticias'); if (total) total.textContent = `${registros.length} notícia(s) exibida(s)`;
       const mais = document.getElementById('mais-noticias'); if (mais) mais.hidden = !existemMais;
       const aviso = document.getElementById('aviso-limite'); if (aviso) aviso.hidden = !existemMais;
@@ -264,6 +278,8 @@
   filtroTexto?.addEventListener('input', desenharRegistros);
   document.getElementById('alternar-sistemas')?.addEventListener('click',()=>{const grupos=[...document.querySelectorAll('#registros .grupo-noticias')], abrir=!grupos.every(g=>g.open); for(const g of grupos)g.open=abrir; atualizarBotaoSistemas();});
   filtroIdade?.addEventListener('change', desenharRegistros);
+  filtroDataInicio?.addEventListener('change', desenharRegistros);
+  filtroDataFim?.addEventListener('change', desenharRegistros);
   criterioDias?.addEventListener('change', () => { try { localStorage.setItem('ias-noticias-idade-dias', criterioDias.value); } catch (_) { /* preferência opcional */ } desenharRegistros(); });
   document.getElementById('mais-noticias')?.addEventListener('click', async e => {
     const botao = e.currentTarget; botao.disabled = true;

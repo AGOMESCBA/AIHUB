@@ -386,6 +386,13 @@ test('tela de notícias ordena cartões por data de publicação da mais recente
     const titulos = await page.locator('#registros article h2').allTextContents();
     assert.deepEqual(titulos, ['Mais recente', 'Intermediária', 'Antiga', 'Sem data']);
 
+    await page.getByText('Filtros de notícias', { exact: true }).click();
+    await page.locator('#filtro-data-inicio').fill('2026-11-01');
+    await page.locator('#filtro-data-fim').fill('2026-11-30');
+    assert.deepEqual(await page.locator('#registros article h2').allTextContents(), ['Intermediária']);
+    await page.locator('#filtro-data-inicio').fill('');
+    await page.locator('#filtro-data-fim').fill('');
+
     let payloadDesativar = null;
     await page.route('**/api/ia-service/noticias/registros/desativar', route => {
       payloadDesativar = route.request().postDataJSON();
