@@ -377,5 +377,27 @@ test('tela de notícias ordena cartões por data de publicação da mais recente
     await page.waitForSelector('#registros article');
     const titulos = await page.locator('#registros article h2').allTextContents();
     assert.deepEqual(titulos, ['Mais recente', 'Intermediária', 'Antiga', 'Sem data']);
+
+    let payloadDesativar = null;
+    await page.route('**/api/ia-service/noticias/registros/desativar', route => {
+      payloadDesativar = route.request().postDataJSON();
+      return route.fulfill({ json: { desativadas: 1 } });
+    });
+    await page.getByRole('button', { name: /Desativar notícias/ }).click();
+    assert.equal(await page.locator('.limpeza-dialog').getByLabel('Todos os sistemas').isChecked(), true);
+    assert.equal(await page.locator('.limpeza-dialog input[name=sistema]').first().isDisabled(), true);
+    await page.locator('.limpeza-dialog').getByLabel('Todos os sistemas').uncheck();
+    assert.equal(await page.locator('.limpeza-dialog input[name=sistema]').first().isDisabled(), false);
+    await page.getByLabel('Desativar todas as notícias').check();
+    assert.equal(await page.getByLabel('Desativar notícias sem data').isDisabled(), true);
+    assert.equal(await page.locator('.limpeza-dialog input[name=inicio]').isDisabled(), true);
+    assert.equal(await page.locator('.limpeza-dialog input[name=fim]').isDisabled(), true);
+    await page.getByLabel('Desativar todas as notícias').uncheck();
+    assert.equal(await page.getByLabel('Desativar notícias sem data').isDisabled(), false);
+    await page.getByLabel('Desativar notícias sem data').check();
+    page.once('dialog', d => d.accept());
+    await page.locator('.limpeza-dialog button[type=submit]').click();
+    await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('1 notícia(s) desativada(s)'));
+    assert.deepEqual(payloadDesativar, { todas: false, semData: true, inicio: '', fim: '', sistemas: ['SoftExpert Suite'] });
   } finally { await browser.close(); }
 });

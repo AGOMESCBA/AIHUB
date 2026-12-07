@@ -85,6 +85,42 @@ module.exports = function registrarNoticias(app) {
       res.json({removidas:resultado});
     } catch(err) { tratar(res,err); }
   });
+  app.post('/api/ia-service/noticias/registros/desativar', acesso, (req, res) => {
+    try {
+      const todas = req.body?.todas === true;
+      const semData = req.body?.semData === true;
+      const inicio = String(req.body?.inicio || '');
+      const fim = String(req.body?.fim || '');
+      const sistemas = Array.isArray(req.body?.sistemas) ? [...new Set(req.body.sistemas.map(s => String(s || '').trim()).filter(Boolean))] : [];
+      if (req.body?.sistemas !== undefined && !Array.isArray(req.body.sistemas)) return res.status(400).json({ error: 'Seleção de sistemas inválida.' });
+      const temPeriodo = Boolean(inicio || fim);
+      if (!todas && !semData && !temPeriodo) return res.status(400).json({ error: 'Escolha ao menos uma opção para desativar.' });
+      if (!todas && temPeriodo && (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fim) || inicio > fim || Number.isNaN(Date.parse(inicio)) || Number.isNaN(Date.parse(fim)))) {
+        return res.status(400).json({ error: 'Informe um período válido para desativar.' });
+      }
+      const db = database.getDB(), empresa = req.svcEmpresaId;
+      const desativadas = db.transaction(() => {
+        const filtros = ['r.empresa_id=?', 'r.ativa=1'];
+        const params = [empresa];
+        if (sistemas.length) {
+          filtros.push(`f.sistema IN (${sistemas.map(() => '?').join(',')})`);
+          params.push(...sistemas);
+        }
+        if (!todas) {
+          const conds = [];
+          if (semData) conds.push("(r.publicada_em IS NULL OR r.publicada_em = '')");
+          if (temPeriodo) { conds.push('r.publicada_em BETWEEN ? AND ?'); params.push(inicio, fim); }
+          filtros.push(`(${conds.join(' OR ')})`);
+        }
+        const registros = db.prepare(`SELECT r.id FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id WHERE ${filtros.join(' AND ')}`).all(...params);
+        const desativar = db.prepare('UPDATE noticias_registros SET ativa=0 WHERE empresa_id=? AND id=?');
+        const pendentes = db.prepare("DELETE FROM noticias_agenda_envios WHERE empresa_id=? AND registro_id=? AND situacao='pendente'");
+        for (const r of registros) { desativar.run(empresa, r.id); pendentes.run(empresa, r.id); }
+        return registros.length;
+      }).immediate();
+      res.json({ desativadas });
+    } catch (err) { tratar(res, err); }
+  });
   app.get('/api/ia-service/noticias/coletas', acessoColetas, (req, res) => {
     try { res.json(database.getDB().prepare('SELECT c.*,f.nome AS fonte,f.sistema FROM noticias_coletas c LEFT JOIN noticias_fontes f ON f.id=c.fonte_id AND f.empresa_id=c.empresa_id WHERE c.empresa_id=? ORDER BY c.id DESC LIMIT 100').all(req.svcEmpresaId)); }
     catch (err) { tratar(res, err); }

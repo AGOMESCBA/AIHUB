@@ -61,7 +61,9 @@
     const area = document.getElementById('acessos-noticias');
     for (const item of [
       ['svc-noticias', '/app/ia-service/noticias.html', 'Notícias de Sistemas', 'Consulte fontes e registros.'],
-      ['svc-noticias-agendamento', '/app/ia-service/noticias-agendamento.html', 'Agendamento de Notícias', 'Configure horários e destinatários.'],
+      ['svc-numeros-autorizados', '/app/ia-service/grupos-usuarios.html', 'Grupos de Usuários', 'Organize os contatos em listas para os avisos.'],
+      ['svc-numeros-autorizados', '/app/ia-service/numeros-autorizados.html', 'Números Autorizados', 'Gerencie telefones, e-mails e acessos.'],
+      ['svc-noticias-agendamento', '/app/ia-service/noticias-agendamento.html', 'Agendamento', 'Configure horários e destinatários.'],
     ]) {
       if (rotinas !== null && !rotinas?.includes(item[0])) continue;
       const a = document.createElement('a'); a.className = 'acesso-card'; a.href = item[1];

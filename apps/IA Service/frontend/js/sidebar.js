@@ -33,29 +33,29 @@
         { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade · Primeiro Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
         { id: 'svc-atendimentos', label: 'Atendimentos',      href: '/app/ia-service/atendimentos.html', icon: '💬' },
         { id: 'svc-homologacao',  label: 'Homologação da IA', href: '/app/ia-service/homologacao.html',  icon: '📊' },
+      ],
+    },
+    {
+      id: 'auditoria', label: 'Auditoria', icon: '🛡', defaultOpen: false,
+      items: [
         { id: 'svc-monitor-acessos', label: 'Monitor de Acessos', href: '/app/ia-service/monitor-acessos.html', icon: '🛰' },
         // Mesma permissão do Monitor (a API do histórico exige svc-monitor-acessos).
         { id: 'svc-historico-acessos', rotina: 'svc-monitor-acessos', label: 'Histórico de Acessos', href: '/app/ia-service/historico-acessos.html', icon: '🕘' },
       ],
     },
     {
-      id: 'base-conhecimento', label: 'Base de Conhecimento', icon: '🧠', defaultOpen: false,
+      id: 'agendamento', label: 'Notícias e Mensagens', icon: '📰', defaultOpen: false,
       items: [
-        { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
         { id: 'svc-noticias', label: 'Notícias de Sistemas', href: '/app/ia-service/noticias.html', icon: '📰' },
-      ],
-    },
-    {
-      id: 'agendamento', label: 'Agendamento', icon: '⏱', defaultOpen: false,
-      items: [
-        { id: 'svc-noticias-agendamento', label: 'Agendamento de Notícias', href: '/app/ia-service/noticias-agendamento.html', icon: '⏱' },
+        { id: 'svc-listas-destinatarios', rotina: 'svc-numeros-autorizados', label: 'Grupos de Usuários', href: '/app/ia-service/grupos-usuarios.html', icon: '👥' },
+        { id: 'svc-numeros-autorizados', label: 'Números Autorizados', href: '/app/ia-service/numeros-autorizados.html', icon: '📱' },
+        { id: 'svc-noticias-agendamento', label: 'Agendamento', href: '/app/ia-service/noticias-agendamento.html', icon: '⏱' },
       ],
     },
     {
       id: 'configuracao', label: 'Configuração', icon: '⚙', defaultOpen: false,
       items: [
-        { id: 'svc-numeros-autorizados', label: 'Números Autorizados', href: '/app/ia-service/numeros-autorizados.html', icon: '📱' },
-        { id: 'svc-listas-destinatarios', rotina: 'svc-numeros-autorizados', label: 'Grupos de Usuários', href: '/app/ia-service/grupos-usuarios.html', icon: '👥' },
+        { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
         // Mesma permissão do Monitor (a API exige svc-monitor-acessos).
         { id: 'svc-limpeza-anexos', rotina: 'svc-monitor-acessos', label: 'Limpeza de Anexos (LGPD)', href: '/app/ia-service/limpeza-anexos.html', icon: '🧹' },
         { id: 'svc-config-ia',   label: 'Configuração de IA', href: '/app/ia-service/config-ia.html', icon: '🤖' },

@@ -1052,6 +1052,45 @@ test('fonte RSS e JSON Feed coleta publicacoes tecnicas e filtra propaganda', as
   assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=1001').get().url, 'https://www.instagram.com/p/PT1/');
 });
 
+test('rota de desativar em lote respeita semData, periodo, todas e isolamento por empresa', async () => {
+  const rotas = new Map(), app = {};
+  for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...h) => rotas.set(metodo + ' ' + url, h);
+  require('../backend/routes/noticias-routes')(app);
+  const permissoes = require('../../IAHUB/backend/permissoes/database'), orig = permissoes.getRotinas;
+  permissoes.getRotinas = () => ['svc-noticias'];
+  async function chamar(chave, req) {
+    let codigo = 200, corpo;
+    const res = { status(c) { codigo = c; return this; }, json(v) { corpo = v; return this; } };
+    const handlers = rotas.get(chave);
+    async function executar(i) { if (handlers[i]) await handlers[i](req, res, () => executar(i + 1)); }
+    await executar(0);
+    return { codigo, corpo };
+  }
+  try {
+    const f1 = fontes.criar(1002, { sistema: 'SoftExpert', nome: 'F1', url: 'https://desativar1.example/' });
+    const f1b = fontes.criar(1002, { sistema: 'TOTVS Protheus', nome: 'F1b', url: 'https://desativar1b.example/' });
+    const f2 = fontes.criar(1003, { sistema: 'SoftExpert', nome: 'F2', url: 'https://desativar2.example/' });
+    const ins = db.prepare("INSERT INTO noticias_registros (empresa_id,fonte_id,url,titulo,conteudo,links_json,hash,criado_em,atualizado_em,ativa,publicada_em) VALUES (?,?,?,?,?,'[]','h','2026','2026',1,?)");
+    ins.run(1002, f1.id, 'https://d.example/sem-data', 'Sem data', 'C', null);
+    ins.run(1002, f1b.id, 'https://d.example/sem-data-protheus', 'Sem data Protheus', 'C', null);
+    ins.run(1002, f1.id, 'https://d.example/p1', 'No periodo', 'C', '2026-11-10');
+    ins.run(1002, f1.id, 'https://d.example/fora', 'Fora periodo', 'C', '2026-12-05');
+    ins.run(1003, f2.id, 'https://d.example/outra', 'Outra empresa', 'C', null);
+
+    const rota = 'post /api/ia-service/noticias/registros/desativar';
+    const baseReq = { svcEmpresaId: 1002, session: { user_id: 1, role: 'user' } };
+    assert.equal((await chamar(rota, { ...baseReq, body: {} })).codigo, 400);
+    const rSemDataSE = await chamar(rota, { ...baseReq, body: { semData: true, sistemas: ['SoftExpert'] } });
+    assert.equal(rSemDataSE.codigo, 200);
+    assert.equal(rSemDataSE.corpo.desativadas, 1);
+    const rPeriodo = await chamar(rota, { ...baseReq, body: { inicio: '2026-11-01', fim: '2026-11-30' } });
+    assert.equal(rPeriodo.corpo.desativadas, 1);
+    const rTodas = await chamar(rota, { ...baseReq, body: { todas: true } });
+    assert.equal(rTodas.corpo.desativadas, 2);
+    assert.equal(db.prepare('SELECT ativa FROM noticias_registros WHERE empresa_id=1003').get().ativa, 1);
+  } finally { permissoes.getRotinas = orig; }
+});
+
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {
   const url = 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31';
   const fonte = fontes.criar(1000, { sistema: 'SoftExpert Suite', nome: 'SE 3.1', url });

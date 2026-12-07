@@ -65,6 +65,7 @@ function _paraTela(identity, roles) {
     outrosSistemas: outros,
     compartilhado: outros.length > 0,
     papel: role.papel || svc.papel || 'analista',
+    email: svc.email || meta.email || '',
     idSoftexpert: svc.idSoftexpert || roleMeta.idSoftexpert || role.codigo_identidade || '',
     usuarioIdIahub: Number(svc.usuarioIdIahub || roleMeta.usuarioIdIahub) || null,
     preAnaliseAutomatica: svc.preAnaliseAutomatica !== false && roleMeta.preAnaliseAutomatica !== false,
@@ -99,9 +100,12 @@ function _dadosIaService(d) {
   if (idSoftexpert.length > 40) throw _erro(400, 'ID SoftExpert inválido.');
   const papel = String(d.papel || 'analista').toLowerCase();
   if (!PAPEIS.includes(papel)) throw _erro(400, 'Perfil inválido.');
+  const email = String(d.email || '').trim().slice(0, 160);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw _erro(400, 'E-mail inválido.');
   const svc = {
     idSoftexpert,
     papel,
+    email,
     preAnaliseAutomatica: d.preAnaliseAutomatica !== false,
     estiloResposta: validarEstilo(d.estiloResposta || 'NATURAL'),
   };
@@ -128,6 +132,7 @@ function _gravarVinculo(db, eid, identity, svc, { liberado, stamp }) {
     ...meta.iaService,
     habilitado: liberado === undefined ? meta.iaService?.habilitado !== false : liberado,
     papel: svc.papel,
+    email: svc.email || '',
     idSoftexpert: svc.idSoftexpert,
     preAnaliseAutomatica: svc.preAnaliseAutomatica,
     estiloResposta: svc.estiloResposta,
@@ -227,7 +232,7 @@ function definirLiberado(empresaId, identityId, liberado) {
     if (!atual || !roles.some(_ehChatWeb)) throw _erro(404, 'Número não encontrado no IA Service.');
     const tela = _paraTela(atual, roles);
     _gravarVinculo(db, eid, atual, {
-      idSoftexpert: tela.idSoftexpert, papel: tela.papel, preAnaliseAutomatica: tela.preAnaliseAutomatica, estiloResposta: tela.estiloResposta,
+      idSoftexpert: tela.idSoftexpert, papel: tela.papel, email: tela.email, preAnaliseAutomatica: tela.preAnaliseAutomatica, estiloResposta: tela.estiloResposta,
     }, { liberado: !!liberado, stamp: new Date().toISOString() });
     return { id: atual.id, liberado: !!liberado, numero: atual.numero_normalizado };
   }).immediate();

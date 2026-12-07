@@ -202,7 +202,7 @@
                   <div class="form-section-subtitle">Nome da pessoa e número em que ela recebe o código de acesso.</div>
                 </div>
                 <div class="form-section-body f-campos">
-                  <div class="form-group">
+                  <div class="form-group full">
                     <label class="form-label" for="f-nome">Nome <span class="obrigatorio">*</span></label>
                     <input id="f-nome" class="form-control" maxlength="120" autocomplete="off" placeholder="ex.: João da Silva">
                   </div>
@@ -210,6 +210,11 @@
                     <label class="form-label" for="f-numero">Número WhatsApp <span class="obrigatorio">*</span></label>
                     <input id="f-numero" class="form-control" type="tel" inputmode="tel" autocomplete="off" placeholder="+55 65 99999-9999">
                     <div class="form-hint" id="f-numero-dica">Com DDI (55 no Brasil) e DDD. Se já existir em outro sistema, ele só ganha o acesso ao IA Service.</div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="f-email">E-mail</label>
+                    <input id="f-email" class="form-control" type="email" maxlength="160" autocomplete="off" placeholder="ex.: joao@empresa.com.br">
+                    <div class="form-hint">Opcional. Usado para contato e futuras notificações.</div>
                   </div>
                 </div>
               </section>
@@ -351,6 +356,7 @@
       if (sit === 'inativo' && i.situacao === 'ativo') return false;
       if (!q) return true;
       return (i.nome || '').toLowerCase().includes(q)
+        || String(i.email || '').toLowerCase().includes(q)
         || String(i.idSoftexpert || '').toLowerCase().includes(q)
         || (qd && digitos(i.numero).includes(qd));
     });
@@ -368,7 +374,7 @@
       const [cls, rot, dica] = SIT[i.situacao] || SIT.inativo;
       const podeAlternar = i.situacao !== 'inativo_cadastro';
       return `<tr class="${i.situacao === 'ativo' ? '' : 'inativo'}">
-        <td><div class="nome">${esc(i.nome)}</div><div class="fone">${esc(fone(i.numero))}</div>${i.compartilhado ? `<div class="outros">Também usado em: ${esc(i.outrosSistemas.join(', '))}</div>` : ''}</td>
+        <td><div class="nome">${esc(i.nome)}</div><div class="fone">${esc(fone(i.numero))}</div>${i.email ? `<div class="fone">${esc(i.email)}</div>` : ''}${i.compartilhado ? `<div class="outros">Também usado em: ${esc(i.outrosSistemas.join(', '))}</div>` : ''}</td>
         <td data-rot="Grupos">${esc((i.grupos || []).map(g => g.nome + (g.ativa ? '' : ' (desligado)')).join(', ') || '—')}</td>
         <td data-rot="ID SoftExpert">${esc(i.idSoftexpert || '—')}</td>
         <td data-rot="Perfil">${i.papel === 'gestor' ? 'Gestor' : 'Analista'}</td>
@@ -467,6 +473,7 @@
     $('f-sub').textContent = item ? fone(item.numero) : 'Preencha os campos e salve.';
     $('f-nome').value = item?.nome || '';
     $('f-numero').value = item ? fone(item.numero) : '';
+    $('f-email').value = item?.email || '';
     $('f-idse').value = item?.idSoftexpert || '';
     $('f-liberado').value = String(item ? item.liberado : true);
     $('f-papel').value = item?.papel || 'analista';
@@ -511,6 +518,7 @@
       id: st.editando?.id,
       nome: $('f-nome').value.trim(),
       numero: digitos($('f-numero').value),
+      email: $('f-email').value.trim(),
       idSoftexpert: $('f-idse').value.trim(),
       papel: $('f-papel').value,
       preAnaliseAutomatica: $('f-pre').value === 'true',
@@ -521,6 +529,7 @@
     if (st.opcoes) corpo.usuarioIdIahub = $('f-usuario').value ? Number($('f-usuario').value) : null;
     if (!st.editando?.compartilhado && !corpo.nome) return erroForm('Informe o nome.', 'geral', 'f-nome');
     if (corpo.numero.length < 10 || corpo.numero.length > 15) return erroForm('Número inválido. Informe DDI + DDD + número.', 'geral', 'f-numero');
+    if (corpo.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(corpo.email)) return erroForm('E-mail inválido.', 'geral', 'f-email');
     if (!corpo.idSoftexpert) return erroForm('Informe o ID SoftExpert.', 'acesso', 'f-idse');
     st.salvando = true;
     $('f-salvar').disabled = true;

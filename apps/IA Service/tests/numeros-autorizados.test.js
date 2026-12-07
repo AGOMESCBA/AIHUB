@@ -69,7 +69,7 @@ assert.strictEqual(lista[0].idSoftexpert, '186');
 assert.strictEqual(numeros.listar(OUTRA).length, 1);
 
 // 2. Novo número: cria identidade + vínculo liberado, manual, e o login enxerga.
-const novo = numeros.salvar(EMP, { nome: 'NOVO ANALISTA', numero: '+55 (65) 94444-0000', idSoftexpert: '784', papel: 'gestor', preAnaliseAutomatica: false, estiloResposta: 'ORIGINAL' });
+const novo = numeros.salvar(EMP, { nome: 'NOVO ANALISTA', numero: '+55 (65) 94444-0000', email: 'analista@empresa.com.br', idSoftexpert: '784', papel: 'gestor', preAnaliseAutomatica: false, estiloResposta: 'ORIGINAL' });
 assert.strictEqual(novo.criado, true);
 const rNovo = rolesDe(novo.id);
 assert.strictEqual(rNovo.length, 1);
@@ -79,8 +79,13 @@ assert.strictEqual(rNovo[0].origem_id, null);
 assert.ok(loginEnxerga('5565944440000', EMP));
 const vNovo = numeros.listar(EMP).find(i => i.id === novo.id);
 assert.strictEqual(vNovo.papel, 'gestor');
+assert.strictEqual(vNovo.email, 'analista@empresa.com.br');
 assert.strictEqual(vNovo.preAnaliseAutomatica, false);
 assert.strictEqual(vNovo.estiloResposta, 'ORIGINAL');
+erroCom(() => numeros.salvar(EMP, { nome: 'INVALIDO', numero: '+55 (65) 95555-0000', email: 'email-invalido', idSoftexpert: '785' }), 400);
+numeros.definirLiberado(EMP, novo.id, false);
+assert.strictEqual(numeros.listar(EMP).find(i => i.id === novo.id).email, 'analista@empresa.com.br');
+numeros.definirLiberado(EMP, novo.id, true);
 
 // 3. Telefone que já existe só no IA Command: ganha o vínculo, o resto não muda.
 const vinc = numeros.salvar(EMP, { nome: 'NOME DIFERENTE', numero: '5565911110000', idSoftexpert: '500' });

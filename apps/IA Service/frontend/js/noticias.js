@@ -319,6 +319,60 @@
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
   });
+  document.getElementById('desativar-noticias')?.addEventListener('click', () => {
+    const sistemasDisponiveis = [...new Set([...fontesCarregadas, ...registrosCarregados].map(item => item.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const dialog = document.createElement('dialog');
+    dialog.className = 'limpeza-dialog';
+    dialog.innerHTML = '<form method="dialog"><h2>Desativar notícias</h2><p>Escolha os sistemas e o critério para desativar notícias ativas. Elas continuam salvas no filtro de inativas e não são reimportadas.</p><div class="desativar-bloco"><strong>1. Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="desativar-bloco"><strong>2. Critério</strong><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Desativar todas as notícias</span></label><label class="limpeza-todas"><input type="checkbox" name="semData"> <span>Desativar notícias sem data</span></label><div class="limpeza-datas" style="margin:10px 0 0"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Desativar notícias</button></div></form>';
+    const areaSistemas = dialog.querySelector('[data-sistemas]');
+    if (!sistemasDisponiveis.length) areaSistemas.append(texto('span', 'Nenhum sistema carregado (aplicará a todos).', 'estado'));
+    for (const s of sistemasDisponiveis) {
+      const lbl = document.createElement('label');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.name = 'sistema'; cb.value = s; cb.checked = true; cb.disabled = true;
+      lbl.append(cb, document.createTextNode(s));
+      areaSistemas.append(lbl);
+    }
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.querySelector('[data-cancelar]').onclick = () => dialog.close();
+    const formDesativar = dialog.querySelector('form');
+    const cbTodosSistemas = formDesativar.elements.todosSistemas;
+    const cbsSistemas = () => [...areaSistemas.querySelectorAll('input[name=sistema]')];
+    const cbTodas = formDesativar.elements.todas;
+    const cbSemData = formDesativar.elements.semData;
+    const dtInicio = formDesativar.elements.inicio;
+    const dtFim = formDesativar.elements.fim;
+    cbTodosSistemas.addEventListener('change', () => {
+      const todos = cbTodosSistemas.checked;
+      for (const cb of cbsSistemas()) { cb.disabled = todos; if (todos) cb.checked = true; }
+    });
+    const alternarOpcoes = () => {
+      const bloquear = cbTodas.checked;
+      cbSemData.disabled = bloquear;
+      dtInicio.disabled = bloquear;
+      dtFim.disabled = bloquear;
+    };
+    cbTodas.addEventListener('change', alternarOpcoes);
+    formDesativar.onsubmit = async ev => {
+      ev.preventDefault();
+      const sistemas = cbTodosSistemas.checked ? [] : cbsSistemas().filter(c => c.checked).map(c => c.value);
+      if (!cbTodosSistemas.checked && !sistemas.length) { mensagem.textContent = 'Selecione ao menos um sistema ou marque Todos os sistemas.'; return; }
+      const dados = { todas: cbTodas.checked, semData: cbSemData.checked, inicio: dtInicio.value, fim: dtFim.value, ...(sistemas.length ? { sistemas } : {}) };
+      const temPeriodo = Boolean(dados.inicio || dados.fim);
+      if (!dados.todas && !dados.semData && !temPeriodo) { mensagem.textContent = 'Escolha ao menos uma opção para desativar.'; return; }
+      if (!dados.todas && temPeriodo && (!dados.inicio || !dados.fim || dados.inicio > dados.fim)) { mensagem.textContent = 'Informe um período válido (data inicial e final).'; return; }
+      if (!window.confirm('Confirma a desativação das notícias selecionadas?')) return;
+      const botao = ev.submitter; botao.disabled = true;
+      try {
+        const r = await api('/api/ia-service/noticias/registros/desativar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) });
+        dialog.close();
+        mensagem.textContent = `${r.desativadas} notícia(s) desativada(s).`;
+        await carregarRegistros();
+      } catch (e) { mensagem.textContent = e.message; botao.disabled = false; }
+    };
+    dialog.showModal();
+  });
   function painelResultado(titulo) { const area=document.getElementById('resultado-coleta'), detalhes=document.createElement('details'), fechar=texto('button','Fechar','btn pequeno'); detalhes.open=true; detalhes.append(texto('summary',titulo)); fechar.type='button'; fechar.addEventListener('click',()=>{area.replaceChildren();mensagem.textContent='';}); area.replaceChildren(fechar,detalhes); return detalhes; }
   document.getElementById('coletar-todos')?.addEventListener('click', async e => {
     const botao = e.currentTarget;
