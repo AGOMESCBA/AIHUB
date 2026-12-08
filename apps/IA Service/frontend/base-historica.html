@@ -1529,11 +1529,11 @@
     { id: 'referencia', rotulo: 'Chamado de referência', desc: 'Chamado informado pelo cliente (campo "Chamado de referência" ou citado no texto), atualizado no SoftExpert. Só entra se for do mesmo cliente; o histórico vai para a análise e o retorno diz o que já foi feito nele.' },
     { id: 'analise', rotulo: 'Análise técnica', desc: 'Pesquisa da IA para o ANALISTA, gravada no chat da J2iA do chamado. Este texto NÃO vai ao cliente; é a base do retorno ao cliente.' },
     { id: 'retorno', rotulo: 'Retorno ao cliente', desc: 'Texto que vai ao CLIENTE (gravado na grade do SoftExpert no modo Publicar), a decisão (responder ou devolver) e as versões recusadas pela verificação.' },
-    { id: 'envio', rotulo: 'Gravação no SoftExpert', desc: 'Posicionamento gravado na grade do chamado: campos enviados e resposta do SoftExpert.' },
-    { id: 'workflow', rotulo: 'Workflow da Jaade', desc: 'Abertura de uma instância do processo ITSM-02-I.A-P.A com o mesmo registro da grade e execução da ATV-01. O SoftExpert segue pelo TEXTO4 (IA-RESPONDIDO: atendimento com analista; IA-INFORMACAO: volta ao cliente) e envia os e-mails.' },
+    { id: 'envio', rotulo: 'Incluindo Registro na Grade', desc: 'Posicionamento gravado na grade do chamado: campos enviados e resposta do SoftExpert.' },
+    { id: 'workflow', rotulo: 'Gerando Workflow ITSM-02-I.A-P.A', desc: 'Abertura de uma instância do processo ITSM-02-I.A-P.A com o mesmo registro da grade e execução da ATV-01. O SoftExpert segue pelo TEXTO4 (IA-RESPONDIDO: atendimento com analista; IA-INFORMACAO: volta ao cliente) e envia os e-mails.' },
     { id: 'notificacao', rotulo: 'E-mail ao cliente (antigo)', desc: 'Ação 6 do Primeiro Atendimento, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
     { id: 'devolucao', rotulo: 'Devolução ao cliente (antiga)', desc: 'ATV-02, ação 1 → Retorno do Usuário, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
-    { id: 'situacao', rotulo: 'Atividade no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade.' },
+    { id: 'situacao', rotulo: 'Situação Atual no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade.' },
     { id: 'aviso', rotulo: 'Aviso por WhatsApp', desc: 'Mensagem do fim da leitura aos grupos escolhidos: chamados sem PA ou com PA pela Jaade. Recebe todo membro dos grupos com acesso à empresa. Em Simulação sai marcada como teste. Não aparece sem grupo escolhido ou quando a triagem atendeu antes.' },
   ];
   const JADE_ICONE = { ok: '✓', aviso: '!', erro: '✕', info: 'i', pendente: '' };
@@ -1839,14 +1839,14 @@
       <span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>
       ${ex.alerta ? '<span class="warn" title="Precisa da triagem">⚠ precisa da triagem</span>' : ''}`;
     const cliente = jadeAuditoria.cadastro?.cliente;
-    const elCliente = document.getElementById('jade-modal-cliente');
-    elCliente.textContent = cliente || '';
-    elCliente.hidden = !cliente;
-    // Sistema e módulo na linha de baixo do cliente.
     const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
+    const linhaClienteSistema = [cliente, sistema].filter(Boolean).join(' - ');
+    const elCliente = document.getElementById('jade-modal-cliente');
+    elCliente.textContent = linhaClienteSistema;
+    elCliente.hidden = !linhaClienteSistema;
     const elSistema = document.getElementById('jade-modal-sistema');
-    elSistema.textContent = sistema;
-    elSistema.hidden = !sistema;
+    elSistema.textContent = '';
+    elSistema.hidden = true;
     document.getElementById('jade-modal-sub').textContent = [
       `Detectado em ${formatarDataHora(ex.detectadoEm)}`,
       ex.decisao ? `Decisão: ${ex.decisao === 'devolver' ? 'pedir informação (IA-INFORMACAO)' : 'responder (IA-RESPONDIDO)'}` : null,
@@ -1995,10 +1995,10 @@
     const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
     // Chamado e cliente no próprio painel: quem copia a atividade leva os dois junto.
     const modalAberto = document.getElementById('jade-modal')?.classList.contains('jade-detalhe-cheia');
+    const clienteSistema = [cliente, sistema].filter(Boolean).join(' - ');
     let html = `<div class="jd-chamado">
         <div class="jd-chamado-titulo">Chamado ${escapeHtml(ex.numeroChamado)}${descricao ? ` — ${escapeHtml(descricao)}` : ''}</div>
-        ${cliente ? `<div class="jd-chamado-cliente">${escapeHtml(cliente)}</div>` : ''}
-        ${sistema ? `<div class="jd-chamado-sistema">${escapeHtml(sistema)}</div>` : ''}
+        ${clienteSistema ? `<div class="jd-chamado-cliente">${escapeHtml(clienteSistema)}</div>` : ''}
       </div>
       <div class="jd-topo">
         <div class="jd-titulo">${escapeHtml(et.rotulo)} · ${escapeHtml(JADE_SITUACAO[_situacaoEtapa(evs)])}</div>
