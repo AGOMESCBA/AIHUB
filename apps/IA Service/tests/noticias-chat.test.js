@@ -113,3 +113,31 @@ test('chat separa aba de fontes somente leitura e isola por empresa', async () =
     assert.equal(await page.locator('button:has-text("Excluir"), button:has-text("Editar")').count(), 0);
   } finally { await browser.close(); }
 });
+
+test('chat filtra noticias por periodo na barra ao lado das abas', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage(); await page.setContent('<main id="news"></main>');
+    await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname,'../frontend/j2a/assets/noticias-chat.js'),'utf8') });
+    const hoje = new Date().toISOString().slice(0, 10);
+    await page.evaluate(async (dHoje) => {
+      const view = window.IaNoticiasChat.criar({
+        alvo: document.querySelector('#news'),
+        buscar: async () => ({ itens: [
+          { sistema: 'TOTVS Protheus', titulo: 'Noticia Hoje', publicada_em: dHoje, links: [] },
+          { sistema: 'TOTVS Protheus', titulo: 'Noticia Antiga', publicada_em: '2025-01-10', links: [] },
+          { sistema: 'TOTVS Protheus', titulo: 'Sem Data', publicada_em: null, links: [] },
+        ], mais: false, proximoOffset: 50 }),
+        buscarFontes: async () => ({ itens: [] })
+      });
+      await view.carregar();
+    }, hoje);
+    assert.equal(await page.locator('.news-card').count(), 3);
+    await page.click('.news-toggle-groups');
+    assert.equal(await page.locator('.news-group[open]').count(), 1);
+    await page.click('.news-toggle-groups');
+    assert.equal(await page.locator('.news-group[open]').count(), 0);
+    await page.selectOption('.news-filter-select', '5');
+    assert.deepEqual(await page.locator('.news-card h3').allTextContents(), ['Noticia Hoje']);
+  } finally { await browser.close(); }
+});
