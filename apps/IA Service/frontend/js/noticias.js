@@ -421,20 +421,56 @@
     dialog.showModal();
   });
   function painelResultado(titulo) { const area=document.getElementById('resultado-coleta'), detalhes=document.createElement('details'), fechar=texto('button','Fechar','btn pequeno'); detalhes.open=true; detalhes.append(texto('summary',titulo)); fechar.type='button'; fechar.addEventListener('click',()=>{area.replaceChildren();mensagem.textContent='';}); area.replaceChildren(fechar,detalhes); return detalhes; }
+  function criarProgressoColeta(detalhes, totalFontes) {
+    const wrap = document.createElement('div'); wrap.className = 'coleta-progresso ativa';
+    const info = document.createElement('div'); info.className = 'coleta-progresso-info';
+    const textoStatus = texto('span', `⏳ Iniciando coleta de ${totalFontes} fonte(s)...`);
+    const textoPct = texto('span', '0%');
+    info.append(textoStatus, textoPct);
+    const trilho = document.createElement('div'); trilho.className = 'coleta-progresso-trilho'; trilho.setAttribute('role', 'progressbar'); trilho.setAttribute('aria-valuemin', '0'); trilho.setAttribute('aria-valuemax', '100'); trilho.setAttribute('aria-valuenow', '0');
+    const barra = document.createElement('div'); barra.className = 'coleta-progresso-barra';
+    trilho.append(barra); wrap.append(info, trilho); detalhes.append(wrap);
+    return {
+      etapa(atual, nome) {
+        const pct = totalFontes ? Math.round(((atual - 1) / totalFontes) * 100) : 0;
+        textoStatus.textContent = `⏳ Processando fonte ${atual} de ${totalFontes}: ${nome}...`;
+        textoPct.textContent = `${pct}%`;
+        barra.style.width = `${Math.max(4, pct)}%`;
+        trilho.setAttribute('aria-valuenow', String(pct));
+      },
+      avancar(concluidas) {
+        const pct = totalFontes ? Math.round((concluidas / totalFontes) * 100) : 100;
+        textoPct.textContent = `${pct}%`;
+        barra.style.width = `${pct}%`;
+        trilho.setAttribute('aria-valuenow', String(pct));
+      },
+      concluir(resumo) {
+        wrap.classList.remove('ativa');
+        textoStatus.textContent = `✅ ${resumo}`;
+        textoPct.textContent = '100%';
+        barra.style.width = '100%';
+        trilho.setAttribute('aria-valuenow', '100');
+      }
+    };
+  }
   async function executarColetaLote(botao, listaFontes, tituloPainel) {
     botao.disabled = true;
     const resultado = painelResultado(tituloPainel);
+    const progresso = criarProgressoColeta(resultado, listaFontes.length);
     const listaResultados = document.createElement('ul'); resultado.append(listaResultados);
     let total = 0, avisos = 0;
     try {
       for (const [i, fonte] of listaFontes.entries()) {
         mensagem.textContent = `Coletando fonte ${i + 1} de ${listaFontes.length}: ${fonte.nome}.`;
+        progresso.etapa(i + 1, fonte.nome);
         try {
           const r = await api(`${base}/${fonte.id}/coletar`, { method: 'POST' });
           total += r.total; avisos += r.erros.length;
           listaResultados.append(texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.antigasIgnoradas ? ` ${r.antigasIgnoradas} fora do período de ${r.periodoDias} dias.` : ''}${r.semDataAguardando ? ` ${r.semDataAguardando} sem data aguardam autorização para envio.` : ''}${r.erros.length ? ` Avisos: ${r.erros.join(' | ')}` : ''}`));
         } catch (err) { avisos++; listaResultados.append(texto('li', `${fonte.nome}: ${err.message}`)); }
+        progresso.avancar(i + 1);
       }
+      progresso.concluir(`Coleta concluída (${listaFontes.length} de ${listaFontes.length} fonte(s)) · ${total} registro(s), ${avisos} aviso(s).`);
       mensagem.textContent = `Coleta concluída: ${total} registro(s) novo(s) ou atualizado(s), ${avisos} aviso(s). A coleta manual não envia mensagens imediatamente.`;
       await carregarRegistros();
     } finally { botao.disabled = false; }
