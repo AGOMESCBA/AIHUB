@@ -8,6 +8,33 @@ const politica = require('./noticias-politica');
 const instagram = require('./noticias-instagram-service');
 const feed = require('./noticias-feed-service');
 
+function limparTrackingUrl(valor) {
+  try {
+    const u = new URL(String(valor || '').trim());
+    u.hash = '';
+    for (const k of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid$|gclid$|mc_cid$|mc_eid$)/i.test(k)) u.searchParams.delete(k);
+    }
+    return u.href;
+  } catch (_) {
+    return String(valor || '').trim();
+  }
+}
+
+function variantesUrl(valor) {
+  const base = limparTrackingUrl(valor);
+  try {
+    const u = new URL(base);
+    const sem = new URL(base);
+    if (sem.pathname.length > 1) sem.pathname = sem.pathname.replace(/\/+$/, '');
+    const com = new URL(sem.href);
+    if (!com.pathname.endsWith('/')) com.pathname += '/';
+    return [...new Set([base, sem.href, com.href])];
+  } catch (_) {
+    return [base, base, base];
+  }
+}
+
 const LIMITE_PAGINAS = 10;
 const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml', 'application/xml', 'text/xml', 'application/json', 'application/feed+json'] };
 const LIMITE_LOTE_BYTES = 25000000;
@@ -251,7 +278,9 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const localizar = db.prepare('SELECT id,publicada_em FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
-    const existeEmOutraFonte = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id<>? AND url=? LIMIT 1');
+    const existeDuplicada = db.prepare(`SELECT 1 FROM noticias_registros r
+      JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+      WHERE r.empresa_id=? AND (r.url IN (?, ?, ?) OR (f.sistema=? AND lower(trim(r.titulo))=lower(trim(?)) AND substr(r.conteudo,1,300)=substr(?,1,300))) LIMIT 1`);
     const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=?, ignorado_periodo=0 WHERE empresa_id=? AND fonte_id=? AND id=?');
     const ignorarAntiga=db.prepare('UPDATE noticias_fila SET verificado_em=?,ultimo_erro=NULL,ignorado_periodo=1 WHERE empresa_id=? AND fonte_id=? AND id=?');
     db.transaction(() => {
@@ -283,13 +312,15 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
           if (item.filaId) atualizarFila.run(agora, 'Conteúdo insuficiente.', empresaId, fonte.id, item.filaId);
           continue;
         }
+        a.url = limparTrackingUrl(a.url);
         const anterior=localizar.get(empresaId,fonte.id,a.url);
         const avaliacao=politica.avaliar(a.publicadaEm||anterior?.publicada_em,periodoDias,!!fonteAtual.enviar_sem_data,inicio);
         if(avaliacao==='antiga') { antigasIgnoradas++; if(item.filaId) ignorarAntiga.run(agora,empresaId,fonte.id,item.filaId); continue; }
         if (a.limitado) erros.push(`${item.urlPagina || a.url}: texto ou links excederam o limite de armazenamento.`);
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
-        if (!anterior && existeEmOutraFonte.get(empresaId, fonte.id, a.url)) {
+        const [u1, u2, u3] = variantesUrl(a.url);
+        if (!anterior && existeDuplicada.get(empresaId, u1, u2, u3, fonte.sistema, a.titulo, a.conteudo)) {
           if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }

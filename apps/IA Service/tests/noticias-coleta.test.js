@@ -964,18 +964,24 @@ test('envio no WhatsApp inclui resumo inicial do card tanto em texto direto quan
   const svc = require('../backend/services/noticias-agendas-service'), numeros = require('../../IAHUB/backend/platform-numeros-ia-service'), original = numeros.listar, empresa = 996;
   numeros.listar = e => e === empresa ? [{ id: 'ana', nome: 'Ana', numero: '5565999999999', situacao: 'ativo' }] : [];
   try {
-    const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'Fonte', url: 'https://resumo.example/' });
-    await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: '<h1>Atualizacao Protheus</h1><article>Para garantir a seguranca e a conformidade do ambiente, atualize os artefatos obrigatorios ate 07/12/2026 conforme orientacao oficial da TOTVS.</article>' }) });
+    const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS Informa — Geral (RSS)', url: 'https://resumo.example/' });
+    const hoje = new Date().toISOString().slice(0, 10);
+    const [ano, mes, dia] = hoje.split('-');
+    await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: `<meta property="article:published_time" content="${hoje}"><h1>Atualizacao Protheus</h1><article>Para garantir a seguranca e a conformidade do ambiente, atualize os artefatos obrigatorios ate 07/12/2026 conforme orientacao oficial da TOTVS.</article>` }) });
     const reg = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=?').get(empresa);
     let textoEnviado = null, noticiaModelo = null;
     const agendaDireta = svc.salvar(empresa, null, { nome: 'Direta', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: false, talkGrupos: [] });
     await svc.testarNoticia(empresa, agendaDireta.id, reg.id, { enviarPessoas: async (_e, _p, texto) => { textoEnviado = texto; return { destinatarios: [{ mensagemId: 'm1' }] }; }, consultar: async () => ({}) });
     assert.match(textoEnviado, /Atualizacao Protheus/);
     assert.match(textoEnviado, /Para garantir a seguranca/);
+    assert.match(textoEnviado, /Fonte: TOTVS Informa — Geral \(RSS\)/);
+    assert.match(textoEnviado, new RegExp(`Publicado em ${dia}/${mes}/${ano}`));
 
     const agendaModelo = svc.salvar(empresa, null, { nome: 'Modelo', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: true, talkGrupos: [] });
     await svc.testarNoticia(empresa, agendaModelo.id, reg.id, { enviarModelo: async (_e, _d, noticia) => { noticiaModelo = noticia; return { mensagemId: 'm2' }; }, consultar: async () => ({}) });
     assert.match(noticiaModelo.resumo, /Para garantir a seguranca/);
+    assert.equal(noticiaModelo.fonteNome, 'TOTVS Informa — Geral (RSS)');
+    assert.equal(noticiaModelo.publicadaEm, hoje);
   } finally { numeros.listar = original; }
 });
 
@@ -1118,6 +1124,27 @@ test('busca de novas fontes usa curadoria por IA para descartar links comerciais
   assert.equal(itens[0].nome, 'TDN Protheus — Atualizações');
 });
 
+test('busca de novas fontes descarta artigos individuais e preserva secoes e portais', async () => {
+  const buscaFontes = require('../backend/services/noticias-busca-fontes-service');
+  const itens = await buscaFontes.buscar(1, 'TOTVS Protheus', [], {
+    pesquisar: async () => ({
+      configurado: true,
+      resultados: [
+        { url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/33321511599255-CROSS-Segmentos-CBS', titulo: 'Artigo CBS', trecho: 'Artigo especifico', oficial: true },
+        { url: 'https://itforum.com.br/noticias/softexpert-atualiza-suite-ia-crescimento-25-2026', titulo: 'Materia especifica', trecho: 'Noticia unica', oficial: false },
+        { url: 'https://www.youtube.com/watch?v=Px0g-UMD6bI', titulo: 'Video', trecho: 'Video unico', oficial: false },
+        { url: 'https://centraldeatendimento.totvs.com/hc/pt-br/sections/360004365272-Boletins-Protheus', titulo: 'Secao Boletins Protheus', trecho: 'Secao oficial', oficial: true },
+        { url: 'https://blog.softexpert.com/pt-br/categoria/todos', titulo: 'Blog SoftExpert', trecho: 'Categoria do blog', oficial: true },
+      ],
+    }),
+    classificarIA: async (candidatos) => candidatos.map(c => ({ url: c.url, manter: true, nome: c.nome, descricao: c.descricao })),
+  });
+  assert.deepEqual(itens.map(i => i.url), [
+    'https://centraldeatendimento.totvs.com/hc/pt-br/sections/360004365272-Boletins-Protheus',
+    'https://blog.softexpert.com/pt-br/categoria/todos',
+  ]);
+});
+
 test('exclusao de fonte remove registros, fila e referencia em agendas mantendo isolamento', () => {
   const f1 = fontes.criar(1004, { sistema: 'SoftExpert Suite', nome: 'Excluir', url: 'https://excluir.example/' });
   const f2 = fontes.criar(1005, { sistema: 'SoftExpert Suite', nome: 'Outra', url: 'https://outra.example/' });
@@ -1174,6 +1201,14 @@ test('deduplica mesma noticia por URL entre fontes diferentes da mesma empresa',
     buscar: async (u) => u === fOutra.url ? { raw: '<article>' + 'Indice C. '.repeat(15) + '<a href="https://a.example/protheus-nt99">Protheus NT 99</a></article>' } : { raw: artigoHtml }
   });
   assert.equal(rOutra.total, 1);
+
+  const rVariante = await coleta.executar(1007, fA.id, {
+    buscar: async (u) => u === fA.url
+      ? { raw: '<article>' + 'Indice A. '.repeat(15) + '<a href="https://a.example/protheus-nt99/?utm_source=rss">Protheus NT 99 UTM</a><a href="https://a.example/rh/protheus-nt99-copia">Protheus NT 99 Copia</a></article>' }
+      : { raw: artigoHtml }
+  });
+  assert.equal(rVariante.total, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=1007').get().n, 1);
 });
 
 test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora idiomas', async () => {

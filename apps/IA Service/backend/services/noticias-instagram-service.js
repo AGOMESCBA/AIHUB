@@ -101,10 +101,10 @@ async function classificarComIAPadrao(empresaId, itens, sistema) {
   const exigirProtheus = /protheus/i.test(sistema || '');
   const systemPrompt = [
     `Você é um curador técnico de notícias para o sistema "${sistema}".`,
-    'Analise cada resultado do Instagram e retorne APENAS um array JSON válido, sem texto fora do JSON.',
+    'Analise cada publicação e retorne APENAS um array JSON válido, sem texto fora do JSON.',
     'Formato de cada item: {"url":"...","relevante":true|false,"titulo":"...","resumo":"...","data":"YYYY-MM-DD" ou null}.',
-    'Marque relevante=true SOMENTE para notícias técnicas, atualizações de produto, releases, boletins, boletins técnicos, novas funcionalidades, mudanças legais/tributárias, correções ou comunicados técnicos oficiais.',
-    exigirProtheus ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, eventos, marketing ou vagas.' : 'Descarte propaganda, marketing institucional, webinars, eventos, feiras, vagas ou mensagens comemorativas.',
+    'Marque relevante=true SOMENTE para notícias importantes e relevantes: atualizações de produto, releases, boletins técnicos, correções críticas, novas funcionalidades ou mudanças legais/tributárias.',
+    exigirProtheus ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, propagandas, eventos, premiações, webinars, vagas ou posts institucionais sem impacto técnico.' : 'Descarte rigorosamente propagandas, marketing institucional, webinars, eventos, feiras, premiações, vagas, mensagens comemorativas ou posts genéricos sem impacto técnico.',
     'Aceite APENAS publicações escritas em português (pt-BR); descarte publicações em inglês, espanhol ou outros idiomas.',
     'Nunca invente datas: só preencha "data" (YYYY-MM-DD) se estiver explícita no título ou trecho; caso contrário use null.'
   ].join('\n');

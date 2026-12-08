@@ -61,8 +61,11 @@ async function listarListasDestinatarios(empresaId) {
 }
 
 function _variaveisNoticia(noticia) {
-  const titulo = noticia.resumo ? `${noticia.titulo} — ${noticia.resumo}` : noticia.titulo;
-  return { sistema: noticia.sistema, titulo, url: noticia.url };
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(noticia.publicadaEm || '').trim());
+  const dataFmt = m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+  const sistema = [noticia.sistema, noticia.fonteNome ? `Fonte: ${noticia.fonteNome}` : '', dataFmt ? `Publicado em ${dataFmt}` : ''].filter(Boolean).join(' · ').slice(0, 180);
+  const titulo = (noticia.resumo ? `${noticia.titulo} — ${noticia.resumo}` : noticia.titulo).slice(0, 500);
+  return { sistema, titulo, url: noticia.url };
 }
 
 /** Pede ao IA Talk o envio individual aos integrantes ativos de uma lista. */

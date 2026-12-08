@@ -16,18 +16,34 @@ function chaveFonte(valor) {
   }
 }
 
+function pareceArtigoUnico(valor) {
+  try {
+    const u = new URL(valor);
+    const caminho = u.pathname.toLowerCase();
+    if (/\/hc\/[^/]+\/articles?\//i.test(caminho)) return true;
+    if (/\/articles?\/\d+/i.test(caminho)) return true;
+    if (/\/(20\d{2})\/(0[1-9]|1[0-2])\/[^/]+/i.test(caminho)) return true;
+    if (/\/(noticias?|news|press-releases?|blog)\/[^/]+-[^/]+-[^/]+/i.test(caminho) && !/\/(categoria|category|tag|feed|rss)\//i.test(caminho)) return true;
+    if (/(youtube\.com\/watch|youtu\.be\/|vimeo\.com\/)/i.test(u.href)) return true;
+    if (/\.(pdf|zip|docx?|xlsx?)$/i.test(caminho)) return true;
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
+
 function consultasPorSistema(sistema) {
   if (sistema === 'TOTVS Protheus') {
     return [
-      'site:centraldeatendimento.totvs.com "Protheus" (atualização OR release OR "reforma tributária" OR boletim)',
-      'site:totvs.com "Protheus" (legislação OR "nota técnica" OR release OR novidade)',
-      '"TOTVS Protheus" (boletim OR release notes OR atualizações oficiais)',
+      'TOTVS Protheus portal noticias blog central atendimento sections release notes RSS',
+      'site:centraldeatendimento.totvs.com/hc/pt-br/sections Protheus',
+      'site:tdn.totvs.com Protheus release notes atualizacoes',
     ];
   }
   return [
-    'site:documents.softexpert.com (release OR novidade OR boletim OR versão)',
-    'site:softexpert.com (release notes OR atualização OR novidades OR versão)',
-    'site:documentation.softexpert.com (patch OR bulletin OR release)',
+    'SoftExpert Suite portal noticias blog release notes documentation RSS',
+    'site:softexpert.com/noticias OR site:blog.softexpert.com',
+    'site:documents.softexpert.com release-notes novidades',
   ];
 }
 
@@ -47,7 +63,8 @@ async function curarComIA(empresaId, sistema, candidatos, existentes, classifica
     `Você é um especialista em fontes técnicas oficiais do sistema "${sistema}".`,
     'Avalie as URLs candidatas e retorne APENAS um array JSON válido, sem texto fora do JSON.',
     'Formato: [{"url":"...","manter":true|false,"nome":"...","descricao":"..."}].',
-    'Marque manter=true SOMENTE para portais, seções, feeds ou páginas que publicam atualizações, release notes, patches, boletins técnicos ou legislação.',
+    'Marque manter=true SOMENTE para páginas contínuas onde novas publicações aparecem periodicamente: portais de notícias, blogs (raiz ou categoria), seções/categorias (ex: /sections/, /categories/), feeds RSS/Atom, índices de release notes ou páginas centrais de atualizações.',
+    'REJEITE (manter=false) links de artigos individuais, matérias específicas, posts únicos de blog, FAQs isoladas (ex: /articles/...), vídeos ou PDFs, pois neles não serão publicadas novas notícias no futuro.',
     sistema === 'TOTVS Protheus'
       ? 'Para TOTVS Protheus, aceite APENAS fontes do ERP Protheus; descarte Datasul, RM, Fluig, páginas comerciais, vídeos, vagas ou eventos.'
       : 'Descarte páginas comerciais, eventos, webinars, vídeos ou blogs genéricos sem foco em atualizações técnicas do produto.',
@@ -81,7 +98,7 @@ async function buscar(empresaId, sistema, existentes, { pesquisar, classificarIA
   const candidatos = [];
   for (const r of resultado?.resultados || []) {
     const url = chaveFonte(r.url);
-    if (!url || vistas.has(url)) continue;
+    if (!url || vistas.has(url) || pareceArtigoUnico(url)) continue;
     vistas.add(url);
     candidatos.push({
       url,
@@ -116,7 +133,7 @@ async function buscar(empresaId, sistema, existentes, { pesquisar, classificarIA
     // Fallback silencioso para a lista da Pesquisa Web se todas as IAs falharem.
   }
 
-  return candidatos;
+  return candidatos.sort((a, b) => Number(b.oficial) - Number(a.oficial));
 }
 
-module.exports = { chaveFonte, consultasPorSistema, buscar };
+module.exports = { chaveFonte, pareceArtigoUnico, consultasPorSistema, buscar };

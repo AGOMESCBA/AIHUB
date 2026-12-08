@@ -88,7 +88,7 @@
   const filtroDataFim = document.getElementById('filtro-data-fim');
   const criterioDias = document.getElementById('criterio-dias');
   if (criterioDias) {
-    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['10', '15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
+    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['5', '10', '15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
   }
   function idadeNoticia(r) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '')) return 'sem-data';
@@ -457,7 +457,8 @@
   const buscaFontes=document.getElementById('busca-fontes'), formBusca=document.getElementById('form-busca-fontes'), resultadosBusca=document.getElementById('busca-fontes-resultados'), estadoBusca=document.getElementById('busca-fontes-estado'), adicionarFontes=document.getElementById('adicionar-fontes');
   let encontradas=[], sistemaPesquisado='';
   document.getElementById('buscar-fontes')?.addEventListener('click',()=>buscaFontes.showModal());
-  document.getElementById('fechar-busca-fontes')?.addEventListener('click',()=>buscaFontes.close());
+  document.getElementById('expandir-busca-fontes')?.addEventListener('click',e=>{const ativo=buscaFontes.classList.toggle('modal-cheia');e.currentTarget.textContent=ativo?'⤢ Restaurar':'⛶ Tela cheia';e.currentTarget.setAttribute('aria-pressed',String(ativo));});
+  document.getElementById('fechar-busca-fontes')?.addEventListener('click',()=>{buscaFontes.classList.remove('modal-cheia');const b=document.getElementById('expandir-busca-fontes');if(b){b.textContent='⛶ Tela cheia';b.setAttribute('aria-pressed','false');}buscaFontes.close();});
   formBusca?.addEventListener('submit',async e=>{
     e.preventDefault(); const botao=e.submitter; botao.disabled=true; adicionarFontes.disabled=true; resultadosBusca.replaceChildren(); estadoBusca.textContent='Buscando fontes…'; sistemaPesquisado=formBusca.elements.sistema.value;
     try { const r=await api(base+'/buscar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sistema:sistemaPesquisado})}); encontradas=r.fontes; estadoBusca.textContent=encontradas.length?`${encontradas.length} fonte(s) encontrada(s). Selecione as que deseja adicionar.`:'Nenhuma fonte nova encontrada.';
@@ -467,7 +468,7 @@
   formBusca?.elements.sistema.addEventListener('change',()=>{encontradas=[];resultadosBusca.replaceChildren();adicionarFontes.disabled=true;estadoBusca.textContent='';});
   adicionarFontes?.addEventListener('click',async()=>{const selecionadas=[...resultadosBusca.querySelectorAll('input:checked')].map(c=>encontradas[Number(c.value)]);if(!selecionadas.length)return;adicionarFontes.disabled=true;try{const r=await api(base+'/adicionar-encontradas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sistema:sistemaPesquisado,fontes:selecionadas})});buscaFontes.close();await carregar();ativarAbaNoticias('fontes');mensagem.textContent=`${r.incluidos} fonte(s) adicionada(s) desligada(s).${r.repetidos?` ${r.repetidos} já cadastrada(s).`:''}`;}catch(err){estadoBusca.textContent=err.message;adicionarFontes.disabled=false;}});
   document.getElementById('exemplos').onclick = async () => {
-    try { const r = await api(base + '/exemplos', { method: 'POST' }); mensagem.textContent = `${r.incluidos} fonte(s) e ${r.noticiasIncluidas} registro(s) de exemplo cadastrados.`; await carregar(); await carregarRegistros(); }
+    try { const r = await api(base + '/exemplos', { method: 'POST' }); mensagem.textContent = `${r.incluidos} fonte(s) padrão e ${r.noticiasIncluidas} registro(s) importados.`; await carregar(); await carregarRegistros(); }
     catch (e) { mensagem.textContent = e.message; }
   };
   form.onsubmit = async e => {

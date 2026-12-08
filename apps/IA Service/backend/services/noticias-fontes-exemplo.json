@@ -44,9 +44,30 @@
   },
   {
     "sistema": "TOTVS Protheus",
+    "nome": "TOTVS Informa — Geral (RSS)",
+    "url": "https://informa.totvs.com/feed/",
+    "observacao": "Feed RSS geral do TOTVS Informa filtrado por IA e restrito a publicações do ERP Protheus.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — LinkedIn (ERP Protheus)",
+    "url": "https://rss.app/feeds/MTITCoZl1ogSujl3.xml",
+    "observacao": "Feed RSS do LinkedIn da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
     "nome": "TOTVS — Instagram (ERP Protheus)",
     "url": "https://rss.app/feeds/J3IqSicTdRIEf2FC.xml",
     "observacao": "Feed RSS do Instagram da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.",
+    "ativa": false
+  },
+  {
+    "sistema": "SoftExpert Suite",
+    "nome": "SoftExpert — LinkedIn",
+    "url": "https://rss.app/feeds/PSApWvJMIZZsd5V6.xml",
+    "observacao": "Feed RSS do LinkedIn da SoftExpert filtrado por IA para publicações técnicas.",
     "ativa": false
   },
   {

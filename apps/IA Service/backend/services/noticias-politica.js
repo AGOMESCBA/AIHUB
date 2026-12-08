@@ -1,7 +1,7 @@
 'use strict';
 // Política compartilhada de coleta por empresa e avaliação das datas das notícias.
 const database=require('../database');
-const PERIODOS=Object.freeze([10,15,30,60,90,180,365]);
+const PERIODOS=Object.freeze([5,10,15,30,60,90,180,365]);
 
 /** Devolve o período configurado; empresas sem configuração usam 30 dias. */
 function obter(empresa) {
