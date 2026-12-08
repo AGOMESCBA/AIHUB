@@ -87,7 +87,12 @@
     .jade-param-rodape code { word-break:break-all; }
     .jade-grade-topo { display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--border); }
     .jade-grade-titulo { font-size:14px; font-weight:800; color:var(--text-hi); margin-bottom:3px; }
-    .jade-grade-cabecalho { display:flex; align-items:center; gap:6px; }
+    .jade-grade-cabecalho { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .jade-agrupamento { margin-left:auto; display:inline-flex; align-items:center; gap:4px; padding:3px; background:var(--bg-base); border:1px solid var(--border); border-radius:8px; }
+    .jade-agrup-label { font-size:11.5px; font-weight:700; color:var(--text-md); padding:0 6px; }
+    .jade-agrup-btn { border:1px solid transparent; background:transparent; color:var(--text-md); font:inherit; font-size:12px; font-weight:700; padding:4px 10px; border-radius:6px; cursor:pointer; }
+    .jade-agrup-btn:hover { color:var(--text-hi); background:var(--bg-hover); }
+    .jade-agrup-btn.ativo { background:var(--accent); color:#fff; border-color:var(--accent); }
     .jade-grade-seta { transition:transform .15s; }
     #jade-grade-toggle[aria-expanded="false"] .jade-grade-seta { transform:rotate(-90deg); }
     #jade-grade-conteudo[hidden] { display:none; }
@@ -561,11 +566,16 @@
         </section>
 
         <div class="table-card">
-          <div class="jade-grade-cabecalho" style="padding:8px 16px 0">
-            <button type="button" class="jade-params-seta" id="jade-grade-toggle" onclick="alternarGradeJade()" aria-expanded="true" aria-controls="jade-grade-conteudo" title="Ocultar chamados tratados" aria-label="Ocultar chamados tratados">
+          <div class="jade-grade-cabecalho" style="padding:8px 16px 8px">
+            <button type="button" class="jade-params-seta" id="jade-grade-toggle" onclick="alternarGradeJade()" aria-expanded="true" aria-controls="jade-grade-conteudo" title="Ocultar resumo das leituras" aria-label="Ocultar resumo das leituras">
               <svg class="jade-grade-seta" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
             <div class="jade-grade-titulo">Chamados tratados pela Jaade</div>
+            <div class="jade-agrupamento" role="group" aria-label="Agrupamento da grade">
+              <span class="jade-agrup-label">Agrupar:</span>
+              <button type="button" class="jade-agrup-btn ativo" data-agrup="lote" onclick="definirAgrupamentoJade('lote')">Por lote</button>
+              <button type="button" class="jade-agrup-btn" data-agrup="data" onclick="definirAgrupamentoJade('data')">Por data</button>
+            </div>
           </div>
           <div id="jade-grade-conteudo">
           <div class="jade-grade-topo">
@@ -573,6 +583,7 @@
               <div id="jade-ciclo" class="jade-ciclo"></div>
             </div>
             <div class="jade-grade-dica"><span id="jade-atualizado"></span> Clique num chamado para ver a auditoria</div>
+          </div>
           </div>
           <div class="table-wrap">
             <table class="grid-table">
@@ -589,7 +600,6 @@
               </thead>
               <tbody id="jade-tbody"><tr><td colspan="7"><div class="empty-state">Selecione a fonte.</div></td></tr></tbody>
             </table>
-          </div>
           </div>
         </div>
 
@@ -1406,12 +1416,67 @@
       </tr>`;
   }
 
+  let jadeAgrupamento = 'lote';
+  try { if (localStorage.getItem('jade-pa-agrupamento') === 'data') jadeAgrupamento = 'data'; } catch (_) {}
+
+  function definirAgrupamentoJade(modo) {
+    jadeAgrupamento = modo === 'data' ? 'data' : 'lote';
+    document.querySelectorAll('.jade-agrup-btn').forEach(b => b.classList.toggle('ativo', b.dataset.agrup === jadeAgrupamento));
+    try { localStorage.setItem('jade-pa-agrupamento', jadeAgrupamento); } catch (_) {}
+    if (jadePainel) _desenharLotesJade(jadePainel);
+  }
+
   function alternarLoteJade(chave) {
     if (jadeLotesAbertos.has(chave)) jadeLotesAbertos.delete(chave); else jadeLotesAbertos.add(chave);
     if (jadePainel) _desenharLotesJade(jadePainel);
   }
 
+  function _chaveDiaJade(iso) {
+    if (!iso) return { chave: '0000-00-00', rotulo: 'Sem data' };
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return { chave: '0000-00-00', rotulo: 'Sem data' };
+    const partes = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Cuiaba', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+    const get = t => partes.find(p => p.type === t)?.value || '';
+    const dia = get('day'), mes = get('month'), ano = get('year');
+    return { chave: `${ano}-${mes}-${dia}`, rotulo: `${dia}/${mes}/${ano}` };
+  }
+
+  function _desenharPorDataJade({ lotes, semLote }) {
+    const tbody = document.getElementById('jade-tbody');
+    const todos = [];
+    for (const lote of lotes) for (const c of lote.chamados) todos.push({ execucao: c.execucao, situacao: c.situacao, texto: c.ultimoRegistro });
+    for (const ex of semLote) todos.push({ execucao: ex, situacao: ex.ultimoErro ? 'erro' : 'info', texto: ex.ultimoErro || ex.motivo });
+    if (!todos.length) { tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Nenhum chamado tratado pela Jaade ainda.</div></td></tr>'; return; }
+
+    const grupos = new Map();
+    for (const item of todos) {
+      const { chave, rotulo } = _chaveDiaJade(item.execucao.detectadoEm);
+      if (!grupos.has(chave)) grupos.set(chave, { chave, rotulo, itens: [] });
+      grupos.get(chave).itens.push(item);
+    }
+    const dias = [...grupos.values()].sort((a, b) => b.chave.localeCompare(a.chave));
+    const chavePrimeiro = `d-${dias[0].chave}`;
+    if (!jadeLotesAbertos.has(chavePrimeiro) && !dias.some(d => jadeLotesAbertos.has(`d-${d.chave}`))) {
+      jadeLotesAbertos.add(chavePrimeiro);
+    }
+    let html = '';
+    for (const dia of dias) {
+      dia.itens.sort((a, b) => String(b.execucao.detectadoEm || '').localeCompare(String(a.execucao.detectadoEm || '')));
+      const chave = `d-${dia.chave}`, aberto = jadeLotesAbertos.has(chave);
+      const acionados = dia.itens.filter(x => ['publicado', 'devolvido'].includes(x.execucao.estado)).length;
+      const erros = dia.itens.filter(x => x.situacao === 'erro' || x.execucao.estado === 'falha').length;
+      const resumo = [`${dia.itens.length} chamado(s)`, acionados ? `${acionados} com SE acionado` : null, erros ? `${erros} com erro` : null].filter(Boolean);
+      html += `<tr class="jade-lote" onclick="alternarLoteJade('${chave}')">
+        <td colspan="7"><button type="button" class="jade-toggle" aria-expanded="${aberto}">${aberto ? '−' : '+'}</button>${escapeHtml(dia.rotulo)}
+          <span class="group-resumo">${escapeHtml(resumo.join(' · '))}</span></td></tr>`;
+      if (aberto) html += dia.itens.map(x => _linhaChamadoJade(x.execucao, { situacao: x.situacao, texto: x.texto })).join('');
+    }
+    tbody.innerHTML = html;
+  }
+
   function _desenharLotesJade({ lotes, semLote }) {
+    document.querySelectorAll('.jade-agrup-btn').forEach(b => b.classList.toggle('ativo', b.dataset.agrup === jadeAgrupamento));
+    if (jadeAgrupamento === 'data') { _desenharPorDataJade({ lotes, semLote }); return; }
     const tbody = document.getElementById('jade-tbody');
     // Primeira carga: o lote mais recente já vem aberto.
     if (!jadeLotesIniciados && lotes.length) { jadeLotesAbertos.add(`l${lotes[0].id}`); jadeLotesIniciados = true; }
@@ -1514,7 +1579,7 @@
     conteudo.hidden = recolhido;
     const botao = document.getElementById('jade-grade-toggle');
     botao.setAttribute('aria-expanded', String(!recolhido));
-    const dica = recolhido ? 'Mostrar chamados tratados' : 'Ocultar chamados tratados';
+    const dica = recolhido ? 'Mostrar resumo das leituras' : 'Ocultar resumo das leituras';
     botao.title = dica;
     botao.setAttribute('aria-label', dica);
     try { localStorage.setItem('jade-pa-grade-recolhida', recolhido ? '1' : '0'); } catch (_) { /* só conveniência */ }
