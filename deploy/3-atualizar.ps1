@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 # IAHub - Atualizar Fontes no Servidor
 # Execute como Administrador apos copiar o novo ZIP para o servidor
 # Uso: .\3-atualizar.ps1 -Zip "C:\caminho\iahub-deploy-YYYYMMDD_HHMM.zip"
@@ -298,7 +298,7 @@ function Backup-IaTalk {
     }
     if (!(Test-Path -LiteralPath $cli)) {
         Write-Host "[0/5] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco, a chave e as midias." -ForegroundColor Yellow
-        $destino = Join-Path $BACKUP_ROOT ("ia-talk-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+        $destino = Join-Path $script:BackupBdsTempDir "ia-talk-bd"
         New-Item -ItemType Directory -Force -Path $destino | Out-Null
         Copy-Item -LiteralPath $banco -Destination $destino -Force
         foreach ($extra in @("ia-talk.db-wal", "ia-talk.db-shm", ".chave-mestra")) {
@@ -312,8 +312,8 @@ function Backup-IaTalk {
         return
     }
     Write-Host "[0/5] Backup completo do IA Talk (banco, chave e midias)..." -ForegroundColor Yellow
-    New-Item -ItemType Directory -Force -Path $BACKUP_ROOT | Out-Null
-    $saidaBackup = @(& node $cli --destino $BACKUP_ROOT --completo --manter 10)
+    New-Item -ItemType Directory -Force -Path $script:BackupBdsTempDir | Out-Null
+    $saidaBackup = @(& node $cli --destino $script:BackupBdsTempDir --completo --manter 10)
     $saidaBackup | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) {
         throw "Backup do IA Talk falhou. Atualizacao interrompida antes de parar os servicos (nada foi alterado)."
@@ -332,6 +332,11 @@ function Backup-IaTalk {
                 throw "Backup incompleto: midia nao copiada corretamente ($relativo). Atualizacao interrompida."
             }
         }
+    }
+    $destinoTalkBd = Join-Path $script:BackupBdsTempDir "ia-talk-bd"
+    if ($pastaBackupTalk -ne $destinoTalkBd) {
+        if (Test-Path -LiteralPath $destinoTalkBd) { Remove-Item -LiteralPath $destinoTalkBd -Recurse -Force }
+        Move-Item -LiteralPath $pastaBackupTalk -Destination $destinoTalkBd
     }
 }
 
@@ -363,7 +368,7 @@ function Backup-IaLicita {
         Write-Host "      IA Licita sem banco neste servidor; backup ignorado." -ForegroundColor Gray
         return
     }
-    $destino = Join-Path $BACKUP_ROOT ("ia-licita-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+    $destino = Join-Path $script:BackupBdsTempDir "ia-licita-bd"
     New-Item -ItemType Directory -Path $destino -Force | Out-Null
     foreach ($arq in $bancos) { Copy-Item -LiteralPath $arq.FullName -Destination $destino -Force }
     if (!(Test-Path -LiteralPath (Join-Path $destino "ia-licita.db"))) { throw "Backup do IA Licita falhou. Atualizacao interrompida antes de extrair o pacote." }
@@ -380,7 +385,7 @@ function Backup-IaService {
         return
     }
     if (!(Test-Path -LiteralPath (Join-Path $pastaDados "ia-service.db"))) { throw "Arquivos auxiliares do IA Service encontrados sem banco principal. Atualizacao interrompida." }
-    $destino = Join-Path $BACKUP_ROOT ("ia-service-{0}-{1}" -f (Get-Date -Format "yyyyMMdd_HHmmss"), [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $destino = Join-Path $script:BackupBdsTempDir "ia-service-bd"
     New-Item -ItemType Directory -Path $destino -Force | Out-Null
     foreach ($arq in $bancos) { Copy-Item -LiteralPath $arq.FullName -Destination $destino -Force -ErrorAction Stop }
     if (!(Test-Path -LiteralPath (Join-Path $destino "ia-service.db"))) { throw "Backup do IA Service falhou. Atualizacao interrompida antes de extrair o pacote." }
@@ -470,12 +475,26 @@ Write-Host "Seguro:  nao sobrescreve .env, banco, uploads ou sessoes"
 Write-Host ""
 
 # ── 0. Backup do IA Talk (servico ainda no ar) ────────────────
+$script:BackupBdsTempDir = Join-Path $BACKUP_ROOT ("_tmp-bds-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
 Backup-IaTalk
 
 # ── 1. Parar o servico ────────────────────────────────────────
 Stop-IaHubServices
 Backup-IaLicita
 Backup-IaService
+
+if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
+    $itensBd = @(Get-ChildItem -LiteralPath $script:BackupBdsTempDir)
+    if ($itensBd.Count -gt 0) {
+        $bdsZip = Join-Path $BACKUP_ROOT ("iahub-bds-{0}.zip" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($script:BackupBdsTempDir, $bdsZip)
+        if (!(Test-Path -LiteralPath $bdsZip) -or (Get-Item -LiteralPath $bdsZip).Length -le 0) {
+            throw "Falha ao compactar backups dos bancos em $bdsZip. Atualizacao interrompida."
+        }
+        Write-Host "      Backups dos bancos compactados: $bdsZip" -ForegroundColor Green
+    }
+    Remove-Item -LiteralPath $script:BackupBdsTempDir -Recurse -Force
+}
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
 Write-Host "[2/5] Gerando backup dos fontes atuais..." -ForegroundColor Yellow
@@ -537,13 +556,13 @@ if ($hadDb -and !(Test-Path -LiteralPath $dbPath)) {
     throw "ERRO CRITICO: banco SQLite existia antes da atualizacao e nao foi encontrado depois. Verifique o backup antes de iniciar."
 }
 if ($hadTalkDb -and !(Test-Path -LiteralPath $talkDbPath)) {
-    throw "ERRO CRITICO: banco do IA Talk existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-talk-* antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Talk existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-talk-bd) antes de iniciar."
 }
 if ($hadLicitaDb -and !(Test-Path -LiteralPath $licitaDbPath)) {
-    throw "ERRO CRITICO: banco do IA Licita existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-licita-* antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Licita existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-licita-bd) antes de iniciar."
 }
 if ($hadServiceDb -and !(Test-Path -LiteralPath $serviceDbPath)) {
-    throw "ERRO CRITICO: banco do IA Service existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\ia-service-* antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Service existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-service-bd) antes de iniciar."
 }
 
 # Contrato de escrita no SoftExpert (Jaade no Primeiro Atendimento).

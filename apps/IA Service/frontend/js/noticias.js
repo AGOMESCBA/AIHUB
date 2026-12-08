@@ -351,9 +351,6 @@
     catch (e) { mensagem.textContent = e.message; }
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
-  document.getElementById('abrir-configuracao-coleta')?.addEventListener('click',async()=>{const erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';try {const p=await api('/api/ia-service/noticias/configuracao');document.querySelector('#form-configurar-coleta [name=periodoDias]').value=String(p.periodoDias);const chatSel=document.querySelector('#form-configurar-coleta [name=periodoChatDias]');if(chatSel)chatSel.value=String(p.periodoChatDias??10);document.getElementById('configurar-coleta').showModal();}catch(e){mensagem.textContent=e.message;}});
-  document.getElementById('cancelar-configuracao')?.addEventListener('click',()=>document.getElementById('configurar-coleta').close());
-  document.getElementById('form-configurar-coleta')?.addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter,erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';b.disabled=true;try{const p=await api('/api/ia-service/noticias/configuracao',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodoDias:Number(e.currentTarget.elements.periodoDias.value),periodoChatDias:Number(e.currentTarget.elements.periodoChatDias?.value||10)})});document.getElementById('configurar-coleta').close();mensagem.textContent=`Período atualizado: coleta de ${p.periodoDias} dias e exibição no Chat de ${p.periodoChatDias??10} dias.`;}catch(err){if(erroEl)erroEl.textContent=err.message;else mensagem.textContent=err.message;}finally{b.disabled=false;}});
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
@@ -475,25 +472,55 @@
       await carregarRegistros();
     } finally { botao.disabled = false; }
   }
-  document.getElementById('coletar-todos')?.addEventListener('click', e => {
+  document.getElementById('coletar-todos')?.addEventListener('click', async e => {
     const botao = e.currentTarget;
-    if (!fontesCarregadas.length) { mensagem.textContent = 'Nenhuma fonte cadastrada para coletar.'; return; }
     const sistemasDisponiveis = [...new Set(fontesCarregadas.map(f => f.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    let configAtual = { periodoDias: 30, periodoChatDias: 10 };
+    try { configAtual = await api('/api/ia-service/noticias/configuracao'); } catch (err) { mensagem.textContent = err.message; return; }
+    const opcoesDias = '<option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option><option value="20">20 dias</option><option value="30">30 dias</option>';
     const dialog = document.createElement('dialog');
     dialog.className = 'limpeza-dialog';
-    dialog.innerHTML = '<form method="dialog"><h2>Coletar fontes</h2><p>Escolha todos os sistemas ou selecione apenas os sistemas que deseja coletar agora.</p><div class="desativar-bloco"><strong>Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Iniciar coleta</button></div></form>';
+    dialog.id = 'modal-coletar-fontes';
+    dialog.innerHTML = `<form method="dialog"><header class="fonte-editor-cab"><div><h2>Coletar fontes e configurar período</h2><p class="editor-sub">Escolha os sistemas para coletar agora e ajuste os períodos válidos para toda a empresa.</p></div></header><div class="desativar-bloco"><strong>1. Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="desativar-bloco"><strong>2. Configuração de período</strong><div class="coleta-periodos-grid"><label>Importar notícias publicadas nos últimos<select name="periodoDias">${opcoesDias}</select></label><label>Exibir no Chat por padrão os últimos<select name="periodoChatDias">${opcoesDias}</select></label></div><p class="estado" style="margin:8px 0 0">Notícias sem data são exibidas para consulta e só entram na fila se a fonte permitir o envio sem data.</p></div><p class="estado" data-erro role="alert" style="color:var(--error,#dc2626);font-weight:600"></p><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="button" class="btn" data-salvar-config>Salvar configuração</button><button type="submit" class="btn btn-primary"${fontesCarregadas.length ? '' : ' disabled'}>Iniciar coleta</button></div></form>`;
     const lerSistemas = montarSeletorSistemas(dialog, sistemasDisponiveis);
+    const formColeta = dialog.querySelector('form');
+    formColeta.elements.periodoDias.value = String(configAtual.periodoDias || 30);
+    formColeta.elements.periodoChatDias.value = String(configAtual.periodoChatDias || 10);
+    const erroEl = dialog.querySelector('[data-erro]');
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove());
     dialog.querySelector('[data-cancelar]').onclick = () => dialog.close();
-    dialog.querySelector('form').onsubmit = async ev => {
+    const salvarConfiguracao = async () => {
+      erroEl.textContent = '';
+      return api('/api/ia-service/noticias/configuracao', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          periodoDias: Number(formColeta.elements.periodoDias.value),
+          periodoChatDias: Number(formColeta.elements.periodoChatDias.value),
+        }),
+      });
+    };
+    dialog.querySelector('[data-salvar-config]').onclick = async ev => {
+      const b = ev.currentTarget; b.disabled = true;
+      try {
+        const p = await salvarConfiguracao();
+        dialog.close();
+        mensagem.textContent = `Período atualizado: coleta de ${p.periodoDias} dias e exibição no Chat de ${p.periodoChatDias ?? 10} dias.`;
+      } catch (err) { erroEl.textContent = err.message; b.disabled = false; }
+    };
+    formColeta.onsubmit = async ev => {
       ev.preventDefault();
       const sel = lerSistemas();
-      if (!sel.todos && !sel.sistemas.length) { mensagem.textContent = 'Selecione ao menos um sistema ou marque Todos os sistemas.'; return; }
+      if (!sel.todos && !sel.sistemas.length) { erroEl.textContent = 'Selecione ao menos um sistema ou marque Todos os sistemas.'; return; }
       const listaFontes = sel.todos ? [...fontesCarregadas] : fontesCarregadas.filter(f => sel.sistemas.includes(f.sistema));
-      if (!listaFontes.length) { mensagem.textContent = 'Nenhuma fonte encontrada para os sistemas selecionados.'; return; }
-      dialog.close();
-      await executarColetaLote(botao, listaFontes, sel.todos ? 'Coleta de todas as fontes' : `Coleta: ${sel.sistemas.join(', ')}`);
+      if (!listaFontes.length) { erroEl.textContent = 'Nenhuma fonte encontrada para os sistemas selecionados.'; return; }
+      const bSubmit = ev.submitter; if (bSubmit) bSubmit.disabled = true;
+      try {
+        await salvarConfiguracao();
+        dialog.close();
+        await executarColetaLote(botao, listaFontes, sel.todos ? 'Coleta de todas as fontes' : `Coleta: ${sel.sistemas.join(', ')}`);
+      } catch (err) { erroEl.textContent = err.message; if (bSubmit) bSubmit.disabled = false; }
     };
     dialog.showModal();
   });

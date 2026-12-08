@@ -273,7 +273,9 @@ module.exports = function registrarNoticias(app) {
       const ids=new Set(db.prepare('SELECT mensagem_id FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id=? AND mensagem_id IS NOT NULL').all(empresa,id,execucao).map(x=>x.mensagem_id));
       try { const resumo=JSON.parse(linha.resumo); for(const obs of resumo.observacoes||[]) for(const m of String(obs).matchAll(/\((msg_[A-Za-z0-9_-]+)\)/g)) ids.add(m[1]); } catch(_) { /* histórico sem JSON */ }
       const talk=require('../services/iatalk-envio-service'), mensagens=[];
-      for(const msg of [...ids].slice(0,30)) { try { mensagens.push(await talk.detalheMensagem(empresa,msg)); } catch(_) { mensagens.push({id:msg,indisponivel:true}); } }
+      const pedidoId = typeof req.query?.mensagemId === 'string' ? req.query.mensagemId.trim() : '';
+      const alvoIds = pedidoId ? (ids.has(pedidoId) ? [pedidoId] : []) : [...ids].slice(0,30);
+      for(const msg of alvoIds) { try { mensagens.push(await talk.detalheMensagem(empresa,msg)); } catch(_) { mensagens.push({id:msg,indisponivel:true}); } }
       res.set('Cache-Control','no-store').json({mensagens});
     } catch(err) { tratar(res,err); }
   });

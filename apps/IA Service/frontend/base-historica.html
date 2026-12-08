@@ -170,7 +170,12 @@
     .jade-ultimo { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .jade-ultimo.erro { color:var(--error-text); }
     /* Auditoria: janela sobre a grade, fluxo no padrão de workflow */
-    .jade-modal-fundo { position:fixed; inset:0; z-index:400; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:16px; }
+    .jade-modal-fundo { position:fixed; inset:0; z-index:1200; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:16px; }
+    .jade-modal-fundo.jade-detalhe-cheia { padding:0; }
+    .jade-modal-fundo.jade-detalhe-cheia .jade-modal { width:100%; height:100%; border-radius:0; }
+    .jade-modal-fundo.jade-detalhe-cheia .jade-modal-topo,
+    .jade-modal-fundo.jade-detalhe-cheia .jade-fluxo-wrap { display:none; }
+    .jd-topo-acoes { display:flex; gap:8px; align-items:center; flex-shrink:0; }
     .jade-modal-fundo.aberto { display:flex; }
     .jade-btn-job { background:var(--success); border:1px solid var(--success); color:#fff; font-weight:700; }
     .jade-btn-job:hover { filter:brightness(1.08); }
@@ -1583,10 +1588,32 @@
   }
 
   function fecharAuditoriaJade() {
-    document.getElementById('jade-modal').classList.remove('aberto');
+    const modal = document.getElementById('jade-modal');
+    modal.classList.remove('aberto', 'jade-detalhe-cheia');
     document.body.style.overflow = '';
     jadeAuditoria = null;
   }
+
+  function alternarTelaCheiaDetalheJade(forcar) {
+    const modal = document.getElementById('jade-modal');
+    if (!modal) return;
+    const ativo = typeof forcar === 'boolean' ? forcar : !modal.classList.contains('jade-detalhe-cheia');
+    modal.classList.toggle('jade-detalhe-cheia', ativo);
+    const btn = document.getElementById('btn-jade-expandir');
+    if (btn) {
+      btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+      btn.setAttribute('aria-pressed', String(ativo));
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const modal = document.getElementById('jade-modal');
+    if (modal?.classList.contains('jade-detalhe-cheia')) {
+      e.stopPropagation();
+      alternarTelaCheiaDetalheJade(false);
+    }
+  });
 
   // ── Serviços direto como IA-RESPONDIDO (DYNSERVICOS.SERVICO) ─────────────
   // A janela grava só a marcação (PUT parcial); o Salvar da página não a envia.
@@ -1967,6 +1994,7 @@
     const cliente = jadeAuditoria.cadastro?.cliente;
     const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
     // Chamado e cliente no próprio painel: quem copia a atividade leva os dois junto.
+    const modalAberto = document.getElementById('jade-modal')?.classList.contains('jade-detalhe-cheia');
     let html = `<div class="jd-chamado">
         <div class="jd-chamado-titulo">Chamado ${escapeHtml(ex.numeroChamado)}${descricao ? ` — ${escapeHtml(descricao)}` : ''}</div>
         ${cliente ? `<div class="jd-chamado-cliente">${escapeHtml(cliente)}</div>` : ''}
@@ -1974,7 +2002,10 @@
       </div>
       <div class="jd-topo">
         <div class="jd-titulo">${escapeHtml(et.rotulo)} · ${escapeHtml(JADE_SITUACAO[_situacaoEtapa(evs)])}</div>
-        <button type="button" class="btn btn-ghost" id="btn-jade-copiar" onclick="copiarAtividadeJade()" title="Copiar todo o conteúdo desta atividade">Copiar</button>
+        <div class="jd-topo-acoes">
+          <button type="button" class="btn btn-ghost" id="btn-jade-expandir" onclick="alternarTelaCheiaDetalheJade()" aria-pressed="${modalAberto ? 'true' : 'false'}" title="Expandir detalhes desta atividade em tela cheia">${modalAberto ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia'}</button>
+          <button type="button" class="btn btn-ghost" id="btn-jade-copiar" onclick="copiarAtividadeJade()" title="Copiar todo o conteúdo desta atividade">Copiar</button>
+        </div>
       </div>
       <div class="jd-desc">${escapeHtml(et.desc)}</div>`;
     if (!eventos.length) {
