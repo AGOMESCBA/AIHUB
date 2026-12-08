@@ -111,9 +111,9 @@
       rowFormatter: (row) => row.getElement().classList.add('clicavel'),
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
-        { title: 'Recebido em', field: 'criado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
-        { title: 'Enviado por', field: 'enviado_por', minWidth: 180, formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
-        { title: 'Descrição do lote', field: 'desc_lote', minWidth: 150, formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
+        { title: 'Recebido em', field: 'criado_em', minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
+        { title: 'Enviado por', field: 'enviado_por', minWidth: 180, headerFilter: 'input', headerFilterPlaceholder: 'Remetente…', headerFilterFunc: (hv, rv) => String(quem(rv) || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
+        { title: 'Descrição do lote', field: 'desc_lote', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Descrição…', formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
         { title: 'Itens', field: 'resumo', minWidth: 160, headerSort: false, responsive: 1,
           formatter: (c) => { const r = c.getValue(); return `${r.aceitos} aceito(s)${r.recusados ? ` · <span class="tlk-texto-erro">${r.recusados} recusado(s)</span>` : ''}`; } },
         { title: 'Envios', field: 'envios', minWidth: 200, headerSort: false, responsive: 2,

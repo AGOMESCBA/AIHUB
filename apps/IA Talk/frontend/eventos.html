@@ -209,17 +209,17 @@
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, groupable: false, responsive: 0 },
         {
-          title: 'Evento', field: 'tipo', minWidth: 205, cssClass: 'tlk-forte', responsive: 0,
+          title: 'Evento', field: 'tipo', minWidth: 205, cssClass: 'tlk-forte', headerFilter: 'input', headerFilterPlaceholder: 'Evento…', responsive: 0,
           formatter: (c) => {
             const d = c.getRow().getData();
             return `<div><code style="font-size:12px">${esc(d.tipo)}</code></div><div style="font-size:11.5px;font-weight:500;color:var(--text-lo);font-family:var(--font-mono)">${esc(d.id)}</div>`;
           },
         },
-        { title: 'Situação', field: 'situacao', width: 112, formatter: (c) => pill(c.getValue()), responsive: 0 },
-        { title: 'Aplicação', field: 'aplicacao_nome', minWidth: 130, responsive: 1 },
-        { title: 'Tentativas', field: 'tentativas', width: 105, hozAlign: 'right', responsive: 2 },
-        { title: 'Último HTTP', field: 'ultimo_status_http', width: 125, formatter: (c) => pillHttp(c.getValue()), responsive: 2 },
-        { title: 'Ocorrido em', field: 'em', width: 145, formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
+        { title: 'Situação', field: 'situacao', width: 112, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => pill(c.getValue()), responsive: 0 },
+        { title: 'Aplicação', field: 'aplicacao_nome', minWidth: 130, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, responsive: 1 },
+        { title: 'Tentativas', field: 'tentativas', width: 105, hozAlign: 'right', headerFilter: 'input', headerFilterPlaceholder: 'N…', responsive: 2 },
+        { title: 'Último HTTP', field: 'ultimo_status_http', width: 125, headerFilter: 'input', headerFilterPlaceholder: 'HTTP…', formatter: (c) => pillHttp(c.getValue()), responsive: 2 },
+        { title: 'Ocorrido em', field: 'em', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });

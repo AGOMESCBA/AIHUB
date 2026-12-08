@@ -174,17 +174,17 @@
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, groupable: false, responsive: 0 },
         {
-          title: 'Resumo', field: 'resumo', minWidth: 185, cssClass: 'tlk-forte', responsive: 0,
+          title: 'Resumo', field: 'resumo', minWidth: 185, cssClass: 'tlk-forte', headerFilter: 'input', headerFilterPlaceholder: 'Resumo…', responsive: 0,
           formatter: (c) => {
             const d = c.getRow().getData();
             return `<div>${esc(d.resumo || '—')}</div><div style="font-size:11.5px;font-weight:500;color:var(--text-lo)"><code>${esc(d.acao)}</code></div>`;
           },
         },
-        { title: 'Quando', field: 'em', width: 145, formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
-        { title: 'Quem fez', field: 'ator_nome', minWidth: 140, responsive: 1 },
-        { title: 'Ação', field: 'acao', minWidth: 160, formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 2 },
-        { title: 'Alvo', field: 'alvo_tipo', width: 120, formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
-        { title: 'IP', field: 'ip_mascarado', width: 135, formatter: (c) => `<span class="tlk-mono">${esc(c.getValue() || '—')}</span>`, responsive: 2 },
+        { title: 'Quando', field: 'em', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
+        { title: 'Quem fez', field: 'ator_nome', minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Usuário…', responsive: 1 },
+        { title: 'Ação', field: 'acao', minWidth: 160, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 2 },
+        { title: 'Alvo', field: 'alvo_tipo', width: 120, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
+        { title: 'IP', field: 'ip_mascarado', width: 135, headerFilter: 'input', headerFilterPlaceholder: 'IP…', formatter: (c) => `<span class="tlk-mono">${esc(c.getValue() || '—')}</span>`, responsive: 2 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });

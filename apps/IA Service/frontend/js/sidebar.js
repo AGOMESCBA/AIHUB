@@ -258,6 +258,9 @@
         .iasvc-grade-box.iasvc-grade-cheia > .table-wrap,
         .iasvc-grade-box.iasvc-grade-cheia > .tabela-wrap,
         .iasvc-grade-box.iasvc-grade-cheia > .iasvc-table-wrap { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow: auto !important; }
+        .iasvc-col-filter-row th { padding: 4px 6px !important; background: var(--bg-base, #f8fafc); border-bottom: 1px solid var(--border, #e2e8f0); font-weight: 400; text-transform: none; letter-spacing: normal; }
+        .iasvc-col-filter { width: 100%; min-width: 56px; box-sizing: border-box; height: 26px; padding: 3px 7px; font-size: 11.5px; font-family: inherit; color: var(--text-hi, #0f172a); background: var(--bg-card, #fff); border: 1px solid var(--border, #cbd5e1); border-radius: 5px; outline: none; }
+        .iasvc-col-filter:focus { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 2px var(--accent-glow, rgba(37, 99, 235, .15)); }
       `;
       document.head.appendChild(style);
     }
@@ -306,6 +309,65 @@
     });
   }
 
+  function aplicarFiltroTabela(tbl) {
+    const tbody = tbl.tBodies[0];
+    const rowFiltro = tbl.tHead?.querySelector('.iasvc-col-filter-row');
+    if (!tbody || !rowFiltro) return;
+    const totalCols = rowFiltro.cells.length;
+    const filtros = Array.from(rowFiltro.querySelectorAll('input.iasvc-col-filter'))
+      .map((inp) => ({ idx: Number(inp.dataset.colIdx), val: inp.value.trim().toLowerCase() }))
+      .filter((f) => f.val.length > 0);
+    for (const tr of Array.from(tbody.rows)) {
+      if (tr.cells.length !== totalCols) continue;
+      if (!filtros.length) { tr.style.display = ''; continue; }
+      const bate = filtros.every((f) => (tr.cells[f.idx]?.textContent || '').toLowerCase().includes(f.val));
+      tr.style.display = bate ? '' : 'none';
+    }
+  }
+
+  function iniciarFiltroColunas() {
+    document.querySelectorAll('table').forEach((tbl) => {
+      if (tbl.closest('.tabulator') || tbl.hasAttribute('data-sem-filtro')) {
+        if (tbl.tHead?.querySelector('.iasvc-col-filter-row')) aplicarFiltroTabela(tbl);
+        return;
+      }
+      const thead = tbl.tHead;
+      const tbody = tbl.tBodies[0];
+      if (!thead || !tbody || !thead.rows.length) return;
+      if (thead.querySelector('.filter-cell, .iasvc-col-filter-row')) {
+        if (thead.querySelector('.iasvc-col-filter-row')) aplicarFiltroTabela(tbl);
+        return;
+      }
+      const cabRow = thead.rows[thead.rows.length - 1];
+      const ths = Array.from(cabRow.cells);
+      if (!ths.length || ths.some((th) => th.colSpan > 1 || th.rowSpan > 1)) return;
+
+      const filterRow = document.createElement('tr');
+      filterRow.className = 'iasvc-col-filter-row';
+      let temCampo = false;
+      ths.forEach((th, idx) => {
+        const cel = document.createElement('th');
+        const temInputProprio = Boolean(th.querySelector('input, select'));
+        const titulo = (th.textContent || '').replace(/\s+/g, ' ').trim();
+        const ehAcao = /^(acoes|ações)$/i.test(titulo);
+        if (!temInputProprio && titulo && !ehAcao) {
+          const inp = document.createElement('input');
+          inp.type = 'search';
+          inp.className = 'iasvc-col-filter';
+          inp.dataset.colIdx = String(idx);
+          inp.placeholder = 'Filtrar…';
+          inp.setAttribute('aria-label', `Filtrar ${titulo}`);
+          inp.addEventListener('input', () => aplicarFiltroTabela(tbl));
+          inp.addEventListener('click', (e) => e.stopPropagation());
+          cel.appendChild(inp);
+          temCampo = true;
+        }
+        filterRow.appendChild(cel);
+      });
+      if (temCampo) thead.appendChild(filterRow);
+    });
+  }
+
   function observarGradesDinamicas() {
     if (window._iasvcGradesObserver || !document.body) return;
     document.addEventListener('keydown', (ev) => {
@@ -327,6 +389,7 @@
       requestAnimationFrame(() => {
         agendado = false;
         iniciarExpandirGrades();
+        iniciarFiltroColunas();
       });
     });
     obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -337,6 +400,7 @@
     await (window._iahubRotinasReady || Promise.resolve(null));
     init();
     iniciarExpandirGrades();
+    iniciarFiltroColunas();
     observarGradesDinamicas();
   });
 })();

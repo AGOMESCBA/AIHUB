@@ -391,6 +391,7 @@ app.use('/uploads', express.static(iahubData.appDataDir('uploads'), {
 for (const dir of LEGACY_STATIC_DIRS) {
   app.use(express.static(dir, _staticOpts()));
 }
+app.use('/vendor/tabulator', express.static(path.join(__dirname, 'apps', 'IA Talk', 'frontend', 'vendor', 'tabulator'), _staticOpts()));
 
 // ── Log em arquivo ────────────────────────────────────────────────────────────
 const LOG_DIR        = path.join(__dirname, 'logs');
