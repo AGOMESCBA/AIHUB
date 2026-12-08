@@ -114,30 +114,33 @@ test('chat separa aba de fontes somente leitura e isola por empresa', async () =
   } finally { await browser.close(); }
 });
 
-test('chat filtra noticias por periodo na barra ao lado das abas', async () => {
+test('chat filtra noticias por periodo na barra ao lado das abas e usa criado_em para sem data', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage(); await page.setContent('<main id="news"></main>');
     await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname,'../frontend/j2a/assets/noticias-chat.js'),'utf8') });
     const hoje = new Date().toISOString().slice(0, 10);
-    await page.evaluate(async (dHoje) => {
+    const antiga20d = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10);
+    await page.evaluate(async ({ dHoje, d20 }) => {
       const view = window.IaNoticiasChat.criar({
         alvo: document.querySelector('#news'),
         buscar: async () => ({ itens: [
-          { sistema: 'TOTVS Protheus', titulo: 'Noticia Hoje', publicada_em: dHoje, links: [] },
-          { sistema: 'TOTVS Protheus', titulo: 'Noticia Antiga', publicada_em: '2025-01-10', links: [] },
-          { sistema: 'TOTVS Protheus', titulo: 'Sem Data', publicada_em: null, links: [] },
-        ], mais: false, proximoOffset: 50 }),
+          { sistema: 'TOTVS Protheus', titulo: 'Noticia Hoje', publicada_em: dHoje, criado_em: `${dHoje}T10:00:00Z`, links: [] },
+          { sistema: 'TOTVS Protheus', titulo: 'Sem Data Recente', publicada_em: null, criado_em: `${dHoje}T09:00:00Z`, links: [] },
+          { sistema: 'TOTVS Protheus', titulo: 'Sem Data Antiga', publicada_em: null, criado_em: `${d20}T09:00:00Z`, links: [] },
+          { sistema: 'TOTVS Protheus', titulo: 'Noticia Antiga', publicada_em: '2025-01-10', criado_em: '2025-01-10T10:00:00Z', links: [] },
+        ], mais: false, proximoOffset: 50, periodoChatDias: 10 }),
         buscarFontes: async () => ({ itens: [] })
       });
       await view.carregar();
-    }, hoje);
-    assert.equal(await page.locator('.news-card').count(), 3);
+    }, { dHoje: hoje, d20: antiga20d });
+    assert.equal(await page.locator('.news-filter-select').inputValue(), '10');
+    assert.deepEqual(await page.locator('.news-card h3').allTextContents(), ['Noticia Hoje', 'Sem Data Recente']);
     await page.click('.news-toggle-groups');
     assert.equal(await page.locator('.news-group[open]').count(), 1);
     await page.click('.news-toggle-groups');
     assert.equal(await page.locator('.news-group[open]').count(), 0);
-    await page.selectOption('.news-filter-select', '5');
-    assert.deepEqual(await page.locator('.news-card h3').allTextContents(), ['Noticia Hoje']);
+    await page.selectOption('.news-filter-select', 'todas');
+    assert.equal(await page.locator('.news-card').count(), 4);
   } finally { await browser.close(); }
 });

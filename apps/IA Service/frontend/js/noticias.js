@@ -88,7 +88,7 @@
   const filtroDataFim = document.getElementById('filtro-data-fim');
   const criterioDias = document.getElementById('criterio-dias');
   if (criterioDias) {
-    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['5', '10', '15', '30', '60', '90', '180', '365'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
+    try { const salvo = localStorage.getItem('ias-noticias-idade-dias'); if (['5', '10', '15', '20', '30'].includes(salvo)) criterioDias.value = salvo; } catch (_) { /* preferência opcional */ }
   }
   function idadeNoticia(r) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '')) return 'sem-data';
@@ -100,8 +100,13 @@
   }
   async function api(url, options) {
     const r = await fetch(url, options);
-    const corpo = await r.json();
-    if (!r.ok) throw new Error(corpo.error || 'Não foi possível concluir a operação.');
+    const bruto = await r.text();
+    let corpo = {};
+    if (bruto) {
+      try { corpo = JSON.parse(bruto); }
+      catch (_) { throw new Error(r.ok ? 'Resposta inesperada do servidor.' : `Servidor indisponível ou reiniciando (HTTP ${r.status}). Tente novamente em instantes.`); }
+    }
+    if (!r.ok) throw new Error(corpo.error || `Não foi possível concluir a operação (HTTP ${r.status}).`);
     return corpo;
   }
   function texto(tag, valor, classe) {
@@ -346,9 +351,9 @@
     catch (e) { mensagem.textContent = e.message; }
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
-  document.getElementById('abrir-configuracao-coleta')?.addEventListener('click',async()=>{const erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';try {const p=await api('/api/ia-service/noticias/configuracao');document.querySelector('#form-configurar-coleta [name=periodoDias]').value=String(p.periodoDias);document.getElementById('configurar-coleta').showModal();}catch(e){mensagem.textContent=e.message;}});
+  document.getElementById('abrir-configuracao-coleta')?.addEventListener('click',async()=>{const erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';try {const p=await api('/api/ia-service/noticias/configuracao');document.querySelector('#form-configurar-coleta [name=periodoDias]').value=String(p.periodoDias);const chatSel=document.querySelector('#form-configurar-coleta [name=periodoChatDias]');if(chatSel)chatSel.value=String(p.periodoChatDias??10);document.getElementById('configurar-coleta').showModal();}catch(e){mensagem.textContent=e.message;}});
   document.getElementById('cancelar-configuracao')?.addEventListener('click',()=>document.getElementById('configurar-coleta').close());
-  document.getElementById('form-configurar-coleta')?.addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter,erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';b.disabled=true;try{const p=await api('/api/ia-service/noticias/configuracao',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodoDias:Number(e.currentTarget.elements.periodoDias.value)})});document.getElementById('configurar-coleta').close();mensagem.textContent=`Período de coleta atualizado para ${p.periodoDias} dias.`;}catch(err){if(erroEl)erroEl.textContent=err.message;else mensagem.textContent=err.message;}finally{b.disabled=false;}});
+  document.getElementById('form-configurar-coleta')?.addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter,erroEl=document.getElementById('erro-configurar-coleta');if(erroEl)erroEl.textContent='';b.disabled=true;try{const p=await api('/api/ia-service/noticias/configuracao',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodoDias:Number(e.currentTarget.elements.periodoDias.value),periodoChatDias:Number(e.currentTarget.elements.periodoChatDias?.value||10)})});document.getElementById('configurar-coleta').close();mensagem.textContent=`Período atualizado: coleta de ${p.periodoDias} dias e exibição no Chat de ${p.periodoChatDias??10} dias.`;}catch(err){if(erroEl)erroEl.textContent=err.message;else mensagem.textContent=err.message;}finally{b.disabled=false;}});
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
     dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();

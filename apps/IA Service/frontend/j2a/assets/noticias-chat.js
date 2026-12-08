@@ -3,13 +3,15 @@
   function criar({ alvo, buscar, buscarFontes }) {
     let itens = [], offset = 0, mais = false, carregando = false, versao = 0;
     let fontes = [], carregandoFontes = false, fontesCarregadas = false, erroFontes = '', aba = 'noticias';
-    let filtroPeriodo = 'todas', filtroInicio = '', filtroFim = '';
+    let filtroPeriodo = null, filtroInicio = '', filtroFim = '';
     const el = (tag, texto, classe) => { const n=document.createElement(tag); if(texto) n.textContent=texto; if(classe) n.className=classe; return n; };
     function linkSeguro(valor) { try { const u=new URL(valor); return u.protocol==='https:'&&!u.username&&!u.password&&!u.port ? u.href : null; } catch (_) { return null; } }
     function link(titulo,url) { const seguro=linkSeguro(url); if(!seguro) return null; const a=el('a',titulo); a.href=seguro; a.target='_blank'; a.rel='noopener noreferrer'; return a; }
     function cartao(n) {
       const card=el('article',null,'news-card'); card.append(el('h3',n.titulo || 'Sem título'));
-      const data=/^\d{4}-\d{2}-\d{2}$/.test(n.publicada_em||'')?n.publicada_em.split('-').reverse().join('/'):'Data não informada';
+      const pub = chaveData(n.publicada_em);
+      const col = chaveData((n.criado_em || '').slice(0, 10));
+      const data = pub ? pub.split('-').reverse().join('/') : (col ? `Coletada em ${col.split('-').reverse().join('/')} (sem data na fonte)` : 'Data não informada');
       card.append(el('div',`Fonte: ${n.fonte || 'Fonte oficial'} · ${data}`,'news-meta'));
       const detalhes=el('details'), resumo=el('summary','Conteúdo e documentos'); detalhes.append(resumo,el('p',n.conteudo || 'Conteúdo não disponível.','news-body'));
       if(n.conteudo_limitado) detalhes.append(el('p','Conteúdo ou links limitados. Consulte a publicação original.','news-warning'));
@@ -60,10 +62,10 @@
       if(aba==='noticias') {
         const sel=el('select',null,'news-filter-select');
         sel.setAttribute('aria-label','Filtrar notícias por período');
-        for(const [val,lbl] of [['todas','Todo o período'],['5','Últimos 5 dias'],['10','Últimos 10 dias'],['15','Últimos 15 dias'],['30','Últimos 30 dias'],['60','Últimos 60 dias'],['90','Últimos 90 dias']]) {
+        for(const [val,lbl] of [['todas','Todo o período'],['5','Últimos 5 dias'],['10','Últimos 10 dias'],['15','Últimos 15 dias'],['20','Últimos 20 dias'],['30','Últimos 30 dias']]) {
           const opt=el('option',lbl); opt.value=val; sel.append(opt);
         }
-        sel.value=filtroPeriodo;
+        sel.value=filtroPeriodo||'todas';
         sel.addEventListener('change',()=>{ filtroPeriodo=sel.value; if(filtroPeriodo!=='todas'){ filtroInicio=''; filtroFim=''; } renderizar(); });
         const de=el('input',null,'news-filter-date'); de.type='date'; de.value=filtroInicio; de.title='Publicada a partir de'; de.setAttribute('aria-label','Publicada a partir de');
         const ate=el('input',null,'news-filter-date'); ate.type='date'; ate.value=filtroFim; ate.title='Publicada até'; ate.setAttribute('aria-label','Publicada até');
@@ -84,12 +86,14 @@
       barra.append(direita);
       return barra;
     }
+    function dataEfetiva(n) { return chaveData(n.publicada_em) || chaveData((n.criado_em || '').slice(0, 10)); }
     function filtrarItens(lista) {
-      const dias = filtroPeriodo==='todas' ? 0 : Number(filtroPeriodo);
+      const ativo = filtroPeriodo || 'todas';
+      const dias = ativo==='todas' ? 0 : Number(ativo);
       const hoje = new Date(); hoje.setUTCHours(0,0,0,0);
       const limite = dias ? new Date(hoje.getTime() - dias * 86400000).toISOString().slice(0,10) : '';
       return lista.filter(n => {
-        const d = chaveData(n.publicada_em);
+        const d = dataEfetiva(n);
         if(limite) return Boolean(d && d >= limite);
         if(filtroInicio && (!d || d < filtroInicio)) return false;
         if(filtroFim && (!d || d > filtroFim)) return false;
@@ -130,11 +134,11 @@
       if(reiniciar) { versao++; itens=[]; offset=0; mais=false; carregando=false; fontes=[]; carregandoFontes=false; fontesCarregadas=false; erroFontes=''; }
       if(aba==='fontes'&&reiniciar) { await carregarFontes(); return; }
       if(carregando) return; const atual=versao; carregando=true; renderizar();
-      try { const resposta=await buscar(offset); if(atual!==versao) return; itens.push(...resposta.itens); offset=resposta.proximoOffset; mais=resposta.mais; }
+      try { const resposta=await buscar(offset); if(atual!==versao) return; if(filtroPeriodo===null && !filtroInicio && !filtroFim) filtroPeriodo = [5,10,15,20,30].includes(Number(resposta?.periodoChatDias)) ? String(resposta.periodoChatDias) : 'todas'; itens.push(...resposta.itens); offset=resposta.proximoOffset; mais=resposta.mais; }
       catch(e) { if(atual!==versao) return; carregando=false; renderizar(); alvo.append(el('p',`Não foi possível carregar as notícias: ${e.message}`,'news-status')); return; }
       if(atual===versao) { carregando=false; renderizar(); }
     }
-    function limpar() { versao++; itens=[]; offset=0; mais=false; carregando=false; fontes=[]; carregandoFontes=false; fontesCarregadas=false; erroFontes=''; aba='noticias'; alvo.replaceChildren(); }
+    function limpar() { versao++; itens=[]; offset=0; mais=false; carregando=false; fontes=[]; carregandoFontes=false; fontesCarregadas=false; erroFontes=''; aba='noticias'; filtroPeriodo=null; filtroInicio=''; filtroFim=''; alvo.replaceChildren(); }
     return { carregar, limpar };
   }
   window.IaNoticiasChat={ criar };

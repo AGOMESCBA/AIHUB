@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97, 98]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -127,7 +127,8 @@ test('período por empresa e autorização da fonte controlam coleta e fila de e
     const f=fontes.criar(empresa,{sistema:'Sistema',nome:'Fonte',url:'https://politica.example/',ativa:true,enviarSemData:false});
     assert.equal(politica.obter(empresa).periodoDias,30); assert.equal(politica.obter(empresa+1).periodoDias,30);
     assert.throws(()=>politica.salvar(empresa,11),e=>e.status===400);
-    const hoje=new Date(), recente=new Date(hoje.getTime()-5*86400000).toISOString().slice(0,10), antiga=new Date(hoje.getTime()-45*86400000).toISOString().slice(0,10);
+    politica.salvar(empresa,10);
+    const hoje=new Date(), recente=new Date(hoje.getTime()-5*86400000).toISOString().slice(0,10), antiga=new Date(hoje.getTime()-20*86400000).toISOString().slice(0,10);
     const conteudo='<article>'+('Conteúdo técnico de notícia. '.repeat(8))+'</article>';
     const buscar=async url=>({raw:url.endsWith('/')?`<h1>Índice</h1>${conteudo}<a href="/atualizacao-recente">Atualização recente</a><a href="/atualizacao-antiga">Atualização antiga</a><a href="/atualizacao-sem-data">Atualização sem data</a>`:`${url.includes('sem-data')?'':`<meta property="article:published_time" content="${url.includes('antiga')?antiga:recente}">`}<h1>${url}</h1>${conteudo}`});
     const primeira=await coleta.executar(empresa,f.id,{buscar});
@@ -143,7 +144,7 @@ test('período por empresa e autorização da fonte controlam coleta e fila de e
     assert.equal(enviados,1); assert.equal(db.prepare("SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND situacao='bloqueado_politica'").get(empresa).n,2);
     fontes.atualizar(empresa,f.id,{...f,ativa:false,enviarSemData:true});
     await svc.executar(empresa,a.id,deps); assert.equal(enviados,3);
-    politica.salvar(empresa,60); assert.equal(politica.obter(empresa+1).periodoDias,30);
+    politica.salvar(empresa,30); assert.equal(politica.obter(empresa+1).periodoDias,30);
     await coleta.executar(empresa,f.id,{buscar});
     assert.equal(db.prepare("SELECT COUNT(*) n FROM noticias_registros WHERE empresa_id=? AND url LIKE '%antiga'").get(empresa).n,1);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=?').get(empresa,a.id).n,4);
@@ -1234,7 +1235,10 @@ test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora 
 
 test('configuracao de periodo aceita e persiste 5 dias no banco', () => {
   const politica = require('../backend/services/noticias-politica');
-  const salvo = politica.salvar(1099, 5);
+  const salvo = politica.salvar(1099, 5, 10);
   assert.equal(salvo.periodoDias, 5);
+  assert.equal(salvo.periodoChatDias, 10);
   assert.equal(politica.obter(1099).periodoDias, 5);
+  assert.equal(politica.obter(1099).periodoChatDias, 10);
+  assert.throws(() => politica.salvar(1099, 60), e => e.status === 400);
 });

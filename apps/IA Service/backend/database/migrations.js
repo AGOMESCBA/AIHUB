@@ -1913,6 +1913,21 @@ const MIGRATIONS = [
       DROP TABLE noticias_configuracao;
       ALTER TABLE noticias_configuracao_nova RENAME TO noticias_configuracao;`,
   },
+  {
+    version: 98,
+    descricao: 'Limita periodos a 5, 10, 15, 20 e 30 dias e adiciona periodo_chat_dias em noticias_configuracao.',
+    sql: `CREATE TABLE noticias_configuracao_v2 (
+        empresa_id INTEGER PRIMARY KEY,
+        periodo_dias INTEGER NOT NULL DEFAULT 30 CHECK (periodo_dias IN (5,10,15,20,30)),
+        periodo_chat_dias INTEGER NOT NULL DEFAULT 10 CHECK (periodo_chat_dias IN (5,10,15,20,30)),
+        atualizado_em TEXT NOT NULL
+      );
+      INSERT INTO noticias_configuracao_v2 (empresa_id, periodo_dias, periodo_chat_dias, atualizado_em)
+      SELECT empresa_id, CASE WHEN periodo_dias IN (5,10,15,20,30) THEN periodo_dias ELSE 30 END, 10, atualizado_em
+      FROM noticias_configuracao;
+      DROP TABLE noticias_configuracao;
+      ALTER TABLE noticias_configuracao_v2 RENAME TO noticias_configuracao;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

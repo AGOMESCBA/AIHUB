@@ -9,7 +9,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
   try {
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
-    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
+    let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, periodoChat=10, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
@@ -30,7 +30,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='PUT') { const dados=route.request().postDataJSON(); Object.assign(fonteTeste,dados,{enviar_sem_data:dados.enviarSemData?1:0}); return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: excluidaFonte ? [] : [fonteTeste] });
-      if (url.pathname === '/api/ia-service/noticias/configuracao') { if(route.request().method()==='PUT') periodoColeta=route.request().postDataJSON().periodoDias; return route.fulfill({json:{periodoDias:periodoColeta}}); }
+      if (url.pathname === '/api/ia-service/noticias/configuracao') { if(route.request().method()==='PUT') { const b=route.request().postDataJSON(); periodoColeta=b.periodoDias; if(b.periodoChatDias) periodoChat=b.periodoChatDias; } return route.fulfill({json:{periodoDias:periodoColeta,periodoChatDias:periodoChat}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return falhaRegistros ? route.fulfill({status:500,json:{error:'Falha de teste ao atualizar'}}) : route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
@@ -137,10 +137,13 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.locator('#abrir-configuracao-coleta').click();
     await page.locator('#configurar-coleta').waitFor({state:'visible'});
     assert.equal(await page.locator('#form-configurar-coleta [name=periodoDias]').inputValue(),'30');
+    assert.equal(await page.locator('#form-configurar-coleta [name=periodoChatDias]').inputValue(),'10');
     await page.locator('#form-configurar-coleta [name=periodoDias]').selectOption('15');
+    await page.locator('#form-configurar-coleta [name=periodoChatDias]').selectOption('20');
     await page.locator('#form-configurar-coleta button[type=submit], #form-configurar-coleta button:not([type])').last().click();
-    await page.getByText('Período de coleta atualizado para 15 dias.').waitFor();
+    await page.getByText('Período atualizado: coleta de 15 dias e exibição no Chat de 20 dias.').waitFor();
     assert.equal(periodoColeta,15);
+    assert.equal(periodoChat,20);
     await page.getByRole('button',{name:/Recolher sistemas/}).click();
     assert.equal(await page.locator('#registros .grupo-noticias[open]').count(),0);
     await page.getByRole('button',{name:/Expandir sistemas/}).click();
