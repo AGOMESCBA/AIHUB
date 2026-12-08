@@ -101,7 +101,7 @@ async function linksProtheusEstaticos(html, base, buscar) {
 function limpar(s) {
   return String(s || '').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
-    .replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<(nav|header|footer|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
     .replace(/&mdash;/gi, '—').replace(/&ndash;/gi, '–')
@@ -129,7 +129,8 @@ function artigo(html, url) {
   const semScripts = String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ');
   const og = (semScripts.match(/<meta\b(?=[^>]*(?:property|name)=["']og:title["'])[^>]*\bcontent=["']([^"']*)["'][^>]*>/i) || [])[1];
   const titulo = limpar(og || (semScripts.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i) || semScripts.match(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i) || [])[1]);
-  let principal = (semScripts.match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i) || semScripts.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i) || [])[1] || semScripts;
+  const blocos = [...semScripts.matchAll(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map(m => m[2]);
+  let principal = blocos.sort((a, b) => limpar(b).length - limpar(a).length)[0] || semScripts;
   if (limpar(principal).length < 500) principal = semScripts;
   const conteudo = limpar(principal);
   const todosLinks = links(principal, url);
@@ -233,7 +234,8 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
           ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
         const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
-        paginas = (origemJaRegistrada || origem.indice) ? [] : [{ url: base, raw: origem.raw }];
+        const pagIndice = origem.indice || Boolean(mSoftExpertVersao);
+        paginas = (origemJaRegistrada || pagIndice) ? [] : [{ url: base, raw: origem.raw }];
         let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
         for (const candidato of candidatos) {
           if (bytesLote >= LIMITE_LOTE_BYTES) break;

@@ -255,7 +255,7 @@
         const link = texto('a', 'Abrir publicação original'); const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
         const data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
         const idade = { nova: 'Nova', antiga: 'Antiga', 'sem-data': 'Sem data' }[idadeNoticia(r)];
-        const metadados = texto('div', `${r.fonte} · ${data} · ${idade} · ${r.ativa === 0 ? 'Inativa' : 'Ativa'}`, 'metadados');
+        const metadados = texto('div', `Fonte: ${r.fonte} · ${data} · ${idade} · ${r.ativa === 0 ? 'Inativa' : 'Ativa'}`, 'metadados');
         const acoes = document.createElement('div'); acoes.className = 'acoes';
         const situacao = texto('button', r.ativa === 0 ? 'Reativar notícia' : 'Inativar notícia', 'btn'); situacao.type = 'button';
         situacao.addEventListener('click', async () => {

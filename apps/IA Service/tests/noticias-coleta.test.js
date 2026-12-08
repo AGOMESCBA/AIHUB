@@ -1218,13 +1218,16 @@ test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora 
   const buscar = async (destino) => {
     visitados.push(destino);
     if (destino === url) {
-      return { raw: '<h1>SoftExpert 3.1</h1><article>' + 'Novidades da versao 3.1. '.repeat(10) + '<a href="/en_US/sesuite-31/news_31">US English</a><a href="/sesuite-31/configuration_3100">Clique aqui</a><a href="/sesuite-31/analytics_3100">Analytics</a></article>' };
+      return { raw: '<div>BR Portuguese (Brazil) US English (US)</div><article>Sorry, we didn\'t find any relevant articles.</article><article>' + 'Novidades da versao 3.1. '.repeat(15) + '<a href="/en_US/sesuite-31/news_31">US English</a><a href="/sesuite-31/configuration_3100">Clique aqui</a><a href="/sesuite-31/analytics_3100">Analytics</a></article>' };
     }
-    return { raw: `<h1>Modulo ${destino.split('/').pop()}</h1><article>` + 'Melhorias e correcoes da versao 3.1. '.repeat(10) + '</article>' };
+    return { raw: `<div>BR Portuguese (Brazil) US English (US)</div><article>Sorry, contact form.</article><article><h1>Modulo ${destino.split('/').pop()}</h1>` + 'Melhorias e correcoes da versao 3.1. '.repeat(15) + '</article>' };
   };
   const r = await coleta.executar(1000, fonte.id, { buscar });
-  assert.equal(r.total, 3);
+  assert.equal(r.total, 2);
   assert.ok(visitados.includes('https://documents.softexpert.com/sesuite-31/configuration_3100'));
   assert.ok(visitados.includes('https://documents.softexpert.com/sesuite-31/analytics_3100'));
   assert.ok(!visitados.some(u => u.includes('/en_US/')));
+  const salvo = db.prepare('SELECT conteudo FROM noticias_registros WHERE empresa_id=1000 AND fonte_id=? LIMIT 1').get(fonte.id);
+  assert.ok(salvo.conteudo.includes('Melhorias e correcoes da versao 3.1'));
+  assert.ok(!salvo.conteudo.includes('Portuguese (Brazil)'));
 });

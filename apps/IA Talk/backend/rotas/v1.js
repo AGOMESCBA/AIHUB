@@ -103,8 +103,8 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
       WHERE m.empresa_id=? AND m.situacao='ativo' AND c.tipo_numero!='individual'
         AND (c.empresa_dona_id=? OR EXISTS (SELECT 1 FROM canal_empresas ce WHERE ce.canal_id=c.id AND ce.empresa_id=?))
       ORDER BY m.nome,m.codigo`).all(req.aplicacao.aplicacaoId,req.aplicacao.empresaId,req.aplicacao.empresaId,req.aplicacao.empresaId)
-      .filter(m=>{ try { const nomes=JSON.parse(m.variaveis).map(v=>v.nome).sort(); return nomes.length===3 && nomes.join(',')==='sistema,titulo,url'; } catch (_) { return false; } })
-      .map(({codigo,nome})=>({codigo,nome}));
+      .filter(m=>{ try { const nomes=JSON.parse(m.variaveis).map(v=>v.nome); return ['sistema','titulo','url'].every(k=>nomes.includes(k)) && nomes.every(k=>['sistema','titulo','url','fonte','data'].includes(k)); } catch (_) { return false; } })
+      .map(m=>({codigo:m.codigo,nome:m.nome,variaveis:JSON.parse(m.variaveis).map(v=>v.nome)}));
     res.set('Cache-Control','no-store').json({itens});
   });
 

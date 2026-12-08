@@ -10,9 +10,11 @@ const PRONTOS = Object.freeze([
     codigo: 'msg_iaservice_noticia',
     nome: 'Notícia de sistema',
     descricao: 'Notícias e atualizações coletadas pelo IA Service para pessoas ou grupos autorizados.',
-    texto: '📰 *NOVIDADE NO SEU SISTEMA*\n\n🔹 *Sistema:* {{sistema}}\n\n📌 *{{titulo}}*\n\nAcesse a publicação oficial para conferir os detalhes e documentos disponíveis:\n🔗 {{url}}\n\n_IA Service · Informação para sua equipe_',
+    texto: '📰 *NOVIDADE NO SEU SISTEMA*\n\n🔹 *Sistema:* {{sistema}}\n🌐 *Fonte:* {{fonte}}\n📅 *Publicado em:* {{data}}\n\n📌 *{{titulo}}*\n\nAcesse a publicação oficial para conferir os detalhes e documentos disponíveis:\n🔗 {{url}}\n\n_IA Service · Informação para sua equipe_',
     variaveis: Object.freeze([
       { nome: 'sistema', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Sistema relacionado à notícia.', exemplo: 'TOTVS Protheus' },
+      { nome: 'fonte', obrigatoria: false, se_vazia: 'remover_linha', descricao: 'Nome da fonte que publicou a notícia.', exemplo: 'TOTVS Informa — Geral (RSS)' },
+      { nome: 'data', obrigatoria: false, se_vazia: 'remover_linha', descricao: 'Data de publicação da notícia (opcional: sem ela, a linha não aparece).', exemplo: '08/12/2026' },
       { nome: 'titulo', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Título da notícia.', exemplo: 'Atualização de rotina fiscal' },
       { nome: 'url', obrigatoria: true, se_vazia: 'remover_linha', descricao: 'Endereço da publicação original.', exemplo: 'https://exemplo.com/noticia' },
     ].map(Object.freeze)),
