@@ -43,7 +43,7 @@ module.exports = function registrarNoticias(app) {
       }).immediate(); res.json(resultado);
     } catch(err) {tratar(res,err);}
   });
-  app.get('/api/ia-service/noticias/configuracao', acesso, (req,res) => { try { res.json(require('../services/noticias-politica').obter(req.svcEmpresaId)); } catch(err) { tratar(res,err); } });
+  app.get('/api/ia-service/noticias/configuracao', acesso, (req,res) => { try { res.set('Cache-Control', 'no-store').json(require('../services/noticias-politica').obter(req.svcEmpresaId)); } catch(err) { tratar(res,err); } });
   app.put('/api/ia-service/noticias/configuracao', acesso, admin, (req,res) => { try { res.json(require('../services/noticias-politica').salvar(req.svcEmpresaId,req.body?.periodoDias)); } catch(err) { tratar(res,err); } });
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
