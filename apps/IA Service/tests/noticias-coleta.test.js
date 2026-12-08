@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -1228,6 +1228,13 @@ test('fonte news_31 da SoftExpert coleta sublinks de modulos da versao e ignora 
   assert.ok(visitados.includes('https://documents.softexpert.com/sesuite-31/analytics_3100'));
   assert.ok(!visitados.some(u => u.includes('/en_US/')));
   const salvo = db.prepare('SELECT conteudo FROM noticias_registros WHERE empresa_id=1000 AND fonte_id=? LIMIT 1').get(fonte.id);
-  assert.ok(salvo.conteudo.includes('Melhorias e correcoes da versao 3.1'));
+  assert.equal(salvo.conteudo.includes('Melhorias e correcoes da versao 3.1'), true);
   assert.ok(!salvo.conteudo.includes('Portuguese (Brazil)'));
+});
+
+test('configuracao de periodo aceita e persiste 5 dias no banco', () => {
+  const politica = require('../backend/services/noticias-politica');
+  const salvo = politica.salvar(1099, 5);
+  assert.equal(salvo.periodoDias, 5);
+  assert.equal(politica.obter(1099).periodoDias, 5);
 });

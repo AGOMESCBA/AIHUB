@@ -70,6 +70,13 @@ module.exports = function registrarRotasExterno(app) {
     } catch (err) { _handleErro(res, err); }
   });
 
+  app.get('/api/ia-service-externo/noticias/fontes', (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(require('../repositories/noticias-chat-repository').listarFontes(req.svcEmpresaId));
+    } catch (err) { _handleErro(res, err); }
+  });
+
   // Identidade da sessão externa — usado para exibir o badge fixo de
   // empresa/consultor no cabeçalho do chat (ver radar.html) e, agora, para
   // saber se o telefone tem OUTRAS empresas disponíveis (2026-09, troca de

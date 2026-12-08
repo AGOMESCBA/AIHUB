@@ -1905,6 +1905,14 @@ const MIGRATIONS = [
       SELECT DISTINCT f.empresa_id, 'SoftExpert Suite', 'SoftExpert — novidades da versão 3.1', 'https://documents.softexpert.com/pt_BR/sesuite-31/news_31', 'Novidades por módulo da versão 3.1 do SoftExpert Suite (páginas sem data de publicação).', 0, 0, datetime('now'), datetime('now')
       FROM noticias_fontes f;`,
   },
+  {
+    version: 97,
+    descricao: 'Inclui 5 dias na restricao CHECK de periodo_dias em noticias_configuracao.',
+    sql: `CREATE TABLE noticias_configuracao_nova (empresa_id INTEGER PRIMARY KEY, periodo_dias INTEGER NOT NULL DEFAULT 30 CHECK (periodo_dias IN (5,10,15,30,60,90,180,365)), atualizado_em TEXT NOT NULL);
+      INSERT INTO noticias_configuracao_nova (empresa_id, periodo_dias, atualizado_em) SELECT empresa_id, periodo_dias, atualizado_em FROM noticias_configuracao;
+      DROP TABLE noticias_configuracao;
+      ALTER TABLE noticias_configuracao_nova RENAME TO noticias_configuracao;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

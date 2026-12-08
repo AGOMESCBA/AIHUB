@@ -301,12 +301,21 @@
   }
 
   const ext = (path) => `/api/ia-service-externo${path}`;
-  const noticiasChat = window.IaNoticiasChat.criar({ alvo: $('news-content'), buscar: async offset => {
-    const token = state.token;
-    const resultado = await request(ext(`/noticias?offset=${offset}`));
-    if (token !== state.token) throw new Error('A sessão foi alterada.');
-    return resultado;
-  } });
+  const noticiasChat = window.IaNoticiasChat.criar({
+    alvo: $('news-content'),
+    buscar: async offset => {
+      const token = state.token;
+      const resultado = await request(ext(`/noticias?offset=${offset}`));
+      if (token !== state.token) throw new Error('A sessão foi alterada.');
+      return resultado;
+    },
+    buscarFontes: async () => {
+      const token = state.token;
+      const resultado = await request(ext('/noticias/fontes'));
+      if (token !== state.token) throw new Error('A sessão foi alterada.');
+      return resultado;
+    }
+  });
 
   // Queda de conexão durante a pesquisa (proxy, Wi-Fi, VPN) não é falha da pesquisa:
   // o servidor segue trabalhando e grava a resposta (achado real, #036996, 2026-11-18:

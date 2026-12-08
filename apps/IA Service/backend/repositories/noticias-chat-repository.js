@@ -11,4 +11,11 @@ function listar(empresaId, offset = 0) {
     ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.id DESC LIMIT 51 OFFSET ?`).all(empresaId, inicio);
   return { itens: rows.slice(0, 50).map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })), mais: rows.length > 50, proximoOffset: inicio + 50 };
 }
-module.exports = { listar };
+function listarFontes(empresaId) {
+  const itens = database.getDB().prepare(`SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data
+    FROM noticias_fontes
+    WHERE empresa_id=?
+    ORDER BY sistema, nome, id`).all(empresaId);
+  return { itens: itens.map(f => ({ id: f.id, sistema: f.sistema, nome: f.nome, url: f.url, observacao: f.observacao, ativa: !!f.ativa, enviarSemData: !!f.enviar_sem_data })) };
+}
+module.exports = { listar, listarFontes };

@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 test('consulta do chat exige sessão e retorna somente notícias ativas da empresa', async () => {
   const banco = new Database(':memory:');
   for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
   const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
   const login=require('../backend/services/login-externo-service'), validarOriginal=login.validarSessaoExterna;
   login.validarSessaoExterna=token=>token==='empresa-1'?{empresaId:1,consultorId:5}:token==='empresa-2'?{empresaId:2,consultorId:6}:null;
@@ -50,6 +51,7 @@ test('cartões agrupam notícias, mostram conteúdo e não executam HTML ou link
 test('chat ordena notícias por data da mais recente para a mais antiga e deixa sem data por último', async () => {
   const banco = new Database(':memory:');
   for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
   const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
   try {
     const fonteId = Number(banco.prepare("INSERT INTO noticias_fontes (empresa_id,sistema,nome,url,criado_em,atualizado_em) VALUES (1,'SoftExpert Suite','Fonte','https://example.com','2026','2026')").run().lastInsertRowid);
@@ -69,5 +71,45 @@ test('chat ordena notícias por data da mais recente para a mais antiga e deixa 
     await page.evaluate(async()=>{ const view=window.IaNoticiasChat.criar({alvo:document.querySelector('#news'),buscar:async()=>({itens:[{sistema:'SoftExpert Suite',titulo:'Antiga',publicada_em:'2026-10-01',links:[]},{sistema:'SoftExpert Suite',titulo:'Sem data',publicada_em:null,links:[]},{sistema:'SoftExpert Suite',titulo:'Recente',publicada_em:'2026-12-05',links:[]}],mais:false,proximoOffset:50})}); await view.carregar(); });
     const titulos = await page.locator('.news-card h3').allTextContents();
     assert.deepEqual(titulos, ['Recente', 'Antiga', 'Sem data']);
+  } finally { await browser.close(); }
+});
+
+test('chat separa aba de fontes somente leitura e isola por empresa', async () => {
+  const banco = new Database(':memory:');
+  for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
+  const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
+  const login=require('../backend/services/login-externo-service'), validarOriginal=login.validarSessaoExterna;
+  login.validarSessaoExterna=token=>token==='empresa-1'?{empresaId:1,consultorId:5}:token==='empresa-2'?{empresaId:2,consultorId:6}:null;
+  const app=express(); require('../backend/routes/externo-routes')(app);
+  const servidor=await new Promise(resolve=>{ const s=http.createServer(app); s.listen(0,'127.0.0.1',()=>resolve(s)); });
+  try {
+    const f=banco.prepare("INSERT INTO noticias_fontes (empresa_id,sistema,nome,url,observacao,ativa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,'2026','2026')");
+    f.run(1,'TOTVS Protheus','Fonte 1','https://example.com/1','Obs 1',1);
+    f.run(2,'SoftExpert Suite','Fonte 2','https://example.com/2','Obs 2',0);
+    const urlFontes=`http://127.0.0.1:${servidor.address().port}/api/ia-service-externo/noticias/fontes`;
+    assert.equal((await fetch(urlFontes)).status,401);
+    const r1=await fetch(urlFontes,{headers:{'x-sessao-externa':'empresa-1'}});
+    assert.equal(r1.status,200);
+    const d1=await r1.json();
+    assert.deepEqual(d1.itens.map(x=>x.nome),['Fonte 1']);
+    assert.equal(d1.itens[0].ativa,true);
+  } finally { await new Promise(resolve=>servidor.close(resolve)); login.validarSessaoExterna=validarOriginal; database.getDB=getOriginal; banco.close(); }
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage(); await page.setContent('<main id="news"></main>');
+    await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname,'../frontend/j2a/assets/noticias-chat.js'),'utf8') });
+    await page.evaluate(async()=>{ const view=window.IaNoticiasChat.criar({
+      alvo:document.querySelector('#news'),
+      buscar:async()=>({itens:[],mais:false,proximoOffset:50}),
+      buscarFontes:async()=>({itens:[{sistema:'TOTVS Protheus',nome:'TOTVS Informa — Geral (RSS)',url:'https://informa.totvs.com/feed/',observacao:'Feed oficial.',ativa:true}]})
+    }); await view.carregar(); });
+    await page.getByRole('tab', { name: 'Fontes' }).click();
+    assert.equal(await page.locator('.news-group').count(), 1);
+    await page.locator('.news-group summary').first().click();
+    assert.equal(await page.getByText('TOTVS Informa — Geral (RSS)').isVisible(), true);
+    assert.equal(await page.getByText('Ativa para agendamento').isVisible(), true);
+    assert.equal(await page.locator('button:has-text("Excluir"), button:has-text("Editar")').count(), 0);
   } finally { await browser.close(); }
 });
