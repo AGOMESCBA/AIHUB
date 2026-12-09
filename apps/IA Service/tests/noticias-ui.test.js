@@ -75,7 +75,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('tab', { name: /Fontes/ }).click();
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
     await page.getByRole('tab', { name: /Notícias/ }).click();
-    await page.waitForSelector('#registros article');
+    await page.waitForSelector('#registros .grupo-noticias');
     await page.getByRole('button', { name: /Atualizar notícias/ }).click();
     await page.getByText(/Notícias atualizadas/).waitFor();
     falhaRegistros=true; await page.getByRole('button', { name: /Atualizar notícias/ }).click();
@@ -85,6 +85,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
     await page.getByRole('tab', { name: /Fontes/ }).click();
+    assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(), 0);
+    await page.locator('#alternar-grupos-fontes').click();
     assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
     assert.equal(await page.locator('#fontes .cartao-fonte .fonte-link').textContent(), fonteTeste.url);
     assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
@@ -107,6 +109,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:'Desligar Fonte de teste para o agendamento'}).click();
     await page.getByRole('button',{name:'Ligar Fonte de teste para o agendamento'}).waitFor(); assert.equal(fonteTeste.ativa,false);
     await page.getByRole('tab', { name: /Notícias/ }).click();
+    assert.equal(await page.locator('#registros .grupo-noticias[open]').count(), 0);
+    await page.getByRole('button',{name:/Expandir sistemas/}).click();
     assert.equal(await page.locator('#registros article h2').first().textContent(), noticia.titulo);
     assert.equal(await page.locator('#registros img').count(), 0);
     assert.equal(await page.locator('#registros article').first().locator('a[href]').count(), 0);
@@ -298,7 +302,9 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.keyboard.press('Escape');
     await page.locator('#atualizar-historico').click();
     await page.getByText('Histórico atualizado.').waitFor();
-    await page.getByRole('button',{name:'Ver detalhes'}).click();
+    await page.getByRole('button', { name: /Ver detalhes/ }).click();
+    assert.equal(await page.locator('#historico-conteudo details[open]').count(), 0);
+    await page.getByText('Entregas por destinatário (2)').click();
     assert.match(await page.locator('#historico-conteudo').textContent(),/Ana.*Atualização/s);
     assert.match(await page.locator('#historico-conteudo').textContent(),/Bia.*Equipe de suporte/s);
     await page.getByText('Ver mensagem').first().click();
@@ -385,7 +391,8 @@ test('tela de notícias ordena cartões por data de publicação da mais recente
       return route.fulfill({ status: 200, body: '' });
     });
     await page.goto('https://test.invalid/noticias.html');
-    await page.waitForSelector('#registros article');
+    await page.waitForSelector('#registros .grupo-noticias');
+    await page.locator('#alternar-sistemas').click();
     const titulos = await page.locator('#registros article h2').allTextContents();
     assert.deepEqual(titulos, ['Mais recente', 'Intermediária', 'Antiga', 'Sem data']);
 

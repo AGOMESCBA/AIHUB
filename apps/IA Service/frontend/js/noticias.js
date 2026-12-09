@@ -140,7 +140,7 @@
       if (!fontes.length) lista.append(texto('p', 'Nenhuma fonte cadastrada para esta empresa.', 'descricao'));
       const secoes=new Map();
       for (const f of fontes) {
-        if(!secoes.has(f.sistema)) {const grupo=document.createElement('details');grupo.className='grupo-fontes';grupo.open=gruposFontes.get(f.sistema)!==false;const quantidade=fontes.filter(item=>item.sistema===f.sistema).length;grupo.append(texto('summary',`${f.sistema} · ${quantidade} fonte(s)`));const grade=document.createElement('div');grade.className='cartoes';grupo.append(grade);grupo.addEventListener('toggle',()=>{gruposFontes.set(f.sistema,grupo.open);atualizarBotaoGruposFontes();});secoes.set(f.sistema,grade);lista.append(grupo);}
+        if(!secoes.has(f.sistema)) {const grupo=document.createElement('details');grupo.className='grupo-fontes';grupo.open=gruposFontes.get(f.sistema)===true;const quantidade=fontes.filter(item=>item.sistema===f.sistema).length;grupo.append(texto('summary',`${f.sistema} · ${quantidade} fonte(s)`));const grade=document.createElement('div');grade.className='cartoes';grupo.append(grade);grupo.addEventListener('toggle',()=>{gruposFontes.set(f.sistema,grupo.open);atualizarBotaoGruposFontes();});secoes.set(f.sistema,grade);lista.append(grupo);}
         const card = document.createElement('article'); card.className = 'cartao cartao-noticia cartao-fonte';
         const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(f.sistema)?'\u25c8':'\u2726','noticia-icone'),texto('div',f.sistema,'etiqueta'));
         card.append(faixa, texto('h2', f.nome), texto('p', f.observacao || 'Sem descri\u00e7\u00e3o cadastrada.', 'noticia-resumo'));
@@ -238,7 +238,7 @@
       const secoes = new Map();
       for (const [sistema, listaSistema] of gruposPorSistema) {
         listaSistema.sort(compararNoticiasPorDataDesc);
-        const grupo = document.createElement('details'); grupo.className = 'grupo-noticias'; grupo.open = gruposNoticias.get(sistema) !== false;
+        const grupo = document.createElement('details'); grupo.className = 'grupo-noticias'; grupo.open = gruposNoticias.get(sistema) === true;
         grupo.append(texto('summary', `${sistema} · ${listaSistema.length} notícia(s)`));
         const grade = document.createElement('div'); grade.className = 'cartoes'; grupo.append(grade);
         grupo.addEventListener('toggle', () => { gruposNoticias.set(sistema, grupo.open); atualizarBotaoSistemas(); });
