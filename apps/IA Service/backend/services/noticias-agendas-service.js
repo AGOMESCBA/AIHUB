@@ -220,7 +220,60 @@ async function executar(empresa,id, deps={}) {
     }
     try { await sincronizar(empresa, deps.consultar || talk.situacaoDasMensagens); const falhasDestaExecucao=db.prepare("SELECT COUNT(*) n FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id=? AND situacao IN ('falhou','desconhecida')").get(empresa,id,exec).n; if(falhasDestaExecucao) erros.push(`${falhasDestaExecucao} mensagem(ns) apresentou(aram) falha ou resultado desconhecido no IA Talk. Consulte as entregas por destinatário.`); } catch(e) { erros.push(`Não foi possível atualizar entregas: ${e.message}`); }
   } catch(e) { erros.push(e.message); }
-  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,fontesDetalhes,noticiasProcessadas:[...noticiasMapa.values()],processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
+  const auditoriaBase = (() => {
+    try {
+      const cfg = obter(empresa, id);
+      const fontesFiltro = cfg.fontesIds === null ? null : new Set(cfg.fontesIds);
+      const regs = db.prepare(`
+        SELECT r.id, r.fonte_id, r.titulo, r.publicada_em, r.criado_em, r.aguarda_data, f.nome AS fonte_nome
+        FROM noticias_registros r
+        JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+        WHERE r.empresa_id=? AND r.ativa=1
+        ORDER BY COALESCE(r.publicada_em, r.criado_em) DESC, r.id DESC
+        LIMIT 120
+      `).all(empresa).filter(r => !fontesFiltro || fontesFiltro.has(r.fonte_id));
+      const resumoStmt = db.prepare(`
+        SELECT situacao, COUNT(*) AS n
+        FROM noticias_agenda_envios
+        WHERE empresa_id=? AND agenda_id=? AND registro_id=?
+        GROUP BY situacao
+      `);
+      return regs.map(r => {
+        const counts = Object.fromEntries(resumoStmt.all(empresa, id, r.id).map(x => [x.situacao, x.n]));
+        const execItem = noticiasMapa.get(r.id);
+        const aceitas = (counts.aceita || 0) + (counts.entregue || 0) + (counts.lida || 0);
+        const recusadas = (counts.recusada || 0) + (counts.falhou || 0);
+        const pendentes = counts.pendente || 0;
+        const bloqueadas = counts.bloqueado_politica || 0;
+        const canceladas = counts.cancelado || counts.cancelada || 0;
+        let situacaoBase = 'Nunca entrou na fila desta agenda';
+        if (execItem?.aceitas) situacaoBase = 'Enviada nesta execução';
+        else if (aceitas) situacaoBase = 'Já enviada anteriormente (não reenviada)';
+        else if (pendentes) situacaoBase = 'Aguardando envio (pendente)';
+        else if (recusadas) situacaoBase = 'Recusada em execução anterior';
+        else if (bloqueadas) situacaoBase = 'Bloqueada por política / período';
+        else if (r.aguarda_data) situacaoBase = 'Sem data (aguarda autorização na fonte)';
+        else if (canceladas) situacaoBase = 'Cancelada / removida da fila';
+        const resumoEnvios = [
+          aceitas ? `${aceitas} aceita(s)/entregue(s)` : null,
+          pendentes ? `${pendentes} pendente(s)` : null,
+          recusadas ? `${recusadas} recusada(s)` : null,
+          bloqueadas ? `${bloqueadas} bloqueada(s)` : null,
+          canceladas ? `${canceladas} cancelada(s)` : null,
+        ].filter(Boolean).join(' · ') || 'Sem envios registrados';
+        return {
+          id: r.id,
+          titulo: r.titulo,
+          fonte: r.fonte_nome,
+          data: r.publicada_em || r.criado_em || '',
+          origem: r.criado_em && r.criado_em >= inicio ? 'coleta' : 'base',
+          situacao: situacaoBase,
+          resumo: resumoEnvios,
+        };
+      });
+    } catch (_) { return []; }
+  })();
+  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,fontesDetalhes,noticiasProcessadas:[...noticiasMapa.values()],auditoriaBase,processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
 }
 async function testarNoticia(empresa,id,registroId,deps={}) {
   const db=database.getDB(), agenda=obter(empresa,id);

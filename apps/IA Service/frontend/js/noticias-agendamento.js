@@ -125,49 +125,66 @@
   }
   function nomeLista(d) { const nome=id=>gruposDisponiveis?.find(g=>String(g.id)===String(id))?.nome||(String(id).startsWith('talk:')?'Lista antiga do IA Talk':String(id).startsWith('svc:')?'Lista do IA Service indisponível':id); if(d.tipo==='lista_command') return `Lista: ${nome(d.destinatario)}`; if(d.tipo==='pessoa_lista') { const partes=d.destinatario.split(' · '), id=partes.pop(); return `${partes.join(' · ')} · ${nome(id)}`; } return d.destinatario; }
   function detalheExecucao(a,item,detalhes,voltar) {
+    restaurarGrades();
     const area=$('historico-conteudo'), r=resumoExecucao(item), relacionados=detalhes.filter(d=>d.execucao_id===item.id); area.replaceChildren();
     if(!relacionados.length && r.teste) for(const obs of r.observacoes||[]) { let m=/^(.+): IA Talk aceitou a mensagem \((msg_[A-Za-z0-9_-]+)\)/.exec(obs); if(m) relacionados.push({tipo:'pessoa',destinatario:m[1],noticia:r.noticia,situacao:'aceita',mensagem_id:m[2],detalhe:'Registrado no resumo antigo; consulte o IA Talk para confirmar a entrega.'}); else {m=/^Lista (.+): envio aceito\./.exec(obs); if(m) relacionados.push({tipo:'lista_command',destinatario:m[1],noticia:r.noticia,situacao:'aceita',detalhe:'O pedido foi aceito; este registro antigo não identifica os integrantes nem comprova a entrega individual.'});} }
     const cacheMensagens=new Map();
-    const barra=el('div','detalhe-barra'), titulo=el('div'); titulo.append(el('h2',null,`Execução · ${a.nome}`),el('p','nota',`${data(item.inicio,a.timezone)} · ${item.situacao} · ${r.teste?'Teste de envio':'Coleta e avisos'}`)); const btn=el('button','btn','← Voltar ao histórico'); btn.type='button'; btn.onclick=voltar; barra.append(titulo,btn); area.append(barra);
+    const barra=el('div','detalhe-barra'), titulo=el('div'); titulo.append(el('h2',null,`Execução · ${a.nome}`),el('p','nota',`${data(item.inicio,a.timezone)} · ${item.situacao} · ${r.teste?'Teste de envio':'Coleta e avisos'}`)); const btn=el('button','btn','← Voltar ao histórico'); btn.type='button'; btn.onclick=()=>{restaurarGrades();voltar();}; barra.append(titulo,btn); area.append(barra);
     const painel=el('details','painel historico-painel historico-recolhivel'); painel.open=true; const cab=el('summary','painel-cab','Resumo da execução'); const corpo=el('div','painel-corpo'); corpo.append(el('p','detalhe-texto',descricaoExecucao(r))); if(r.noticia) corpo.append(el('p','detalhe-texto',`Notícia: ${r.noticia}`)); const notas=notasExecucao(r); if(notas.length) { const ul=el('ul','detalhe-lista'); for(const nota of notas) ul.append(el('li','detalhe-texto',nota)); corpo.append(ul); } painel.append(cab,corpo); area.append(painel);
     if(r.fontesDetalhes?.length) { const fontes=el('details','painel historico-painel historico-recolhivel'); fontes.open=true; fontes.append(el('summary','painel-cab',`Fontes consultadas (${r.fontesDetalhes.length})`)); const listaFontes=el('div','painel-corpo'); for(const f of r.fontesDetalhes) listaFontes.append(el('p','detalhe-texto',`${f.nome} · ${f.situacao} · ${f.total||0} notícia(s) nova(s) ou atualizada(s) · ${f.pendentes||0} link(s) pendente(s)${f.erros?.length?' · '+f.erros.join('; '):''}`)); fontes.append(listaFontes); area.append(fontes); }
-    const listaNoticiasProc = Array.isArray(r.noticiasProcessadas) && r.noticiasProcessadas.length ? r.noticiasProcessadas : (() => {
-      const m = new Map();
-      for (const d of relacionados) {
-        const chaveN = d.registro_id || d.noticia || 'sem-id';
-        if (!m.has(chaveN)) m.set(chaveN, { id: d.registro_id, titulo: d.noticia || `Notícia #${d.registro_id}`, fonte: '', origem: 'registro', aceitas: 0, recusadas: 0, pendentes: 0, canceladas: 0, incertas: 0 });
-        const itemN = m.get(chaveN);
-        if (['aceita', 'entregue', 'lida'].includes(d.situacao)) itemN.aceitas++;
-        else if (d.situacao === 'recusada' || d.situacao === 'falhou') itemN.recusadas++;
-        else if (d.situacao === 'pendente') itemN.pendentes++;
-        else if (d.situacao === 'cancelado' || d.situacao === 'bloqueado_politica') itemN.canceladas++;
-        else itemN.incertas++;
+    const listaAuditoria = Array.isArray(r.auditoriaBase) && r.auditoriaBase.length ? r.auditoriaBase : (
+      Array.isArray(r.noticiasProcessadas) && r.noticiasProcessadas.length
+        ? r.noticiasProcessadas.map(n => ({
+            id: n.id,
+            titulo: n.titulo,
+            fonte: n.fonte || '—',
+            data: '',
+            origem: n.origem || 'base',
+            situacao: n.aceitas ? 'Enviada nesta execução' : n.pendentes ? 'Aguardando envio (pendente)' : n.recusadas ? 'Recusada' : 'Processada',
+            resumo: [n.aceitas ? `${n.aceitas} enviada(s)` : null, n.recusadas ? `${n.recusadas} recusada(s)` : null, n.pendentes ? `${n.pendentes} pendente(s)` : null, n.canceladas ? `${n.canceladas} cancelada(s)/bloqueada(s)` : null].filter(Boolean).join(' · ') || '—',
+          }))
+        : (() => {
+            const m = new Map();
+            for (const d of relacionados) {
+              const chaveN = d.registro_id || d.noticia || 'sem-id';
+              if (!m.has(chaveN)) m.set(chaveN, { id: d.registro_id, titulo: d.noticia || `Notícia #${d.registro_id}`, fonte: '—', data: '', origem: 'registro', aceitas: 0, recusadas: 0, pendentes: 0, canceladas: 0 });
+              const itemN = m.get(chaveN);
+              if (['aceita', 'entregue', 'lida'].includes(d.situacao)) itemN.aceitas++;
+              else if (d.situacao === 'recusada' || d.situacao === 'falhou') itemN.recusadas++;
+              else if (d.situacao === 'pendente') itemN.pendentes++;
+              else itemN.canceladas++;
+            }
+            return [...m.values()].map(n => ({
+              ...n,
+              situacao: n.aceitas ? 'Enviada' : n.recusadas ? 'Recusada' : n.pendentes ? 'Pendente' : 'Cancelada/bloqueada',
+              resumo: [n.aceitas ? `${n.aceitas} enviada(s)` : null, n.recusadas ? `${n.recusadas} recusada(s)` : null, n.pendentes ? `${n.pendentes} pendente(s)` : null, n.canceladas ? `${n.canceladas} cancelada(s)/bloqueada(s)` : null].filter(Boolean).join(' · ') || '—',
+            }));
+          })()
+    );
+    const secAud=el('section','painel historico-painel grade-cheia'), barraAud=el('div','grade-barra');
+    barraAud.append(el('strong',null,`Auditoria das notícias da base (${listaAuditoria.length})`));
+    const btnTelaAud=el('button','btn pequeno tela-cheia','⛶ Tela cheia'); btnTelaAud.type='button'; btnTelaAud.setAttribute('aria-pressed','false');
+    barraAud.append(btnTelaAud); secAud.append(barraAud);
+    if (!listaAuditoria.length) {
+      secAud.append(el('div','painel-corpo',null));
+      secAud.lastChild.append(el('p','nota','Nenhuma notícia encontrada na base para as fontes desta agenda.'));
+    } else {
+      const wrapAud=el('div','tabela-area'), tabAud=el('table'), thAud=el('thead'), trAud=el('tr'), tbAud=el('tbody');
+      for (const col of ['NOTÍCIA','FONTE','ORIGEM','DATA','SITUAÇÃO NA AGENDA','RESUMO DOS ENVIOS']) trAud.append(el('th',null,col));
+      thAud.append(trAud); tabAud.append(thAud, tbAud);
+      for (const n of listaAuditoria) {
+        const tr=el('tr');
+        const orig = n.origem==='coleta' ? 'Coletada agora' : n.origem==='base' ? 'Já estava na base' : 'Registro';
+        const dataFmt = n.data ? (/^\d{4}-\d{2}-\d{2}/.test(String(n.data)) ? data(n.data, a.timezone) : String(n.data)) : '—';
+        for (const v of [n.titulo || `Notícia #${n.id}`, n.fonte || '—', orig, dataFmt, n.situacao || '—', n.resumo || '—']) tr.append(el('td',null,v));
+        tbAud.append(tr);
       }
-      return [...m.values()];
-    })();
-    if(listaNoticiasProc.length) {
-      const secNoticias=el('details','painel historico-painel historico-recolhivel');
-      secNoticias.open=true;
-      secNoticias.append(el('summary','painel-cab',`Notícias processadas (${listaNoticiasProc.length})`));
-      const corpoNoticias=el('div','painel-corpo');
-      for(const n of listaNoticiasProc) {
-        const origemLabel = n.origem==='coleta' ? 'Coletada nesta execução' : n.origem==='base' ? 'Já estava na base' : '';
-        const saldos = [
-          n.aceitas ? `${n.aceitas} enviada(s)` : null,
-          n.recusadas ? `${n.recusadas} recusada(s)` : null,
-          n.pendentes ? `${n.pendentes} pendente(s)` : null,
-          n.canceladas ? `${n.canceladas} cancelada(s)/bloqueada(s)` : null,
-          n.incertas ? `${n.incertas} incerta(s)` : null,
-        ].filter(Boolean).join(' · ') || 'sem envios';
-        const linhaN = [n.titulo || `Notícia #${n.id}`, n.fonte || null, origemLabel || null, saldos].filter(Boolean).join(' · ');
-        corpoNoticias.append(el('p','detalhe-texto',linhaN));
-      }
-      secNoticias.append(corpoNoticias);
-      area.append(secNoticias);
+      wrapAud.append(tabAud); secAud.append(wrapAud);
     }
-    const sec=el('details','painel historico-painel historico-recolhivel'); sec.open=true; const head=el('summary','painel-cab',`Entregas por destinatário (${relacionados.length})`); sec.append(head); const lista=el('div','painel-corpo'); lista.append(el('p','nota','Aceita indica apenas que o IA Talk recebeu o pedido. Entregue e lida são estados informados pelo provedor; confira o número de destino.'));
+    area.append(secAud);
+    const sec=el('section','painel historico-painel grade-cheia'), barraEnt=el('div','grade-barra'); barraEnt.append(el('strong',null,'Entregas'), el('button','btn pequeno tela-cheia','⛶ Tela cheia')); barraEnt.lastChild.type='button'; barraEnt.lastChild.setAttribute('aria-pressed','false'); sec.append(barraEnt); const detSec=el('details','historico-recolhivel'); detSec.open=true; const head=el('summary','painel-cab',`Entregas por destinatário (${relacionados.length})`); detSec.append(head); const lista=el('div','painel-corpo tabela-area'); lista.append(el('p','nota','Aceita indica apenas que o IA Talk recebeu o pedido. Entregue e lida são estados informados pelo provedor; confira o número de destino.'));
     if(!relacionados.length) lista.append(el('p','nota','Não há detalhes individuais para esta execução. Execuções anteriores à atualização mantêm apenas o resumo original.'));
-    for(const d of relacionados) { const row=el('div','entrega-item'), info=el('div'); info.append(el('strong',null,nomeLista(d)),el('small',null,d.noticia||`Notícia #${d.registro_id}`)); const estado=el('span','status',d.situacao); const det=el('div','nota',d.detalhe||'—'); if(d.mensagem_id) det.append(el('small',null,`Mensagem: ${d.mensagem_id}`)); if(d.texto||d.mensagem_id) { const caixa=el('details','mensagem-enviada'), sum=el('summary',null,'Ver mensagem'), conteudo=el('pre',null,d.texto||'Carregando mensagem do IA Talk...'); caixa.append(sum,conteudo); caixa.addEventListener('toggle',async()=>{if(!caixa.open||d.texto||!d.mensagem_id)return; try { let prom=cacheMensagens.get(d.mensagem_id); if(!prom){ prom=api(`/api/ia-service/noticias/agendas/${a.id}/execucoes/${item.id}/mensagens?mensagemId=${encodeURIComponent(d.mensagem_id)}`); cacheMensagens.set(d.mensagem_id,prom); } const resposta=await prom, m=resposta.mensagens.find(x=>x.id===d.mensagem_id); conteudo.textContent=m?.texto||'Conteúdo indisponível para esta aplicação no IA Talk. Confira o histórico do IA Talk.'; if(m?.estado) estado.textContent=m.estado; if(m?.destinatario) det.append(el('small',null,`Destino informado pelo IA Talk: ${m.destinatario}`)); } catch(e){cacheMensagens.delete(d.mensagem_id);conteudo.textContent=`Não foi possível consultar o IA Talk: ${e.message}`;} }); det.append(caixa); } row.append(info,estado,det); lista.append(row); } sec.append(lista); area.append(sec);
+    for(const d of relacionados) { const row=el('div','entrega-item'), info=el('div'); info.append(el('strong',null,nomeLista(d)),el('small',null,d.noticia||`Notícia #${d.registro_id}`)); const estado=el('span','status',d.situacao); const det=el('div','nota',d.detalhe||'—'); if(d.mensagem_id) det.append(el('small',null,`Mensagem: ${d.mensagem_id}`)); if(d.texto||d.mensagem_id) { const caixa=el('details','mensagem-enviada'), sum=el('summary',null,'Ver mensagem'), conteudo=el('pre',null,d.texto||'Carregando mensagem do IA Talk...'); caixa.append(sum,conteudo); caixa.addEventListener('toggle',async()=>{if(!caixa.open||d.texto||!d.mensagem_id)return; try { let prom=cacheMensagens.get(d.mensagem_id); if(!prom){ prom=api(`/api/ia-service/noticias/agendas/${a.id}/execucoes/${item.id}/mensagens?mensagemId=${encodeURIComponent(d.mensagem_id)}`); cacheMensagens.set(d.mensagem_id,prom); } const resposta=await prom, m=resposta.mensagens.find(x=>x.id===d.mensagem_id); conteudo.textContent=m?.texto||'Conteúdo indisponível para esta aplicação no IA Talk. Confira o histórico do IA Talk.'; if(m?.estado) estado.textContent=m.estado; if(m?.destinatario) det.append(el('small',null,`Destino informado pelo IA Talk: ${m.destinatario}`)); } catch(e){cacheMensagens.delete(d.mensagem_id);conteudo.textContent=`Não foi possível consultar o IA Talk: ${e.message}`;} }); det.append(caixa); } row.append(info,estado,det); lista.append(row); } detSec.append(lista); sec.append(detSec); area.append(sec);
   }
   function limparHistorico(a,execucaoId=null) {
     const todas=execucaoId===null, dialog=$('confirmar-limpeza-historico'), botao=$('confirmar-limpeza-historico-acao');
