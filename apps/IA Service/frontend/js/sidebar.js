@@ -335,7 +335,16 @@
       const tbody = tbl.tBodies[0];
       if (!thead || !tbody || !thead.rows.length) return;
       if (thead.querySelector('.filter-cell, .iasvc-col-filter-row')) {
-        if (thead.querySelector('.iasvc-col-filter-row')) aplicarFiltroTabela(tbl);
+        const rowExistente = thead.querySelector('.iasvc-col-filter-row');
+        if (rowExistente) {
+          rowExistente.querySelectorAll('input.iasvc-col-filter[data-col-idx]').forEach((inp) => {
+            if (inp.dataset.iasvcBind) return;
+            inp.dataset.iasvcBind = '1';
+            inp.addEventListener('input', () => aplicarFiltroTabela(tbl));
+            inp.addEventListener('click', (e) => e.stopPropagation());
+          });
+          aplicarFiltroTabela(tbl);
+        }
         return;
       }
       const cabRow = thead.rows[thead.rows.length - 1];
