@@ -6,6 +6,26 @@
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TIMEOUT_MS = 20 * 1000;
+const MODELOS_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_RETRY_429 = 2;
+const MAX_ESPERA_429_MS = 65 * 1000;
+const _modelosCache = new Map();
+
+function _esperar(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function _esperaRetryAfterMs(resposta) {
+  const bruto = resposta?.headers?.get?.('retry-after');
+  const seg = Number(bruto);
+  if (Number.isFinite(seg) && seg > 0) return Math.min(Math.max(1000, Math.ceil(seg * 1000)), MAX_ESPERA_429_MS);
+  const dataMs = bruto ? Date.parse(bruto) : NaN;
+  if (Number.isFinite(dataMs)) {
+    const diff = dataMs - Date.now();
+    if (diff > 0) return Math.min(Math.max(1000, diff), MAX_ESPERA_429_MS);
+  }
+  return 15 * 1000;
+}
 
 function _base() {
   const raiz = process.env.IA_TALK_INTERNAL_URL || `http://127.0.0.1:${process.env.IA_TALK_PORT || 3050}`;
@@ -24,24 +44,31 @@ function _credencial(empresaId) {
 }
 
 async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null } = {}) {
-  let r;
-  try {
-    r = await fetch(`${_base()}${caminho}`, {
-      method: metodo,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(chave ? { 'Idempotency-Key': chave } : {}) },
-      body: corpo ? JSON.stringify(corpo) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw _erro(`IA Talk fora do ar ou inacessível (${err.cause?.code || err.name || err.message}).`, { indisponivel: true });
+  const podeRepetir429 = metodo === 'GET' || Boolean(chave);
+  for (let tentativa = 0; tentativa <= (podeRepetir429 ? MAX_RETRY_429 : 0); tentativa++) {
+    let r;
+    try {
+      r = await fetch(`${_base()}${caminho}`, {
+        method: metodo,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(chave ? { 'Idempotency-Key': chave } : {}) },
+        body: corpo ? JSON.stringify(corpo) : undefined,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw _erro(`IA Talk fora do ar ou inacessível (${err.cause?.code || err.name || err.message}).`, { indisponivel: true });
+    }
+    const json = await r.json().catch(() => ({}));
+    if (r.status === 429 && tentativa < (podeRepetir429 ? MAX_RETRY_429 : 0)) {
+      await _esperar(_esperaRetryAfterMs(r));
+      continue;
+    }
+    if (!r.ok) {
+      const erro=json?.erro || {}, campos=erro.campos && typeof erro.campos==='object' && !Array.isArray(erro.campos) ? Object.entries(erro.campos).filter(([,v])=>typeof v==='string').slice(0,8).map(([k,v])=>`${String(k).slice(0,80)}: ${v.slice(0,300)}`).join('; ') : '';
+      const mensagem=erro.mensagem || `IA Talk respondeu HTTP ${r.status}.`;
+      throw _erro((mensagem+(campos?` Campos: ${campos}`:'' )).slice(0,2000), { status:r.status, codigo:erro.codigo || null, detalhe:erro.detalhe });
+    }
+    return json;
   }
-  const json = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const erro=json?.erro || {}, campos=erro.campos && typeof erro.campos==='object' && !Array.isArray(erro.campos) ? Object.entries(erro.campos).filter(([,v])=>typeof v==='string').slice(0,8).map(([k,v])=>`${String(k).slice(0,80)}: ${v.slice(0,300)}`).join('; ') : '';
-    const mensagem=erro.mensagem || `IA Talk respondeu HTTP ${r.status}.`;
-    throw _erro((mensagem+(campos?` Campos: ${campos}`:'' )).slice(0,2000), { status:r.status, codigo:erro.codigo || null, detalhe:erro.detalhe });
-  }
-  return json;
 }
 
 /** Canais que a aplicação do token pode usar (tela: "Conferir IA Talk"). */
@@ -78,7 +105,13 @@ function _variaveisNoticia(noticia, variaveisModelo = null) {
 
 async function _variaveisDoModelo(empresaId, modeloCodigo) {
   try {
-    const lista = await listarModelosNoticias(empresaId);
+    const chave = String(empresaId || '');
+    const emCache = _modelosCache.get(chave);
+    let lista = emCache && (Date.now() - emCache.em) < MODELOS_CACHE_TTL_MS ? emCache.lista : null;
+    if (!lista) {
+      lista = await listarModelosNoticias(empresaId);
+      _modelosCache.set(chave, { em: Date.now(), lista });
+    }
     const achado = (lista || []).find(m => m.codigo === modeloCodigo);
     return Array.isArray(achado?.variaveis) ? achado.variaveis : null;
   } catch (_) {
@@ -129,8 +162,8 @@ async function enviarParaPessoas(empresaId, pessoas, texto, { chaveBase, origem 
       const r = await _chamar(cred.token, '/mensagens', { metodo: 'POST', chave, corpo: { canal, para: `+${p.telefone}`, tipo: 'texto', texto, metadados: { origem } } });
       destinatarios.push({ nome: p.nome, telefone: p.telefone, mensagemId: r.id, estado: r.estado });
     } catch (err) {
-      // Configuração ou IA Talk fora: ninguém vai receber; não insiste nos outros.
-      if (err.configuracao || err.indisponivel || err.status === 401) throw err;
+      // Configuração, IA Talk fora ou limite de requisições (429): não queima os outros como recusa.
+      if (err.configuracao || err.indisponivel || err.status === 401 || err.status === 429) throw err;
       destinatarios.push({ nome: p.nome, telefone: p.telefone, mensagemId: null, estado: 'recusada', erro: err.message });
     }
   }

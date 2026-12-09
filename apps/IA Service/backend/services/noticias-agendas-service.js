@@ -54,15 +54,51 @@ function salvar(empresa,id,dados) {
   else id=Number(db.prepare('INSERT INTO noticias_agendas (nome,ativa,intervalo_minutos,proxima_em,destinatarios_json,grupos_json,schedule_tipo,schedule_json,timezone,talk_modelo,talk_grupos_json,atualizado_em,modelo_codigo,fontes_ids_json,empresa_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...valores,empresa).lastInsertRowid);
   return obter(empresa,id);
 }
+function _noticiaJaNaFilaOuEnviada(db, empresa, agendaId, registroId, url, tipo, destino) {
+  const urlStr = String(url || '').trim();
+  return Boolean(db.prepare(`
+    SELECT 1 FROM noticias_agenda_envios e
+    LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id
+    WHERE e.empresa_id=? AND e.tipo=? AND e.destino=?
+      AND (
+        e.situacao IN ('enviando','aceita','entregue','lida')
+        OR (e.situacao='pendente' AND e.agenda_id=?)
+      )
+      AND (e.registro_id=? OR (? <> '' AND r.url=?))
+    LIMIT 1
+  `).get(empresa, tipo, destino, agendaId, registroId, urlStr, urlStr));
+}
+
+function _noticiaJaEnviadaAntes(db, empresa, agendaId, registroId, hash, url, tipo, destino) {
+  const urlStr = String(url || '').trim();
+  return Boolean(db.prepare(`
+    SELECT 1 FROM noticias_agenda_envios e
+    LEFT JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id
+    WHERE e.empresa_id=? AND e.tipo=? AND e.destino=?
+      AND (
+        e.situacao IN ('aceita','entregue','lida')
+        OR (e.situacao='enviando' AND NOT (e.agenda_id=? AND e.registro_id=? AND e.hash=?))
+      )
+      AND (e.registro_id=? OR (? <> '' AND r.url=?))
+    LIMIT 1
+  `).get(empresa, tipo, destino, agendaId, registroId, hash, registroId, urlStr, urlStr));
+}
+
 function enfileirar(db, empresa, registro, hash, agora) {
   const inserir=db.prepare("INSERT OR IGNORE INTO noticias_agenda_envios (empresa_id,agenda_id,registro_id,hash,tipo,destino,nome,situacao,atualizado_em,listas_origem_json) VALUES (?,?,?,?,?,?,?,'pendente',?,?)");
-  const noticia=db.prepare('SELECT fonte_id FROM noticias_registros WHERE empresa_id=? AND id=?').get(empresa,registro);
+  const noticia=db.prepare('SELECT fonte_id,url FROM noticias_registros WHERE empresa_id=? AND id=?').get(empresa,registro);
   if(!noticia) return;
   for (const a of listar(empresa).filter(x=>x.ativa && (x.fontesIds===null || x.fontesIds.includes(noticia.fonte_id)))) {
     const pessoas=new Map(a.destinatarios.map(d=>[d.telefone,{nome:d.nome,origens:[]}]));
     for(const g of a.grupos.filter(x=>x.startsWith('svc:'))) { let lista;try{lista=listasService.obter(empresa,Number(g.slice(4)));}catch(e){if(e.status===404)continue;throw e;} if(!lista.ativa) continue; for(const m of lista.membros) { const telefone=digitos(m.numero); if(!m.ativo||!/^\d{12,15}$/.test(telefone))continue; if(!pessoas.has(telefone))pessoas.set(telefone,{nome:m.nome,origens:[]}); pessoas.get(telefone).origens.push({id:g,nome:lista.nome}); } }
-    for(const [telefone,p] of pessoas) inserir.run(empresa,a.id,registro,hash,'pessoa',telefone,p.nome,agora,JSON.stringify(p.origens));
-    for(const g of a.grupos.filter(x=>x.startsWith('talk:'))) inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora,'[]');
+    for(const [telefone,p] of pessoas) {
+      if (_noticiaJaNaFilaOuEnviada(db, empresa, a.id, registro, noticia.url, 'pessoa', telefone)) continue;
+      inserir.run(empresa,a.id,registro,hash,'pessoa',telefone,p.nome,agora,JSON.stringify(p.origens));
+    }
+    for(const g of a.grupos.filter(x=>x.startsWith('talk:'))) {
+      if (_noticiaJaNaFilaOuEnviada(db, empresa, a.id, registro, noticia.url, 'lista_command', g)) continue;
+      inserir.run(empresa,a.id,registro,hash,'lista_command',g,g,agora,'[]');
+    }
   }
 }
 function excluir(empresa,id) {
@@ -115,7 +151,15 @@ async function executar(empresa,id, deps={}) {
   const db=database.getDB(), inicio=new Date().toISOString();
   db.prepare("UPDATE noticias_agenda_execucoes SET fim=?,situacao='interrompida',resumo='Execução interrompida; confira as entregas.' WHERE empresa_id=? AND agenda_id=? AND situacao='executando' AND inicio<?").run(inicio,empresa,id,new Date(Date.now()-2*60*60*1000).toISOString());
   db.prepare("UPDATE noticias_agenda_execucao_entregas SET situacao='incerto',detalhe='Execução interrompida; confira o destino antes de repetir.',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND situacao='enviando' AND execucao_id IN (SELECT id FROM noticias_agenda_execucoes WHERE empresa_id=? AND agenda_id=? AND situacao='interrompida')").run(inicio,empresa,id,empresa,id);
-  const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'executando')").run(empresa,id,inicio).lastInsertRowid), erros=[], observacoes=[], fontesDetalhes=[]; let processados=0, fontesConsultadas=0;
+  const exec=Number(db.prepare("INSERT INTO noticias_agenda_execucoes (empresa_id,agenda_id,inicio,situacao) VALUES (?,?,?,'executando')").run(empresa,id,inicio).lastInsertRowid), erros=[], observacoes=[], fontesDetalhes=[], noticiasMapa=new Map(); let processados=0, fontesConsultadas=0;
+  const _registrarNoticia = (p, campo) => {
+    let item = noticiasMapa.get(p.registro_id);
+    if (!item) {
+      item = { id: p.registro_id, titulo: p.titulo, fonte: p.fonte_nome, origem: p.criado_em && p.criado_em >= inicio ? 'coleta' : 'base', aceitas: 0, recusadas: 0, pendentes: 0, canceladas: 0, incertas: 0 };
+      noticiasMapa.set(p.registro_id, item);
+    }
+    if (campo && typeof item[campo] === 'number') item[campo]++;
+  };
   try {
     const configuracao=obter(empresa,id);
     if(!configuracao.destinatarios.length&&!configuracao.grupos.length) observacoes.push('Nenhum destinatário configurado. Edite a agenda e selecione pessoas autorizadas ou listas.');
@@ -129,7 +173,7 @@ async function executar(empresa,id, deps={}) {
     const bloqueados=db.prepare("SELECT e.rowid,r.publicada_em,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='bloqueado_politica'").all(empresa,id);
     const liberar=db.prepare("UPDATE noticias_agenda_envios SET situacao='pendente',erro=NULL,atualizado_em=? WHERE rowid=? AND empresa_id=? AND agenda_id=? AND situacao='bloqueado_politica'");
     for(const b of bloqueados) if(politica.avaliar(b.publicada_em,prazo,!!b.enviar_sem_data)==='permitida') liberar.run(new Date().toISOString(),b.rowid,empresa,id);
-    const pendentes=db.prepare("SELECT e.*,r.fonte_id,r.titulo,r.conteudo,r.url,r.publicada_em,r.hash AS hash_atual,f.sistema,f.nome AS fonte_nome,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100").all(empresa,id);
+    const pendentes=db.prepare("SELECT e.*,r.fonte_id,r.titulo,r.conteudo,r.url,r.publicada_em,r.criado_em,r.hash AS hash_atual,f.sistema,f.nome AS fonte_nome,f.enviar_sem_data FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE e.empresa_id=? AND e.agenda_id=? AND e.situacao='pendente' ORDER BY COALESCE(r.publicada_em, r.criado_em) ASC, e.registro_id ASC").all(empresa,id);
     if (!pendentes.length) { observacoes.push('Não havia notícias pendentes de envio para esta agenda. Notícias já processadas não são reenviadas automaticamente.'); const cancelados=db.prepare("SELECT COUNT(*) n FROM noticias_agenda_envios WHERE empresa_id=? AND agenda_id=? AND situacao='cancelado' AND erro='Removida da fila pelo usuário.'").get(empresa,id).n; if(cancelados) observacoes.push(`${cancelados} envio(s) foram removidos da fila e não serão reenviados. Para testar, use Testar com notícia existente.`); }
     const claim=db.prepare("UPDATE noticias_agenda_envios SET situacao='enviando',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='pendente'");
     const fim=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,mensagem_id=?,erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='enviando'");
@@ -144,19 +188,39 @@ async function executar(empresa,id, deps={}) {
       const texto=textoNoticia(p.titulo,p.conteudo,p.url,{sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em});
       const resumo=resumoNoticia(p.conteudo);
       const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,origens.length?'pessoa_lista':p.tipo,origens.length?`${p.nome||p.destino} · ${origens.map(x=>x.nome).join(', ')}`:(p.nome||p.destino),!a.talkModelo?texto:null);
-      if(a.fontesIds!==null&&!a.fontesIds.includes(p.fonte_id)) { const motivo='A fonte desta notícia não está selecionada neste agendamento.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
+      if(a.fontesIds!==null&&!a.fontesIds.includes(p.fonte_id)) { const motivo='A fonte desta notícia não está selecionada neste agendamento.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); _registrarNoticia(p,'canceladas'); continue; }
       const elegibilidade=politica.avaliar(p.publicada_em,prazo,!!p.enviar_sem_data);
-      if(elegibilidade!=='permitida') { const motivo=elegibilidade==='sem_data'?'Notícia sem data: autorize o envio sem data na fonte.':`Notícia fora do período de ${prazo} dias configurado para coleta.`; fim.run('bloqueado_politica',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'bloqueado_politica',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); continue; }
+      if(elegibilidade!=='permitida') { const motivo=elegibilidade==='sem_data'?'Notícia sem data: autorize o envio sem data na fonte.':`Notícia fora do período de ${prazo} dias configurado para coleta.`; fim.run('bloqueado_politica',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'bloqueado_politica',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); _registrarNoticia(p,'canceladas'); continue; }
       const permitido=p.hash===p.hash_atual && (p.tipo==='pessoa'?pessoaAtiva:p.tipo==='grupo_talk'?false:p.destino.startsWith('talk:')&&a.talkModelo&&a.grupos.includes(p.destino));
-      if(!permitido) { const motivo=p.hash!==p.hash_atual?'Notícia alterada após entrar na fila; confira a versão atual.':p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':p.tipo==='pessoa'?'Destinatário removido da agenda ou número autorizado inativo; confira Números Autorizados e os destinatários da agenda.':!p.destino.startsWith('talk:')?'Lista antiga do IA Command: cadastre e selecione uma lista do IA Talk.':!a.talkModelo?'Selecione um modelo do IA Talk para enviar à lista.':'Lista removida da agenda; confira os destinatários configurados.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); erros.push(`${p.tipo==='pessoa'?(p.nome||'Pessoa'):'Lista'} · ${p.titulo}: ${motivo}`); continue; }
-      try { const chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
-        if(p.tipo==='lista_command') { const lista=await (deps.enviarLista||enviarLista)(empresa,p.destino,{id:p.registro_id,titulo:p.titulo,resumo,sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em,url:p.url},chaveId,a.modeloCodigo); registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,null,lista); fim.run('aceita',null,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',null,`${lista.enviados} de ${lista.total} mensagens aceitas pelo IA Talk; confira a entrega por pessoa.`); }
-        else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,resumo,sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em,url:p.url},chaveId,a.modeloCodigo); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.'); } processados++;
-      } catch(e) { if(p.tipo==='lista_command') registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,null,e.resultadoLista); const situacao=e.configuracao||(e.status>=400&&e.status<500)?'recusada':'incerto', motivo=diagnosticarFalha(e,p.tipo); fim.run(situacao,null,motivo.slice(0,1000),new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,situacao,null,motivo); erros.push(`${p.tipo==='pessoa'?(p.nome||'Pessoa'):'Lista'} · ${p.titulo}: ${motivo}`); if(situacao==='incerto') { erros.push('Os demais itens continuam pendentes; confira o resultado incerto antes de repetir.'); break; } }
+      if(!permitido) { const motivo=p.hash!==p.hash_atual?'Notícia alterada após entrar na fila; confira a versão atual.':p.tipo==='grupo_talk'?'Envio para grupos do WhatsApp desativado nesta rotina.':p.tipo==='pessoa'?'Destinatário removido da agenda ou número autorizado inativo; confira Números Autorizados e os destinatários da agenda.':!p.destino.startsWith('talk:')?'Lista antiga do IA Command: cadastre e selecione uma lista do IA Talk.':!a.talkModelo?'Selecione um modelo do IA Talk para enviar à lista.':'Lista removida da agenda; confira os destinatários configurados.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); erros.push(`${p.tipo==='pessoa'?(p.nome||'Pessoa'):'Lista'} · ${p.titulo}: ${motivo}`); _registrarNoticia(p,'canceladas'); continue; }
+      if(_noticiaJaEnviadaAntes(db,empresa,id,p.registro_id,p.hash,p.url,p.tipo,p.destino)) { const motivo='Notícia já enviada anteriormente para este destinatário.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); _registrarNoticia(p,'canceladas'); continue; }
+      try {
+        if(!deps.enviarModelo&&!deps.enviarPessoas&&!deps.enviarLista&&processados>=40) await new Promise(r=>setTimeout(r,550));
+        const chaveId=`noticia-${id}-${p.registro_id}-${crypto.createHash('sha256').update(p.hash+p.tipo+p.destino).digest('hex').slice(0,32)}`; let resultado;
+        if(p.tipo==='lista_command') { const lista=await (deps.enviarLista||enviarLista)(empresa,p.destino,{id:p.registro_id,titulo:p.titulo,resumo,sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em,url:p.url},chaveId,a.modeloCodigo); registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,null,lista); fim.run('aceita',null,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',null,`${lista.enviados} de ${lista.total} mensagens aceitas pelo IA Talk; confira a entrega por pessoa.`); _registrarNoticia(p,'aceitas'); }
+        else { if(a.talkModelo) resultado=await (deps.enviarModelo||talk.enviarNoticiaModelo)(empresa,p.tipo==='pessoa'?{tipo:'telefone',numero:`+${p.destino}`}:{tipo:'grupo',codigo:p.destino},{id:p.registro_id,titulo:p.titulo,resumo,sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em,url:p.url},chaveId,a.modeloCodigo); else resultado=(await (deps.enviarPessoas||talk.enviarParaPessoas)(empresa,[{nome:p.nome,telefone:p.destino}],texto,{chaveBase:chaveId,origem:'iaservice-noticias'})).destinatarios?.[0]; if(!resultado?.mensagemId) { const e=new Error(resultado?.erro||'Mensagem recusada.'); e.status=400; throw e; } fim.run('aceita',resultado.mensagemId,null,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'aceita',resultado.mensagemId,'Aceita pelo IA Talk; a entrega deve ser confirmada.'); _registrarNoticia(p,'aceitas'); } processados++;
+      } catch(e) {
+        if(p.tipo==='lista_command') registrarDestinatariosLista(db,empresa,id,exec,p.registro_id,p.titulo,p.nome||p.destino,null,e.resultadoLista);
+        if(e.status===429) {
+          const motivo=diagnosticarFalha(e,p.tipo);
+          fim.run('pendente',null,null,new Date().toISOString(),...chave);
+          finalizarDetalhe(db,empresa,detalheId,'pendente',null,motivo);
+          _registrarNoticia(p,'pendentes');
+          erros.push(`${p.tipo==='pessoa'?(p.nome||'Pessoa'):'Lista'} · ${p.titulo}: ${motivo}`);
+          erros.push('Limite de envios por minuto do IA Talk atingido; os demais itens permaneceram pendentes para a próxima execução.');
+          break;
+        }
+        const situacao=e.configuracao||(e.status>=400&&e.status<500)?'recusada':'incerto', motivo=diagnosticarFalha(e,p.tipo);
+        fim.run(situacao,null,motivo.slice(0,1000),new Date().toISOString(),...chave);
+        finalizarDetalhe(db,empresa,detalheId,situacao,null,motivo);
+        _registrarNoticia(p,situacao==='recusada'?'recusadas':'incertas');
+        erros.push(`${p.tipo==='pessoa'?(p.nome||'Pessoa'):'Lista'} · ${p.titulo}: ${motivo}`);
+        if(situacao==='incerto') { erros.push('Os demais itens continuam pendentes; confira o resultado incerto antes de repetir.'); break; }
+      }
     }
     try { await sincronizar(empresa, deps.consultar || talk.situacaoDasMensagens); const falhasDestaExecucao=db.prepare("SELECT COUNT(*) n FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND agenda_id=? AND execucao_id=? AND situacao IN ('falhou','desconhecida')").get(empresa,id,exec).n; if(falhasDestaExecucao) erros.push(`${falhasDestaExecucao} mensagem(ns) apresentou(aram) falha ou resultado desconhecido no IA Talk. Consulte as entregas por destinatário.`); } catch(e) { erros.push(`Não foi possível atualizar entregas: ${e.message}`); }
   } catch(e) { erros.push(e.message); }
-  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,fontesDetalhes,processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
+  const situacao=erros.length||observacoes.length?'aviso':'concluida'; db.prepare('UPDATE noticias_agenda_execucoes SET fim=?,situacao=?,resumo=? WHERE empresa_id=? AND id=?').run(new Date().toISOString(),situacao,JSON.stringify({fontes:fontesConsultadas,fontesDetalhes,noticiasProcessadas:[...noticiasMapa.values()],processados,erros,observacoes}),empresa,exec); return {situacao,fontes:fontesConsultadas,processados,erros,observacoes};
 }
 async function testarNoticia(empresa,id,registroId,deps={}) {
   const db=database.getDB(), agenda=obter(empresa,id);
