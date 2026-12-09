@@ -13,6 +13,12 @@
 #grade-agendas th,#grade-agendas td{padding:10px 12px}
 #grade-agendas .acao-icone{padding:7px}
 #visao-lista>.nota{margin:6px 0;font-size:12px}
+summary.grade-barra>span::before{content:"▶";font-size:11px;margin-right:8px;display:inline-block}
+details[open]>summary.grade-barra>span::before{content:"▼"}
+details.historico-recolhivel{margin-top:0;border-top:0;padding-top:0}
+.grade-cheia.ampliada{display:flex;flex-direction:column}
+.grade-cheia.ampliada>details.historico-recolhivel{flex:1;min-height:0;display:flex;flex-direction:column}
+.grade-cheia.ampliada .tabela-area{flex:1;min-height:0;overflow:auto}
 @media(max-width:900px){#visao-lista>.cabecalho{align-items:flex-start}#visao-lista>.indicadores,#visao-lista>.legenda{display:flex;margin:8px 0;gap:12px}#visao-lista>.cabecalho .acoes{gap:6px}}
 .mensagem-enviada{margin:8px 0 0;padding:0;border:0}.mensagem-enviada summary{color:var(--accent);font-size:13px}.mensagem-enviada pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:var(--text-hi);background:var(--bg-base);border:1px solid var(--border);border-radius:8px;padding:12px;margin:8px 0}
 
