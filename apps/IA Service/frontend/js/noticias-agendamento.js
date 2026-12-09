@@ -161,13 +161,16 @@
             }));
           })()
     );
-    const secAud=el('section','painel historico-painel grade-cheia'), barraAud=el('div','grade-barra');
-    barraAud.append(el('strong',null,`Auditoria das notícias da base (${listaAuditoria.length})`));
+    const secAud=el('section','painel historico-painel grade-cheia'), detAud=el('details','historico-recolhivel');
+    detAud.open=true;
+    const sumAud=el('summary','painel-cab grade-barra');
+    sumAud.append(el('span',null,`Auditoria das notícias da base (${listaAuditoria.length})`));
     const btnTelaAud=el('button','btn pequeno tela-cheia','⛶ Tela cheia'); btnTelaAud.type='button'; btnTelaAud.setAttribute('aria-pressed','false');
-    barraAud.append(btnTelaAud); secAud.append(barraAud);
+    sumAud.append(btnTelaAud); detAud.append(sumAud);
     if (!listaAuditoria.length) {
-      secAud.append(el('div','painel-corpo',null));
-      secAud.lastChild.append(el('p','nota','Nenhuma notícia encontrada na base para as fontes desta agenda.'));
+      const corpoVazio=el('div','painel-corpo');
+      corpoVazio.append(el('p','nota','Nenhuma notícia encontrada na base para as fontes desta agenda.'));
+      detAud.append(corpoVazio);
     } else {
       const wrapAud=el('div','tabela-area'), tabAud=el('table'), thAud=el('thead'), trAud=el('tr'), tbAud=el('tbody');
       for (const col of ['NOTÍCIA','FONTE','ORIGEM','DATA','SITUAÇÃO NA AGENDA','RESUMO DOS ENVIOS']) trAud.append(el('th',null,col));
@@ -179,10 +182,11 @@
         for (const v of [n.titulo || `Notícia #${n.id}`, n.fonte || '—', orig, dataFmt, n.situacao || '—', n.resumo || '—']) tr.append(el('td',null,v));
         tbAud.append(tr);
       }
-      wrapAud.append(tabAud); secAud.append(wrapAud);
+      wrapAud.append(tabAud); detAud.append(wrapAud);
     }
+    secAud.append(detAud);
     area.append(secAud);
-    const sec=el('section','painel historico-painel grade-cheia'), barraEnt=el('div','grade-barra'); barraEnt.append(el('strong',null,'Entregas'), el('button','btn pequeno tela-cheia','⛶ Tela cheia')); barraEnt.lastChild.type='button'; barraEnt.lastChild.setAttribute('aria-pressed','false'); sec.append(barraEnt); const detSec=el('details','historico-recolhivel'); detSec.open=true; const head=el('summary','painel-cab',`Entregas por destinatário (${relacionados.length})`); detSec.append(head); const lista=el('div','painel-corpo tabela-area'); lista.append(el('p','nota','Aceita indica apenas que o IA Talk recebeu o pedido. Entregue e lida são estados informados pelo provedor; confira o número de destino.'));
+    const sec=el('section','painel historico-painel grade-cheia'), detSec=el('details','historico-recolhivel'); detSec.open=true; const head=el('summary','painel-cab grade-barra'); head.append(el('span',null,`Entregas por destinatário (${relacionados.length})`), el('button','btn pequeno tela-cheia','⛶ Tela cheia')); head.lastChild.type='button'; head.lastChild.setAttribute('aria-pressed','false'); detSec.append(head); const lista=el('div','painel-corpo tabela-area'); lista.append(el('p','nota','Aceita indica apenas que o IA Talk recebeu o pedido. Entregue e lida são estados informados pelo provedor; confira o número de destino.'));
     if(!relacionados.length) lista.append(el('p','nota','Não há detalhes individuais para esta execução. Execuções anteriores à atualização mantêm apenas o resumo original.'));
     for(const d of relacionados) { const row=el('div','entrega-item'), info=el('div'); info.append(el('strong',null,nomeLista(d)),el('small',null,d.noticia||`Notícia #${d.registro_id}`)); const estado=el('span','status',d.situacao); const det=el('div','nota',d.detalhe||'—'); if(d.mensagem_id) det.append(el('small',null,`Mensagem: ${d.mensagem_id}`)); if(d.texto||d.mensagem_id) { const caixa=el('details','mensagem-enviada'), sum=el('summary',null,'Ver mensagem'), conteudo=el('pre',null,d.texto||'Carregando mensagem do IA Talk...'); caixa.append(sum,conteudo); caixa.addEventListener('toggle',async()=>{if(!caixa.open||d.texto||!d.mensagem_id)return; try { let prom=cacheMensagens.get(d.mensagem_id); if(!prom){ prom=api(`/api/ia-service/noticias/agendas/${a.id}/execucoes/${item.id}/mensagens?mensagemId=${encodeURIComponent(d.mensagem_id)}`); cacheMensagens.set(d.mensagem_id,prom); } const resposta=await prom, m=resposta.mensagens.find(x=>x.id===d.mensagem_id); conteudo.textContent=m?.texto||'Conteúdo indisponível para esta aplicação no IA Talk. Confira o histórico do IA Talk.'; if(m?.estado) estado.textContent=m.estado; if(m?.destinatario) det.append(el('small',null,`Destino informado pelo IA Talk: ${m.destinatario}`)); } catch(e){cacheMensagens.delete(d.mensagem_id);conteudo.textContent=`Não foi possível consultar o IA Talk: ${e.message}`;} }); det.append(caixa); } row.append(info,estado,det); lista.append(row); } detSec.append(lista); sec.append(detSec); area.append(sec);
   }
@@ -230,7 +234,7 @@
   $('filtro-agendas').addEventListener('focus',()=>{$('filtro-agendas').readOnly=false;},{once:true});
   $('sincronizar-historico').onclick=async()=>{ const botao=$('sincronizar-historico'); botao.disabled=true; try { const r=await api('/api/ia-service/noticias/envios/sincronizar',{method:'POST'}); mensagem.textContent=`${r.consultadas} mensagem(ns) consultada(s) no IA Talk; ${r.indisponiveis||0} indisponível(is).`; await historico(agendaHistorico); } catch(e) { mensagem.textContent=`Não foi possível atualizar as entregas: ${e.message}`; } finally { botao.disabled=false; } };
   function restaurarGrades() { for(const grade of document.querySelectorAll('.grade-cheia.ampliada')) { grade.classList.remove('ampliada'); const b=grade.querySelector('.tela-cheia'); if(b){b.textContent='⛶ Tela cheia';b.setAttribute('aria-pressed','false');} } }
-  document.addEventListener('click',ev=>{ const b=ev.target.closest('.tela-cheia'); if(!b)return; const grade=b.closest('.grade-cheia'), abrir=!grade.classList.contains('ampliada'); restaurarGrades(); if(abrir){grade.classList.add('ampliada');b.textContent='⤢ Restaurar';b.setAttribute('aria-pressed','true');} });
+  document.addEventListener('click',ev=>{ const b=ev.target.closest('.tela-cheia'); if(!b)return; ev.preventDefault(); ev.stopPropagation(); const grade=b.closest('.grade-cheia'), abrir=!grade.classList.contains('ampliada'); restaurarGrades(); if(abrir){grade.classList.add('ampliada');b.textContent='⤢ Restaurar';b.setAttribute('aria-pressed','true'); const d=grade.querySelector('details.historico-recolhivel'); if(d) d.open=true;} });
   document.addEventListener('keydown',ev=>{ if(ev.key==='Escape') restaurarGrades(); });
   form.onsubmit = async e => { e.preventDefault(); const botao = document.querySelector('[form=agenda]'); botao.disabled = true; try { const payload = dados(); if(atual.grupos.some(g=>!g.startsWith('svc:')&&!payload.grupos.includes(g))&&!window.confirm('As listas antigas serão removidas deste agendamento. Confira as novas listas selecionadas antes de continuar.'))return; await api(`/api/ia-service/noticias/agendas${atual.id?'/'+atual.id:''}`, { method: atual.id?'PUT':'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); $('visao-editor').hidden = true; $('visao-lista').hidden = false; await carregar(); mensagem.textContent = 'Agendamento salvo.'; } catch (err) { mensagem.textContent = err.message; mensagem.scrollIntoView(); } finally { botao.disabled = false; } };
   carregar();
