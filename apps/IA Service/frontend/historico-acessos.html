@@ -216,25 +216,8 @@
 
     <div class="page-content">
       <div class="barra">
-        <div class="barra-linha">
+        <div class="barra-linha listagem-cabecalho">
           <span class="barra-titulo">Histórico de Acessos</span>
-          <select id="origem" class="form-control sel" aria-label="Origem">
-            <option value="chat">Chat (Radar J2A)</option>
-            <option value="interno">IA Service interno</option>
-            <option value="todos">Todas as origens</option>
-          </select>
-          <select id="periodo" class="form-control sel" aria-label="Período">
-            <option value="hoje">Hoje</option>
-            <option value="7">Últimos 7 dias</option>
-            <option value="30">Últimos 30 dias</option>
-            <option value="mes">Este mês</option>
-            <option value="custom">Escolher datas...</option>
-          </select>
-          <span class="datas" id="datas" hidden>
-            <input id="de" type="date" class="form-control" aria-label="Data inicial">
-            até
-            <input id="ate" type="date" class="form-control" aria-label="Data final">
-          </span>
           <button class="btn btn-ghost btn-toggle" id="toggle-resumo" type="button" aria-expanded="false" aria-controls="painel-resumo" title="Mostrar/recolher os cartões de resumo">Resumo</button>
           <button class="btn btn-ghost" id="btn-mais" type="button" aria-expanded="false" title="Mais ações">Mais</button>
           <span class="espaco"></span>
@@ -260,11 +243,34 @@
           <button class="modo" role="tab" type="button" data-modo="acessos" title="Tempo logado = da entrada até a saída/último sinal · Tempo de tela = só com a tela visível">Acessos<span class="qtd" id="q-acessos">0</span></button>
           <button class="modo" role="tab" type="button" data-modo="falhas" title="Login por telefone do Radar J2A que não terminou em acesso">Falhas de login<span class="qtd" id="q-falhas">0</span></button>
           <button class="btn btn-ghost" id="toggle-filtros" type="button" aria-expanded="false" aria-controls="thead">Filtrar e ordenar</button>
-          <span class="dica"><span id="count">carregando...</span><span id="dica"></span><button class="link-limpar" id="limpar-filtros" type="button" hidden>Limpar filtros</button></span>
+          <span class="dica"><span id="dica"></span><button class="link-limpar" id="limpar-filtros" type="button" hidden>Limpar filtros</button></span>
         </div>
-        <div class="iasvc-grade-barra">
+        <div class="iasvc-grade-barra listagem-barra">
           <button class="btn btn-ghost" id="toggle-grupo" type="button" aria-expanded="false" aria-controls="painel-grupo">▸ Agrupar campos</button>
+          <button class="btn btn-ghost" id="mais-filtros-consulta" type="button" aria-expanded="false" aria-controls="filtros-consulta">Mais filtros</button>
+          <span class="listagem-contagem" id="count" aria-live="polite">Carregando...</span>
           <button class="btn btn-ghost" id="tela-cheia-grade" type="button">⤢ Tela cheia</button>
+          <div class="listagem-filtros" id="filtros-consulta" hidden>
+            <div class="listagem-titulo">
+              <select id="origem" class="form-control sel" aria-label="Origem">
+                <option value="chat">Chat (Radar J2A)</option>
+                <option value="interno">IA Service interno</option>
+                <option value="todos">Todas as origens</option>
+              </select>
+              <select id="periodo" class="form-control sel" aria-label="Período">
+                <option value="hoje">Hoje</option>
+                <option value="7">Últimos 7 dias</option>
+                <option value="30">Últimos 30 dias</option>
+                <option value="mes">Este mês</option>
+                <option value="custom">Escolher datas...</option>
+              </select>
+              <span class="datas" id="datas" hidden>
+                <input id="de" type="date" class="form-control" aria-label="Data inicial">
+                até
+                <input id="ate" type="date" class="form-control" aria-label="Data final">
+              </span>
+            </div>
+          </div>
         </div>
         <div class="barra-corpo" id="painel-grupo" hidden>
           <div class="group-options" id="group-options"></div>
@@ -612,6 +618,8 @@
     $('origem').value = st.origem;
     $('periodo').value = st.per || 'custom';
     $('datas').hidden = !!st.per;
+    const alterado = st.origem !== 'chat' || st.per !== '7';
+    $('mais-filtros-consulta').textContent = alterado ? 'Mais filtros · ativos' : 'Mais filtros';
     $('painel-resumo').hidden = !st.painelResumo;
     $('toggle-resumo').setAttribute('aria-expanded', String(st.painelResumo));
   }
@@ -780,6 +788,12 @@
   $('chamados-busca').addEventListener('input', renderChamados);
   $('toggle-resumo').addEventListener('click', () => { st.painelResumo = !st.painelResumo; salvarEstado(); renderPainelFiltros(); ajustarAltura(); });
   window.IaServiceGrade.telaCheia($('table-wrap').parentElement, $('tela-cheia-grade'), ajustarAltura);
+  $('mais-filtros-consulta').addEventListener('click', (evento) => {
+    const painel = $('filtros-consulta');
+    painel.hidden = !painel.hidden;
+    evento.currentTarget.setAttribute('aria-expanded', String(!painel.hidden));
+    ajustarAltura();
+  });
   $('toggle-grupo').addEventListener('click', () => { st.painelGrupo = !st.painelGrupo; renderPainelGrupo(); ajustarAltura(); });
   $('btn-mais').addEventListener('click', () => {
     const aberto = document.querySelector('.barra').classList.toggle('mais-aberto');

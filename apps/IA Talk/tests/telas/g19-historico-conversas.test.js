@@ -200,6 +200,7 @@ test('G22 Histórico de mensagens: período enviado ao servidor encontra convers
     assert.equal(txtSemPeriodo.includes('2026-000109'), false, 'conversa antiga está fora dos 100 primeiros');
 
     // Abre "Mais filtros" e informa o período 2026-11-15 a 2026-11-20 -> servidor filtra na base inteira
+    await page.click('#painel-conversas .listagem-filtros-botao');
     await page.click('#btn-conv-mais-filtros');
     await page.waitForSelector('#filtros-conv-extra:not([hidden])');
     queriesConversas.length = 0;
@@ -229,6 +230,10 @@ test('G22 Histórico de mensagens: período enviado ao servidor encontra convers
     // Aba Envios e entregas: filtra por canal Financeiro (cn_financeiro) e exporta CSV
     await page.click('#aba-envios');
     await page.waitForSelector('#tabela .tabulator-row');
+    // Os filtros da consulta ficam recolhidos em "Mais filtros" (padrão de telas de listagem).
+    const formCanal = await page.$eval('#f-canal', (el) => el.form?.id || '');
+    const maisFiltros = page.locator(`[aria-controls="${formCanal}-painel-consulta"]`);
+    if (formCanal && await maisFiltros.count() && await maisFiltros.getAttribute('aria-expanded') !== 'true') await maisFiltros.click();
     await page.selectOption('#f-canal', 'cn_financeiro');
     await page.waitForFunction(() => {
       const n = Number(document.getElementById('qtd-aba-envios')?.textContent?.trim());

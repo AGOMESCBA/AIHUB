@@ -679,6 +679,51 @@ a { text-decoration: none; color: inherit; }
   scrollbar-color: var(--border) transparent;
 }
 
+/* Duas faixas das listagens. A cor de destaque acompanha o sistema e o tema. */
+.listagem-cabecalho.listagem-cabecalho {
+  display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; margin: 0 0 8px; padding: 7px 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-card));
+  border-radius: var(--radius, 10px);
+}
+.listagem-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+.listagem-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.listagem-titulo > :is(h1, h2, h3) { margin: 0; }
+.listagem-ajuda { position: relative; flex: 0 0 auto; }
+.listagem-ajuda > summary { cursor: pointer; font-size: 12px; color: var(--text-md); }
+.listagem-ajuda > .listagem-ajuda-texto {
+  position: absolute; z-index: 20; inset-inline-start: 0; top: calc(100% + 5px);
+  width: min(290px, calc(100vw - 40px)); padding: 9px 11px;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-sm); color: var(--text-hi); font-size: 13px;
+}
+.listagem-barra.listagem-barra { flex-wrap: wrap; background: var(--bg-hover); align-items: flex-start; }
+.listagem-barra.listagem-barra > :is(.grupo-painel, .tlk-grade-grupo) { flex: 1 0 9rem; }
+/* Sem largura mínima o painel encolhe a zero e a contagem cobre o botão de agrupar. */
+.listagem-barra.listagem-barra > .iasvc-grade-grupos { flex: 1 1 auto; min-width: 48px; }
+.listagem-barra .listagem-contagem { margin-inline-start: auto; align-self: center; color: var(--text-md); font-size: 12px; }
+.listagem-barra .listagem-contagem:empty { display: none; }
+.listagem-barra:has(.listagem-contagem:not(:empty)) :is([data-tela-cheia-grade], .tlk-btn-expandir) { margin-inline-start: 0; }
+.listagem-filtros { flex: 0 0 100%; min-width: 0; }
+.listagem-filtros[hidden] { display: none; }
+.listagem-filtros > .filter-bar { margin: 0; box-shadow: none; }
+.listagem-filtros-botao { align-self: flex-start; }
+.seletor-empresa-painel { display: grid; gap: 8px; padding: 8px; background: var(--bg-card); }
+.seletor-empresa-ativa { display: grid; gap: 2px; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 8%, var(--bg-card)); }
+.seletor-empresa-painel small, .seletor-empresa-rotulo { color: var(--text-md); font-size: 12px; }
+.seletor-empresa-lista { display: grid; gap: 4px; }
+.seletor-empresa-painel .seletor-empresa-opcao {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg-card); color: var(--text-hi); text-align: left; font: inherit; cursor: pointer;
+}
+.seletor-empresa-painel .seletor-empresa-opcao:hover { background: var(--bg-hover); }
+@media (max-width: 540px) {
+  .listagem-acoes { justify-content: flex-end; }
+  .listagem-ajuda > .listagem-ajuda-texto { position: static; width: auto; max-width: 100%; }
+  .listagem-titulo:has(.listagem-ajuda[open]) .listagem-ajuda { flex-basis: 100%; }
+}
+
 /* ── Cards ───────────────────────────────────────────────── */
 
 .card {

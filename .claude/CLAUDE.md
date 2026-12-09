@@ -2,7 +2,12 @@
 Sempre responda em **português do Brasil (pt-BR)**. Toda UI e mensagens de usuário também devem estar em pt-BR.
 
 ## Proteção do IA COMMAND em produção
-O IA COMMAND está em produção e é usado por três empresas. Qualquer alteração nele ou em suas integrações exige avaliação prévia do impacto nas três empresas e nos fluxos existentes, revisão de segurança e isolamento, testes de regressão em ambiente isolado e plano de implantação e retorno. Preserve o funcionamento em produção; não publique, execute migrações ou altere dados de produção sem autorização explícita. Funcionalidades novas devem permanecer desligadas por padrão quando aplicável.
+O IA COMMAND está em produção e é usado por três empresas. Qualquer alteração nele ou em suas integrações exige avaliação prévia do impacto nas três empresas e nos fluxos existentes, revisão de segurança e isolamento, testes de regressão em ambiente isolado e plano de implantação e retorno. Preserve o funcionamento em produção; não publique, execute migrações ou alterar dados de produção sem autorização explícita. Funcionalidades novas devem permanecer desligadas por padrão quando aplicável.
+
+## Consultas ao TDN TOTVS (`tdn.totvs.com`) e agendamentos no ambiente local
+- Manter `IA_SERVICE_BLOQUEAR_TDN=1` e `IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1` no `.env` local (bloqueia requisições reais ao TDN no Chat/Investigação, Notícias e Jade e impede execução automática de agendamentos localmente para evitar bloqueio Cloudflare Erro 1015 no IP local).
+- Ao precisar testar TDN ou agendamentos na rede real localmente: alterar temporariamente para `0` (com `SVC_PESQUISA_PAGINAS_SIMULTANEAS=2`) apenas durante o teste e **restaurar ambos para `1` imediatamente ao concluir**.
+- Nunca definir `IA_SERVICE_BLOQUEAR_TDN=1` ou `IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1` em produção (SP).
 
 ---
 
@@ -101,7 +106,7 @@ Sempre que for solicitado a criar ou corrigir algo, sua resposta deve seguir est
 ---
 
 ## Design System — DESIGN.md
-(ORIGINAL PRESERVADO)
+Consulte [DESIGN.md](DESIGN.md) para os tokens visuais e o [padrão de telas de listagem do IAHub](../docs/padrao-telas-listagem.md) antes de desenvolver ou revisar o layout de uma listagem.
 
 ---
 
@@ -119,7 +124,7 @@ Sempre que for solicitado a criar ou corrigir algo, sua resposta deve seguir est
 ---
 
 ## Padrão de Grid (Tabulator)
-(ORIGINAL PRESERVADO)
+Siga o [padrão obrigatório de telas de listagem do IAHub](../docs/padrao-telas-listagem.md), que se aplica a todos os sistemas e agentes.
 
 ---
 
@@ -297,4 +302,4 @@ Quando a IA gerar SQL errado, verificar nesta ordem:
 1. O `query_plan` classificou a operação corretamente? (ex: `fluxo_caixa` vs `saldo_bancario`)
 2. Alguma palavra da pergunta disparou classificação errada no código?
 3. O spec tem exemplo ou regra que contamina o raciocínio da IA?
-4. Só após confirmar os três acima → considerar mudança no spec
+4. Só após confirmar os três acima → considerar mudança no spec

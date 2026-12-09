@@ -463,6 +463,10 @@ async function okAsync(desc, fn) {
 
   await okAsync('resolverConceitoPreventivo: pergunta comum sem termo tecnico continua null (zero custo)', async () => {
     const original = aiProviderClient.chamarIA;
+    // Glossário vazio só neste caso: o teste usa o banco local de desenvolvimento, onde a
+    // IA pode já ter aprendido "faturamento" em uso real (2026-12-09). Sem apagar nada.
+    const listarOriginal = store.listar;
+    store.listar = () => [];
     let chamou = false;
     aiProviderClient.chamarIA = async () => { chamou = true; return JSON.stringify({ termo_encontrado: null, definicao_tecnica: null }); };
     try {
@@ -470,6 +474,7 @@ async function okAsync(desc, fn) {
       assert.strictEqual(resultado, null);
     } finally {
       aiProviderClient.chamarIA = original;
+      store.listar = listarOriginal;
     }
   });
 

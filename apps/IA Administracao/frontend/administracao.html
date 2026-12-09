@@ -744,7 +744,7 @@
                     <div class="form-row" style="margin-bottom:16px">
                       <div class="form-group">
                         <label class="form-label">Celular <span style="color:#dc2626">*</span></label>
-                        <input id="usu-f-celular" type="text" class="form-control" placeholder="(00) 00000-0000">
+                        <input id="usu-f-celular" type="tel" class="form-control" data-mascara="telefone" autocomplete="off" placeholder="+55 (65) 99999-0000">
                         <div id="usu-err-celular" class="field-error"></div>
                       </div>
                       <div class="form-group">
@@ -851,8 +851,8 @@
                     <div class="form-row" style="margin-bottom:16px">
                       <div class="form-group">
                         <label class="form-label">Telefone WhatsApp</label>
-                        <input id="usu-f-erp-telefone" type="text" class="form-control" placeholder="5565999990000">
-                        <div class="hint">Número com código do país e DDD, sem espaços ou símbolos. Usado para identificar o usuário pela mensagem recebida.</div>
+                        <input id="usu-f-erp-telefone" type="tel" class="form-control" data-mascara="telefone" autocomplete="off" placeholder="+55 (65) 99999-0000">
+                        <div class="hint">Número com código do país e DDD; a máscara entra sozinha. Usado para identificar o usuário pela mensagem recebida.</div>
                       </div>
                       <div class="form-group">
                         <label class="form-label">CPF / CNPJ</label>
@@ -1509,6 +1509,7 @@
 <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
 <script src="/js/auth.js"></script>
 <script src="/js/grid-group-panel.js"></script>
+<script src="/js/mascara-telefone.js"></script>
 <script>
 
 // ── Utilitários compartilhados ───────────────────────────────────────────────
@@ -2494,7 +2495,6 @@ const _USU_ROTINAS_BASE = [
         { id: 'svc-numeros-autorizados', label: 'Grupos de Usuários', icon: 'list' },
         { id: 'svc-numeros-autorizados', label: 'Números Autorizados', icon: 'users' },
         { id: 'svc-noticias-agendamento', label: 'Agendamento', icon: 'clock' },
-        { id: 'svc-noticias-agendamento', label: 'Histórico de Notícias', icon: 'list' },
       ] },
       { id: 'configuracao', label: 'Configuração', itens: [
         { id: 'svc-base-historica', label: 'Base Histórica', icon: 'database' },
@@ -2550,7 +2550,6 @@ const _USU_ROTINAS_BASE = [
       { id: 'administracao', label: 'Administração', itens: [
         { id: 'talk-setores', label: 'Setores e respostas', icon: 'list' },
         { id: 'talk-usuarios', label: 'Usuários e papéis', icon: 'users' },
-        { id: 'talk-listas-destinatarios', label: 'Listas de destinatários', icon: 'list' },
         { id: 'talk-configuracoes', label: 'Configurações', icon: 'sliders' },
         { id: 'talk-auditoria', label: 'Auditoria', icon: 'shield' },
       ] },
@@ -2562,6 +2561,7 @@ const _USU_ROTINAS_BASE = [
     secoes: [
       { id: 'operacao', label: 'Captação & Análise', itens: [
         { id: 'licita-triagem', label: 'Triagem de Editais', icon: 'list' },
+        { id: 'licita-triagem', label: 'Editais Captados (Nova Visão)', icon: 'list' },
       ] },
       { id: 'configuracao', label: 'Configuração', itens: [
         { id: 'licita-segmentos', label: 'Segmentos', icon: 'list' },
@@ -2757,7 +2757,7 @@ function usuInitTabulator(dados) {
       },
       {
         title: 'Celular', field: 'celular', headerFilter: true,
-        formatter: cell => cell.getValue() || `<span style="color:var(--text-lo)">—</span>`,
+        formatter: cell => cell.getValue() ? usuTelefoneExibir(cell.getValue()) : `<span style="color:var(--text-lo)">—</span>`,
       },
       {
         title: 'Perfil', field: 'role_label', minWidth: 110,
@@ -2874,6 +2874,12 @@ function usuAtualizarCabecalho() {
     : 'Preencha os dados do usuário e configure os acessos por empresa.';
 }
 
+// Telefone salvo exibido com a máscara (/js/mascara-telefone.js); sem o script, só os dígitos.
+function usuTelefoneExibir(v) {
+  if (!v) return '';
+  return window.IAHubTelefone ? window.IAHubTelefone.exibir(v) : String(v).replace(/[^\d+()\s-]/g, '');
+}
+
 async function usuAbrirModal(usuario = null) {
   _usuEditId             = usuario?.id ?? null;
   _usuEmpresaSelecionada = null;
@@ -2882,11 +2888,11 @@ async function usuAbrirModal(usuario = null) {
 
   document.getElementById('usu-f-nome').value    = usuario?.nome    ?? '';
   document.getElementById('usu-f-usuario').value = usuario?.usuario ?? '';
-  document.getElementById('usu-f-celular').value = usuario?.celular ?? '';
+  document.getElementById('usu-f-celular').value = usuTelefoneExibir(usuario?.celular);
   document.getElementById('usu-f-email').value   = usuario?.email   ?? '';
   document.getElementById('usu-f-role').value    = usuario?.role    ?? 'usuario';
   document.getElementById('usu-f-ativo').checked = usuario?.ativo   ?? true;
-  document.getElementById('usu-f-erp-telefone').value = usuario?.erp_telefone ?? '';
+  document.getElementById('usu-f-erp-telefone').value = usuTelefoneExibir(usuario?.erp_telefone);
   document.getElementById('usu-f-erp-cpf-cnpj').value = usuario?.erp_cpf_cnpj ?? '';
   document.getElementById('usu-f-erp-id').value       = usuario?.erp_id       ?? '';
   document.getElementById('usu-f-erp-tipo').value     = usuario?.erp_tipo     ?? '';
@@ -3252,7 +3258,8 @@ async function usuSalvar() {
   const isEdit  = !!_usuEditId;
   const nome    = document.getElementById('usu-f-nome').value.trim();
   const usuario = document.getElementById('usu-f-usuario').value.trim();
-  const celular = document.getElementById('usu-f-celular').value.trim();
+  // Máscara de telefone (2026-12-09): o servidor recebe só os dígitos.
+  const celular = document.getElementById('usu-f-celular').value.replace(/\D/g, '');
   const email   = document.getElementById('usu-f-email').value.trim();
   const senha   = isEdit
     ? document.getElementById('usu-f-senha-edit').value
@@ -3270,7 +3277,7 @@ async function usuSalvar() {
     role:         document.getElementById('usu-f-role').value,
     empresas:     usuGetEmpresasSelecionadas(),
     ativo:        document.getElementById('usu-f-ativo').checked,
-    erp_telefone: document.getElementById('usu-f-erp-telefone').value.trim(),
+    erp_telefone: document.getElementById('usu-f-erp-telefone').value.replace(/\D/g, ''),
     erp_cpf_cnpj: document.getElementById('usu-f-erp-cpf-cnpj').value.trim(),
     erp_id:       document.getElementById('usu-f-erp-id').value.trim().toUpperCase(),
     erp_tipo:     document.getElementById('usu-f-erp-tipo').value,

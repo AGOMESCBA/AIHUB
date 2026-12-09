@@ -1,5 +1,6 @@
 # ─────────────────────────────────────────────────
 # IAHub Design Tokens  (sincronizados com iahub.css :root)
+# Organização de listagens e grades: ../docs/padrao-telas-listagem.md
 # ─────────────────────────────────────────────────
 
 color:

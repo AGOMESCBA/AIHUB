@@ -1,0 +1,46 @@
+# Padrão de telas de listagem do IAHub
+
+Este é o padrão obrigatório de interface para novas telas de listagem com grade e para revisões de layout das existentes. Vale para todos os sistemas do IAHub, incluindo IA Service e IA Talk, e para qualquer pessoa ou agente que trabalhe no repositório. Consulte os [tokens de design do IAHub](../.claude/DESIGN.md) e os componentes disponíveis no sistema antes de implementar.
+
+## Princípios
+
+- **Mesmo padrão em todas as telas.** Ao abrir qualquer listagem, o usuário encontra título, ações e grade sempre no mesmo lugar e se sente "em casa". Não crie organização própria para uma tela isolada.
+- **Simetria e alinhamento.** Título, faixas e grade compartilham as mesmas margens. Os botões ficam sempre alinhados à direita e novos botões entram nessa mesma faixa enquanto houver espaço.
+- **Máximo de espaço para os registros.** Cada faixa acima da grade precisa justificar sua altura. Remova rótulos que repetem o título, barras vazias e textos que cabem em **Ajuda** ou numa dica.
+
+## Organização da tela
+
+| Área | À esquerda | À direita |
+| --- | --- | --- |
+| Cabeçalho da tela | Título da listagem e ajuda contextual, quando útil | Ações da tela, como Atualizar e ações relacionadas. A ação principal, como **Novo número**, vem por último. |
+| Barra da grade | Ícone de **Agrupar campos**, inicialmente recolhido, com seta para abrir | Contagem de registros, quando disponível, e o ícone de **Tela cheia** na extremidade direita |
+| Grade | Cabeçalho das colunas, filtros por coluna e registros, em sequência | Ações por registro na coluna de ações, quando houver |
+
+- Use duas faixas compactas antes dos cabeçalhos das colunas. Alinhe as ações da tela ao título e elimine títulos repetidos, barras vazias e espaços verticais entre seções da mesma listagem.
+- Alinhe título, faixa e grade pelas mesmas margens. Mantenha espaçamentos e alturas de controle consistentes entre telas. Agrupe os botões de ação à direita e acrescente novas ações visíveis quando forem necessárias e couberem na faixa. Use **Mais ações** para as ações secundárias quando houver pouco espaço.
+- Use superfícies distintas e suaves. A primeira faixa recebe um tom discreto da cor de destaque do sistema, a barra da grade usa um fundo neutro secundário e os registros preservam o fundo de leitura. Use os tokens compartilhados para os temas claro e escuro.
+- Mantenha avisos necessários à operação visíveis. Coloque descrições de apoio e orientações longas em **Ajuda**, acessível por teclado e toque.
+- Deixe a grade ocupar a largura e a altura disponíveis na área de conteúdo. Em telas estreitas, mantenha a ordem dos controles, permita a quebra das faixas e use a rolagem horizontal dentro da grade quando as colunas não couberem. Preserve o tamanho de leitura e a área de toque.
+- Dê prioridade à leitura por linha. Em colunas compostas como **Nome / telefone**, mantenha o nome como informação principal e o telefone logo abaixo, sem quebrar os dígitos em várias linhas. Informações secundárias devem acompanhar o registro sem alargar desnecessariamente a coluna.
+
+## Controles da grade
+
+- Prefira o Tabulator local e reaproveite os componentes de grade e os estilos existentes. A rota comum do IAHub é `/vendor/tabulator`. Sistemas com hospedagem própria, como o IA Talk, podem usar o fornecedor local servido pelo próprio sistema.
+- **Os botões da barra da grade são ícones leves, sem texto**: ícone de linha de 16 px na cor do texto secundário, destacado na cor de destaque ao passar o mouse ou quando ativo. Cada um tem uma dica (`title`) que diz o que faz, por exemplo "Tela cheia: expandir a grade (Esc para voltar)", e um nome acessível (`aria-label`) igual ao nome da ação ("Agrupar campos", "Tela cheia", "Sair da tela cheia"). Os testes localizam os botões por esse nome. Use os componentes que já fazem isso: `IaServiceGrade.botaoIcone` / `telaCheia` / `painel` no IA Service (`grade-agrupamento.js`) e `TalkIcones` com `talk-ui.js` no IA Talk. Não escreva botões de grade com texto ou emoji (⤢, ⛶).
+- Ações do cabeçalho da tela mantêm o texto: a ação principal (ex.: **Novo número**) precisa ser lida sem passar o mouse. Ações secundárias do cabeçalho podem virar ícone com dica quando o espaço faltar.
+- **Agrupar campos** abre as opções sob sua faixa ou em um painel ancorado nela. O agrupamento dos registros e a abertura do painel são estados independentes. Recolher a barra preserva os campos selecionados.
+- Habilite filtros no cabeçalho de todas as colunas de dados. Colunas de seleção e ação ficam sem filtro. Remova buscas ou filtros externos que repetem a mesma consulta da grade.
+- Preserve filtros que alteram a consulta ao servidor, como período e escopo, ou que incluem resultados além da página carregada. Reúna os controles complementares em **Mais filtros** e sinalize quando houver filtros ativos. Mantenha visível o contexto da consulta quando ele for essencial para interpretar os dados.
+- **Tela cheia** amplia a grade e mantém agrupamento, filtros e ações por registro disponíveis. O ícone e a dica mudam para **Sair da tela cheia**. O botão e **Esc** restauram a visualização com os mesmos filtros e agrupamentos.
+- Formulários de cadastro e edição ocupam a área de conteúdo em uma vista própria ou em tela cheia.
+
+## Menus do cabeçalho
+
+- Reúna ações e filtros secundários em painéis que abrem a partir do próprio controle. Deixe a ação principal visível e mantenha a indicação de filtros ativos com o painel recolhido.
+- Quando houver troca de empresa no cabeçalho, destaque a empresa ativa no painel e apresente separadamente as empresas disponíveis para troca. O rótulo deve indicar se a troca vale para a aba ou para o sistema. Mantenha os controles acessíveis por teclado e toque.
+
+## Como conferir uma alteração
+
+- Compare a posição do primeiro registro com a tela anterior, na mesma resolução. O ganho de espaço deve vir da remoção de faixas redundantes e de espaçamentos, com leitura preservada.
+- Confira em desktop e celular, dentro da navegação usual do sistema. Verifique a disposição das faixas, o acesso aos filtros, a rolagem, a abertura do agrupamento e a saída de tela cheia por botão e por **Esc**.
+- Ao adaptar várias telas, compartilhe a estrutura da interface sempre que os componentes existentes permitirem. Use este documento para decidir a organização da tela e consulte o código de cada listagem para confirmar seus filtros, dados e ações.

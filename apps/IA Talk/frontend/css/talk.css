@@ -182,14 +182,13 @@ body.tlk-pagina { background: var(--bg-base); overflow-y: auto; }
 .tlk-empresa:hover { border-color: var(--accent); }
 .tlk-empresa img { width: 20px; height: 20px; border-radius: 5px; flex: none; }
 .tlk-empresa span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tlk-menu-empresas { position: absolute; top: 52px; right: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md); padding: 6px; min-width: 240px; z-index: 800; }
-.tlk-menu-empresas button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: none; background: transparent; border-radius: 6px; color: var(--text-hi); font: inherit; font-size: 13px; cursor: pointer; }
-.tlk-menu-empresas button:hover, .tlk-menu-empresas button[aria-current="true"] { background: var(--bg-active); color: var(--accent); }
+.tlk-menu-empresas { position: absolute; top: 52px; right: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md); width: min(340px, calc(100vw - 32px)); max-height: min(400px, calc(100dvh - 64px)); overflow: auto; z-index: 800; }
+.tlk-menu-empresas[hidden], .tlk-empresa[hidden] { display: none; }
 
 @media (max-width: 760px) {
   .tlk-form { grid-template-columns: minmax(0, 1fr); }
   .head-title { font-size: 18px; }
-  .tlk-empresa span { display: none; }
+  .tlk-empresa span:not(.tlk-empresa-seta) { display: inline; max-width: 86px; }
   .editor-acoes-sep { display: none; }
 }
 .tlk-ico-giro { display: inline-block; }
@@ -205,6 +204,12 @@ body.tlk-pagina { background: var(--bg-base); overflow-y: auto; }
 .tlk-grade-grupo .ggp-drop-zone { margin-top: 6px; }
 .tlk-btn-expandir, .tlk-grade-grupo > .btn { height: 30px !important; padding: 0 9px !important; font-size: 12px !important; font-weight: 700; }
 .tlk-btn-expandir { flex: 0 0 auto; margin-left: auto; }
+/* Botões da barra da grade: só ícone, com dica no title e nome no aria-label. */
+.tlk-btn-icone { display: inline-flex !important; align-items: center; justify-content: center; gap: 2px; min-width: 30px; padding: 0 6px !important; color: var(--text-md); }
+.tlk-btn-icone:hover, .tlk-btn-icone[aria-pressed="true"], .tlk-btn-icone[aria-expanded="true"] { color: var(--accent); }
+.tlk-btn-icone .tlk-ico-seta { width: 12px; height: 12px; }
+.tlk-btn-icone-qtd { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
 .grade.tlk-grade-cheia { position: fixed !important; inset: 0 !important; z-index: 950; margin: 0; width: auto; height: auto; max-width: none; max-height: none; background: var(--bg-card); border-radius: 0; display: flex; flex-direction: column; overflow: hidden; }
 .grade.tlk-grade-cheia > .tabulator:not([hidden]) { height: 0 !important; max-height: none !important; min-height: 0; flex: 1 1 0; }
+.tlk-grade-listagem:not(.tlk-grade-cheia) > .tabulator:not([hidden]) { height: var(--tlk-altura-listagem, calc(100vh - 260px)) !important; }
 .grade .tabulator .tabulator-group span { color: var(--text-md); }

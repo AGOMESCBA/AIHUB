@@ -14,11 +14,8 @@
     .sidebar-logo .logo-icon { background:var(--accent) !important; }
     .page-kicker { font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-lo);font-weight:600;margin-bottom:3px; }
     .page-title { font-size:20px;font-weight:700;color:var(--text-hi);line-height:1.25; }
-    .page-subtitle { font-size:13px;color:var(--text-md);margin-top:4px;max-width:820px;line-height:1.5; }
-    .page-head { margin-bottom:14px; }
+    #sec-lista .page-title { margin:0; }
     .error-banner { display:none;background:var(--bg-card);color:var(--error);border:1px solid var(--error);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px; }
-
-    .barra { display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:12px; }
 
     #numeros-card { padding:0;overflow:hidden; }
 
@@ -28,20 +25,17 @@
     #numeros-grid .tabulator-header-filter input, #numeros-grid .tabulator-header-filter select { min-height:28px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;background:var(--bg-card);color:var(--text-hi);font:inherit; }
     #numeros-grid .tabulator-row { background:var(--bg-card);color:var(--text-hi);border-bottom:1px solid var(--border); }
     #numeros-grid .tabulator-row:hover { background:var(--bg-hover); }
-    #numeros-grid .tabulator-cell { border-right:0;padding:10px 12px; }
+    #numeros-grid .tabulator-cell { border-right:0;padding:7px 12px; }
     #numeros-grid .quebra-linha { white-space:normal;overflow-wrap:anywhere; }
     #numeros-grid .tabulator-row.inativo { color:var(--text-md); }
     #numeros-grid .tabulator-group { background:var(--bg-base);color:var(--text-hi);font-size:12px; }
     #numeros-grid .tabulator-placeholder span { color:var(--text-md);font-size:13px;font-weight:400;white-space:normal; }
     .nome { font-weight:600; }
-    .fone { font-size:12px;color:var(--text-md);margin-top:2px;font-variant-numeric:tabular-nums; }
-    .outros { font-size:11.5px;color:var(--text-lo);margin-top:3px; }
+    #numeros-grid .fone-col { font-variant-numeric:tabular-nums;white-space:nowrap; }
     .badge { white-space:nowrap; }
     .td-acoes { white-space:nowrap; }
     .td-acoes .btn { padding:5px 10px;font-size:12px; }
     .vazio { padding:22px 14px;text-align:center;color:var(--text-lo);font-size:13px; }
-    .grid-head { display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border); }
-    .grid-title { font-weight:700;color:var(--text-hi); }
     .grid-meta { font-size:12px;color:var(--text-lo); }
 
     /* Formulário: mesmo modelo de CRUD do IA Command (lista ↔ editor em página). */
@@ -73,24 +67,25 @@
     .prontidao .aviso-item::before { content:'!';color:var(--warning, #b45309); }
     .prontidao .erro::before { content:'✕';color:var(--error); }
     .prontidao .erro { color:var(--text-hi); }
+    .grupos-lista { max-height:360px;overflow:auto;border:1px solid var(--border);border-radius:8px; }
+    .grupos-lista label { display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;color:var(--text-hi); }
+    .grupos-lista label:last-child { border-bottom:0; }
+    .grupos-lista label[hidden] { display:none; }
+    .grupos-lista label:hover { background:var(--bg-hover); }
+    .grupos-lista small { display:block;color:var(--text-lo);font-size:11.5px; }
+    .grupos-lista input:disabled + span { opacity:.6; }
+    #f-grupos-qtd:not(:empty) { font-weight:400;color:var(--text-lo); }
     .toast { position:fixed;right:16px;bottom:16px;z-index:50;background:var(--text-hi);color:var(--bg-card);padding:10px 14px;border-radius:8px;font-size:13px;box-shadow:var(--shadow-md);opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;pointer-events:none; }
     .toast.on { opacity:1;transform:none; }
 
     /* Celular (2026-10-30): mesma base de css/iaservice-mobile.css. O formulário
        ocupa a tela e Salvar fica sempre visível, mesmo com o teclado aberto. */
     @media (max-width:720px) {
-      .page-head { margin-bottom:8px; }
-      .page-kicker, .page-subtitle { display:none; }
+      #sec-lista .page-kicker { display:none; }
       .page-title { font-size:17px; }
-      /* Dentro do shell o nome da tela já está na aba (#_mdi-emp-bar só existe lá). */
-      body:has(#_mdi-emp-bar) .page-head { display:none; }
-
-      .barra { margin-bottom:8px; }
-      .barra .btn { flex:1 1 auto;min-height:40px;justify-content:center; }
-      .barra #btn-atualizar { flex:0 0 44px;padding:0; }
+      #sec-lista .listagem-acoes .btn { min-height:40px;justify-content:center; }
+      #sec-lista #btn-atualizar { width:44px;padding:0; }
       .atualizar-txt { display:none; }
-
-      .grid-head { padding:8px 12px; }
       .td-acoes .btn { min-height:40px;justify-content:center; }
 
       /* Salvar sempre à mão no topo, mesmo com o teclado aberto. */
@@ -128,26 +123,29 @@
 
     <div class="page-content">
      <div id="sec-lista">
-      <div class="page-head">
-        <div class="page-kicker">Configuração</div>
-        <div class="page-title">Números Autorizados</div>
-        <div class="page-subtitle">Quem pode entrar no Radar (J2A) pelo código do WhatsApp nesta empresa. Inativar tira só o acesso ao IA Service — o acesso a outros sistemas do mesmo número não muda.</div>
-      </div>
+      <header class="listagem-cabecalho">
+        <div>
+          <div class="page-kicker">Configuração</div>
+          <div class="listagem-titulo">
+            <h1 class="page-title">Números Autorizados</h1>
+            <details class="listagem-ajuda">
+              <summary>Ajuda</summary>
+              <div class="listagem-ajuda-texto">Gerencie quem pode entrar no Radar (J2A) por WhatsApp nesta empresa. A inativação afeta apenas o IA Service.</div>
+            </details>
+          </div>
+        </div>
+        <div class="listagem-acoes" aria-label="Ações de Números Autorizados">
+          <button class="btn btn-ghost" id="btn-atualizar" type="button" aria-label="Atualizar">↻<span class="atualizar-txt"> Atualizar</span></button>
+          <a class="btn btn-ghost" href="/app/ia-service/grupos-usuarios.html">☷ Grupos de Usuários</a>
+          <button class="btn btn-primary" id="btn-novo" type="button">+ Novo número</button>
+        </div>
+      </header>
 
       <div id="error-banner" class="error-banner" role="alert"></div>
 
-      <section class="barra" aria-label="Ações de Números Autorizados">
-        <button class="btn btn-ghost" id="btn-atualizar" type="button" aria-label="Atualizar">↻<span class="atualizar-txt"> Atualizar</span></button>
-        <a class="btn btn-ghost" href="/app/ia-service/grupos-usuarios.html">☷ Grupos de Usuários</a>
-        <button class="btn btn-primary" id="btn-novo" type="button">+ Novo número</button>
-      </section>
-
       <section class="card" id="numeros-card" aria-label="Números" data-sem-tela-cheia>
-        <div class="grid-head">
-          <div class="grid-title">Números</div>
-          <div class="grid-meta" id="contagem">Carregando...</div>
-        </div>
-        <div class="iasvc-grade-barra" id="numeros-barra-grade">
+        <div class="iasvc-grade-barra listagem-barra" id="numeros-barra-grade">
+          <span class="listagem-contagem" id="contagem" aria-live="polite">Carregando...</span>
           <button class="btn btn-ghost" id="btn-tela-cheia" type="button" aria-pressed="false">⤢ Tela cheia</button>
         </div>
         <div id="numeros-grid"><div class="vazio">Carregando...</div></div>
@@ -172,6 +170,7 @@
             <div class="form-tabs" role="tablist">
               <button class="form-tab active" type="button" role="tab" data-aba="geral">Geral</button>
               <button class="form-tab" type="button" role="tab" data-aba="acesso">Acesso ao chat</button>
+              <button class="form-tab" type="button" role="tab" data-aba="grupos">Grupos <span id="f-grupos-qtd"></span></button>
             </div>
             <div class="aviso" id="f-aviso" hidden></div>
 
@@ -188,7 +187,7 @@
                   </div>
                   <div class="form-group">
                     <label class="form-label" for="f-numero">Número WhatsApp <span class="obrigatorio">*</span></label>
-                    <input id="f-numero" class="form-control" type="tel" inputmode="tel" autocomplete="off" placeholder="+55 65 99999-9999">
+                    <input id="f-numero" class="form-control" type="tel" inputmode="tel" autocomplete="off" data-mascara="telefone" placeholder="+55 (65) 99999-9999">
                     <div class="form-hint" id="f-numero-dica">Com DDI (55 no Brasil) e DDD. Se já existir em outro sistema, ele só ganha o acesso ao IA Service.</div>
                   </div>
                   <div class="form-group">
@@ -251,6 +250,21 @@
                 </div>
               </section>
             </div>
+
+            <div class="tab-pane" id="aba-grupos">
+              <section class="form-section">
+                <div class="form-section-header">
+                  <div class="form-section-title">Grupos de Usuários</div>
+                  <div class="form-section-subtitle">Marque os grupos de que a pessoa participa. Uma pessoa pode estar em vários grupos; os demais membros de cada grupo não mudam.</div>
+                </div>
+                <div class="form-section-body">
+                  <div class="aviso" id="f-grupos-aviso" hidden></div>
+                  <input id="f-grupos-busca" class="form-control" type="search" placeholder="Buscar grupo" aria-label="Buscar grupo" autocomplete="off" style="margin-bottom:10px">
+                  <div id="f-grupos" class="grupos-lista" role="group" aria-label="Grupos de Usuários"><div class="vazio">Carregando...</div></div>
+                  <div class="form-hint" style="margin-top:8px"><a href="/app/ia-service/grupos-usuarios.html">☷ Abrir Grupos de Usuários</a> para criar ou renomear grupos.</div>
+                </div>
+              </section>
+            </div>
           </main>
 
           <aside class="editor-side">
@@ -286,6 +300,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/js/auth.js"></script>
+<script src="/js/mascara-telefone.js"></script>
 <script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
@@ -301,6 +316,7 @@
   const digitos = (s) => String(s || '').replace(/\D/g, '');
 
   function fone(t) {
+    if (window.IAHubTelefone && digitos(t)) return window.IAHubTelefone.exibir(t);
     const d = digitos(t);
     if (d.length === 13) return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 9)}-${d.slice(9)}`;
     if (d.length === 12) return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 8)}-${d.slice(8)}`;
@@ -330,17 +346,17 @@
   };
 
   const colunas = [
-    { title: 'Nome / telefone', field: 'nomeExibicao', minWidth: 205, widthGrow: 2, cssClass: 'quebra-linha', variableHeight: true,
-      headerFilterFunc: (valor, nome, i) => {
-        const termo = valor.trim().toLowerCase();
+    // Uma informação por coluna (pedido do usuário, 2026-12-09): nome, telefone,
+    // e-mail e outros sistemas cada um com seu filtro e agrupamento.
+    { title: 'Nome', field: 'nomeExibicao', minWidth: 160, widthGrow: 1.6, cssClass: 'quebra-linha nome', variableHeight: true },
+    { title: 'Telefone', field: 'telefoneRotulo', minWidth: 150, cssClass: 'fone-col',
+      headerFilterFunc: (valor, rotulo, i) => {
+        const termo = valor.trim();
         const numero = digitos(termo);
-        return nome.toLowerCase().includes(termo) || String(i.email || '').toLowerCase().includes(termo)
-          || (!!numero && /^[+\d\s().-]+$/.test(termo) && digitos(i.numero).includes(numero));
-      },
-      formatter: (cell) => {
-        const i = cell.getRow().getData();
-        return `<div class="nome">${esc(i.nome)}</div><div class="fone">${esc(fone(i.numero))}</div>${i.email ? `<div class="fone">${esc(i.email)}</div>` : ''}${i.compartilhado ? `<div class="outros">Também usado em: ${esc(i.outrosSistemas.join(', '))}</div>` : ''}`;
+        return rotulo.toLowerCase().includes(termo.toLowerCase()) || (!!numero && digitos(i.numero).includes(numero));
       } },
+    { title: 'E-mail', field: 'emailRotulo', minWidth: 150, widthGrow: 1.3, cssClass: 'quebra-linha' },
+    { title: 'Também usado em', field: 'outrosRotulo', minWidth: 130, widthGrow: 1.1, cssClass: 'quebra-linha', variableHeight: true },
     { title: 'Grupos', field: 'gruposRotulo', minWidth: 145, widthGrow: 1.5, cssClass: 'quebra-linha', variableHeight: true },
     { title: 'ID SoftExpert', field: 'idSoftexpertRotulo', minWidth: 115 },
     { title: 'Perfil', field: 'perfilRotulo', minWidth: 95 },
@@ -411,6 +427,9 @@
       await grade.setData(st.itens.map((i) => ({
         ...i,
         nomeExibicao: i.nome || fone(i.numero),
+        telefoneRotulo: fone(i.numero),
+        emailRotulo: i.email || '—',
+        outrosRotulo: i.compartilhado ? (i.outrosSistemas || []).join(', ') : '—',
         gruposRotulo: (i.grupos || []).map((g) => g.nome + (g.ativa ? '' : ' (desligado)')).join(', ') || '—',
         idSoftexpertRotulo: String(i.idSoftexpert || '—'),
         perfilRotulo: i.papel === 'gestor' ? 'Gestor' : 'Analista',
@@ -448,11 +467,47 @@
     $('f-usuario').value = atual ? String(atual) : '';
   }
 
+  // Aba Grupos: marca os grupos atuais da pessoa; só número liberado entra em grupo
+  // (mesma regra da tela de Grupos). Inativo vê os grupos, mas eles ficam como estão.
+  function grupoLiberado() {
+    return $('f-liberado').value === 'true' && st.editando?.situacao !== 'inativo_cadastro';
+  }
+  function marcadosGrupos() {
+    return [...document.querySelectorAll('#f-grupos input[type=checkbox]:checked')].map((c) => Number(c.value));
+  }
+  function contarGrupos() {
+    const n = st.grupos ? marcadosGrupos().length : 0;
+    $('f-grupos-qtd').textContent = n ? `(${n})` : '';
+  }
+  function preencherGrupos() {
+    const lista = st.opcoes?.grupos;
+    const box = $('f-grupos');
+    if (!lista) {
+      st.grupos = null;
+      box.innerHTML = `<div class="vazio">${st.opcoesFalhou || st.opcoes ? 'Não foi possível carregar os grupos. Os grupos atuais serão mantidos.' : 'Carregando...'}</div>`;
+      $('f-grupos-qtd').textContent = '';
+      return;
+    }
+    if (!st.grupos) st.grupos = new Set((st.editando?.grupos || []).map((g) => g.id));
+    const pode = grupoLiberado();
+    box.innerHTML = lista.length ? lista.map((g) => `<label data-nome="${esc(g.nome.toLowerCase())}"><input type="checkbox" value="${g.id}"${st.grupos.has(g.id) ? ' checked' : ''}${pode ? '' : ' disabled'}><span>${esc(g.nome)}${g.ativa ? '' : ' (desligado)'}<small>${g.membros} usuário(s)</small></span></label>`).join('')
+      : '<div class="vazio">Nenhum grupo cadastrado nesta empresa. Crie em Grupos de Usuários.</div>';
+    $('f-grupos-aviso').hidden = pode;
+    $('f-grupos-aviso').textContent = pode ? '' : 'Só números com acesso liberado entram em grupos. Ao salvar inativo, os grupos atuais são mantidos.';
+    filtrarGrupos();
+    contarGrupos();
+  }
+  function filtrarGrupos() {
+    const termo = $('f-grupos-busca').value.trim().toLowerCase();
+    document.querySelectorAll('#f-grupos label').forEach((l) => { l.hidden = !!termo && !l.dataset.nome.includes(termo); });
+  }
+
   function aplicarOpcoes() {
     const o = st.opcoes;
     $('f-tecnicos').innerHTML = (o?.tecnicos || []).map((t) => `<option value="${esc(t.idSoftexpert)}" label="${esc(t.nome)}"></option>`).join('');
     $('f-link').value = o?.linkAcesso ? location.origin + o.linkAcesso : '';
     $('f-empresa').value = window._iahubEmpresa?.nome || o?.empresa?.nome || '';
+    preencherGrupos();
     atualizarResumo();
   }
 
@@ -486,16 +541,21 @@
   async function carregarOpcoes(usuarioAtual) {
     try {
       st.opcoes = await api(url('/opcoes'));
+      st.opcoesFalhou = false;
       preencherUsuarios(st.editando ? st.editando.usuarioIdIahub : usuarioAtual);
       aplicarOpcoes();
     } catch (_) {
       // Sem as listas o cadastro continua possível: usuário fica como estava (ver salvar).
       st.opcoes = null;
+      st.opcoesFalhou = true;
+      preencherGrupos();
     }
   }
 
   function abrir(item) {
     st.editando = item || null;
+    st.grupos = null;
+    $('f-grupos-busca').value = '';
     $('f-titulo').textContent = item ? (item.nome || 'Editar número') : 'Novo número';
     $('f-sub').textContent = item ? fone(item.numero) : 'Preencha os campos e salve.';
     $('f-nome').value = item?.nome || '';
@@ -554,6 +614,8 @@
     };
     // Sem a lista carregada, não envia o campo: o servidor mantém o vínculo atual.
     if (st.opcoes) corpo.usuarioIdIahub = $('f-usuario').value ? Number($('f-usuario').value) : null;
+    // Idem grupos: só envia se a lista carregou e o número fica liberado.
+    if (st.grupos && grupoLiberado()) corpo.grupos = marcadosGrupos();
     if (!st.editando?.compartilhado && !corpo.nome) return erroForm('Informe o nome.', 'geral', 'f-nome');
     if (corpo.numero.length < 10 || corpo.numero.length > 15) return erroForm('Número inválido. Informe DDI + DDD + número.', 'geral', 'f-numero');
     if (corpo.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(corpo.email)) return erroForm('E-mail inválido.', 'geral', 'f-email');
@@ -563,9 +625,10 @@
     try {
       const r = await api(url(), { method: 'POST', body: JSON.stringify(corpo) });
       fechar();
-      toast(r.inativoCadastro ? 'Acesso incluído, mas o número está inativo no cadastro geral: só um administrador reativa.'
+      toast(r.gruposMantidos ? 'Número salvo. Inativo: os grupos atuais foram mantidos.' : r.inativoCadastro ? 'Acesso incluído, mas o número está inativo no cadastro geral: só um administrador reativa.'
         : r.vinculadoAExistente ? 'Número já existia em outro sistema: acesso ao IA Service incluído.' : 'Número salvo.');
       await carregar();
+      if (r.gruposErro) erro(`Número salvo, mas os grupos não foram atualizados: ${r.gruposErro} Abra o cadastro e salve de novo.`);
     } catch (err) {
       erroForm(err.message);
     } finally {
@@ -602,7 +665,9 @@
   $('form').addEventListener('submit', salvar);
   document.querySelector('.form-tabs').addEventListener('click', (e) => { if (e.target.dataset.aba) mudarAba(e.target.dataset.aba); });
   for (const id of ['f-numero', 'f-idse']) $(id).addEventListener('input', atualizarResumo);
-  $('f-liberado').addEventListener('change', atualizarResumo);
+  $('f-liberado').addEventListener('change', () => { if (st.grupos) st.grupos = new Set(marcadosGrupos()); preencherGrupos(); atualizarResumo(); });
+  $('f-grupos').addEventListener('change', () => { st.grupos = new Set(marcadosGrupos()); contarGrupos(); });
+  $('f-grupos-busca').addEventListener('input', filtrarGrupos);
   $('f-copiar').addEventListener('click', async () => {
     $('f-link').select();
     try { await navigator.clipboard.writeText($('f-link').value); toast('Link copiado.'); }

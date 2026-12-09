@@ -2,6 +2,7 @@
 
 const aiConfig = require('./ai-config-service');
 const aiProvider = require('./ai-provider-client');
+const safeFetch = require('./safe-web-fetch-service');
 const technicalResearch = require('./technical-research-service');
 
 function chaveFonte(valor) {
@@ -34,11 +35,14 @@ function pareceArtigoUnico(valor) {
 
 function consultasPorSistema(sistema) {
   if (sistema === 'TOTVS Protheus') {
-    return [
+    const consultas = [
       'TOTVS Protheus portal noticias blog central atendimento sections release notes RSS',
       'site:centraldeatendimento.totvs.com/hc/pt-br/sections Protheus',
-      'site:tdn.totvs.com Protheus release notes atualizacoes',
     ];
+    if (!safeFetch.isTdnBloqueadoLocalmente?.()) {
+      consultas.push('site:tdn.totvs.com Protheus release notes atualizacoes');
+    }
+    return consultas;
   }
   return [
     'SoftExpert Suite portal noticias blog release notes documentation RSS',

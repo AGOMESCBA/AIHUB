@@ -95,9 +95,9 @@
         <button class="tlk-icone-btn" type="button" id="btn-tema" title="Alternar tema claro/escuro" aria-label="Alternar tema claro ou escuro">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
-        <button class="tlk-empresa" type="button" id="btn-empresa" aria-haspopup="true" aria-expanded="false" hidden></button>
+        <button class="tlk-empresa" type="button" id="btn-empresa" aria-controls="menu-empresas" aria-expanded="false" hidden></button>
       </div>
-      <div class="tlk-menu-empresas" id="menu-empresas" role="menu" hidden></div>
+      <div class="tlk-menu-empresas seletor-empresa-painel" id="menu-empresas" role="region" aria-label="Empresas disponíveis" hidden></div>
     </div>
 
     <div class="mdi-tabbar-wrap">
@@ -136,16 +136,30 @@
     const menu = $('menu-empresas');
     const e = sessao.empresa;
     btn.hidden = false;
-    btn.innerHTML = `${e.logo_url ? `<img src="${esc(e.logo_url)}" alt="">` : ''}<span>${esc(e.nome)}</span>`;
+    btn.innerHTML = `${e.logo_url ? `<img src="${esc(e.logo_url)}" alt="">` : ''}<span>${esc(e.nome)}</span><span class="tlk-empresa-seta" aria-hidden="true">▾</span>`;
     btn.title = `Empresa ativa: ${e.nome}`;
-    const outras = sessao.empresas_disponiveis || [];
-    if (outras.length < 2) { btn.disabled = true; return; }
-    menu.innerHTML = outras.map(o => `<button type="button" role="menuitem" data-id="${esc(o.id)}" aria-current="${o.id === e.id}">${esc(o.nome)}</button>`).join('');
-    btn.addEventListener('click', () => { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); });
-    document.addEventListener('click', (ev) => { if (!ev.target.closest('#btn-empresa, #menu-empresas')) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
+    btn.setAttribute('aria-label', `Empresa ativa: ${e.nome}`);
+    const outras = (sessao.empresas_disponiveis || []).filter((empresa) => String(empresa.id) !== String(e.id));
+    menu.innerHTML = `<div class="seletor-empresa-ativa"><small>Empresa ativa</small><strong>${esc(e.nome)}</strong></div>`;
+    if (outras.length) {
+      menu.insertAdjacentHTML('beforeend', `<div class="seletor-empresa-rotulo">Trocar empresa no IA Talk</div>
+        <div class="seletor-empresa-lista">${outras.map((empresa) => `<button type="button" class="seletor-empresa-opcao" data-id="${esc(empresa.id)}">${esc(empresa.nome)} <span aria-hidden="true">›</span></button>`).join('')}</div>`);
+    }
+
+    /** Alterna o painel e restaura o foco no botão ao fechar com Esc. */
+    function mostrar(aberto, devolverFoco = false) {
+      menu.hidden = !aberto;
+      btn.setAttribute('aria-expanded', String(aberto));
+      if (aberto) menu.querySelector('button')?.focus();
+      if (devolverFoco) btn.focus();
+    }
+
+    btn.addEventListener('click', () => mostrar(menu.hidden));
+    document.addEventListener('click', (ev) => { if (!ev.target.closest('#btn-empresa, #menu-empresas')) mostrar(false); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !menu.hidden) mostrar(false, true); });
     menu.addEventListener('click', async (ev) => {
       const id = ev.target.closest('button[data-id]')?.dataset.id;
-      if (!id || id === e.id) return;
+      if (!id) return;
       try {
         await TalkApi.post('/sessao/empresa', { empresa_id: id });
         location.reload(); // nova empresa = todas as abas recarregadas com o novo contexto

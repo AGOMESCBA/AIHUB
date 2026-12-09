@@ -102,10 +102,10 @@
 
     <div class="page-content">
       <section id="list-view">
-        <div class="head-row">
+        <div class="head-row listagem-cabecalho">
           <div>
             <div class="page-kicker">Configuração</div>
-            <div class="head-title">Consultores <span class="head-count" id="count">carregando...</span></div>
+            <div class="head-title">Consultores</div>
           </div>
           <div class="head-actions">
             <button class="btn btn-ghost" id="help-btn" type="button" title="Ajuda" style="display:inline-flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Ajuda</button>
@@ -115,7 +115,8 @@
           </div>
         </div>
 
-        <div class="table-card">
+        <div class="table-card" data-grade-principal data-sem-tela-cheia>
+          <div class="iasvc-grade-barra listagem-barra"><span class="listagem-contagem" id="count" aria-live="polite">Carregando...</span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>⤢ Tela cheia</button></div>
           <div class="table-wrap">
             <table class="grid-table" data-agrupar-grade>
               <thead>
@@ -166,8 +167,8 @@
             </div>
             <div class="form-group" style="margin-bottom:0">
               <label class="form-label">Telefone (DDI + DDD)</label>
-              <input type="text" id="f-telefone" class="form-control" placeholder="Ex.: 5565999998888">
-              <div class="form-hint">WhatsApp completo, com código do país (DDI) e DDD, sem espaços/símbolos — ex.: Brasil (55) + Cuiabá (65) + número = <code>5565999998888</code>. Usado no login externo: o consultor acessa /entrar-servico, informa este número e recebe um código de confirmação por WhatsApp.</div>
+              <input type="tel" id="f-telefone" class="form-control" data-mascara="telefone" autocomplete="off" placeholder="+55 (65) 99999-8888">
+              <div class="form-hint">WhatsApp completo, com código do país (DDI) e DDD — ex.: Brasil (55) + Cuiabá (65) + número = <code>+55 (65) 99999-8888</code>. A máscara entra sozinha enquanto você digita. Usado no login externo: o consultor acessa /entrar-servico, informa este número e recebe um código de confirmação por WhatsApp.</div>
             </div>
             <div class="form-group" style="margin-bottom:0">
               <label class="form-label">Status</label>
@@ -239,6 +240,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/js/mascara-telefone.js"></script>
 <script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script>
@@ -349,7 +351,7 @@
     $('f-usuario-id').value = row && row.usuarioIdIahub ? row.usuarioIdIahub : '';
     $('f-usuario-id').disabled = !!row;
     $('f-id-softexpert').value = row ? (row.idSoftexpert || '') : '';
-    $('f-telefone').value = row ? (row.telefone || '') : '';
+    $('f-telefone').value = row ? (window.IAHubTelefone ? window.IAHubTelefone.exibir(row.telefone || '') : (row.telefone || '')) : '';
     $('f-ativo').value = row ? (row.ativo ? '1' : '0') : '1';
     $('f-pre-analise').value = row ? (row.preAnaliseAutomatica ? '1' : '0') : '1';
     $('excluir-btn').style.display = row ? '' : 'none';
@@ -368,7 +370,7 @@
     const empresaId = empresaIdAtual();
     const usuarioIdIahub = $('f-usuario-id').value.trim();
     const idSoftexpert = $('f-id-softexpert').value.trim();
-    const telefone = $('f-telefone').value.trim();
+    const telefone = $('f-telefone').value.replace(/\D/g, '');
     const ativo = $('f-ativo').value === '1';
     const preAnaliseAutomatica = $('f-pre-analise').value === '1';
 

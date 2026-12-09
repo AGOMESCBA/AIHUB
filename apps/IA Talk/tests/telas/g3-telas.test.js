@@ -180,6 +180,10 @@ test('G3 auditoria.html: carrega registros com IP mascarado, filtra por ação e
     assert.match(txtLista, /189\.40\.•••\.•••/);
 
     // Filtro por ação
+    // Os filtros da consulta ficam recolhidos em "Mais filtros" (padrão de telas de listagem).
+    const formAcao = await page.$eval('#f-acao', (el) => el.form?.id || '');
+    const maisFiltros = page.locator(`[aria-controls="${formAcao}-painel-consulta"]`);
+    if (formAcao && await maisFiltros.count() && await maisFiltros.getAttribute('aria-expanded') !== 'true') await maisFiltros.click();
     await page.selectOption('#f-acao', 'canal.');
     await page.waitForFunction(() => {
       const txt = document.getElementById('tabela')?.textContent || '';

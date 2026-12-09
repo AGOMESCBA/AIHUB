@@ -324,6 +324,10 @@ test('Envios por API: lote com aceito e recusado mostra conteúdo, erro por item
   try {
     await page.goto(`${amb.base}/envios-api.html`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.tabulator-row');
+    // Os filtros da consulta ficam recolhidos em "Mais filtros" (padrão de telas de listagem).
+    const formLote = await page.$eval('#f-referencia-lote', (el) => el.form?.id || '');
+    const maisFiltros = page.locator(`[aria-controls="${formLote}-painel-consulta"]`);
+    if (formLote && await maisFiltros.count() && await maisFiltros.getAttribute('aria-expanded') !== 'true') await maisFiltros.click();
     await page.fill('#f-referencia-lote', 'LOTE-TELA');
     await page.click('#filtros button[type="submit"]');
     await page.waitForFunction(() => document.querySelectorAll('.tabulator-row').length === 1);

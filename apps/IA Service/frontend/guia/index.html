@@ -20,6 +20,9 @@
     .security-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.security-item{padding:16px;border:1px solid var(--line);border-radius:8px;background:#fff}.security-item strong{display:block;font-size:14px}.security-item span{display:block;margin-top:7px;color:var(--muted);font-size:13px;line-height:1.55}.callout{padding:16px 18px;border-left:4px solid var(--brand2);border-radius:8px;background:rgba(0,168,132,.09);color:#214238;font-size:14px;line-height:1.65}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#eef3f8;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}.footer{max-width:1180px;margin:42px auto 0;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
     @media(max-width:1080px){.layout{grid-template-columns:1fr}.side{position:relative;height:auto}.nav{display:none}.side-actions{grid-template-columns:1fr 1fr}.kpis,.grid.two,.grid.three,.security-grid{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow-step::after{display:none}.browser-body,.browser-body.login{grid-template-columns:1fr}.summary-print{display:none}}
     @media print{body{background:#fff}.layout{display:block}.side,.hero-actions{display:none}.hero{min-height:0;padding:24px;color:#08223b;background:#fff;border-bottom:2px solid #d9e3ee}.hero p{color:#334155}.eyebrow{color:#006bd6}.content{padding:18px 0}.kpis{margin-top:0}.card,.flow-step,.security-item,.table-wrap{break-inside:avoid;box-shadow:none}}
+    .jpa{--lane:#f7f8fa;--lanehd:#e6eaef;--line:#d5d9de;--ink:#15171a;--soft:#555b63;--bg:#fff;--task:#e3eefb;--taskst:#2a5d9f;--gw:#fff2c7;--gwst:#a37a00;--start:#2e8b4a;--end:#b3261e;--flow:#2b2f35;--ann:#6b7280}.jpa-scroll{overflow-x:auto;contain:inline-size;border:1px solid var(--line);border-radius:8px;background:#fff}.jpa-svg{display:block;width:100%;min-width:1040px;height:auto}.jpa-svg text{font-family:Inter,"Segoe UI",Arial,sans-serif;fill:var(--ink)}.jpa-dica{display:none;margin:8px 0 0;color:var(--muted);font-size:13px}.jpa-legenda{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:12px;font-size:13px;color:var(--muted)}.jpa-legenda span{display:inline-flex;align-items:center;gap:8px}.jpa-legenda svg{flex:none}.jpa .card ul{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:13.5px;line-height:1.6}
+    @media(max-width:1080px){.jpa-dica{display:block}}
+    @media print{.jpa-svg{min-width:0}.jpa-scroll{overflow:visible;break-inside:avoid}.jpa-dica{display:none}}
   </style>
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
@@ -42,6 +45,7 @@
         <div class="nav-title">Motor IA</div>
         <a href="#motor"><span class="dot"></span>Como a inteligência funciona</a>
         <a href="#metodo-pesquisa"><span class="dot"></span>Método de pesquisa</a>
+        <a href="#jaade-pa"><span class="dot"></span>Jaade no Primeiro Atendimento</a>
         <a href="#seguranca"><span class="dot"></span>Segurança</a>
         <a href="#boas-praticas"><span class="dot"></span>Boas práticas</a>
       </nav>
@@ -180,6 +184,130 @@
             <article class="card"><div class="card-body"><h3>Como as fontes participam</h3><p>O peso e a disponibilidade das informações variam em cada chamado. Descrição, histórico e anexos são evidências do caso; chamados anteriores e fontes externas são apoio que precisa ser comparado com o problema atual. O sistema não dispõe de um percentual fixo de participação de cada fonte.</p></div></article>
             <article class="card"><div class="card-body"><h3>Controles de qualidade</h3><p>O motor busca rastrear evidências e pode solicitar mais dados quando a conclusão ainda não é segura. Os controles auxiliam a análise, mas não substituem a conferência do consultor.</p><div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Controle</th><th>Objetivo</th></tr></thead><tbody><tr><td>Dossiê persistente</td><td>Manter memória estruturada do chamado e das atualizações.</td></tr><tr><td>Trilha investigativa</td><td>Explicar quais passos foram executados e por quê.</td></tr><tr><td>Quality gate</td><td>Registrar verificações e alertas; uma resposta truncada pode exigir revisão.</td></tr><tr><td>Avaliação humana</td><td>Capturar utilidade real do ponto de vista do consultor.</td></tr></tbody></table></div></div></article>
           </div>
+        </section>
+
+        <section class="section jpa" id="jaade-pa">
+          <div class="section-head"><div><h2>Jaade no Primeiro Atendimento (PA)</h2><p class="section-lead">A Jaade só pede informação ao cliente quando falta algo que <strong>só ele tem</strong> e sem o qual o consultor não consegue começar. Em qualquer outro caso, e sempre que houver dúvida, ela registra uma análise preliminar e encaminha o chamado ao consultor.</p></div></div>
+          <div class="jpa-scroll">
+            <svg class="jpa-svg" role="img" aria-label="Processo BPMN do Primeiro Atendimento com raias Cliente, Jaade e Consultor" viewBox="0 0 1262 580" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="jpa-seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--flow)"/></marker>
+        </defs>
+        <!-- raias -->
+        <rect x="0" y="0" width="1262" height="580" fill="var(--lane)" stroke="var(--line)"/>
+        <rect x="0" y="0" width="40" height="580" fill="var(--lanehd)" stroke="var(--line)"/>
+        <line x1="0" y1="150" x2="1262" y2="150" stroke="var(--line)" stroke-width="1.5"/>
+        <line x1="0" y1="420" x2="1262" y2="420" stroke="var(--line)" stroke-width="1.5"/>
+        <text transform="translate(26 75) rotate(-90)" text-anchor="middle" font-size="14" font-weight="700">Cliente</text>
+        <text transform="translate(26 285) rotate(-90)" text-anchor="middle" font-size="14" font-weight="700">Jaade (IA)</text>
+        <text transform="translate(26 500) rotate(-90)" text-anchor="middle" font-size="14" font-weight="700">Consultor</text>
+
+        <!-- fluxos -->
+        <g fill="none" stroke="var(--flow)" stroke-width="1.6" marker-end="url(#jpa-seta)">
+          <path d="M106 75 H138"/>
+          <path d="M215 105 V248"/>
+          <path d="M290 285 H328"/>
+          <path d="M470 285 H502"/>
+          <path d="M530 259 V211 H598"/>
+          <path d="M530 311 V356 H598"/>
+          <path d="M790 211 H815 V285 H842"/>
+          <path d="M790 356 H815 V285"/>
+          <path d="M870 259 V206 H998"/>
+          <path d="M870 311 V356 H998"/>
+          <path d="M1080 175 V107"/>
+          <path d="M1080 392 V448"/>
+          <path d="M1160 75 H1195 V470 H1162"/>
+          <path d="M1160 500 H1199"/>
+        </g>
+        <!-- rótulos dos fluxos -->
+        <g font-size="12.5" fill="var(--soft)">
+          <text x="522" y="224" text-anchor="end">Pedido de execução</text>
+          <text x="522" y="338" text-anchor="end">Problema ou dúvida</text>
+          <text x="905" y="198" font-weight="700" style="fill:var(--ink)">Sim</text>
+          <text x="882" y="348" font-weight="700" style="fill:var(--ink)">Não, ou na dúvida</text>
+          <text x="1202" y="300" transform="rotate(90 1202 300)" text-anchor="middle">retorno do cliente</text>
+        </g>
+
+        <!-- evento de início -->
+        <circle cx="90" cy="75" r="16" fill="var(--bg)" stroke="var(--start)" stroke-width="2"/>
+        <text x="90" y="112" text-anchor="middle" font-size="12.5">Chamado</text>
+        <text x="90" y="127" text-anchor="middle" font-size="12.5">aberto</text>
+
+        <!-- tarefas -->
+        <g stroke="var(--taskst)" stroke-width="1.6" fill="var(--task)">
+          <rect x="140" y="45" width="150" height="60" rx="10"/>
+          <rect x="140" y="250" width="150" height="70" rx="10"/>
+          <rect x="330" y="250" width="140" height="70" rx="10"/>
+          <rect x="600" y="175" width="190" height="72" rx="10"/>
+          <rect x="600" y="320" width="190" height="72" rx="10"/>
+          <rect x="1000" y="175" width="160" height="72" rx="10"/>
+          <rect x="1000" y="320" width="160" height="72" rx="10"/>
+          <rect x="1000" y="45" width="160" height="60" rx="10"/>
+          <rect x="1000" y="450" width="160" height="70" rx="10"/>
+        </g>
+        <g font-size="13" text-anchor="middle">
+          <text x="215" y="71">Registra o pedido</text><text x="215" y="88">no SoftExpert</text>
+          <text x="215" y="273">Lê chamado, anexos</text><text x="215" y="290">e cadastro; pesquisa</text><text x="215" y="307">a documentação</text>
+          <text x="400" y="281">Classifica</text><text x="400" y="298">o chamado</text>
+          <text x="695" y="198">Confere se o cliente já</text><text x="695" y="215">deu o que só ele tem</text><text x="695" y="232" fill="var(--soft)" font-size="12">(arquivo, ambiente, filial)</text>
+          <text x="695" y="343">Levanta hipóteses e o</text><text x="695" y="360">caminho; o que está no</text><text x="695" y="377">sistema fica c/ o consultor</text>
+          <text x="1080" y="198">Pede só o mínimo</text><text x="1080" y="215">que falta</text><text x="1080" y="234" font-weight="700" font-size="12">IA-INFORMACAO</text>
+          <text x="1080" y="343">Escreve a análise</text><text x="1080" y="360">preliminar</text><text x="1080" y="379" font-weight="700" font-size="12">IA-RESPONDIDO</text>
+          <text x="1080" y="71">Disponibiliza</text><text x="1080" y="88">o que falta</text>
+          <text x="1080" y="476">Executa ou investiga</text><text x="1080" y="493">com as verificações</text><text x="1080" y="510">indicadas</text>
+        </g>
+
+        <!-- gateways exclusivos -->
+        <g stroke="var(--gwst)" stroke-width="1.8">
+          <path d="M530 259 L556 285 L530 311 L504 285 Z" fill="var(--gw)"/>
+          <path d="M521 276 L539 294 M539 276 L521 294" fill="none" stroke-width="2.4"/>
+          <path d="M870 259 L896 285 L870 311 L844 285 Z" fill="var(--gw)"/>
+          <path d="M861 276 L879 294 M879 276 L861 294" fill="none" stroke-width="2.4"/>
+        </g>
+        <text x="525" y="245" text-anchor="end" font-size="13" font-weight="700">Tipo?</text>
+        <g font-size="12.5" font-weight="700"><text x="878" y="230">Falta algo que</text><text x="878" y="246">só o cliente tem?</text></g>
+
+        <!-- evento de fim -->
+        <circle cx="1215" cy="500" r="14" fill="var(--bg)" stroke="var(--end)" stroke-width="4"/>
+        <text x="1215" y="538" text-anchor="middle" font-size="12.5">Atendimento</text>
+        <text x="1215" y="553" text-anchor="middle" font-size="12.5">segue</text>
+
+        <!-- anotações -->
+        <g fill="none" stroke="var(--ann)" stroke-width="1.3">
+          <path d="M120 450 h-10 v90 h10"/>
+          <path d="M600 450 h-10 v68 h10"/>
+          <path d="M640 40 h-10 v68 h10"/>
+          <path stroke-dasharray="4 4" d="M392 452 L800 412 L857 299"/>
+          <path stroke-dasharray="4 4" d="M880 74 L998 74"/>
+          <path stroke-dasharray="4 4" d="M680 448 L695 394"/>
+        </g>
+        <g font-size="12.5" fill="var(--soft)">
+          <text x="126" y="470">Na dúvida, segue pelo "Não": é melhor</text>
+          <text x="126" y="487">encaminhar ao consultor do que pedir ao</text>
+          <text x="126" y="504">cliente algo que ele já informou ou que</text>
+          <text x="126" y="521">o consultor confere no sistema.</text>
+          <text x="606" y="470">Parâmetros, cadastros, títulos,</text>
+          <text x="606" y="487">rotina, versão e logs: o consultor</text>
+          <text x="606" y="504">confere; nunca vira pedido.</text>
+          <text x="646" y="60">Senha nunca no chamado: o arquivo</text>
+          <text x="646" y="77">e a senha ficam no servidor ou vão</text>
+          <text x="646" y="94">por canal seguro.</text>
+        </g>
+      </svg>
+          </div>
+          <p class="jpa-dica">Arraste o diagrama para o lado para ver o processo inteiro.</p>
+          <div class="jpa-legenda" aria-label="Legenda BPMN">
+      <span><svg width="22" height="22"><circle cx="11" cy="11" r="8" fill="none" stroke="var(--start)" stroke-width="2"/></svg>Início</span>
+      <span><svg width="30" height="22"><rect x="1" y="3" width="28" height="16" rx="4" fill="var(--task)" stroke="var(--taskst)" stroke-width="1.5"/></svg>Atividade</span>
+      <span><svg width="24" height="24"><path d="M12 1 L23 12 L12 23 L1 12 Z" fill="var(--gw)" stroke="var(--gwst)" stroke-width="1.5"/><path d="M8 8 L16 16 M16 8 L8 16" stroke="var(--gwst)" stroke-width="2"/></svg>Decisão (gateway exclusivo)</span>
+      <span><svg width="22" height="22"><circle cx="11" cy="11" r="8" fill="none" stroke="var(--end)" stroke-width="3.5"/></svg>Fim</span>
+      <span><svg width="30" height="22"><path d="M8 4 h-5 v14 h5" fill="none" stroke="var(--ann)" stroke-width="1.3"/></svg>Anotação</span>
+    </div>
+          <div class="grid two" style="margin-top:16px">
+            <article class="card"><div class="card-body"><h3>O consultor confere sozinho</h3><p>Por isso a Jaade não pede ao cliente:</p><ul><li>Parâmetros (MV_…), cadastros e configurações</li><li>Títulos, lançamentos e movimentos já citados no chamado</li><li>Rotina, versão do sistema e logs do servidor</li><li>Arquivos e pastas do servidor, conteúdo e validade de certificado</li><li>Onde algo está configurado (TSS, AppServer, Configurador)</li></ul></div></article>
+            <article class="card"><div class="card-body"><h3>A Jaade ainda pode pedir</h3><p>Quando faltar e não houver como começar sem isso:</p><ul><li>A mensagem de erro, quando o cliente não informou</li><li>Os passos que ele executou até o problema</li><li>Qual registro ou documento foi afetado, quando o chamado não permite identificar</li><li>O arquivo que só ele possui (ex.: certificado novo ainda não disponibilizado)</li><li>Para cadastro de usuário novo: nome completo, e-mail, telefone e CPF da pessoa</li></ul></div></article>
+          </div>
+          <div class="callout" style="margin-top:14px"><strong>O que não muda:</strong> a Jaade atua uma vez por chamado, no PA, antes da triagem; não atribui analista e não altera o SLA. Serviços marcados para ir direto ao consultor continuam assim. Viu a Jaade pedir ao cliente algo que você conferiria no sistema? Envie o número do chamado para a coordenação.</div>
         </section>
 
         <section class="section" id="seguranca">

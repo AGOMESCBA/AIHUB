@@ -86,10 +86,22 @@ function _contentTypeAceito(contentType, aceitos) {
   return aceitos.includes(ct);
 }
 
+function _tdnBloqueadoLocalmente() {
+  return String(process.env.IA_SERVICE_BLOQUEAR_TDN || '').trim() === '1';
+}
+
+function _ehHostTdn(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return h === 'tdn.totvs.com' || h.endsWith('.tdn.totvs.com');
+}
+
 async function validarUrlSegura(url) {
   let parsed;
   try { parsed = new URL(url); } catch (_) { throw new Error('URL invalida.'); }
   validarProtocolo(parsed);
+  if (_tdnBloqueadoLocalmente() && _ehHostTdn(parsed.hostname)) {
+    throw new Error('Consulta ao TDN desabilitada localmente (IA_SERVICE_BLOQUEAR_TDN=1).');
+  }
   const enderecos = await resolverDestinoSeguro(parsed.hostname);
   return { parsed, enderecos };
 }
@@ -286,4 +298,6 @@ module.exports = {
   validarUrlSegura,
   resolverDestinoSeguro,
   isIpBloqueado,
+  isTdnBloqueadoLocalmente: _tdnBloqueadoLocalmente,
+  ehHostTdn: _ehHostTdn,
 };

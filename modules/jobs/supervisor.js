@@ -256,6 +256,7 @@ class Supervisor {
   }
 
   async _agendados(agora, ctx, { somenteNoSite = false } = {}) {
+    if (String(process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS || '').trim() === '1') return;
     // Junta o que está na hora em todos os jobs e atende primeiro quem está
     // esperando há mais tempo (nenhuma empresa fica sempre por último).
     const candidatos = [];

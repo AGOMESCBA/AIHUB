@@ -19,6 +19,8 @@ test('backup do IA Service copia banco e WAL e recusa backup sem banco principal
 $ErrorActionPreference = 'Stop'
 $PROJECT_PATH = ${literal(projeto)}
 $BACKUP_ROOT = ${literal(backups)}
+# Mesmo arranjo do 3-atualizar.ps1: os bancos vão para uma pasta temporária (depois vira um zip).
+$script:BackupBdsTempDir = Join-Path $BACKUP_ROOT '_tmp-bds-teste'
 $tokens = $null; $erros = $null
 $arvore = [System.Management.Automation.Language.Parser]::ParseFile(${literal(atualizador)}, [ref]$tokens, [ref]$erros)
 if ($erros.Count) { throw 'Erro de sintaxe no atualizador.' }
@@ -26,9 +28,9 @@ $funcao = $arvore.Find({ param($n) $n -is [System.Management.Automation.Language
 if (!$funcao) { throw 'Funcao de backup ausente.' }
 Invoke-Expression $funcao.Extent.Text
 Backup-IaService
-$pasta = Get-ChildItem -LiteralPath $BACKUP_ROOT -Directory | Select-Object -First 1
-if ((Get-Content -LiteralPath (Join-Path $pasta.FullName 'ia-service.db') -Raw) -ne 'BANCO') { throw 'Banco nao copiado.' }
-if ((Get-Content -LiteralPath (Join-Path $pasta.FullName 'ia-service.db-wal') -Raw) -ne 'WAL') { throw 'WAL nao copiado.' }
+$pasta = Join-Path $script:BackupBdsTempDir 'ia-service-bd'
+if ((Get-Content -LiteralPath (Join-Path $pasta 'ia-service.db') -Raw) -ne 'BANCO') { throw 'Banco nao copiado.' }
+if ((Get-Content -LiteralPath (Join-Path $pasta 'ia-service.db-wal') -Raw) -ne 'WAL') { throw 'WAL nao copiado.' }
 Remove-Item -LiteralPath ${literal(path.join(dados, 'ia-service.db'))}
 $falhou = $false
 try { Backup-IaService } catch { $falhou = $true }

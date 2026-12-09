@@ -340,25 +340,43 @@
     if (!lista.length || !t) return;
 
     const drop = document.createElement('div');
+    drop.className = 'seletor-empresa-painel';
+    drop.id = '_mdi-seletor-empresa';
+    drop.setAttribute('role', 'region');
+    drop.setAttribute('aria-label', 'Empresas disponíveis para esta aba');
     drop.style.cssText = `
       position:fixed;top:0;left:0;z-index:9999;visibility:hidden;
       background:var(--bg-card);border:1px solid var(--border);border-radius:10px;
       box-shadow:0 8px 32px rgba(0,0,0,.2);width:max-content;min-width:220px;max-width:min(320px,calc(100vw - 16px));
-      max-height:min(320px,calc(100vh - 16px));overflow:auto;padding:6px;font-size:13px;
+      max-height:min(400px,calc(100vh - 16px));overflow:auto;font-size:13px;
     `;
-    drop.innerHTML = lista.map(e => {
-      const ativa = Number(e.id) === Number(t.empresaId);
-      return `<button style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;
-        background:${ativa ? 'var(--bg-active)' : 'none'};border:none;border-radius:7px;cursor:pointer;
-        text-align:left;color:var(--text-hi);transition:background .12s;"
-        onmouseover="this.style.background='var(--bg-hover)'"
-        onmouseout="this.style.background='${ativa ? 'var(--bg-active)' : 'none'}'"
-        data-id="${e.id}">
-        <span style="font-size:14px">🏢</span>
-        <span style="flex:1;font-weight:${ativa ? '700' : '500'}">${e.razao_social || e.nome || 'Empresa'}</span>
-        ${ativa ? '<span style="font-size:10px;color:var(--accent)">✓</span>' : ''}
-      </button>`;
-    }).join('');
+    const atual = document.createElement('div');
+    atual.className = 'seletor-empresa-ativa';
+    const atualRotulo = document.createElement('small');
+    atualRotulo.textContent = 'Empresa ativa nesta aba';
+    const atualNome = document.createElement('strong');
+    const empresaAtiva = lista.find((empresa) => Number(empresa.id) === Number(t.empresaId));
+    atualNome.textContent = empresaAtiva?.razao_social || empresaAtiva?.nome || t.empresaNome;
+    atual.append(atualRotulo, atualNome);
+    drop.append(atual);
+
+    const outras = lista.filter((empresa) => Number(empresa.id) !== Number(t.empresaId));
+    if (outras.length) {
+      const rotulo = document.createElement('div');
+      rotulo.className = 'seletor-empresa-rotulo';
+      rotulo.textContent = 'Trocar empresa nesta aba';
+      const opcoes = document.createElement('div');
+      opcoes.className = 'seletor-empresa-lista';
+      for (const empresa of outras) {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'seletor-empresa-opcao';
+        botao.dataset.id = empresa.id;
+        botao.textContent = empresa.razao_social || empresa.nome || 'Empresa';
+        opcoes.append(botao);
+      }
+      drop.append(rotulo, opcoes);
+    }
 
     drop.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-id]');
@@ -370,6 +388,17 @@
     document.body.appendChild(drop);
     _posicionarDropdownEmpresa(drop, anchorEl, frame);
     _dropdownAtivo = drop;
+    anchorEl.setAttribute('aria-expanded', 'true');
+    drop.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { _fecharDropdown(); anchorEl.focus(); }
+    });
+    drop.addEventListener('focusout', (e) => {
+      if (e.relatedTarget && !drop.contains(e.relatedTarget)) _fecharDropdown();
+    });
+    const fechar = () => anchorEl.setAttribute('aria-expanded', 'false');
+    drop.addEventListener('empresa:fechar-seletor', fechar, { once: true });
+    drop.tabIndex = -1;
+    (drop.querySelector('button') || drop).focus();
     setTimeout(() => {
       document.addEventListener('click', _fecharDropdown, { once: true });
       if (anchorEl.ownerDocument !== document)
@@ -408,7 +437,12 @@
     };
   }
 
-  function _fecharDropdown() { _dropdownAtivo?.remove(); _dropdownAtivo = null; }
+  function _fecharDropdown() {
+    const dropdown = _dropdownAtivo;
+    _dropdownAtivo = null;
+    dropdown?.dispatchEvent(new Event('empresa:fechar-seletor'));
+    dropdown?.remove();
+  }
 
   function _prepareFrame(frame, tab) {
     try {
@@ -560,6 +594,7 @@
         bar.id = '_mdi-emp-bar';
         const btn = doc.createElement('button');
         btn.type = 'button'; btn.id = '_mdi-emp-btn';
+        btn.setAttribute('aria-expanded', 'false');
         btn.title = `${nome} — clique para trocar a empresa desta aba`;
         const icon = doc.createElement('span'); icon.textContent = '🏢';
         const name = doc.createElement('span'); name.className = '_mdi-emp-name'; name.textContent = nome;

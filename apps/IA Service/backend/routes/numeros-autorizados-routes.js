@@ -79,6 +79,15 @@ function _sincronizarConsultor(empresaId, identityId) {
 function registrar(app) {
   const pode = requireRotinaSvc(ROTINA);
   const listas = require('../services/listas-destinatarios-service');
+  // Falha nos grupos não derruba o formulário: a aba Grupos avisa e mantém os atuais.
+  const _gruposDaEmpresa = (empresaId) => {
+    try {
+      return listas.listar(empresaId).map(g => ({ id: g.id, nome: g.nome, ativa: !!g.ativa, membros: g.membros_count }));
+    } catch (err) {
+      console.warn('[IA Service] Números Autorizados: grupos indisponíveis:', err.message);
+      return null;
+    }
+  };
 
   app.get('/api/ia-service/listas-destinatarios', pode, (req,res) => {
     try {res.json(listas.listar(req.svcEmpresaId));} catch(err) {_handleErro(res,err);}
@@ -114,6 +123,7 @@ function registrar(app) {
         linkAcesso: numeros.linkDeAcesso(empresaId),
         tecnicos: [...tecnicos.values()],
         usuarios,
+        grupos: _gruposDaEmpresa(empresaId),
       });
     } catch (err) {
       _handleErro(res, err);
@@ -134,10 +144,32 @@ function registrar(app) {
       const { id, nome, numero, observacoes, idSoftexpert, usuarioIdIahub, papel, preAnaliseAutomatica, estiloResposta, liberado } = req.body || {};
       const antes = id ? numeros.listar(req.svcEmpresaId).find(i => i.id === String(id)) : null;
       if (Number(usuarioIdIahub) !== antes?.usuarioIdIahub) _conferirUsuarioIahub(req.svcEmpresaId, usuarioIdIahub, numero);
+      // Grupos (aba Grupos): opcional; sem o campo, as participações ficam como estão.
+      // Número e grupos ficam em bancos diferentes: confere antes para não salvar pela metade.
+      const grupos = req.body?.grupos;
+      if (grupos !== undefined) listas.conferirGruposDaPessoa(req.svcEmpresaId, antes?.id || null, grupos);
       const r = numeros.salvar(req.svcEmpresaId, { id, nome, numero, observacoes, idSoftexpert, usuarioIdIahub, papel, preAnaliseAutomatica, estiloResposta, liberado });
       _sincronizarConsultor(req.svcEmpresaId, r.id);
       _auditar(req, r.criado || r.vinculadoAExistente ? 'numero_autorizado_incluir' : 'numero_autorizado_alterar', r.id,
         { numero: _digitos(numero), idSoftexpert, usuarioIdIahub: usuarioIdIahub || null, papel, preAnaliseAutomatica, estiloResposta, liberado });
+      if (grupos !== undefined) {
+        // Só número ativo entra em grupo (mesma regra da tela de Grupos); inativo mantém o que tinha.
+        const ativo = numeros.listar(req.svcEmpresaId).find(i => i.id === String(r.id))?.situacao === 'ativo';
+        if (!ativo) r.gruposMantidos = true;
+        else {
+          try {
+            const antesGrupos = (listas.gruposPorPessoa(req.svcEmpresaId)[String(r.id)] || []).map(g => g.id);
+            const depois = listas.definirGruposDaPessoa(req.svcEmpresaId, r.id, grupos);
+            const ids = depois.map(g => g.id);
+            if (antesGrupos.length !== ids.length || antesGrupos.some(g => !ids.includes(g))) {
+              _auditar(req, 'numero_autorizado_grupos', String(r.id), { antes: antesGrupos, depois: ids });
+            }
+          } catch (err) {
+            console.error('[IA Service] Números Autorizados: grupos não atualizados:', err.message);
+            r.gruposErro = err.status ? err.message : 'Não foi possível atualizar os grupos.';
+          }
+        }
+      }
       res.status(r.criado ? 201 : 200).json(r);
     } catch (err) {
       _handleErro(res, err);

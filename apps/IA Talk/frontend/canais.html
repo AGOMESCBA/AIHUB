@@ -100,7 +100,7 @@
 
             <div class="tlk-campo tlk-largo">
               <label for="n-numero">Número do WhatsApp</label>
-              <input class="form-control" id="n-numero" name="numero" type="tel" inputmode="numeric" maxlength="20" required placeholder="Ex.: 5565999990000" autocomplete="off">
+              <input class="form-control" id="n-numero" name="numero" type="tel" inputmode="tel" maxlength="22" required data-mascara="telefone" placeholder="Ex.: +55 (65) 99999-0000" autocomplete="off">
               <span class="form-hint">Com DDI e DDD. Só o celular deste número poderá ler o QR Code. Para várias empresas no mesmo número, crie um canal só e vincule-as depois na aba "Empresas que usam o número".</span>
             </div>
 
@@ -182,7 +182,7 @@
         <form class="tlk-numero-form" id="form-numero" novalidate hidden>
           <div class="tlk-campo">
             <label for="c-numero">Número do WhatsApp do canal</label>
-            <input class="form-control" id="c-numero" name="numero" type="tel" inputmode="numeric" maxlength="20" placeholder="Ex.: 5565999990000" autocomplete="off">
+            <input class="form-control" id="c-numero" name="numero" type="tel" inputmode="tel" maxlength="22" data-mascara="telefone" placeholder="Ex.: +55 (65) 99999-0000" autocomplete="off">
             <span class="form-hint">Com DDI e DDD. Para trocar o número de um canal já pareado, pare o canal e use "Limpar sessão" antes.</span>
           </div>
           <div class="tlk-acoes-form">
@@ -617,6 +617,7 @@
 
 <script src="vendor/tabulator/tabulator.min.js"></script>
 <script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
+<script src="/app/ia-talk/ui/js/mascara-telefone.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
 <script src="/app/ia-talk/js/telas/atuacao-hibrida.js"></script>
@@ -916,7 +917,7 @@
     btn.disabled = true;
     TalkIcones.definirBotao(btn, { icone: 'salvar', texto: 'Criando…' });
     try {
-      const criado = await TalkApi.post('/canais', { nome: $('n-nome').value.trim(), numero: $('n-numero').value.trim(), provedor: 'wweb' });
+      const criado = await TalkApi.post('/canais', { nome: $('n-nome').value.trim(), numero: $('n-numero').value.replace(/\D/g, ''), provedor: 'wweb' });
       TalkUI.toast('Canal criado. Clique em Conectar para gerar o QR Code.', 'ok');
       await carregarLista();
       await abrirDetalhe(criado.id);
@@ -1674,7 +1675,7 @@
     const btn = $('btn-salvar-numero');
     btn.disabled = true;
     try {
-      canalAtual = await TalkApi.put(`/canais/${encodeURIComponent(canalAtual.id)}`, { numero: $('c-numero').value.trim() });
+      canalAtual = await TalkApi.put(`/canais/${encodeURIComponent(canalAtual.id)}`, { numero: $('c-numero').value.replace(/\D/g, '') });
       form.hidden = true;
       renderizarCabecalhoEConexao();
       tabela?.updateRow?.(canalAtual.id, canalAtual).catch?.(() => {});

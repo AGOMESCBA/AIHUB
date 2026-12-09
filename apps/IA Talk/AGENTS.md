@@ -21,6 +21,8 @@ tudo sob `/app/ia-talk/`. Fase 1: só WhatsApp Web; Meta preparada pela interfac
 
 ## Regras
 
+Em telas de listagem, siga o [padrão obrigatório de telas de listagem do IAHub](../../docs/padrao-telas-listagem.md). Ele vale para todos os agentes que desenvolvem a interface do IA Talk.
+
 1. **pt-BR** em telas, mensagens, nomes de campo da API e textos visíveis.
 2. **Stack fechada:** Node + Express 4, HTML/JS puro com `iahub.css` (sem framework, sem build),
    Tabulator 6.3.1 (unpkg) para grades, SQLite (better-sqlite3), Socket.IO 4, `node:test`.

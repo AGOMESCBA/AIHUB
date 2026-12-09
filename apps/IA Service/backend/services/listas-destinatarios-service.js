@@ -38,6 +38,37 @@ function gruposPorPessoa(empresa) {
     JOIN svc_listas_destinatarios l ON l.empresa_id=m.empresa_id AND l.id=m.lista_id WHERE m.empresa_id=? ORDER BY l.nome COLLATE NOCASE`).all(empresa);
   const grupos={};for(const r of rows)(grupos[r.identidade_id] ||= []).push({id:r.id,nome:r.nome,ativa:!!r.ativa});return grupos;
 }
+// Grupos de uma pessoa escolhidos no cadastro de Números Autorizados (2026-12-09).
+// Mexe só nas participações dessa pessoa; os demais membros de cada grupo ficam como estão.
+const MAX_MEMBROS=100;
+function _normalizarGrupoIds(grupoIds) {
+  if(!Array.isArray(grupoIds) || grupoIds.length>200 || grupoIds.some(x=>!Number.isSafeInteger(x)||x<1) || new Set(grupoIds).size!==grupoIds.length) throw erro(400,'Grupos inválidos.');
+  return grupoIds;
+}
+function _conferirGrupos(db,empresa,identidadeId,ids) {
+  const grupos=new Map(db.prepare('SELECT id,nome FROM svc_listas_destinatarios WHERE empresa_id=?').all(empresa).map(g=>[g.id,g]));
+  if(ids.some(id=>!grupos.has(id))) throw erro(400,'Selecione apenas grupos desta empresa.');
+  const atuais=new Set(identidadeId ? db.prepare('SELECT lista_id FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND identidade_id=?').all(empresa,String(identidadeId)).map(r=>r.lista_id) : []);
+  const contar=db.prepare('SELECT count(*) AS n FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=?');
+  for(const id of ids) if(!atuais.has(id) && contar.get(empresa,id).n>=MAX_MEMBROS) throw erro(409,`O grupo "${grupos.get(id).nome}" já tem ${MAX_MEMBROS} usuários.`);
+  return atuais;
+}
+function conferirGruposDaPessoa(empresa,identidadeId,grupoIds) {
+  _conferirGrupos(database.getDB(),empresa,identidadeId,_normalizarGrupoIds(grupoIds));
+}
+function definirGruposDaPessoa(empresa,identidadeId,grupoIds) {
+  const ids=_normalizarGrupoIds(grupoIds), pessoa=String(identidadeId||'');
+  if(!pessoa) throw erro(400,'Número inválido.');
+  const db=database.getDB();
+  db.transaction(()=>{
+    const atuais=_conferirGrupos(db,empresa,pessoa,ids), novos=new Set(ids);
+    const tirar=db.prepare('DELETE FROM svc_listas_destinatarios_membros WHERE empresa_id=? AND lista_id=? AND identidade_id=?');
+    const por=db.prepare('INSERT INTO svc_listas_destinatarios_membros (empresa_id,lista_id,identidade_id) VALUES (?,?,?)');
+    for(const id of atuais) if(!novos.has(id)) tirar.run(empresa,id,pessoa);
+    for(const id of ids) if(!atuais.has(id)) por.run(empresa,id,pessoa);
+  }).immediate();
+  return gruposPorPessoa(empresa)[pessoa]||[];
+}
 function excluir(empresa,id) {
   if(!Number.isSafeInteger(id)||id<1) throw erro(400,'Grupo inválido.');
   const db=database.getDB();
@@ -51,4 +82,4 @@ function excluir(empresa,id) {
     return grupo;
   }).immediate();
 }
-module.exports={listar,obter,salvar,gruposPorPessoa,excluir};
+module.exports={listar,obter,salvar,gruposPorPessoa,conferirGruposDaPessoa,definirGruposDaPessoa,excluir};

@@ -1041,7 +1041,9 @@ function montarConsultas(ctx = {}) {
   const consultas = [];
 
   if (det.dominio === 'protheus') {
-    consultas.push(`site:tdn.totvs.com Protheus ${base}`);
+    if (!safeFetch.isTdnBloqueadoLocalmente?.()) {
+      consultas.push(`site:tdn.totvs.com Protheus ${base}`);
+    }
     consultas.push(`TOTVS Protheus ${base}`);
     consultas.push(`ADVPL TLPP ${base}`);
   } else if (det.dominio === 'softexpert') {
@@ -1537,6 +1539,11 @@ async function _abrirResultados(resultados, limite = 4, plano = {}, opts = {}) {
   // mesmas regras de antes (2026-11-02: eram baixadas uma de cada vez). Uma
   // candidata adiantada e depois descartada pelo laço só custa o download.
   const downloads = new Map();
+  const bloquearTdn = !!safeFetch.isTdnBloqueadoLocalmente?.();
+  const ehUrlTdn = (url) => {
+    try { return !!safeFetch.ehHostTdn?.(new URL(String(url || '')).hostname); }
+    catch (_) { return false; }
+  };
   const reutilizavel = (r) => {
     const lidaAntes = urlsJaLidas.get(_normalizar(r.url));
     return !!lidaAntes && !_politicaRefreshUrl(lidaAntes, plano, opts).deveRefresh;
@@ -1545,6 +1552,7 @@ async function _abrirResultados(resultados, limite = 4, plano = {}, opts = {}) {
     let aFrente = 0;
     for (let j = desde; j < ordenados.length && aFrente < limite; j += 1) {
       const candidata = ordenados[j];
+      if (bloquearTdn && ehUrlTdn(candidata[RAW_URL] || candidata.url)) continue;
       if (reutilizavel(candidata) || urlsTentadas.has(_chaveUrl(candidata.url))) continue;
       aFrente += 1;
       if (!downloads.has(j)) downloads.set(j, _baixarPagina(candidata).then(pagina => ({ pagina }), erro => ({ erro })));
@@ -1554,6 +1562,7 @@ async function _abrirResultados(resultados, limite = 4, plano = {}, opts = {}) {
     if (paginas.filter(p => p.status === 'lida' || p.status === 'reutilizada').length >= limite) break;
     if (paginas.length >= maxTentativas && paginas.some(p => p.status === 'lida' || p.status === 'reutilizada')) break;
     if (paginas.length >= maxTentativas + 2) break;
+    if (bloquearTdn && ehUrlTdn(r[RAW_URL] || r.url)) continue;
     const urlNormalizada = _normalizar(r.url);
     if (urlsTentadas.has(_chaveUrl(r.url))) continue;
     urlsTentadas.add(_chaveUrl(r.url));

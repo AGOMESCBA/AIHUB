@@ -1,12 +1,18 @@
 (function () {
   const estilo = document.createElement('style');
   estilo.textContent = `
-    .iasvc-grade-barra:has(.iasvc-grade-grupos, [data-tela-cheia-grade]) { display:flex;align-items:flex-start;justify-content:flex-end;gap:8px;padding:5px 10px;background:var(--bg-base);border-bottom:1px solid var(--border);flex-shrink:0; }
+    .iasvc-grade-barra:has(.iasvc-grade-grupos, [data-tela-cheia-grade]) { display:flex;align-items:flex-start;justify-content:flex-end;gap:8px;padding:5px 10px;background:var(--bg-hover);border-bottom:1px solid var(--border);flex-shrink:0; }
     .iasvc-grade-barra .btn { font-size:12px;padding:5px 10px; }
     .iasvc-grade-barra [data-tela-cheia-grade] { margin-left:auto;flex-shrink:0; }
-    .iasvc-grade-grupos { flex:1;min-width:0; }
-    .iasvc-grade-grupos summary { display:list-item;width:max-content;cursor:pointer; }
-    .iasvc-grade-grupos summary::marker { color:var(--text-md); }
+    .iasvc-grade-grupos { flex:1 1 auto;min-width:48px; }
+    .iasvc-grade-grupos summary { display:inline-flex;align-items:center;gap:2px;width:max-content;cursor:pointer;list-style:none; }
+    .iasvc-grade-grupos summary::-webkit-details-marker { display:none; }
+    .iasvc-grade-grupos summary::marker { content:''; }
+    .btn.iasvc-btn-icone.iasvc-btn-icone { display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:30px;height:30px;padding:0 6px;color:var(--text-md);line-height:1; }
+    .btn.iasvc-btn-icone:hover, .btn.iasvc-btn-icone[aria-pressed="true"], .iasvc-grade-grupos[open] > summary { color:var(--accent); }
+    .iasvc-btn-icone svg { width:16px;height:16px;flex:none;pointer-events:none; }
+    .iasvc-btn-icone .iasvc-seta { width:12px;height:12px;transition:transform .15s; }
+    .iasvc-grade-grupos[open] > summary .iasvc-seta { transform:rotate(90deg); }
     .iasvc-grupo-opcoes, .iasvc-grupo-campos, .iasvc-grupo-destino { display:flex;flex-wrap:wrap;align-items:center;gap:6px; }
     .iasvc-grupo-opcoes { margin:8px 0 4px; }
     .iasvc-grupo-campos { flex-basis:100%; }
@@ -31,6 +37,23 @@
     return el;
   }
 
+  // Botões da barra da grade: ícone leve + dica (title) + nome acessível.
+  const ICONES = {
+    tela_cheia: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/>',
+    sair_tela_cheia: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/>',
+    agrupar: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/>',
+    seta: '<polyline points="9 18 15 12 9 6"/>',
+  };
+  function svgIcone(nome, classe = '') {
+    return `<svg${classe ? ` class="${classe}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
+  }
+  function botaoIcone(botao, { icone, nome, dica, seta = false }) {
+    botao.classList.add('iasvc-btn-icone');
+    botao.innerHTML = svgIcone(icone) + (seta ? svgIcone('seta', 'iasvc-seta') : '');
+    botao.title = dica;
+    botao.setAttribute('aria-label', nome);
+  }
+
   let fecharGradeAberta;
   const botoesTelaCheia = new WeakMap();
   function telaCheia(grade, botao, redimensionar = () => {}) {
@@ -46,13 +69,18 @@
         }
       } else observarVisibilidade.disconnect();
       grade.classList.toggle('iasvc-em-tela-cheia', ativa);
-      botao.textContent = ativa ? '⤡ Sair da tela cheia' : '⤢ Tela cheia';
+      rotular(ativa);
       botao.setAttribute('aria-pressed', String(ativa));
       fecharGradeAberta = ativa ? () => alternar(false) : undefined;
       redimensionar(ativa);
     }
+    function rotular(ativa) {
+      botaoIcone(botao, ativa
+        ? { icone: 'sair_tela_cheia', nome: 'Sair da tela cheia', dica: 'Sair da tela cheia (Esc)' }
+        : { icone: 'tela_cheia', nome: 'Tela cheia', dica: 'Tela cheia: expandir a grade (Esc para voltar)' });
+    }
     botao.dataset.telaCheiaGrade = '';
-    botao.textContent = '⤢ Tela cheia';
+    rotular(false);
     botao.setAttribute('aria-pressed', 'false');
     botao.addEventListener('click', () => alternar(!grade.classList.contains('iasvc-em-tela-cheia')));
     const fechar = () => { if (grade.classList.contains('iasvc-em-tela-cheia')) alternar(false); };
@@ -100,7 +128,9 @@
     limpar.type = 'button';
     alternativas.append(...Array.from(nomes.keys(), (campo) => botaoCampo(campo)));
     opcoes.append(alternativas, limpar, destino);
-    detalhes.append(elemento('summary', 'btn btn-ghost', 'Agrupar campos'), opcoes);
+    const resumo = elemento('summary', 'btn btn-ghost');
+    botaoIcone(resumo, { icone: 'agrupar', nome: 'Agrupar campos', dica: 'Agrupar campos: agrupar as linhas por um ou mais campos', seta: true });
+    detalhes.append(resumo, opcoes);
     barra.prepend(detalhes);
     desenharSelecao();
 
@@ -262,5 +292,5 @@
     atualizar();
   }
 
-  window.IaServiceGrade = { painel, telaCheia, campoArrastavel, tabela };
+  window.IaServiceGrade = { painel, telaCheia, campoArrastavel, tabela, botaoIcone };
 })();

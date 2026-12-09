@@ -64,12 +64,20 @@
     }
     const botao = secao.querySelector('.expandir');
     if (!botao) return;
+    function rotular(ativo) {
+      const icone = window.IaServiceGrade?.botaoIcone;
+      if (!icone) { botao.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia'; return; }
+      icone(botao, ativo
+        ? { icone: 'sair_tela_cheia', nome: 'Sair da tela cheia', dica: 'Sair da tela cheia (Esc)' }
+        : { icone: 'tela_cheia', nome: 'Tela cheia', dica: 'Tela cheia: expandir a lista (Esc para voltar)' });
+    }
     function alternar(ativo) {
       secao.classList.toggle('lista-cheia', ativo);
-      botao.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
+      rotular(ativo);
       botao.setAttribute('aria-pressed', String(ativo));
       window.dispatchEvent(new Event('resize'));
     }
+    rotular(false);
     botao.setAttribute('aria-pressed', 'false');
     botao.addEventListener('click', () => alternar(!secao.classList.contains('lista-cheia')));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && secao.classList.contains('lista-cheia')) alternar(false); });
@@ -570,6 +578,7 @@
   else if (visao === 'agenda') carregarAgenda();
   else if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {
     const area=document.getElementById('historico'); area.replaceChildren();
+    document.getElementById('total-coletas').textContent = `${historico.length} coleta(s)`;
     if (!historico.length) { area.append(texto('p','Nenhuma coleta realizada.','descricao')); return; }
     const tabela=document.createElement('table'); tabela.className='historico-tabela'; tabela.dataset.agruparGrade='';
     const head=document.createElement('thead'), cab=document.createElement('tr');
