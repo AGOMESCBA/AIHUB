@@ -13,6 +13,7 @@ test('grupos de usuários abre grade, cadastra grupo com membros e permite tela 
     await page.route('**/*',async route=>{const u=new URL(route.request().url());
       if(u.pathname==='/grupos-usuarios.html')return route.fulfill({contentType:'text/html',body:html});
       if(u.pathname==='/app/ia-service/js/grupos-usuarios.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'../frontend/js/grupos-usuarios.js'))});
+      if(u.pathname==='/iaservice/assets/grade-agrupamento.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'../frontend/j2a/assets/grade-agrupamento.js'))});
       if(u.pathname==='/app/ia-service/js/sidebar.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'../frontend/js/sidebar.js'))});
       if(u.pathname==='/api/ia-service/numeros-autorizados')return route.fulfill({json:[pessoa]});
       if(u.pathname==='/api/ia-service/listas-destinatarios') {if(route.request().method()==='POST'){corpoSalvo=route.request().postDataJSON();const item={...corpoSalvo,id:1,criado_em:'2026-12-05T12:00:00Z',membros:[pessoa],membros_count:1};grupos=[item];return route.fulfill({json:item});}return falharConsulta?route.fulfill({status:503,json:{error:'Falha de consulta'}}):route.fulfill({json:grupos});}

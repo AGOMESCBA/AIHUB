@@ -90,17 +90,7 @@
     .jade-grade-topo { display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--border); }
     .jade-grade-titulo { font-size:14px; font-weight:800; color:var(--text-hi); margin-bottom:3px; }
     .jade-grade-cabecalho { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-    .jade-grade-direita { margin-left:auto; display:inline-flex; align-items:center; gap:14px; flex-wrap:wrap; }
-    .jade-agrupamento { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; padding:3px 6px; background:var(--bg-base); border:1px solid var(--border); border-radius:8px; }
-    .jade-agrup-label { font-size:11.5px; font-weight:700; color:var(--text-md); padding:0 4px; }
-    .jade-agrup-btn { border:1px solid transparent; background:transparent; color:var(--text-md); font:inherit; font-size:12px; font-weight:700; padding:4px 9px; border-radius:6px; cursor:pointer; }
-    .jade-agrup-btn:hover { color:var(--text-hi); background:var(--bg-hover); }
-    .jade-agrup-btn.ativo { background:var(--accent); color:#fff; border-color:var(--accent); }
-    .jade-agrup-limpar { border:1px solid var(--border); background:var(--bg-card); color:var(--text-md); font:inherit; font-size:11.5px; font-weight:700; padding:3px 8px; border-radius:6px; cursor:pointer; margin-left:2px; }
-    .jade-agrup-limpar:hover { color:var(--text-hi); background:var(--bg-hover); }
-    .table-card.jade-grade-cheia { position:fixed !important; inset:10px !important; z-index:950; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius,10px); box-shadow:0 20px 60px rgba(15,23,42,.35); display:flex; flex-direction:column; overflow:hidden; }
-    .table-card.jade-grade-cheia .table-wrap { flex:1; min-height:0; max-height:none !important; overflow:auto !important; display:flex; flex-direction:column; }
-    .table-card.jade-grade-cheia #jade-tabulator { flex:1; min-height:0; }
+    #jade-table-card.iasvc-em-tela-cheia .table-wrap { flex:1;min-height:0;max-height:none !important;display:flex;flex-direction:column; }
     /* Tabulator (tema claro alinhado ao IAHub) */
     #jade-tabulator { border:none; background:var(--bg-card); font-size:13px; color:var(--text-hi); }
     #jade-tabulator .tabulator-header { background:var(--bg-base); border-bottom:1px solid var(--border); border-top:none; font-size:11.5px; color:var(--text-md); }
@@ -600,19 +590,6 @@
               <svg class="jade-grade-seta" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
             <div class="jade-grade-titulo">Chamados tratados pela Jaade</div>
-            <div class="jade-grade-direita">
-              <div class="jade-agrupamento" role="group" aria-label="Agrupar campos da grade">
-                <span class="jade-agrup-label">Agrupar campos:</span>
-                <button type="button" class="jade-agrup-btn ativo" data-agrup="loteRotulo" onclick="alternarCampoAgrupamentoJade('loteRotulo')">Lote</button>
-                <button type="button" class="jade-agrup-btn" data-agrup="dataDiaRotulo" onclick="alternarCampoAgrupamentoJade('dataDiaRotulo')">Data</button>
-                <button type="button" class="jade-agrup-btn" data-agrup="cliente" onclick="alternarCampoAgrupamentoJade('cliente')">Cliente</button>
-                <button type="button" class="jade-agrup-btn" data-agrup="sistema" onclick="alternarCampoAgrupamentoJade('sistema')">Sistema</button>
-                <button type="button" class="jade-agrup-btn" data-agrup="estadoRotulo" onclick="alternarCampoAgrupamentoJade('estadoRotulo')">Estado atual</button>
-                <button type="button" class="jade-agrup-btn" data-agrup="decisaoTexto" onclick="alternarCampoAgrupamentoJade('decisaoTexto')">Decisão</button>
-                <button type="button" class="jade-agrup-limpar" id="jade-agrup-limpar" onclick="limparAgrupamentoJade()" title="Remover agrupamento" hidden>Limpar</button>
-              </div>
-              <button type="button" class="iasvc-btn-expandir" id="jade-btn-tela-cheia" onclick="alternarTelaCheiaGradeJade()" aria-pressed="false" title="Expandir em tela cheia (Esc para sair)">⛶ Tela cheia</button>
-            </div>
           </div>
           <div id="jade-grade-conteudo">
           <div class="jade-grade-topo">
@@ -621,6 +598,9 @@
             </div>
             <div class="jade-grade-dica"><span id="jade-atualizado"></span> Clique num chamado para ver a auditoria</div>
           </div>
+          </div>
+          <div class="iasvc-grade-barra" id="jade-barra-grade">
+            <button type="button" class="btn btn-ghost" id="jade-btn-tela-cheia">⤢ Tela cheia</button>
           </div>
           <div class="table-wrap" data-sem-tela-cheia>
             <div id="jade-tabulator"></div>
@@ -786,7 +766,7 @@
 
         <div class="table-card">
           <div class="table-wrap">
-            <table class="grid-table">
+            <table class="grid-table" data-agrupar-grade>
               <thead>
                 <tr>
                   <th class="col-tipo sortable" data-sort="tipo">Tipo</th>
@@ -854,6 +834,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
@@ -1445,58 +1426,31 @@
 
   let jadeTabulator = null;
   let jadeAgrupCampos = ['loteRotulo'];
-  const JADE_AGRUP_VALIDOS = new Set(['loteRotulo', 'dataDiaRotulo', 'cliente', 'sistema', 'estadoRotulo', 'decisaoTexto']);
+  const camposJade = new Map([
+    ['loteRotulo', 'Lote'], ['dataDiaRotulo', 'Data'], ['cliente', 'Cliente'], ['sistema', 'Sistema'],
+    ['estadoRotulo', 'Estado atual'], ['decisaoTexto', 'Decisão'], ['chamadoBusca', 'Chamado'], ['nesteTexto', 'Neste lote'],
+  ]);
   try {
     const salvoCampos = JSON.parse(localStorage.getItem('jade-pa-agrup-campos') || 'null');
     if (Array.isArray(salvoCampos)) {
-      jadeAgrupCampos = salvoCampos.filter(c => JADE_AGRUP_VALIDOS.has(c));
+      jadeAgrupCampos = salvoCampos.filter(c => camposJade.has(c));
     } else if (localStorage.getItem('jade-pa-agrupamento') === 'data') {
       jadeAgrupCampos = ['dataDiaRotulo'];
     }
   } catch (_) {}
 
-  function _atualizarBotoesAgrupamentoJade() {
-    document.querySelectorAll('.jade-agrup-btn').forEach(b => b.classList.toggle('ativo', jadeAgrupCampos.includes(b.dataset.agrup)));
-    const limpar = document.getElementById('jade-agrup-limpar');
-    if (limpar) limpar.hidden = jadeAgrupCampos.length === 0;
-  }
-
-  function alternarTelaCheiaGradeJade(forcar) {
-    const card = document.getElementById('jade-table-card');
-    if (!card) return;
-    const ativo = typeof forcar === 'boolean' ? forcar : !card.classList.contains('jade-grade-cheia');
-    card.classList.toggle('jade-grade-cheia', ativo);
-    const btn = document.getElementById('jade-btn-tela-cheia');
-    if (btn) {
-      btn.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
-      btn.setAttribute('aria-pressed', String(ativo));
-    }
-    window.dispatchEvent(new Event('resize'));
-    setTimeout(() => { try { jadeTabulator?.redraw(true); } catch (_) {} }, 50);
-  }
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    const modal = document.getElementById('jade-modal');
-    if (modal?.classList.contains('aberto')) return;
-    const card = document.getElementById('jade-table-card');
-    if (card?.classList.contains('jade-grade-cheia')) alternarTelaCheiaGradeJade(false);
+  const gradeJade = document.getElementById('jade-table-card');
+  window.IaServiceGrade.telaCheia(gradeJade, document.getElementById('jade-btn-tela-cheia'), (ativa) => {
+    jadeTabulator?.setHeight(ativa ? '100%' : '520px');
   });
-
-  function alternarCampoAgrupamentoJade(campo) {
-    if (!JADE_AGRUP_VALIDOS.has(campo)) return;
-    if (jadeAgrupCampos.includes(campo)) jadeAgrupCampos = jadeAgrupCampos.filter(c => c !== campo);
-    else jadeAgrupCampos = [...jadeAgrupCampos, campo];
-    try { localStorage.setItem('jade-pa-agrup-campos', JSON.stringify(jadeAgrupCampos)); } catch (_) {}
-    _atualizarBotoesAgrupamentoJade();
-    if (jadePainel) _desenharLotesJade(jadePainel);
-  }
-
-  function limparAgrupamentoJade() {
-    jadeAgrupCampos = [];
-    try { localStorage.setItem('jade-pa-agrup-campos', JSON.stringify(jadeAgrupCampos)); } catch (_) {}
-    _atualizarBotoesAgrupamentoJade();
-    if (jadePainel) _desenharLotesJade(jadePainel);
-  }
+  window.IaServiceGrade.painel({
+    grade: gradeJade, barra: document.getElementById('jade-barra-grade'), campos: camposJade, selecionados: jadeAgrupCampos,
+    aplicar: (campos) => {
+      jadeAgrupCampos = campos;
+      try { localStorage.setItem('jade-pa-agrup-campos', JSON.stringify(campos)); } catch (_) {}
+      if (jadePainel) _desenharLotesJade(jadePainel);
+    },
+  });
 
   function _chaveDiaJade(iso) {
     if (!iso) return { chave: '0000-00-00', rotulo: 'Sem data' };
@@ -1628,7 +1582,7 @@
     jadeTabulator = new Tabulator('#jade-tabulator', {
       data: linhas,
       layout: 'fitColumns',
-      height: '520px',
+      height: gradeJade.classList.contains('iasvc-em-tela-cheia') ? '100%' : '520px',
       placeholder: 'Nenhum chamado tratado pela Jaade ainda.',
       headerFilterLiveFilterDelay: 150,
       groupBy: jadeAgrupCampos.length ? jadeAgrupCampos : false,
@@ -1695,6 +1649,12 @@
         },
       ],
     });
+    jadeTabulator.on('tableBuilt', () => {
+      for (const coluna of jadeTabulator.getColumns()) {
+        const campo = coluna.getField() === 'detectadoTexto' ? 'dataDiaRotulo' : coluna.getField();
+        if (camposJade.has(campo)) window.IaServiceGrade.campoArrastavel(coluna.getElement().querySelector('.tabulator-col-title'), campo);
+      }
+    });
     jadeTabulator.on('rowClick', (_e, row) => {
       const d = row.getData();
       if (d && !d._vazioLote && d.id) abrirAuditoriaJade(d.id);
@@ -1703,7 +1663,6 @@
   }
 
   function _desenharLotesJade({ lotes, semLote }) {
-    _atualizarBotoesAgrupamentoJade();
     const linhas = _linhasTabulatorJade({ lotes, semLote });
     if (jadeAgrupCampos[0] === 'dataDiaRotulo') {
       linhas.sort((a, b) => String(b.dataDiaChave || '').localeCompare(String(a.dataDiaChave || '')) || String(b.detectadoEm || '').localeCompare(String(a.detectadoEm || '')));

@@ -155,36 +155,21 @@
     .risco-consultor-meta { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px; color:var(--wa-text-tertiary); font-size:10.5px; }
     .risco-empty { color:var(--wa-text-tertiary); padding:18px; font-size:12.5px; line-height:1.45; }
 
-    /* Grid Tabulator — mesma biblioteca da aba Dados do IA Command
-       (carregada sob demanda via CDN, ver garantirTabulator()), mas com
-       toolbar reduzida ao necessário para apoio ao analista: só busca +
-       agrupamento nativo por consultor, sem export Excel/PDF (fora do
-       escopo aqui, decisão explícita do usuário). Tema ajustado por cima do
-       tema escuro padrão do Tabulator para bater com a paleta --wa-*. */
     .risco-grid-col { min-width:0; display:flex; flex-direction:column; min-height:0; }
-    .risco-grid-busca { flex:none; padding:8px 10px; border-bottom:1px solid var(--wa-border); }
-    .risco-grid-busca input {
-      width:100%; padding:8px 10px; border-radius:7px; border:1px solid var(--wa-border);
-      background:rgba(255,255,255,.04); color:var(--wa-text); font-size:12px;
-    }
-    .risco-grid-busca input::placeholder { color:var(--wa-text-tertiary); }
+    .risco-grid-col.iasvc-em-tela-cheia { background:var(--wa-panel); }
+    .risco-grid-col .tabulator-header-filter input { background:var(--wa-bg);color:var(--wa-text);border:1px solid var(--wa-border);border-radius:4px; }
     .risco-grid-wrap { flex:1; min-width:0; min-height:0; padding:8px; overflow:auto; }
     .risco-totais { flex:none; display:flex; gap:14px; flex-wrap:wrap; padding:8px 14px; border-top:1px solid var(--wa-border); background:rgba(0,0,0,.14); font-size:11.5px; }
     .risco-total-item { display:flex; align-items:center; gap:6px; color:var(--wa-text-secondary); }
     .risco-total-item strong { color:var(--wa-text); font-weight:900; }
     .risco-total-item.destaque strong { color:var(--wa-accent); }
 
-    /* !important é necessário aqui — achado real (2026-10): o tema
-       tabulator_midnight.min.css (CDN) define .tabulator-row{background:
-       #404040 !important} (e variações #1a1a1a/#262626 por media query),
-       que vence qualquer seletor nosso sem !important independente da
-       especificidade. Resultado visual era um cinza médio destoando do
-       fundo bem mais escuro do resto do app (parecia "claro e esquisito"
-       por contraste, mesmo não sendo branco). */
+    /* A grade acompanha a paleta do Radar. */
     .risco-grid-wrap .tabulator { background:transparent !important; border:none; font-size:11.5px; }
     .risco-grid-wrap .tabulator-header { background:rgba(255,255,255,.04) !important; border-bottom:1px solid var(--wa-border); }
     .risco-grid-wrap .tabulator-col { background:transparent !important; border-right:none; }
     .risco-grid-wrap .tabulator-col-title { color:var(--wa-text-tertiary) !important; font-size:10px; text-transform:uppercase; font-weight:800; }
+    .risco-grid-wrap .tabulator-tableholder .tabulator-table { background:var(--wa-panel); }
     .risco-grid-wrap .tabulator-row,
     .risco-grid-wrap .tabulator-row.tabulator-row-even,
     .risco-grid-wrap .tabulator-row.tabulator-row-odd {
@@ -515,6 +500,7 @@
   <link rel="stylesheet" href="/iaservice/j2a/assets/analise-logs.css">
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
+  <script src="/iaservice/assets/grade-agrupamento.js"></script>
 </head>
 <body>
   <script>
@@ -717,8 +703,8 @@
               <div class="risco-layout" id="risco-layout">
                 <div class="risco-consultores" id="risco-consultores"></div>
                 <div class="risco-grid-col">
-                  <div class="risco-grid-busca">
-                    <input type="text" id="risco-busca" placeholder="Buscar por número, cliente, usuário..." oninput="filtrarGridRisco()">
+                  <div class="iasvc-grade-barra" id="risco-barra-grade">
+                    <button type="button" class="btn btn-ghost" id="risco-tela-cheia">⤢ Tela cheia</button>
                   </div>
                   <div class="risco-grid-wrap" id="risco-grid-wrap"><div class="risco-empty">Carregando chamados em risco…</div></div>
                   <div class="risco-totais" id="risco-totais"></div>
@@ -1273,11 +1259,7 @@
       }
     }
 
-    // Carrega o Tabulator sob demanda via CDN — mesmo padrão de
-    // apps/IA Command/modules/protheus_whatsapp/public/protheus-chat.html
-    // (garantirTabulator), só na primeira vez que a aba Risco SLA é aberta.
-    // Sem export Excel/PDF aqui (decisão explícita do usuário: IA Service é
-    // apoio ao analista, não ferramenta de BI).
+    // Carrega o Tabulator local na primeira abertura da aba Risco SLA.
     let tabulatorPromise = null;
     function garantirTabulator() {
       if (window.Tabulator) return Promise.resolve();
@@ -1287,7 +1269,7 @@
             if (document.querySelector('link[data-lazy-tabulator]')) return resolve();
             const link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = 'https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator_midnight.min.css';
+            link.href = '/vendor/tabulator/tabulator.min.css';
             link.dataset.lazyTabulator = '1';
             link.onload = resolve;
             link.onerror = () => reject(new Error('Falha ao carregar estilo da grade.'));
@@ -1296,7 +1278,7 @@
           new Promise((resolve, reject) => {
             if (window.Tabulator) return resolve();
             const script = document.createElement('script');
-            script.src = 'https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js';
+            script.src = '/vendor/tabulator/tabulator.min.js';
             script.onload = () => window.Tabulator ? resolve() : reject(new Error('Biblioteca indisponível após carregamento.'));
             script.onerror = () => reject(new Error('Falha ao carregar biblioteca da grade.'));
             document.head.appendChild(script);
@@ -1307,6 +1289,8 @@
     }
 
     let riscoTable = null;
+    let riscoCampos = ['consultor'];
+    let riscoPainelCriado = false;
     let riscoConsultoresRecolhidos = false;
 
     function toggleConsultoresRisco() {
@@ -1414,8 +1398,9 @@
           data: linhas,
           layout: 'fitDataTable',
           height: '100%',
-          groupBy: 'consultor',
-          groupHeader: (value, count) => `${value} (${count} chamado${count === 1 ? '' : 's'})`,
+          groupBy: riscoCampos.length ? riscoCampos : false,
+          columnDefaults: { headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', formatter: 'plaintext' },
+          groupHeader: (value, count) => `${escapeHtml(value)} (${count} chamado${count === 1 ? '' : 's'})`,
           placeholder: 'Nenhum chamado encontrado para este filtro.',
           columns: [
             { title: 'Chamado', field: 'numero', width: 90, headerSort: true },
@@ -1424,7 +1409,7 @@
             { title: 'Título', field: 'titulo', width: 260 },
             { title: 'Cliente', field: 'cliente', width: 140 },
             { title: 'Usuário', field: 'usuario', width: 140 },
-            { title: 'Consultor', field: 'consultor', visible: false },
+            { title: 'Consultor', field: 'consultor', width: 135 },
             { title: 'Previsão conclusão', field: 'previsao', width: 140 },
             { title: 'Duração', field: 'duracao', width: 90, hozAlign: 'right' },
             { title: 'Horas duração', field: 'horasDuracao', width: 115, hozAlign: 'right' },
@@ -1436,31 +1421,31 @@
             { title: 'Último', field: 'ultimo', width: 100 },
           ],
         });
+        riscoTable.on('tableBuilt', () => {
+          if (!riscoTable) return;
+          const colunas = riscoTable.getColumns();
+          for (const coluna of colunas) {
+            window.IaServiceGrade.campoArrastavel(coluna.getElement().querySelector('.tabulator-col-title'), coluna.getField());
+          }
+          if (riscoPainelCriado) return;
+          riscoPainelCriado = true;
+          window.IaServiceGrade.painel({
+            grade: gridEl.closest('.risco-grid-col'), barra: document.getElementById('risco-barra-grade'),
+            campos: colunas.map((coluna) => [coluna.getField(), coluna.getDefinition().title]),
+            selecionados: riscoCampos, aplicar: (campos) => {
+              riscoCampos = campos;
+              riscoTable?.setGroupBy(campos.length ? campos : false);
+            },
+          });
+        });
         riscoTable.on('rowClick', (e, row) => selecionarChamado(row.getData().id));
       } else {
         riscoTable.setData(linhas);
       }
     }
 
-    function filtrarGridRisco() {
-      if (!riscoTable) return;
-      const termo = document.getElementById('risco-busca').value.trim();
-      if (!termo) { riscoTable.clearFilter(); return; }
-      riscoTable.setFilter([
-        [
-          { field: 'numero', type: 'like', value: termo },
-          { field: 'titulo', type: 'like', value: termo },
-          { field: 'cliente', type: 'like', value: termo },
-          { field: 'usuario', type: 'like', value: termo },
-          { field: 'aguardandoRetorno', type: 'like', value: termo },
-          { field: 'previsao', type: 'like', value: termo },
-        ],
-      ]);
-    }
-
     function selecionarConsultorRisco(consultorId) {
       riscoConsultorSelecionado = consultorId || 'todos';
-      document.getElementById('risco-busca').value = '';
       renderizarRiscoSla();
     }
 
@@ -3214,44 +3199,10 @@
       };
     });
 
-    (function iniciarExpandirGradeRisco() {
-      const col = document.querySelector('.risco-grid-col');
-      if (!col || col.querySelector('.risco-grade-barra')) return;
-      const style = document.createElement('style');
-      style.textContent = `
-        .risco-grade-barra { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:4px 8px; border-bottom:1px solid var(--border); background:var(--bg-base); flex-shrink:0; }
-        .risco-btn-expandir { height:26px; padding:0 9px; font-size:11.5px; font-weight:700; border-radius:6px; border:1px solid var(--border); background:transparent; color:var(--text-md); cursor:pointer; font-family:inherit; display:inline-flex; align-items:center; gap:5px; }
-        .risco-btn-expandir:hover { background:var(--bg-hover); color:var(--text-hi); border-color:var(--accent); }
-        .risco-grid-col.risco-grade-cheia { position:fixed !important; inset:10px !important; z-index:950; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius, 10px); box-shadow:0 20px 60px rgba(15, 23, 42, .35); overflow:hidden; }
-        .risco-grid-col.risco-grade-cheia .risco-grid-wrap { flex:1; min-height:0; }
-      `;
-      document.head.appendChild(style);
-      const icoTela = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="M21 3l-7 7M3 21l7-7"/></svg>';
-      const icoSair = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/></svg>';
-      const rotular = (ativo) => {
-        btn.innerHTML = `${ativo ? icoSair : icoTela}<span>${ativo ? 'Restaurar (Esc)' : 'Tela cheia'}</span>`;
-        btn.title = ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)';
-      };
-      const barra = document.createElement('div');
-      barra.className = 'risco-grade-barra';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'risco-btn-expandir';
-      rotular(false);
-      barra.appendChild(btn);
-      col.insertBefore(barra, col.firstChild);
-      const alternar = (forcarSair = false) => {
-        const ativo = forcarSair ? false : !col.classList.contains('risco-grade-cheia');
-        col.classList.toggle('risco-grade-cheia', ativo);
-        rotular(ativo);
-        window.dispatchEvent(new Event('resize'));
-        if (typeof riscoTable?.redraw === 'function') riscoTable.redraw(true);
-      };
-      btn.addEventListener('click', () => alternar(false));
-      document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape' && col.classList.contains('risco-grade-cheia')) alternar(true);
-      });
-    })();
+    window.IaServiceGrade.telaCheia(
+      document.querySelector('.risco-grid-col'), document.getElementById('risco-tela-cheia'),
+      () => riscoTable?.redraw(true),
+    );
   </script>
 </body>
 </html>

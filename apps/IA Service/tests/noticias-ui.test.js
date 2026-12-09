@@ -19,6 +19,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/noticias.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias.html')) });
       if (url.pathname === '/noticias-agendamento.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-agendamento.html')) });
       if (url.pathname === '/noticias-historico.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-historico.html')) });
+      if (url.pathname.endsWith('/assets/grade-agrupamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'j2a/assets/grade-agrupamento.js')) });
+      if (url.pathname.endsWith('/js/sidebar.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/sidebar.js')) });
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
       if (url.pathname.endsWith('/css/noticias-agendamento.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
@@ -195,10 +197,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByText('Notícia pendente').waitFor();
     assert.match(await page.locator('#fila-conteudo').textContent(),/Ana/);
     await page.getByRole('button',{name:'← Voltar',exact:true}).click();
-    await page.locator('#grade-agendas .tela-cheia').click();
-    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('ampliada')),true);
+    assert.equal(await page.locator('#grade-agendas .iasvc-grade-grupos').evaluate(el=>el.open),false);
+    await page.locator('#grade-agendas [data-tela-cheia-grade]').click();
+    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('iasvc-em-tela-cheia')),true);
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('ampliada')),false);
+    assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('iasvc-em-tela-cheia')),false);
     await page.getByRole('button', { name: /Ajuda/ }).click();
     assert.equal(await page.locator('#ajuda').isVisible(), true);
     assert.match(await page.locator('#ajuda').textContent(), /Parâmetros por Empresa/);
@@ -294,9 +297,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.match(await page.locator('#historico-fuso').textContent(),/America\/Sao_Paulo/);
 
     assert.deepEqual(testeEnviado,{registroId:2});
-    await page.getByLabel('Filtrar situação').selectOption('erro');
+    const filtroSituacaoHistorico = page.locator('#historico-conteudo .historico-filtros').getByLabel('Filtrar situação', { exact: true });
+    await filtroSituacaoHistorico.selectOption('erro');
     assert.match(await page.locator('#historico-conteudo').textContent(),/Nenhuma execução encontrada/);
-    await page.getByLabel('Filtrar situação').selectOption('');
+    await filtroSituacaoHistorico.selectOption('');
     await page.locator('#historico-conteudo .historico-grade .tela-cheia').click();
     assert.equal(await page.locator('#historico-conteudo .historico-grade').evaluate(el=>el.classList.contains('ampliada')),true);
     await page.keyboard.press('Escape');

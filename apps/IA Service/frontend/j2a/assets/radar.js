@@ -18,7 +18,6 @@
     queueFilter: 'todos',
     queueWaiting: 'todos',
     riskFilter: 'todos',
-    riskWaiting: 'todos',
     riskConsultant: 'todos',
     knowledgeTab: 'internal',
     activePanel: 'conversation',
@@ -2434,13 +2433,10 @@
     const chamadosBase = state.riskConsultant === 'todos'
       ? state.risk.chamados
       : state.risk.chamados.filter((c) => String(c.tecnicoResponsavelId || '__sem_consultor__') === String(state.riskConsultant));
-    const term = $('risk-search').value.trim().toLowerCase();
-    const filtered = chamadosBase.filter((c) => {
-      const wait = waitingLabel(c.aguardandoConsolidado || c.situacaoRetorno);
-      if (state.riskWaiting !== 'todos' && wait !== state.riskWaiting) return false;
-      if (!term) return true;
-      return [c.numero, c.clienteNome, c.solicitanteNome, currentTicketTitle(c), wait].some((v) => String(v || '').toLowerCase().includes(term));
-    });
+    const cols = visibleRiskColumns();
+    const filtros = cols.filter((col) => riskColumnFilters.has(col.id));
+    const filtered = chamadosBase.filter((c) => filtros.every((col) =>
+      riskGroupValue(col.id, c).toLocaleLowerCase('pt-BR').includes(riskColumnFilters.get(col.id))));
     const totals = {
       atraso: state.risk.chamados.filter((c) => c.slaPrazo === 'Em atraso').length,
       proximo: state.risk.chamados.filter((c) => c.slaPrazo === 'Proxima do vencimento').length,
@@ -2449,42 +2445,63 @@
       <button class="risk-consultant ${state.riskConsultant === 'todos' ? 'active' : ''}" data-consultant-id="todos"><strong>Todos os consultores</strong><br><small>${state.risk.chamados.length} chamado(s) · ${totals.atraso} atraso · ${totals.proximo} prox.</small></button>
       ${state.risk.consultores.map((c) => `<button class="risk-consultant ${String(state.riskConsultant) === String(c.id) ? 'active' : ''}" data-consultant-id="${escapeHtml(c.id || '__sem_consultor__')}"><strong>${escapeHtml(c.nome || 'Sem consultor')}</strong><br><small>${escapeHtml(c.total || 0)} chamado(s) · ${escapeHtml(c.emAtraso || 0)} atraso · ${escapeHtml(c.proximo || 0)} prox.</small></button>`).join('')}
     `;
-    if (!filtered.length) {
-      $('risk-grid').innerHTML = '<div class="empty-block">Nenhum chamado encontrado.</div>';
-      return;
+    const grid = $('risk-grid');
+    const assinatura = JSON.stringify(cols.map((col) => [col.id, riskColumnsPref.widths[col.id]]));
+    if (grid.dataset.colunas !== assinatura || !grid.querySelector('table')) {
+      const header = cols.map((col) => {
+        const campo = col.fixed ? '' : ` draggable="true" data-iasvc-campo="${col.id}"`;
+        return `<th data-col-id="${col.id}"${campo}${riskColumnStyle(col.id)}>${escapeHtml(col.title)}<span class="col-resizer" title="Arraste para ajustar a largura (duplo clique volta ao automático)"></span></th>`;
+      }).join('');
+      const inputs = cols.map((col) => `<th><input type="search" autocomplete="off" data-filtro-risco="${col.id}" aria-label="Filtrar ${escapeHtml(col.title)}" placeholder="Filtrar…" value="${escapeHtml(riskColumnFilters.get(col.id) || '')}"></th>`).join('');
+      grid.innerHTML = `<table class="risk-table"><thead><tr>${header}</tr><tr class="risk-column-filters">${inputs}</tr></thead><tbody></tbody></table>`;
+      grid.dataset.colunas = assinatura;
     }
-    const cols = visibleRiskColumns();
-    const header = cols.map((col) => {
-      const drag = col.fixed ? '' : ' draggable="true"';
-      return `<th data-col-id="${col.id}"${drag}${riskColumnStyle(col.id)}>${escapeHtml(col.title)}<span class="col-resizer" title="Arraste para ajustar a largura (duplo clique volta ao automático)"></span></th>`;
-    }).join('');
-    const consultantOf = (c) => c.tecnicoResponsavelNome || 'Sem consultor';
-    const groupCount = new Map();
-    for (const c of filtered) groupCount.set(consultantOf(c), (groupCount.get(consultantOf(c)) || 0) + 1);
-    let lastConsultant = '';
     const rows = [];
-    for (const c of filtered) {
-      const consultant = consultantOf(c);
-      const collapsed = riskCollapsedGroups.has(consultant);
-      if (consultant !== lastConsultant) {
-        rows.push(`<tr class="group-row${collapsed ? ' collapsed' : ''}"><td colspan="${cols.length}"><button type="button" class="group-toggle" data-group-toggle="${escapeHtml(consultant)}" aria-expanded="${collapsed ? 'false' : 'true'}" title="${collapsed ? 'Expandir' : 'Recolher'} chamados de ${escapeHtml(consultant)}"><span class="group-sign" aria-hidden="true"></span>${escapeHtml(consultant)} <small>(${groupCount.get(consultant)})</small></button></td></tr>`);
-        lastConsultant = consultant;
-      }
-      if (collapsed) continue;
-      rows.push(`<tr>${cols.map((col) => `<td${riskColumnStyle(col.id)}>${col.render(c)}</td>`).join('')}</tr>`);
-    }
-    $('risk-grid').innerHTML = `<table class="risk-table"><thead><tr>${header}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-    const allCollapsed = groupCount.size > 0 && [...groupCount.keys()].every((g) => riskCollapsedGroups.has(g));
+    const gruposRaiz = [];
+    renderRiskRows(rows, filtered, cols, [], gruposRaiz);
+    grid.querySelector('tbody').innerHTML = rows.join('') || `<tr><td colspan="${cols.length}">Nenhum chamado encontrado.</td></tr>`;
+    const allCollapsed = gruposRaiz.length > 0 && gruposRaiz.every((g) => riskCollapsedGroups.has(g));
     const toggleAll = $('risk-groups-toggle');
     if (toggleAll) {
       toggleAll.textContent = allCollapsed ? '⊞ Expandir todos' : '⊟ Recolher todos';
       toggleAll.dataset.action = allCollapsed ? 'expand' : 'collapse';
-      toggleAll.hidden = groupCount.size === 0;
+      toggleAll.hidden = gruposRaiz.length === 0;
     }
   }
 
-  // Grupos (consultores) recolhidos no Radar de Chamados. Fica so no
-  // navegador, como a organizacao das colunas.
+  function riskGroupValue(campo, chamado) {
+    if (campo === 'consultor') return chamado.tecnicoResponsavelNome || 'Sem consultor';
+    riskTextTemplate.innerHTML = RISK_COLUMNS_BY_ID.get(campo).render(chamado);
+    return riskTextTemplate.content.textContent.trim() || '—';
+  }
+
+  function renderRiskRows(rows, chamados, cols, caminho, gruposRaiz) {
+    const nivel = caminho.length;
+    const campo = riskGroupFields[nivel];
+    if (!campo) {
+      for (const chamado of chamados) rows.push(`<tr>${cols.map((col) => `<td${riskColumnStyle(col.id)}>${col.render(chamado)}</td>`).join('')}</tr>`);
+      return;
+    }
+    const grupos = new Map();
+    for (const chamado of chamados) {
+      const valor = riskGroupValue(campo, chamado);
+      if (!grupos.has(valor)) grupos.set(valor, []);
+      grupos.get(valor).push(chamado);
+    }
+    for (const [valor, itens] of grupos) {
+      const proximos = [...caminho, valor];
+      const chave = nivel === 0 && campo === 'consultor' ? valor : JSON.stringify([riskGroupFields.slice(0, nivel + 1), proximos]);
+      const recolhido = riskCollapsedGroups.has(chave);
+      if (!nivel) gruposRaiz.push(chave);
+      rows.push(`<tr class="group-row${recolhido ? ' collapsed' : ''}"><td colspan="${cols.length}"><button type="button" class="group-toggle" data-group-toggle="${escapeHtml(chave)}" data-group-level="${nivel}" aria-expanded="${!recolhido}" style="padding-inline-start:${8 + 14 * nivel}px"><span class="group-sign" aria-hidden="true"></span>${escapeHtml(valor)} <small>(${itens.length})</small></button></td></tr>`);
+      if (!recolhido) renderRiskRows(rows, itens, cols, proximos, gruposRaiz);
+    }
+  }
+
+  const riskTextTemplate = document.createElement('template');
+  const riskColumnFilters = new Map();
+  let riskGroupFields = ['consultor'];
+
   const RISK_GROUPS_KEY = 'iaservice.radarGruposRecolhidos';
   let riskCollapsedGroups = (() => {
     try {
@@ -2505,7 +2522,7 @@
   }
 
   function toggleAllRiskGroups(action) {
-    const visible = [...new Set([...$('risk-grid').querySelectorAll('[data-group-toggle]')].map((b) => b.dataset.groupToggle))];
+    const visible = Array.from($('risk-grid').querySelectorAll('[data-group-level="0"]'), (b) => b.dataset.groupToggle);
     visible.forEach((g) => (action === 'expand' ? riskCollapsedGroups.delete(g) : riskCollapsedGroups.add(g)));
     saveRiskCollapsedGroups();
     renderRisk();
@@ -2698,7 +2715,11 @@
       const id = event.target.dataset.colToggle;
       if (!id) return;
       const hidden = new Set(riskColumnsPref.hidden);
-      if (event.target.checked) hidden.delete(id); else hidden.add(id);
+      if (event.target.checked) hidden.delete(id);
+      else {
+        hidden.add(id);
+        riskColumnFilters.delete(id);
+      }
       riskColumnsPref.hidden = [...hidden];
       saveRiskColumnsPref();
       renderRisk();
@@ -3123,6 +3144,12 @@
       if (btn) selectTicket(btn.dataset.ticketId);
     });
     $('risk-groups-toggle').addEventListener('click', (event) => toggleAllRiskGroups(event.currentTarget.dataset.action));
+    window.IaServiceGrade?.telaCheia($('risk-grid-wrap'), $('risk-grid-tela-cheia'));
+    window.IaServiceGrade?.painel({
+      grade: $('risk-grid-wrap'), barra: $('risk-grid-barra'), selecionados: riskGroupFields,
+      campos: [['consultor', 'Consultor'], ...RISK_COLUMNS.map((col) => [col.id, col.title])],
+      aplicar: (campos) => { riskGroupFields = campos; renderRisk(); },
+    });
     bindRiskColumns();
     $('evidence-content').addEventListener('click', (event) => {
       const open = event.target.closest('[data-open-url]');
@@ -3172,8 +3199,13 @@
       document.querySelectorAll('[data-risk-filter]').forEach((b) => b.classList.toggle('active', b === btn));
       loadRisk();
     }));
-    $('risk-waiting-filter').addEventListener('change', (e) => { state.riskWaiting = e.target.value; renderRisk(); });
-    $('risk-search').addEventListener('input', renderRisk);
+    $('risk-grid').addEventListener('input', (event) => {
+      const campo = event.target.dataset.filtroRisco;
+      if (!campo) return;
+      const termo = event.target.value.trim().toLocaleLowerCase('pt-BR');
+      if (termo) riskColumnFilters.set(campo, termo); else riskColumnFilters.delete(campo);
+      renderRisk();
+    });
     $('risk-consultants').addEventListener('click', (event) => {
       const btn = event.target.closest('[data-consultant-id]');
       if (!btn) return;

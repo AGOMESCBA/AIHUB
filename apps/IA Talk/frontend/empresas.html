@@ -41,7 +41,7 @@
         <select class="form-control" id="f-vinculo" name="vinculo_hub">
           <option value="">Com e sem IAHub</option><option value="com">Integradas ao IAHub</option><option value="sem">Só IA Talk</option>
         </select>
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar empresas por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar empresas por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
       <div class="grupo-area" id="grupo-area">
@@ -50,7 +50,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de empresas" aria-label="Carregar mais: busca a próxima página de empresas"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -148,9 +148,9 @@
         { title: 'Empresa', field: 'nome', minWidth: 220, cssClass: 'tlk-forte', headerFilter: 'input', responsive: 0 },
         { title: 'Apelido', field: 'apelido', headerFilter: 'input', formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 1 },
         { title: 'Situação', field: 'situacao', formatter: (c) => pill(c.getValue()), headerFilter: 'list', headerFilterParams: { values: { ativa: 'Ativa', inativa: 'Inativa' }, clearable: true }, responsive: 0 },
-        { title: 'IAHub', field: 'vinculo_hub', formatter: (c) => (c.getValue() ? esc(c.getValue().nome) : '<span class="text-muted">Só IA Talk</span>'), sorter: (a, b) => String(a?.nome || '').localeCompare(String(b?.nome || '')), responsive: 2 },
-        { title: 'CNPJ', field: 'documento', formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
-        { title: 'Atualizada em', field: 'atualizado_em', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 3 },
+        { title: 'IAHub', field: 'vinculo_hub', headerFilterFunc: TalkUI.filtrarTexto((v) => v?.nome || 'Só IA Talk'), headerFilter: 'input', formatter: (c) => (c.getValue() ? esc(c.getValue().nome) : '<span class="text-muted">Só IA Talk</span>'), sorter: (a, b) => String(a?.nome || '').localeCompare(String(b?.nome || '')), responsive: 2 },
+        { title: 'CNPJ', field: 'documento', headerFilter: 'input', formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
+        { title: 'Atualizada em', field: 'atualizado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 3 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
@@ -196,17 +196,6 @@
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
   $('btn-atualizar').addEventListener('click', () => carregar());
   $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));
-  $('btn-agrupar').addEventListener('click', () => {
-    const area = $('grupo-area');
-    const abrir = !area.classList.contains('aberta');
-    area.classList.toggle('aberta', abrir);
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(abrir));
-    const dica = abrir
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar empresas por coluna';
-    TalkIcones.definirBotao(btn, { icone: abrir ? 'menos' : 'agrupar', texto: abrir ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
   $('btn-nova').addEventListener('click', () => abrirDetalhe(null));
 
   // ── Detalhe ─────────────────────────────────────────────────────────

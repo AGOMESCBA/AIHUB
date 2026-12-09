@@ -117,7 +117,7 @@
 
         <div class="table-card">
           <div class="table-wrap">
-            <table class="grid-table">
+            <table class="grid-table" data-agrupar-grade>
               <thead>
                 <tr>
                   <th class="col-check"><input type="checkbox" class="row-cb" id="cb-all" title="Selecionar todos"></th>
@@ -130,10 +130,10 @@
                 <tr class="filter-cell">
                   <th></th>
                   <th></th>
-                  <th><input data-filter="usuarioIdIahub" autocomplete="off" spellcheck="false"></th>
-                  <th><input data-filter="idSoftexpert" autocomplete="off" spellcheck="false"></th>
-                  <th><input data-filter="telefone" autocomplete="off" spellcheck="false"></th>
-                  <th><select data-filter="ativo"><option value="">Todos</option><option value="1">Ativo</option><option value="0">Inativo</option></select></th>
+                  <th><input data-filter="usuarioIdIahub" placeholder="Filtrar…" aria-label="Filtrar usuário IAHub" autocomplete="off" spellcheck="false"></th>
+                  <th><input data-filter="idSoftexpert" placeholder="Filtrar…" aria-label="Filtrar ID SoftExpert" autocomplete="off" spellcheck="false"></th>
+                  <th><input data-filter="telefone" placeholder="Filtrar…" aria-label="Filtrar telefone" autocomplete="off" spellcheck="false"></th>
+                  <th><select data-filter="ativo" aria-label="Filtrar status"><option value="">Todos</option><option value="1">Ativo</option><option value="0">Inativo</option></select></th>
                 </tr>
               </thead>
               <tbody id="tbody"></tbody>
@@ -239,6 +239,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script>
 (function () {

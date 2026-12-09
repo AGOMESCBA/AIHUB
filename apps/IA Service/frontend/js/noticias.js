@@ -57,7 +57,13 @@
   }
   document.querySelectorAll('.noticias-tab').forEach(b => b.addEventListener('click', () => ativarAbaNoticias(b.dataset.aba)));
   document.querySelectorAll('.lista-noticias').forEach(secao => {
+    const botaoGrade = secao.querySelector('[data-tela-cheia-grade]');
+    if (botaoGrade && window.IaServiceGrade) {
+      window.IaServiceGrade.telaCheia(secao, botaoGrade);
+      return;
+    }
     const botao = secao.querySelector('.expandir');
+    if (!botao) return;
     function alternar(ativo) {
       secao.classList.toggle('lista-cheia', ativo);
       botao.textContent = ativo ? '⤢ Restaurar (Esc)' : '⛶ Tela cheia';
@@ -565,7 +571,7 @@
   else if (visao === 'historico') api('/api/ia-service/noticias/coletas').then(historico => {
     const area=document.getElementById('historico'); area.replaceChildren();
     if (!historico.length) { area.append(texto('p','Nenhuma coleta realizada.','descricao')); return; }
-    const tabela=document.createElement('table'); tabela.className='historico-tabela';
+    const tabela=document.createElement('table'); tabela.className='historico-tabela'; tabela.dataset.agruparGrade='';
     const head=document.createElement('thead'), cab=document.createElement('tr');
     for(const nome of ['Data e hora','Sistema','Fonte','Situa\u00e7\u00e3o','Not\u00edcias','Detalhes']) cab.append(texto('th',nome)); head.append(cab); tabela.append(head);
     const corpo=document.createElement('tbody');

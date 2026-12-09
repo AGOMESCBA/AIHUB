@@ -40,19 +40,6 @@
       <div class="tlk-lista-bloco" id="lista-prontos"></div>
     </div>
 
-    <div class="filter-bar">
-      <form class="filter-bar-row" id="filtros" role="search">
-        <label class="sr-only" for="f-busca">Buscar</label>
-        <input class="form-control tlk-busca" id="f-busca" name="busca" type="search" placeholder="Buscar por código, nome ou descrição" autocomplete="off">
-        <label class="sr-only" for="f-situacao">Situação</label>
-        <select class="form-control" id="f-situacao" name="situacao">
-          <option value="">Todas as situações</option>
-          <option value="ativo">Ativos</option>
-          <option value="inativo">Inativos</option>
-        </select>
-      </form>
-    </div>
-
     <div class="grade">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
@@ -277,6 +264,7 @@
 </main>
 
 <script src="vendor/tabulator/tabulator.min.js"></script>
+<script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
 <script>
@@ -386,23 +374,28 @@
   }
 
   // ── Lista ───────────────────────────────────────────────────────────
+  /** Inicializa a grade da lista e conecta o painel de agrupamento compartilhado. */
   function criarTabela() {
+    const painelGrupo = TalkUI.agruparGrade('#tabela', 'talk_modelos_grupo', () => tabela);
     tabela = new Tabulator('#tabela', {
       layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
       responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
       placeholder: 'Nenhum modelo com estes filtros.',
       rowFormatter: (row) => row.getElement().classList.add('clicavel'),
+      groupHeader: (valor, total) => `${esc(valor ?? 'Sem valor')} <span>(${total})</span>`,
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
         { title: 'Nome', field: 'nome', minWidth: 190, cssClass: 'tlk-forte', headerFilter: 'input', headerFilterPlaceholder: 'Nome…', responsive: 0 },
         { title: 'Código', field: 'codigo', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Código…', formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 0 },
         { title: 'Situação', field: 'situacao', headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => pill(c.getValue()), responsive: 1 },
-        { title: 'Canal', field: 'canal', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Canal…', headerFilterFunc: (hv, rv) => String(rv?.nome || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(c.getValue()?.nome || '—'), sorter: (a, b) => String(a?.nome).localeCompare(String(b?.nome)), responsive: 1 },
-        { title: 'Variáveis', field: 'variaveis', minWidth: 110, formatter: (c) => { const v = c.getValue() || []; return `${v.filter((x) => x.obrigatoria).length} obrig. · ${v.filter((x) => !x.obrigatoria).length} opc.`; }, headerSort: false, responsive: 2 },
+        { title: 'Canal', field: 'canal', groupable: false, minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Canal…', headerFilterFunc: (hv, rv) => String(rv?.nome || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(c.getValue()?.nome || '—'), sorter: (a, b) => String(a?.nome).localeCompare(String(b?.nome)), responsive: 1 },
+        { title: 'Variáveis', field: 'variaveis', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).map((item) => item.nome).join(', ') + ` ${(v || []).filter((item) => item.obrigatoria).length} obrig. · ${(v || []).filter((item) => !item.obrigatoria).length} opc.`), headerFilter: 'input', minWidth: 110, formatter: (c) => { const v = c.getValue() || []; return `${v.filter((x) => x.obrigatoria).length} obrig. · ${v.filter((x) => !x.obrigatoria).length} opc.`; }, headerSort: false, responsive: 2 },
+        { title: 'Descrição', field: 'descricao', minWidth: 150, headerFilter: 'input', formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
         { title: 'Versão', field: 'versao', hozAlign: 'right', headerFilter: 'input', headerFilterPlaceholder: 'v…', responsive: 2 },
-        { title: 'Atualizado', field: 'atualizado_em', minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 3 },
+        { title: 'Atualizado', field: 'atualizado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 3 },
       ],
     });
+    tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
     tabela.on('rowClick', (_e, row) => abrirDetalhe(row.getData().id));
   }
 
@@ -411,12 +404,9 @@
     $('tabela').hidden = true;
     TalkUI.estado(estado, 'carregando', { titulo: 'Carregando modelos…' });
     try {
-      const pagina = await TalkApi.get('/modelos', { busca: $('f-busca').value.trim(), situacao: $('f-situacao').value });
+      const pagina = await TalkApi.get('/modelos');
       if (!pagina.itens.length) {
-        const comFiltro = $('f-busca').value.trim() || $('f-situacao').value;
-        TalkUI.estado(estado, 'vazio', comFiltro
-          ? { titulo: 'Nenhum modelo encontrado', texto: 'Mude a busca ou a situação para ver outros modelos.' }
-          : { titulo: 'Nenhum modelo cadastrado', texto: 'Crie um modelo do zero ou a partir de um modelo pronto. Os sistemas integrados enviam só o código e os valores.', acao: { rotulo: 'Novo modelo', aoClicar: () => abrirDetalhe(null) } });
+        TalkUI.estado(estado, 'vazio', { titulo: 'Nenhum modelo cadastrado', texto: 'Crie um modelo do zero ou a partir de um modelo pronto. Os sistemas integrados enviam só o código e os valores.', acao: { rotulo: 'Novo modelo', aoClicar: () => abrirDetalhe(null) } });
         $('contador').textContent = '';
         return;
       }
@@ -906,10 +896,6 @@
   });
 
   // ── Ligações ────────────────────────────────────────────────────────
-  let espera = null;
-  $('f-busca').addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 350); });
-  $('f-situacao').addEventListener('change', carregar);
-  $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
   $('btn-atualizar').addEventListener('click', () => { carregarOpcoes().catch(() => {}); carregar(); });
   $('btn-novo').addEventListener('click', () => abrirDetalhe(null));
   $('btn-copiar-modelo').addEventListener('click', async () => {
@@ -964,10 +950,10 @@
         { title: 'Grupo', field: 'nome', minWidth: 170, cssClass: 'tlk-forte', headerFilter: 'input', headerFilterPlaceholder: 'Grupo…', responsive: 0,
           formatter: (c) => `${esc(c.getValue())}${c.getRow().getData().grupo_situacao !== 'ativa' ? ' <span class="tlk-pill tlk-pill--neutro">Desativado</span>' : ''}` },
         { title: 'Código', field: 'codigo', minWidth: 130, headerFilter: 'input', headerFilterPlaceholder: 'Código…', responsive: 0, formatter: (c) => (c.getValue() ? `<code>${esc(c.getValue())}</code>` : '<span class="text-muted">sem código</span>') },
-        { title: 'O que falta', field: 'pendencias', minWidth: 220, headerSort: false, responsive: 1, visible: false,
+        { title: 'O que falta', field: 'pendencias', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).map((p) => p.mensagem).join(', ')), headerFilter: 'input', minWidth: 220, headerSort: false, responsive: 1, visible: false,
           formatter: (c) => (c.getValue() || []).map((p) => `<span class="tlk-pend-linha">⚠ ${esc(p.mensagem)}</span>`).join('') },
         { title: 'Números no grupo', field: 'canais', minWidth: 150, headerSort: false, headerFilter: 'input', headerFilterPlaceholder: 'Número…', headerFilterFunc: (hv, rv) => (rv || []).join(', ').toLowerCase().includes(String(hv || '').toLowerCase()), responsive: 2, formatter: (c) => esc((c.getValue() || []).join(', ') || '—') },
-        { title: 'Autorizado', field: 'autorizado_em', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Data…', responsive: 3, visible: false,
+        { title: 'Autorizado', field: 'autorizado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Data…', responsive: 3, visible: false,
           formatter: (c) => (c.getValue() ? `${esc(dataHora(c.getValue()))}${c.getRow().getData().autorizado_por ? ` · ${esc(c.getRow().getData().autorizado_por)}` : ''}` : '—') },
         { title: '', field: 'id', width: 110, headerSort: false, hozAlign: 'right', responsive: 0, visible: false,
           formatter: (c) => `<button class="btn btn-ghost btn-sm" type="button" data-corrigir="${esc(c.getValue())}" title="Corrigir: abre o grupo na aba Envio pela API">Corrigir</button>` },

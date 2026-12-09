@@ -45,7 +45,7 @@
           <option value="ativo">Ativos</option>
           <option value="inativo">Inativos</option>
         </select>
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar usuários por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar usuários por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
       <div class="grupo-area" id="grupo-area">
@@ -54,7 +54,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de usuários" aria-label="Carregar mais: busca a próxima página de usuários"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -256,12 +256,12 @@
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, groupable: false, responsive: 0 },
         { title: 'Nome', field: 'nome', minWidth: 160, cssClass: 'tlk-forte', headerFilter: 'input', responsive: 0 },
-        { title: 'Celular', field: 'telefone_mascarado', minWidth: 165, formatter: (c) => `<code>${esc(c.getValue() || '—')}</code>`, responsive: 2 },
-        { title: 'Papel', field: 'papel', minWidth: 155, formatter: (c) => `<span class="tlk-chip">${esc(nomePapel(c.getValue()))}</span>`, responsive: 1 },
+        { title: 'Celular', field: 'telefone_mascarado', headerFilter: 'input', minWidth: 165, formatter: (c) => `<code>${esc(c.getValue() || '—')}</code>`, responsive: 2 },
+        { title: 'Papel', field: 'papel', headerFilterFunc: TalkUI.filtrarTexto(nomePapel), headerFilter: 'input', minWidth: 155, formatter: (c) => `<span class="tlk-chip">${esc(nomePapel(c.getValue()))}</span>`, responsive: 1 },
         { title: 'Situação', field: 'situacao', formatter: (c) => pill(c.getValue()), headerFilter: 'list', headerFilterParams: { values: { ativo: 'Ativo', inativo: 'Inativo' }, clearable: true }, responsive: 0 },
         { title: 'E-mail de reserva', field: 'email', minWidth: 190, formatter: (c) => esc(c.getValue() || '—'), headerFilter: 'input', responsive: 2 },
-        { title: 'Último acesso', field: 'ultimo_acesso_em', minWidth: 140, formatter: (c) => (c.getValue() ? esc(relativo(c.getValue())) : '<span class="text-muted">Nunca entrou</span>'), sorter: 'string', responsive: 3 },
-        { title: 'Cadastrado em', field: 'criado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', responsive: 3 },
+        { title: 'Último acesso', field: 'ultimo_acesso_em', headerFilterFunc: TalkUI.filtrarTexto((v) => v ? `${dataHora(v)} ${relativo(v)}` : 'Nunca entrou'), headerFilter: 'input', minWidth: 140, formatter: (c) => (c.getValue() ? esc(relativo(c.getValue())) : '<span class="text-muted">Nunca entrou</span>'), sorter: 'string', responsive: 3 },
+        { title: 'Cadastrado em', field: 'criado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', responsive: 3 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
@@ -307,17 +307,6 @@
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
   $('btn-atualizar').addEventListener('click', () => carregar());
   $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));
-  $('btn-agrupar').addEventListener('click', () => {
-    const area = $('grupo-area');
-    const abrir = !area.classList.contains('aberta');
-    area.classList.toggle('aberta', abrir);
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(abrir));
-    const dica = abrir
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar usuários por coluna';
-    TalkIcones.definirBotao(btn, { icone: abrir ? 'menos' : 'agrupar', texto: abrir ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
   $('btn-novo').addEventListener('click', () => abrirDetalhe(null));
 
   // ── Detalhe ─────────────────────────────────────────────────────────

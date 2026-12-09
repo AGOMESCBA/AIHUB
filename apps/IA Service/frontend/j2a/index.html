@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/iaservice/assets/noticias-chat.css">
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
+  <script src="/iaservice/assets/grade-agrupamento.js"></script>
 </head>
 <body>
   <div id="app" class="app-shell" data-view="loading">
@@ -349,14 +350,6 @@
                   <button data-risk-filter="em_atraso">Em atraso</button>
                   <button data-risk-filter="proximo">Próx. vencimento</button>
                 </div>
-                <select id="risk-waiting-filter">
-                  <option value="todos">Aguardando: todos</option>
-                  <option value="Aguardando Atendente">Aguardando Atendente</option>
-                  <option value="Aguardando Cliente">Aguardando Cliente</option>
-                  <option value="Aguardando Fornecedor">Aguardando Fornecedor</option>
-                </select>
-                <input id="risk-search" type="search" placeholder="Buscar por número, cliente, usuário...">
-                <button type="button" class="risk-groups-toggle" id="risk-groups-toggle" title="Recolher ou expandir os chamados de todos os consultores" hidden>⊟ Recolher todos</button>
                 <details class="risk-columns" id="risk-columns-menu">
                   <summary title="Organizar colunas da grade">Colunas</summary>
                   <div class="risk-columns-panel">
@@ -374,7 +367,11 @@
                   </div>
                   <div class="risk-consultants" id="risk-consultants"></div>
                 </aside>
-                <div class="risk-grid-wrap">
+                <div class="risk-grid-wrap" id="risk-grid-wrap">
+                  <div class="iasvc-grade-barra" id="risk-grid-barra">
+                    <button type="button" class="btn btn-ghost risk-groups-toggle" id="risk-groups-toggle" hidden>⊟ Recolher todos</button>
+                    <button type="button" class="btn btn-ghost" id="risk-grid-tela-cheia">⤢ Tela cheia</button>
+                  </div>
                   <div id="risk-grid" class="risk-grid"></div>
                 </div>
               </div>

@@ -5,6 +5,19 @@ Cada IA atualiza só a linha da própria etapa ao fim de cada entrega. Situaçõ
 
 Plano completo e decisões: relatório "IA Talk — arquitetura e planejamento" (seção 14).
 
+## 2026-12-09 — Padronização das grades principais
+
+- **Agrupar campos** inicia recolhido com uma seta e fica à esquerda da mesma barra de **Tela cheia**. O componente compartilhado de agrupamento continua responsável pelos campos ativos. Esc restaura o tamanho da grade.
+- A revisão cobriu 11 grades em 10 telas. Foram completados os filtros dos cabeçalhos e instalada a barra em Modelos de mensagem, Envios por API e Listas de destinatários. A consulta de Modelos devolve a coleção inteira, o que permite filtrar pelas colunas. As consultas paginadas conservam seus filtros no servidor.
+- Verificação no Chromium com o servidor simulado, em 1440 e 390 px. O teste das 11 grades e 21 testes de regressão passaram. As capturas em `tmp/iahub-talk-grades-capturas/` registram temas claro e escuro e os estados carregando, vazio e erro de Listas de destinatários.
+
+Arquivos do IA Talk envolvidos na alteração:
+
+- `apps/IA Talk/frontend/js/talk-ui.js`, `apps/IA Talk/frontend/css/talk.css`
+- `apps/IA Talk/frontend/aplicacoes.html`, `apps/IA Talk/frontend/auditoria.html`, `apps/IA Talk/frontend/canais.html`, `apps/IA Talk/frontend/empresas.html`, `apps/IA Talk/frontend/eventos.html`
+- `apps/IA Talk/frontend/envios-api.html`, `apps/IA Talk/frontend/listas-destinatarios.html`, `apps/IA Talk/frontend/js/listas-destinatarios.js`, `apps/IA Talk/frontend/mensagens.html`, `apps/IA Talk/frontend/modelos.html`, `apps/IA Talk/frontend/usuarios.html`
+- `apps/IA Talk/tests/telas/grades-principais-browser.test.js`, `apps/IA Talk/tests/telas/listas-destinatarios-browser.test.js`, `apps/IA Talk/docs/andamento.md`
+
 ## Etapas
 
 | Etapa | Dono | Situação | Evidências | Observações |

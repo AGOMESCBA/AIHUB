@@ -198,7 +198,13 @@ body.tlk-pagina { background: var(--bg-base); overflow-y: auto; }
 
 /* ── Expandir Grade para Tela Cheia ───────────────────────────────────── */
 .grade { position: relative; }
-.tlk-grade-barra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
-.tlk-btn-expandir { height: 26px !important; padding: 0 9px !important; font-size: 11.5px !important; font-weight: 700; }
-.grade.tlk-grade-cheia { position: fixed !important; inset: 10px !important; z-index: 950; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(15, 23, 42, .35); display: flex; flex-direction: column; overflow: hidden; }
-.grade.tlk-grade-cheia .tabulator { height: calc(100vh - 60px) !important; max-height: none !important; flex: 1; }
+.tlk-grade-barra { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--bg-base); flex-shrink: 0; }
+.tlk-grade-grupo { flex: 1; min-width: 0; }
+.tlk-grade-grupo .grupo-area { padding: 8px 0 2px; margin-top: 6px; }
+.tlk-grade-grupo .grupo-area[hidden] { display: none; }
+.tlk-grade-grupo .ggp-drop-zone { margin-top: 6px; }
+.tlk-btn-expandir, .tlk-grade-grupo > .btn { height: 30px !important; padding: 0 9px !important; font-size: 12px !important; font-weight: 700; }
+.tlk-btn-expandir { flex: 0 0 auto; margin-left: auto; }
+.grade.tlk-grade-cheia { position: fixed !important; inset: 0 !important; z-index: 950; margin: 0; width: auto; height: auto; max-width: none; max-height: none; background: var(--bg-card); border-radius: 0; display: flex; flex-direction: column; overflow: hidden; }
+.grade.tlk-grade-cheia > .tabulator:not([hidden]) { height: 0 !important; max-height: none !important; min-height: 0; flex: 1 1 0; }
+.grade .tabulator .tabulator-group span { color: var(--text-md); }

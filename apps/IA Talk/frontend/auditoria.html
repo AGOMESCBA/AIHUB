@@ -61,7 +61,7 @@
           <input class="form-control" id="f-ate" name="ate" type="date">
         </div>
 
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar registros por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar registros por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
 
@@ -71,7 +71,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de registros de auditoria" aria-label="Carregar mais: busca a próxima página de registros de auditoria"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -180,7 +180,7 @@
             return `<div>${esc(d.resumo || '—')}</div><div style="font-size:11.5px;font-weight:500;color:var(--text-lo)"><code>${esc(d.acao)}</code></div>`;
           },
         },
-        { title: 'Quando', field: 'em', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
+        { title: 'Quando', field: 'em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
         { title: 'Quem fez', field: 'ator_nome', minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Usuário…', responsive: 1 },
         { title: 'Ação', field: 'acao', minWidth: 160, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => `<code>${esc(c.getValue())}</code>`, responsive: 2 },
         { title: 'Alvo', field: 'alvo_tipo', width: 120, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
@@ -257,15 +257,6 @@
   ['f-acao', 'f-usuario', 'f-de', 'f-ate'].forEach((id) => $(id).addEventListener('change', () => carregar()));
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
 
-  $('btn-agrupar').addEventListener('click', () => {
-    const aberto = $('grupo-area').classList.toggle('open');
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(aberto));
-    const dica = aberto
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar registros por coluna';
-    TalkIcones.definirBotao(btn, { icone: aberto ? 'menos' : 'agrupar', texto: aberto ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
 
   $('btn-atualizar').addEventListener('click', () => carregar());
   $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));

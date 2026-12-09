@@ -73,6 +73,7 @@
 </main>
 
 <script src="vendor/tabulator/tabulator.min.js"></script>
+<script src="/app/ia-talk/ui/js/grid-group-panel.js"></script>
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-icones.js"></script>
 <script>
@@ -103,23 +104,27 @@
     return p;
   }
 
+  /** Inicializa a grade da lista e conecta o painel de agrupamento compartilhado. */
   function criarTabela() {
+    const painelGrupo = TalkUI.agruparGrade('#tabela', 'talk_envios_api_grupo', () => tabela);
     tabela = new Tabulator('#tabela', {
       layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
       responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
       placeholder: 'Nenhum lote com estes filtros.',
       rowFormatter: (row) => row.getElement().classList.add('clicavel'),
+      groupHeader: (valor, total) => `${esc(valor ?? 'Sem valor')} <span>(${total})</span>`,
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
-        { title: 'Recebido em', field: 'criado_em', minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
-        { title: 'Enviado por', field: 'enviado_por', minWidth: 180, headerFilter: 'input', headerFilterPlaceholder: 'Remetente…', headerFilterFunc: (hv, rv) => String(quem(rv) || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
+        { title: 'Recebido em', field: 'criado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
+        { title: 'Enviado por', field: 'enviado_por', groupable: false, minWidth: 180, headerFilter: 'input', headerFilterPlaceholder: 'Remetente…', headerFilterFunc: (hv, rv) => String(quem(rv) || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
         { title: 'Descrição do lote', field: 'desc_lote', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Descrição…', formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
-        { title: 'Itens', field: 'resumo', minWidth: 160, headerSort: false, responsive: 1,
+        { title: 'Itens', field: 'resumo', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((r) => `${r?.aceitos || 0} aceito(s) ${r?.recusados || 0} recusado(s)`), headerFilter: 'input', minWidth: 160, headerSort: false, responsive: 1,
           formatter: (c) => { const r = c.getValue(); return `${r.aceitos} aceito(s)${r.recusados ? ` · <span class="tlk-texto-erro">${r.recusados} recusado(s)</span>` : ''}`; } },
-        { title: 'Envios', field: 'envios', minWidth: 200, headerSort: false, responsive: 2,
+        { title: 'Envios', field: 'envios', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((e) => `${e?.total || 0} envio(s) ${e?.pendentes || 0} na fila ${e?.com_problema || 0} com problema`), headerFilter: 'input', minWidth: 200, headerSort: false, responsive: 2,
           formatter: (c) => { const e = c.getValue(); const p = []; if (e.pendentes) p.push(`${e.pendentes} na fila`); if (e.com_problema) p.push(`<span class="tlk-texto-erro">${e.com_problema} com problema</span>`); return `${e.total} envio(s)${p.length ? ` · ${p.join(' · ')}` : ''}`; } },
       ],
     });
+    tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
     tabela.on('rowClick', (_e, row) => abrirLote(row.getData().id));
   }
 

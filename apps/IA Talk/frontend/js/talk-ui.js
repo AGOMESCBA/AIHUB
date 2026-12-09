@@ -215,41 +215,118 @@
     abrirAjuda(btn.dataset.ajuda);
   });
 
-  function iniciarExpandirGrades() {
-    document.querySelectorAll('.grade').forEach((grade) => {
-      if (grade.querySelector('.tlk-grade-barra')) return;
-      const barra = document.createElement('div');
-      barra.className = 'tlk-grade-barra';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-ghost tlk-btn-expandir';
-      btn.title = 'Expandir grade para tela cheia (Esc para sair)';
-      // Ícone SVG padrão do Talk (G10): sem caractere solto no botão.
-      const rotular = (ativo) => (!window.TalkIcones ? (btn.textContent = ativo ? 'Restaurar (Esc)' : 'Tela cheia') : window.TalkIcones.definirBotao(btn, { icone: ativo ? 'sair_tela_cheia' : 'tela_cheia', texto: ativo ? 'Restaurar (Esc)' : 'Tela cheia',
-        title: ativo ? 'Restaurar: volta a grade ao tamanho normal (Esc)' : 'Expandir grade para tela cheia (Esc para sair)', ariaLabel: ativo ? 'Restaurar a grade ao tamanho normal' : 'Expandir grade para tela cheia' }));
-      rotular(false);
-      barra.appendChild(btn);
-      grade.insertBefore(barra, grade.firstChild);
+  let sairTelaCheia;
 
-      const alternar = (forcarSair = false) => {
-        const ativo = forcarSair ? false : !grade.classList.contains('tlk-grade-cheia');
-        grade.classList.toggle('tlk-grade-cheia', ativo);
-        rotular(ativo);
-        window.dispatchEvent(new Event('resize'));
-      };
+  /** Monta a barra e controla a exibição da grade conforme o padrão de Números Autorizados do IA Service. */
+  function barraDaGrade(grade) {
+    const pronta = grade.querySelector(':scope > .tlk-grade-barra');
+    if (pronta) return pronta;
+    const barra = document.createElement('div');
+    barra.className = 'tlk-grade-barra';
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.className = 'btn btn-ghost tlk-btn-expandir';
+    const observarVista = new MutationObserver(() => {
+      if (!grade.getClientRects().length) alternar(false);
+    });
 
-      btn.addEventListener('click', () => alternar(false));
-      document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape' && grade.classList.contains('tlk-grade-cheia')) {
-          alternar(true);
+    /** Atualiza o botão e mantém o tamanho da tabela sincronizado com a tela. */
+    function alternar(ativa) {
+      if (ativa) {
+        sairTelaCheia?.();
+        for (let el = grade.parentElement; el; el = el.parentElement) {
+          observarVista.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
         }
-      });
+      } else observarVista.disconnect();
+      grade.classList.toggle('tlk-grade-cheia', ativa);
+      const texto = ativa ? 'Sair da tela cheia' : 'Tela cheia';
+      botao.textContent = texto;
+      botao.setAttribute('aria-pressed', String(ativa));
+      const dicaTela = ativa ? `${texto}: voltar a grade ao tamanho normal (Esc)` : 'Tela cheia: expandir a grade para ocupar a tela';
+      window.TalkIcones?.definirBotao(botao, { icone: ativa ? 'sair_tela_cheia' : 'tela_cheia', texto, title: dicaTela, ariaLabel: texto });
+      sairTelaCheia = ativa ? () => alternar(false) : undefined;
+      window.dispatchEvent(new Event('resize'));
+    }
+
+    botao.textContent = 'Tela cheia';
+    botao.setAttribute('aria-pressed', 'false');
+    window.TalkIcones?.definirBotao(botao, { icone: 'tela_cheia', texto: 'Tela cheia', title: 'Tela cheia: expandir a grade para ocupar a tela', ariaLabel: 'Tela cheia' });
+    botao.addEventListener('click', () => alternar(!grade.classList.contains('tlk-grade-cheia')));
+    barra.append(botao);
+    grade.prepend(barra);
+    return barra;
+  }
+
+  /** Coloca o agrupamento existente na barra e inicia o painel recolhido. */
+  function encaixarAgrupamento(grade, botao, painel) {
+    const barra = barraDaGrade(grade);
+    const grupo = document.createElement('div');
+    grupo.className = 'tlk-grade-grupo';
+    grupo.append(botao, painel);
+    barra.prepend(grupo);
+
+    /** Troca a seta e a visibilidade do conteúdo sem afetar os campos agrupados. */
+    function mostrar(aberto) {
+      painel.hidden = !aberto;
+      painel.classList.toggle('aberta', aberto);
+      botao.setAttribute('aria-expanded', String(aberto));
+      botao.textContent = 'Agrupar campos';
+      const dica = aberto ? 'Agrupar campos: fechar o painel de agrupamento' : 'Agrupar campos: agrupar as linhas da grade por um ou mais campos';
+      window.TalkIcones?.definirBotao(botao, { icone: aberto ? 'chevron_baixo' : 'chevron_dir', texto: 'Agrupar campos', title: dica, ariaLabel: 'Agrupar campos' });
+    }
+
+    mostrar(false);
+    botao.addEventListener('click', () => {
+      mostrar(painel.hidden);
+      if (grade.classList.contains('tlk-grade-cheia')) window.dispatchEvent(new Event('resize'));
     });
   }
+
+  /** Cria o painel nas grades que ainda não fornecem seus próprios controles. */
+  function agruparGrade(alvo, storageKey, getTable) {
+    const grade = document.querySelector(alvo).closest('.grade');
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.className = 'btn btn-ghost';
+    const painel = document.createElement('div');
+    painel.id = `${storageKey}-painel`;
+    painel.className = 'grupo-area';
+    botao.setAttribute('aria-controls', painel.id);
+    const chips = document.createElement('div');
+    chips.className = 'gp-chips-row';
+    chips.id = `${storageKey}-campos`;
+    const destino = document.createElement('div');
+    destino.id = `${storageKey}-destino`;
+    painel.append(chips, destino);
+    encaixarAgrupamento(grade, botao, painel);
+    return window.createGroupPanel({ chipsRowId: chips.id, dropZoneId: destino.id, storageKey, getTable });
+  }
+
+  /** Prepara as grades estáticas e reposiciona os controles declarados em cada tela. */
+  function iniciarExpandirGrades() {
+    document.querySelectorAll('.grade').forEach((grade) => {
+      const barra = barraDaGrade(grade);
+      if (barra.querySelector('.tlk-grade-grupo') || !grade.dataset.agruparGrade) return;
+      const botao = document.getElementById(grade.dataset.agruparGrade);
+      const painel = document.getElementById(botao.getAttribute('aria-controls'));
+      const status = botao.nextElementSibling;
+      if (status?.classList.contains('grupo-status')) painel.prepend(status);
+      encaixarAgrupamento(grade, botao, painel);
+    });
+  }
+
+  /** Faz a busca pelo valor que o formatter exibe, incluindo datas e rótulos. */
+  function filtrarTexto(exibir) {
+    return (termo, valor) => String(exibir(valor) ?? '').toLocaleLowerCase('pt-BR').includes(String(termo).trim().toLocaleLowerCase('pt-BR'));
+  }
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('dialog[open]')) sairTelaCheia?.();
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     iniciarExpandirGrades();
   });
 
-  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades };
+  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades, agruparGrade, filtrarTexto };
 })();

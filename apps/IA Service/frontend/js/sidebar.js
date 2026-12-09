@@ -292,12 +292,19 @@
         box.appendChild(alvo);
       }
 
-      btn.addEventListener('click', () => {
-        const ativo = !box.classList.contains('iasvc-grade-cheia');
-        box.classList.toggle('iasvc-grade-cheia', ativo);
-        rotularBotaoTelaCheia(btn, ativo);
-        window.dispatchEvent(new Event('resize'));
-      });
+      if (window.IaServiceGrade) {
+        btn.removeAttribute('aria-label');
+        btn.removeAttribute('title');
+        btn.className = 'btn btn-ghost';
+        window.IaServiceGrade.telaCheia(box, btn, () => window.dispatchEvent(new Event('resize')));
+      } else {
+        btn.addEventListener('click', () => {
+          const ativo = !box.classList.contains('iasvc-grade-cheia');
+          box.classList.toggle('iasvc-grade-cheia', ativo);
+          rotularBotaoTelaCheia(btn, ativo);
+          window.dispatchEvent(new Event('resize'));
+        });
+      }
     };
 
     document.querySelectorAll('.tabulator').forEach((el) => envolver(el, false));
@@ -320,9 +327,13 @@
     for (const tr of Array.from(tbody.rows)) {
       if (tr.cells.length !== totalCols) continue;
       if (!filtros.length) { tr.style.display = ''; continue; }
-      const bate = filtros.every((f) => (tr.cells[f.idx]?.textContent || '').toLowerCase().includes(f.val));
+      const bate = filtros.every((f) => {
+        const celula = tr.cells[f.idx];
+        return (celula?.dataset.filtroGrade ?? celula?.textContent ?? '').toLowerCase().includes(f.val);
+      });
       tr.style.display = bate ? '' : 'none';
     }
+    window.IaServiceGrade?.tabela(tbl);
   }
 
   function iniciarFiltroColunas() {
@@ -344,7 +355,7 @@
             inp.addEventListener('click', (e) => e.stopPropagation());
           });
           aplicarFiltroTabela(tbl);
-        }
+        } else window.IaServiceGrade?.tabela(tbl);
         return;
       }
       const cabRow = thead.rows[thead.rows.length - 1];
@@ -365,15 +376,18 @@
           inp.className = 'iasvc-col-filter';
           inp.dataset.colIdx = String(idx);
           inp.placeholder = 'Filtrar…';
+          inp.autocomplete = 'off';
           inp.setAttribute('aria-label', `Filtrar ${titulo}`);
           inp.addEventListener('input', () => aplicarFiltroTabela(tbl));
           inp.addEventListener('click', (e) => e.stopPropagation());
           cel.appendChild(inp);
+          if (tbl.hasAttribute('data-agrupar-grade')) cel.dataset.rot = titulo;
           temCampo = true;
         }
         filterRow.appendChild(cel);
       });
       if (temCampo) thead.appendChild(filterRow);
+      window.IaServiceGrade?.tabela(tbl);
     });
   }
 

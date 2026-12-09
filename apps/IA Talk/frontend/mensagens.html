@@ -84,7 +84,7 @@
           </select>
 
           <button class="btn btn-ghost" type="button" id="btn-conv-mais-filtros" aria-expanded="false" aria-controls="filtros-conv-extra" title="Mais filtros: exibe filtros por período de datas e etiqueta da conversa" aria-label="Mais filtros: exibe filtros por período de datas e etiqueta da conversa"><span data-ico="filtro"></span> Mais filtros</button>
-          <button class="btn btn-ghost" type="button" id="btn-conv-agrupar" aria-expanded="false" aria-controls="grupo-area-conv" title="Mostrar agrupamento: abre o painel para agrupar conversas por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar conversas por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+          <button class="btn btn-ghost" type="button" id="btn-conv-agrupar" aria-expanded="false" aria-controls="grupo-area-conv"><span data-ico="chevron_dir"></span> Agrupar campos</button>
           <span class="grupo-status" id="grupo-status-conv">Sem agrupamento ativo</span>
         </form>
 
@@ -114,7 +114,7 @@
 
       <div class="tlk-audit-split" id="split-conversas">
         <div class="tlk-audit-grid-col">
-          <div class="grade">
+          <div class="grade" data-agrupar-grade="btn-conv-agrupar">
             <div id="estado-conversas" hidden></div>
             <div id="tabela-conversas"></div>
             <div class="tlk-mais" id="mais-conv" hidden>
@@ -212,7 +212,7 @@
           </label>
 
           <button class="btn btn-ghost" type="button" id="btn-mais-filtros" aria-expanded="false" aria-controls="filtros-extra" title="Mais filtros: exibe filtros por provedor, aplicação, tipo, período e correlação" aria-label="Mais filtros: exibe filtros por provedor, aplicação, tipo, período e correlação"><span data-ico="filtro"></span> Mais filtros</button>
-          <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar mensagens por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar mensagens por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+          <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
           <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
         </form>
 
@@ -270,7 +270,7 @@
 
       <div class="tlk-audit-split" id="split-envios">
         <div class="tlk-audit-grid-col">
-          <div class="grade">
+          <div class="grade" data-agrupar-grade="btn-agrupar">
             <div id="estado-lista" hidden></div>
             <div id="tabela"></div>
             <div class="tlk-mais" id="mais" hidden>
@@ -578,7 +578,7 @@
         },
       },
       {
-        title: 'Situação', field: 'situacao_rotulo', width: 120, responsive: 1,
+        title: 'Situação', field: 'situacao_rotulo', headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, width: 120, responsive: 1,
         headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true },
         formatter: (c) => {
           const d = c.getRow().getData();
@@ -588,8 +588,8 @@
       { title: 'Setor', field: 'setor_nome', width: 130, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, responsive: 1 },
       { title: 'Atendente', field: 'responsavel_nome', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Atendente…', responsive: 1 },
       { title: 'Canal', field: 'canal_nome', width: 135, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, responsive: 2 },
-      { title: 'Abertura', field: 'aberta_em', width: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', groupable: false, responsive: 2 },
-      { title: 'Última atividade', field: 'atualizada_em', width: 145, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', groupable: false, responsive: 1 },
+      { title: 'Abertura', field: 'aberta_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', width: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', groupable: false, responsive: 2 },
+      { title: 'Última atividade', field: 'atualizada_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', width: 145, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', groupable: false, responsive: 1 },
       {
         title: 'Última mensagem', field: 'ultima_previa', minWidth: 200, headerFilter: 'input', headerFilterPlaceholder: 'Trecho…', groupable: false, responsive: 3,
         formatter: (c) => `<div class="tlk-cel-previa" title="${esc(c.getValue())}">${esc(c.getValue())}</div>`,
@@ -992,16 +992,6 @@
     tabelaConv?.clearHeaderFilter?.();
     carregarConversas();
   });
-  $('btn-conv-agrupar').addEventListener('click', () => {
-    const aberto = $('grupo-area-conv').classList.toggle('aberta');
-    const btn = $('btn-conv-agrupar');
-    btn.setAttribute('aria-expanded', String(aberto));
-    const dica = aberto
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar conversas por coluna';
-    TalkIcones.definirBotao(btn, { icone: aberto ? 'menos' : 'agrupar', texto: aberto ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-    if (aberto) setTimeout(() => painelGrupoConv?.refresh(), 40);
-  });
   $('btn-conv-reset-colunas').addEventListener('click', () => {
     try { localStorage.removeItem(CHAVE_COL_CONV); } catch (_) {}
     if (tabelaConv) {
@@ -1151,7 +1141,7 @@
       { title: 'Aplicação', field: 'aplicacao_nome', minWidth: 125, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, responsive: 2 },
       { title: 'Tipo', field: 'tipo', width: 105, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, formatter: (c) => esc(TIPO_LABEL[c.getValue()] || c.getValue()), responsive: 2 },
       { title: 'Correlação', field: 'correlacao_id', minWidth: 125, headerFilter: 'input', headerFilterPlaceholder: 'Protocolo…', formatter: (c) => (c.getValue() ? `<code>${esc(c.getValue())}</code>` : '<span class="text-muted">—</span>'), responsive: 3 },
-      { title: 'Criada em', field: 'criada_em', width: 145, formatter: (c) => dataHora(c.getValue()), sorter: 'string', groupable: false, responsive: 1 },
+      { title: 'Criada em', field: 'criada_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', width: 145, formatter: (c) => dataHora(c.getValue()), sorter: 'string', groupable: false, responsive: 1 },
     ];
   }
 
@@ -1460,17 +1450,6 @@
     carregarEnvios();
   });
 
-  // Correção: talk.css usa .grupo-area.aberta (antes alternava .open e não abria o painel)
-  $('btn-agrupar').addEventListener('click', () => {
-    const aberto = $('grupo-area').classList.toggle('aberta');
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(aberto));
-    const dica = aberto
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar mensagens por coluna';
-    TalkIcones.definirBotao(btn, { icone: aberto ? 'menos' : 'agrupar', texto: aberto ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-    if (aberto) setTimeout(() => painelGrupo?.refresh(), 40);
-  });
 
   $('btn-msg-reset-colunas').addEventListener('click', () => {
     try { localStorage.removeItem(CHAVE_COL_MSG); } catch (_) {}

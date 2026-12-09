@@ -55,18 +55,34 @@ const acesso = {
           '/css/iahub.css': [path.join(root, 'packages/ui/frontend/css/iahub.css'), 'text/css'],
           '/app/ia-service/css/iaservice-mobile.css': [path.join(frontend, 'css/iaservice-mobile.css'), 'text/css'],
           '/app/ia-service/js/mobile-viewport.js': [path.join(frontend, 'js/mobile-viewport.js'), 'text/javascript'],
+          '/app/ia-service/js/sidebar.js': [path.join(frontend, 'js/sidebar.js'), 'text/javascript'],
+          '/iaservice/assets/grade-agrupamento.js': [path.join(frontend, 'j2a/assets/grade-agrupamento.js'), 'text/javascript'],
           '/iaservice/assets/detalhes-tecnicos.js': [path.join(frontend, 'j2a/assets/detalhes-tecnicos.js'), 'text/javascript'],
         };
         if (arquivos[p]) return route.fulfill({ body: fs.readFileSync(arquivos[p][0]), contentType: arquivos[p][1] });
         return route.fulfill({ body: '', contentType: p.endsWith('.css') ? 'text/css' : 'text/javascript' });
       });
       await page.goto('http://iahub.test/monitor-acessos.html');
-      const resumo = page.locator('[data-rot="Chamados acessados"]');
+      const resumo = page.locator('td[data-rot="Chamados acessados"]');
       await resumo.waitFor();
       assert.match(await resumo.innerText(), /120 chamado/);
       assert.ok((await page.locator('tr[data-id]').boundingBox()).height < (width < 500 ? 400 : 120), 'lista grande não estica a linha');
-      await page.locator('#busca').fill('36119');
-      assert.equal(await page.locator('tr[data-id]').count(), 1, 'busca acha chamado anterior');
+      const painel = page.locator('.iasvc-grade-grupos');
+      assert.equal(await painel.evaluate((el) => el.open), false, 'agrupamento nasce recolhido');
+      await painel.locator('summary').click();
+      await painel.getByRole('button', { name: 'Origem', exact: true }).click();
+      await page.locator('.iasvc-grade-grupo-linha').waitFor();
+      await painel.getByRole('button', { name: 'Limpar agrupamento' }).click();
+      await painel.locator('summary').click();
+      await page.getByRole('button', { name: 'Tela cheia', exact: false }).click();
+      await page.locator('.iasvc-em-tela-cheia').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.iasvc-em-tela-cheia').waitFor({ state: 'hidden' });
+      const filtroChamados = page.getByRole('searchbox', { name: 'Filtrar Chamados acessados' });
+      await filtroChamados.fill('não encontrado');
+      assert.equal(await page.locator('tr[data-id]:visible').count(), 0, 'filtro oculta chamados que não correspondem');
+      await filtroChamados.fill('36119');
+      assert.equal(await page.locator('tr[data-id]:visible').count(), 1, 'filtro acha chamado anterior');
       await page.locator('[data-ver-chamados]').click();
       assert.equal(await page.locator('#gv-chamados .badge').count(), 120, 'sessões são unidas sem duplicatas nem corte');
       assert.ok(await page.locator('#gv-chamados .chamados-acessados').evaluate((el) => el.scrollHeight > el.clientHeight), 'lista tem rolagem própria');

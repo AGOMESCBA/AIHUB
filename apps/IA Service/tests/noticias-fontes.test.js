@@ -9,20 +9,25 @@ db.exec(require('../backend/database/migrations').find(m => m.version === 74).sq
 db.exec(require('../backend/database/migrations').find(m => m.version === 78).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 79).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 81).sql);
+db.exec(require('../backend/database/migrations').find(m => m.version === 88).sql);
+// Esperado derivado dos catálogos: notícia de exemplo só entra se a fonte dela existe no catálogo.
+const catalogoFontes = require('../backend/services/noticias-fontes-exemplo.json');
+const noticiasEsperadas = require('../backend/services/noticias-registros-exemplo.json').filter(n => catalogoFontes.some(f => f.url === n.fonteUrl)).length;
 database.getDB = () => db;
 const repo = require('../backend/repositories/noticias-fontes-repository');
 
 test('exemplos são desativados, idempotentes e isolados por empresa', () => {
   const primeira = repo.importarExemplos(101);
-  assert.equal(primeira.incluidos, 9);
-  assert.equal(primeira.noticiasIncluidas, 3);
+  assert.equal(primeira.incluidos, catalogoFontes.length);
+  assert.ok(noticiasEsperadas > 0, 'catálogo de exemplo traz ao menos uma notícia');
+  assert.equal(primeira.noticiasIncluidas, noticiasEsperadas);
   const repetida = repo.importarExemplos(101);
   assert.equal(repetida.incluidos, 0);
   assert.equal(repetida.noticiasIncluidas, 0);
   assert.equal(repo.listar(102).length, 0);
   assert.ok(repo.listar(101).every(f => f.ativa === 0));
   assert.equal(repo.importarExemplos(102).incluidos, require('../backend/services/noticias-fontes-exemplo.json').length);
-  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=101').get().n, 3);
+  assert.equal(db.prepare('SELECT count(*) n FROM noticias_registros WHERE empresa_id=101').get().n, noticiasEsperadas);
 });
 
 test('atualização não alcança fontes de outra empresa e valida URL', () => {
@@ -35,13 +40,13 @@ test('atualização não alcança fontes de outra empresa e valida URL', () => {
 
 
 test('lote alterna fontes da empresa, preserva outras e respeita coleta em andamento', () => {
-  assert.equal(repo.alterarSituacaoEmLote(101,true).alteradas,9);
+  assert.equal(repo.alterarSituacaoEmLote(101,true).alteradas,catalogoFontes.length);
   assert.ok(repo.listar(101).every(f=>f.ativa===1)); assert.ok(repo.listar(102).every(f=>f.ativa===0));
   assert.equal(repo.alterarSituacaoEmLote(101,true).alteradas,0);
   const fonte=repo.listar(101)[0]; db.prepare('INSERT INTO noticias_travas (empresa_id,fonte_id,dono,expira_em) VALUES (?,?,?,?)').run(101,fonte.id,'coleta','2099-01-01T00:00:00.000Z');
   assert.throws(()=>repo.alterarSituacaoEmLote(101,false),e=>e.status===409);
   assert.ok(repo.listar(101).every(f=>f.ativa===1)); db.prepare('DELETE FROM noticias_travas WHERE empresa_id=?').run(101);
-  assert.equal(repo.alterarSituacaoEmLote(101,false).alteradas,9); assert.ok(repo.listar(101).every(f=>f.ativa===0));
+  assert.equal(repo.alterarSituacaoEmLote(101,false).alteradas,catalogoFontes.length); assert.ok(repo.listar(101).every(f=>f.ativa===0));
   assert.throws(()=>repo.alterarSituacaoEmLote(101,'true'),e=>e.status===400);
 });
 

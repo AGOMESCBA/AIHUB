@@ -6,6 +6,7 @@
   <title>Números Autorizados - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
+  <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <style>
     /* Só tokens do iahub.css (tema claro/escuro via data-theme) — mesma
        sobrescrita de accent das demais páginas do IA Service. */
@@ -17,27 +18,28 @@
     .page-head { margin-bottom:14px; }
     .error-banner { display:none;background:var(--bg-card);color:var(--error);border:1px solid var(--error);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px; }
 
-    .barra { display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;margin-bottom:12px; }
-    .barra #busca { flex:1 1 240px;min-width:0; }
-    /* Detecta o preenchimento automático do navegador na busca (ver JS) */
-    @keyframes busca-autofill { from { opacity:1; } to { opacity:1; } }
-    #busca:-webkit-autofill { animation-name:busca-autofill;animation-duration:.01s; }
-    .barra select { width:auto;flex:0 0 auto; }
-    .barra .acoes { display:flex;gap:8px;margin-left:auto; }
+    .barra { display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:12px; }
 
-    .tabela-wrap { overflow-x:auto; }
-    table.nums { width:100%;border-collapse:collapse;font-size:13px; }
-    .nums th { text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-lo);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap; }
-    .nums td { padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle;color:var(--text-hi); }
-    .nums tr:last-child td { border-bottom:none; }
-    .nums tr.inativo td { color:var(--text-lo); }
+    #numeros-card { padding:0;overflow:hidden; }
+
+    #numeros-grid { border:0;background:var(--bg-card);color:var(--text-hi);font-size:13px; }
+    #numeros-grid .tabulator-header, #numeros-grid .tabulator-header .tabulator-col { background:var(--bg-base);border-color:var(--border);color:var(--text-lo); }
+    #numeros-grid .tabulator-col-title { padding:4px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em; }
+    #numeros-grid .tabulator-header-filter input, #numeros-grid .tabulator-header-filter select { min-height:28px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;background:var(--bg-card);color:var(--text-hi);font:inherit; }
+    #numeros-grid .tabulator-row { background:var(--bg-card);color:var(--text-hi);border-bottom:1px solid var(--border); }
+    #numeros-grid .tabulator-row:hover { background:var(--bg-hover); }
+    #numeros-grid .tabulator-cell { border-right:0;padding:10px 12px; }
+    #numeros-grid .quebra-linha { white-space:normal;overflow-wrap:anywhere; }
+    #numeros-grid .tabulator-row.inativo { color:var(--text-md); }
+    #numeros-grid .tabulator-group { background:var(--bg-base);color:var(--text-hi);font-size:12px; }
+    #numeros-grid .tabulator-placeholder span { color:var(--text-md);font-size:13px;font-weight:400;white-space:normal; }
     .nome { font-weight:600; }
     .fone { font-size:12px;color:var(--text-md);margin-top:2px;font-variant-numeric:tabular-nums; }
     .outros { font-size:11.5px;color:var(--text-lo);margin-top:3px; }
     .badge { white-space:nowrap; }
-    .td-acoes { white-space:nowrap;text-align:right; }
+    .td-acoes { white-space:nowrap; }
     .td-acoes .btn { padding:5px 10px;font-size:12px; }
-    .vazio { padding:28px 16px;text-align:center;color:var(--text-lo);font-size:13px; }
+    .vazio { padding:22px 14px;text-align:center;color:var(--text-lo);font-size:13px; }
     .grid-head { display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border); }
     .grid-title { font-weight:700;color:var(--text-hi); }
     .grid-meta { font-size:12px;color:var(--text-lo); }
@@ -83,25 +85,13 @@
       /* Dentro do shell o nome da tela já está na aba (#_mdi-emp-bar só existe lá). */
       body:has(#_mdi-emp-bar) .page-head { display:none; }
 
-      .barra { padding:10px;margin-bottom:8px; }
-      .barra #busca { flex:1 1 100%; }
-      .barra select { flex:1 1 120px;min-width:0; }
-      .barra .acoes { display:contents; }
-      .barra .acoes .btn { flex:1 1 auto;min-height:40px;justify-content:center; }
+      .barra { margin-bottom:8px; }
+      .barra .btn { flex:1 1 auto;min-height:40px;justify-content:center; }
       .barra #btn-atualizar { flex:0 0 44px;padding:0; }
       .atualizar-txt { display:none; }
 
       .grid-head { padding:8px 12px; }
-      .nums thead { display:none; }
-      .nums, .nums tbody { display:block;width:100%; }
-      .nums tbody tr { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:10px 12px;border-bottom:1px solid var(--border); }
-      .nums tbody tr:last-child { border-bottom:none; }
-      .nums td { display:block;min-width:0;border:none;padding:0;font-size:12.5px; }
-      .nums td[data-rot]::before { content:attr(data-rot);display:block;margin-bottom:1px;color:var(--text-lo);font-size:11px; }
-      .nums td:first-child, .nums td[colspan] { grid-column:1 / -1; }
-      .nums .nome { font-size:14px; }
-      .nums td.td-acoes { grid-column:1 / -1;display:flex;gap:8px;white-space:normal; }
-      .td-acoes .btn { flex:1;min-height:40px;font-size:13px;justify-content:center; }
+      .td-acoes .btn { min-height:40px;justify-content:center; }
 
       /* Salvar sempre à mão no topo, mesmo com o teclado aberto. */
       /* A margem do iahub.css conta com os 24px de recuo do desktop; aqui são 12px. */
@@ -146,31 +136,21 @@
 
       <div id="error-banner" class="error-banner" role="alert"></div>
 
-      <section class="card barra" aria-label="Filtros">
-        <input id="busca" name="filtro-numeros-autorizados" class="form-control" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="Buscar nome, telefone ou ID SoftExpert..." aria-label="Buscar nome, telefone ou ID SoftExpert">
-        <select id="f-situacao" class="form-control" aria-label="Situação">
-          <option value="">Todas as situações</option>
-          <option value="ativo">Ativos</option>
-          <option value="inativo">Inativos</option>
-        </select>
-        <div class="acoes">
-          <button class="btn btn-ghost" id="btn-atualizar" type="button" aria-label="Atualizar">↻<span class="atualizar-txt"> Atualizar</span></button>
-          <a class="btn btn-ghost" href="/app/ia-service/grupos-usuarios.html">☷ Grupos de Usuários</a>
-          <button class="btn btn-primary" id="btn-novo" type="button">+ Novo número</button>
-        </div>
+      <section class="barra" aria-label="Ações de Números Autorizados">
+        <button class="btn btn-ghost" id="btn-atualizar" type="button" aria-label="Atualizar">↻<span class="atualizar-txt"> Atualizar</span></button>
+        <a class="btn btn-ghost" href="/app/ia-service/grupos-usuarios.html">☷ Grupos de Usuários</a>
+        <button class="btn btn-primary" id="btn-novo" type="button">+ Novo número</button>
       </section>
 
-      <section class="card" style="padding:0;overflow:hidden">
+      <section class="card" id="numeros-card" aria-label="Números" data-sem-tela-cheia>
         <div class="grid-head">
           <div class="grid-title">Números</div>
           <div class="grid-meta" id="contagem">Carregando...</div>
         </div>
-        <div class="tabela-wrap">
-          <table class="nums">
-            <thead><tr><th>Nome / telefone</th><th>Grupos</th><th>ID SoftExpert</th><th>Perfil</th><th>Pré-análise</th><th>Resposta</th><th>Situação</th><th></th></tr></thead>
-            <tbody id="tbody"><tr><td colspan="8"><div class="vazio">Carregando...</div></td></tr></tbody>
-          </table>
+        <div class="iasvc-grade-barra" id="numeros-barra-grade">
+          <button class="btn btn-ghost" id="btn-tela-cheia" type="button" aria-pressed="false">⤢ Tela cheia</button>
         </div>
+        <div id="numeros-grid"><div class="vazio">Carregando...</div></div>
       </section>
      </div>
 
@@ -306,8 +286,10 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
+<script src="/vendor/tabulator/tabulator.min.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -347,58 +329,102 @@
     inativo_cadastro: ['badge-red', 'Inativo no cadastro geral', 'Número inativado no painel de Administração — só um administrador reativa'],
   };
 
-  function filtrados() {
-    const q = $('busca').value.trim().toLowerCase();
-    const qd = digitos(q);
-    const sit = $('f-situacao').value;
-    return st.itens.filter((i) => {
-      if (sit === 'ativo' && i.situacao !== 'ativo') return false;
-      if (sit === 'inativo' && i.situacao === 'ativo') return false;
-      if (!q) return true;
-      return (i.nome || '').toLowerCase().includes(q)
-        || String(i.email || '').toLowerCase().includes(q)
-        || String(i.idSoftexpert || '').toLowerCase().includes(q)
-        || (qd && digitos(i.numero).includes(qd));
-    });
+  const colunas = [
+    { title: 'Nome / telefone', field: 'nomeExibicao', minWidth: 205, widthGrow: 2, cssClass: 'quebra-linha', variableHeight: true,
+      headerFilterFunc: (valor, nome, i) => {
+        const termo = valor.trim().toLowerCase();
+        const numero = digitos(termo);
+        return nome.toLowerCase().includes(termo) || String(i.email || '').toLowerCase().includes(termo)
+          || (!!numero && /^[+\d\s().-]+$/.test(termo) && digitos(i.numero).includes(numero));
+      },
+      formatter: (cell) => {
+        const i = cell.getRow().getData();
+        return `<div class="nome">${esc(i.nome)}</div><div class="fone">${esc(fone(i.numero))}</div>${i.email ? `<div class="fone">${esc(i.email)}</div>` : ''}${i.compartilhado ? `<div class="outros">Também usado em: ${esc(i.outrosSistemas.join(', '))}</div>` : ''}`;
+      } },
+    { title: 'Grupos', field: 'gruposRotulo', minWidth: 145, widthGrow: 1.5, cssClass: 'quebra-linha', variableHeight: true },
+    { title: 'ID SoftExpert', field: 'idSoftexpertRotulo', minWidth: 115 },
+    { title: 'Perfil', field: 'perfilRotulo', minWidth: 95 },
+    { title: 'Pré-análise', field: 'preAnaliseRotulo', minWidth: 105 },
+    { title: 'Resposta', field: 'respostaRotulo', minWidth: 95 },
+    { title: 'Situação', field: 'situacaoRotulo', minWidth: 150,
+      headerFilter: 'list', headerFilterFunc: '=', headerFilterParams: { values: Object.fromEntries(Object.values(SIT).map(([, rotulo]) => [rotulo, rotulo])), clearable: true },
+      formatter: (cell) => {
+        const [cls, rot, dica] = SIT[cell.getRow().getData().situacao] || SIT.inativo;
+        return `<span class="badge ${cls}" title="${esc(dica)}">${rot}</span>`;
+      } },
+  ];
+  let grade;
+  let mensagemVazia = 'Carregando...';
+  const fecharGrade = window.IaServiceGrade.telaCheia($('numeros-card'), $('btn-tela-cheia'), (ativa) => {
+    grade?.setHeight(ativa ? '100%' : '');
+  });
+
+  function atualizarContagem() {
+    const total = st.itens.length;
+    const visiveis = grade.getDataCount('active');
+    const ativos = st.itens.filter((i) => i.situacao === 'ativo').length;
+    $('contagem').textContent = `${visiveis === total ? total : `${visiveis} de ${total}`} número(s) · ${ativos} ativo(s)`;
   }
 
-  function render() {
-    const rows = filtrados();
-    const ativos = st.itens.filter((i) => i.situacao === 'ativo').length;
-    $('contagem').textContent = `${rows.length === st.itens.length ? st.itens.length : `${rows.length} de ${st.itens.length}`} número(s) · ${ativos} ativo(s)`;
-    if (!rows.length) {
-      $('tbody').innerHTML = `<tr><td colspan="8"><div class="vazio">${st.itens.length ? 'Nenhum número com esses filtros.' : 'Nenhum número cadastrado no IA Service. Use “+ Novo número”.'}</div></td></tr>`;
-      return;
-    }
-    $('tbody').innerHTML = rows.map((i) => {
-      const [cls, rot, dica] = SIT[i.situacao] || SIT.inativo;
-      const podeAlternar = i.situacao !== 'inativo_cadastro';
-      return `<tr class="${i.situacao === 'ativo' ? '' : 'inativo'}">
-        <td><div class="nome">${esc(i.nome)}</div><div class="fone">${esc(fone(i.numero))}</div>${i.email ? `<div class="fone">${esc(i.email)}</div>` : ''}${i.compartilhado ? `<div class="outros">Também usado em: ${esc(i.outrosSistemas.join(', '))}</div>` : ''}</td>
-        <td data-rot="Grupos">${esc((i.grupos || []).map(g => g.nome + (g.ativa ? '' : ' (desligado)')).join(', ') || '—')}</td>
-        <td data-rot="ID SoftExpert">${esc(i.idSoftexpert || '—')}</td>
-        <td data-rot="Perfil">${i.papel === 'gestor' ? 'Gestor' : 'Analista'}</td>
-        <td data-rot="Pré-análise">${i.preAnaliseAutomatica ? 'Automática' : 'Manual'}</td>
-        <td data-rot="Resposta">Original</td>
-        <td data-rot="Situação"><span class="badge ${cls}" title="${esc(dica)}">${rot}</span></td>
-        <td class="td-acoes">
-          <button class="btn btn-ghost" type="button" data-editar="${esc(i.id)}">Editar</button>
-          ${podeAlternar ? `<button class="btn ${i.liberado ? 'btn-danger' : 'btn-ghost'}" type="button" data-alternar="${esc(i.id)}">${i.liberado ? 'Inativar' : 'Ativar'}</button>` : ''}
-        </td>
-      </tr>`;
-    }).join('');
+  function criarGrade() {
+    grade = new Tabulator('#numeros-grid', {
+      layout: 'fitColumns',
+      height: $('numeros-card').classList.contains('iasvc-em-tela-cheia') ? '100%' : undefined,
+      placeholder: () => st.itens.length ? 'Nenhum número com esses filtros.' : mensagemVazia,
+      groupHeader: (valor, total) => `${esc(valor)} <span>(${total})</span>`,
+      rowFormatter: (row) => row.getElement().classList.toggle('inativo', row.getData().situacao !== 'ativo'),
+      columnDefaults: { vertAlign: 'middle' },
+      columns: [...colunas.map((coluna) => ({
+        headerFilter: 'input', headerFilterPlaceholder: 'Filtrar...', formatter: 'plaintext',
+        titleFormatter: () => {
+          const titulo = document.createElement('span');
+          titulo.textContent = coluna.title;
+          window.IaServiceGrade.campoArrastavel(titulo, coluna.field);
+          return titulo;
+        },
+        ...coluna,
+      })), {
+        title: '', width: 153, hozAlign: 'right', headerSort: false, cssClass: 'td-acoes',
+        formatter: (cell) => {
+          const i = cell.getRow().getData();
+          return `<button class="btn btn-ghost" type="button" data-editar="${esc(i.id)}">Editar</button>
+            ${i.situacao !== 'inativo_cadastro' ? `<button class="btn ${i.liberado ? 'btn-danger' : 'btn-ghost'}" type="button" data-alternar="${esc(i.id)}">${i.liberado ? 'Inativar' : 'Ativar'}</button>` : ''}`;
+        },
+      }],
+    });
+    grade.on('dataFiltered', () => queueMicrotask(atualizarContagem));
+    grade.on('tableBuilt', () => {
+      window.IaServiceGrade.painel({
+        grade: $('numeros-card'), barra: $('numeros-barra-grade'),
+        campos: colunas.map(({ field, title }) => [field, title]),
+        aplicar: (campos) => grade.setGroupBy(campos.length ? campos : false),
+      });
+      carregar();
+    });
   }
 
   async function carregar() {
     try {
       st.itens = await api(url());
       erro('');
-      render();
+      mensagemVazia = 'Nenhum número cadastrado no IA Service. Use “+ Novo número”.';
+      await grade.setData(st.itens.map((i) => ({
+        ...i,
+        nomeExibicao: i.nome || fone(i.numero),
+        gruposRotulo: (i.grupos || []).map((g) => g.nome + (g.ativa ? '' : ' (desligado)')).join(', ') || '—',
+        idSoftexpertRotulo: String(i.idSoftexpert || '—'),
+        perfilRotulo: i.papel === 'gestor' ? 'Gestor' : 'Analista',
+        preAnaliseRotulo: i.preAnaliseAutomatica ? 'Automática' : 'Manual',
+        respostaRotulo: 'Original',
+        situacaoRotulo: (SIT[i.situacao] || SIT.inativo)[1],
+      })));
     } catch (e) {
       erro(e.message);
-      $('contagem').textContent = '';
-      $('tbody').innerHTML = '<tr><td colspan="8"><div class="vazio">Não foi possível carregar.</div></td></tr>';
+      st.itens = [];
+      mensagemVazia = 'Não foi possível carregar.';
+      await grade.setData([]);
     }
+    atualizarContagem();
   }
 
   function mudarAba(nome) {
@@ -407,6 +433,7 @@
   }
 
   function mostrarForm(sim) {
+    if (sim) fecharGrade();
     $('sec-lista').hidden = sim;
     $('sec-form').hidden = !sim;
     document.querySelector('.page-content').scrollTop = 0;
@@ -562,33 +589,15 @@
     }
   }
 
-  $('tbody').addEventListener('click', (e) => {
+  $('numeros-grid').addEventListener('click', (e) => {
     const ed = e.target.closest('[data-editar]');
     const alt = e.target.closest('[data-alternar]');
     const item = st.itens.find((i) => i.id === (ed || alt)?.dataset[ed ? 'editar' : 'alternar']);
     if (!item) return;
     if (ed) abrir(item); else alternar(item);
   });
-  // O Chrome preenche a busca com o usuário salvo do login do IAHub mesmo
-  // com autocomplete="off" e a tabela some filtrada (mesmo caso do Monitor,
-  // da066cc). Duas defesas: a animação disparada por :-webkit-autofill e,
-  // para o preenchimento que não marca o campo, texto que aparece sem o
-  // usuário ter teclado, colado ou arrastado nada na busca.
-  let buscaPeloUsuario = false;
-  for (const ev of ['keydown', 'paste', 'cut', 'drop']) $('busca').addEventListener(ev, () => { buscaPeloUsuario = true; });
-  // Sugestão do teclado do celular e ditado não disparam keydown: tocar no campo
-  // já conta como a pessoa usando a busca (senão o texto era apagado na hora).
-  $('busca').addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') buscaPeloUsuario = true; });
-  function desfazerAutofill() { $('busca').value = ''; render(); }
-  $('busca').addEventListener('animationstart', (e) => { if (e.animationName === 'busca-autofill') desfazerAutofill(); });
-  $('busca').value = ''; // texto que já estava lá ao abrir também é do navegador
-  $('busca').addEventListener('input', () => {
-    if (!buscaPeloUsuario && $('busca').value) return desfazerAutofill();
-    render();
-  });
-  $('f-situacao').addEventListener('change', render);
   $('btn-novo').addEventListener('click', () => abrir(null));
-  $('btn-atualizar').addEventListener('click', carregar);
+  $('btn-atualizar').addEventListener('click', () => { if (grade) carregar(); });
   $('f-cancelar').addEventListener('click', fechar);
   $('form').addEventListener('submit', salvar);
   document.querySelector('.form-tabs').addEventListener('click', (e) => { if (e.target.dataset.aba) mudarAba(e.target.dataset.aba); });
@@ -600,7 +609,16 @@
     catch (_) { toast('Link selecionado: copie pelo teclado ou pelo menu.'); }
   });
 
-  (window._iahubAuthReady || Promise.resolve()).then(()=>{const params=new URLSearchParams(location.search);if(params.get('listas')==='1'){params.delete('listas');const qs=params.toString();location.replace('/app/ia-service/grupos-usuarios.html'+(qs?'?'+qs:''));return;}carregar();});
+  (window._iahubAuthReady || Promise.resolve()).then(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('listas') === '1') {
+      params.delete('listas');
+      const qs = params.toString();
+      location.replace('/app/ia-service/grupos-usuarios.html' + (qs ? '?' + qs : ''));
+      return;
+    }
+    criarGrade();
+  });
 })();
 </script>
 </body>

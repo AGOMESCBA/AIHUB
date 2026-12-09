@@ -32,10 +32,6 @@
     .conn-acoes [hidden] { display:none !important; }
     @media (max-width:600px) { .conn-banner { flex-wrap:wrap; } .conn-acoes { width:100%; } .conn-acoes .btn { flex:1;justify-content:center; } }
     .desatualizado { opacity:.55;filter:grayscale(.35);transition:opacity .2s; }
-    /* Detecta o preenchimento automático do navegador no campo de busca (ver JS) */
-    @keyframes busca-autofill { from { opacity:1; } to { opacity:1; } }
-    #busca:-webkit-autofill { animation-name:busca-autofill;animation-duration:.01s; }
-    #busca::-webkit-search-cancel-button { cursor:pointer; }
     .stamp.stamp-velho { color:var(--error);font-weight:600; }
     .refresh-bar.sem-conexao .pulse { background:var(--error); }
     .refresh-bar.sem-conexao .pulse::after { display:block;border-color:var(--error); }
@@ -255,7 +251,6 @@
 
       .refresh-bar { padding:10px;gap:8px; }
       .refresh-bar .filters, .refresh-bar .bar-direita, .refresh-bar .monitor-actions { display:contents; }
-      .refresh-bar #busca { flex:1 1 100%;max-width:none;order:0; }
       .refresh-bar .btn, .refresh-bar .ci-botao { min-height:40px;justify-content:center; }
       .refresh-bar .ci-botao { display:inline-flex;flex:1 1 30%;order:1; }
       .refresh-bar .ci-botao-txt { display:inline; }
@@ -278,7 +273,11 @@
       .grid-title, .grid-status .hint { display:none; }
       .tabela-wrap { overflow:visible; }
       .mon-table { display:block;min-width:0; }
-      .mon-table thead { display:none; }
+      .mon-table thead { display:block; }
+      .mon-table thead tr:first-child { display:none; }
+      .mon-table .iasvc-col-filter-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 10px; }
+      .mon-table .iasvc-col-filter-row th:empty { display:none; }
+      .mon-table .iasvc-col-filter-row th::before { content:attr(data-rot);display:block;color:var(--text-md);font-size:11px; }
       .mon-table tbody { display:block; }
       .mon-table tbody tr[data-id] { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:10px 12px;border-bottom:1px solid var(--border); }
       .mon-table tbody tr:not([data-id]) { display:block; }
@@ -349,8 +348,7 @@
 
       <div class="mon-stack">
         <section class="card refresh-bar" id="refresh-bar" aria-label="Filtros e atualização">
-          <div class="filters" role="group" aria-label="Busca e filtro de origem">
-            <input id="busca" name="filtro-monitor-acessos" class="form-control" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="Buscar nome, telefone ou chamado..." aria-label="Buscar nome, telefone ou chamado">
+          <div class="filters" role="group" aria-label="Origem dos acessos">
             <div class="desc-wrap bar-extra" id="orig-wrap">
               <button class="btn btn-ghost" id="btn-origem" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="orig-menu" title="Filtrar por origem do acesso">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
@@ -430,9 +428,9 @@
               </div>
             </div>
             <div class="tabela-wrap">
-              <table class="mon-table">
-                <thead><tr><th>Usuário</th><th>Situação</th><th>Origem</th><th>Entrou</th><th>Último sinal</th><th>Tempo de tela</th><th>O que está fazendo</th><th title="Chamados registrados durante os logins ainda válidos desta pessoa.">Chamados acessados</th></tr></thead>
-                <tbody id="tbody"><tr><td colspan="8"><div class="vazio">Carregando sessões...</div></td></tr></tbody>
+              <table class="mon-table" data-agrupar-grade>
+                <thead><tr><th>Usuário</th><th>Situação</th><th>Origem</th><th>Entrou</th><th>Último sinal</th><th>Tempo de tela</th><th>O que está fazendo</th><th title="Chamados registrados durante os logins ainda válidos desta pessoa.">Chamados acessados</th><th aria-label="Ações"></th></tr></thead>
+                <tbody id="tbody"><tr><td colspan="9"><div class="vazio">Carregando sessões...</div></td></tr></tbody>
               </table>
             </div>
           </section>
@@ -453,6 +451,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/iaservice/assets/chat-interno.js"></script>
@@ -472,7 +471,7 @@
   };
 
   const st = {
-    dados: null, filtroSit: 'ativos', filtroOrig: 'todos', busca: '', selId: null,
+    dados: null, filtroSit: 'ativos', filtroOrig: 'todos', selId: null,
     chamado: null, chamadoErro: null, intervalo: 30, restante: 30, carregando: false, ultimoSinalPorId: new Map(),
     ampliada: false, falha: null, ultimaOk: null,
   };
@@ -711,14 +710,12 @@
   }
 
   function visiveis() {
-    const q = st.busca.toLowerCase();
     return (st.dados?.pessoas || []).filter((s) => {
       // Padrão (decisão do usuário, 2026-10): esconde quem está Off Line; aparece
       // ao clicar no card Off Line (ou em Tempo de tela, que mostra todos).
       if (st.filtroSit === 'ativos' && s.situacao === 'inativo') return false;
       if (st.filtroSit !== 'todos' && st.filtroSit !== 'ativos' && s.situacao !== st.filtroSit) return false;
       if (st.filtroOrig !== 'todos' && s.origem !== st.filtroOrig) return false;
-      if (q && !`${s.nome} ${s.telefone || ''} ${s.chamadoNumero || ''} ${(s.chamados || []).join(' ')} ${s.tela || ''} ${s.acao || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }
@@ -730,7 +727,7 @@
     const chamado = s.chamadoNumero
       ? `<button type="button" class="link-chamado" data-chamado="${esc(s.chamadoId)}">Chamado #${esc(s.chamadoNumero)}</button>` : '';
     return `<tr data-id="${esc(s.id)}" class="${s.id === st.selId ? 'sel' : ''} ${flash ? 'flash' : ''}">
-      <td><div class="user"><span class="avatar" style="background:${cor(s.id)}">${esc(iniciais(s.nome))}<span class="dot d-${s.situacao}"></span></span>
+      <td data-valor-grade="${esc(s.nome)}" data-filtro-grade="${esc(`${s.nome} ${s.telefone || ''} ${fone(s.telefone)}`)}"><div class="user"><span class="avatar" style="background:${cor(s.id)}">${esc(iniciais(s.nome))}<span class="dot d-${s.situacao}"></span></span>
         <div><div class="nome">${esc(s.nome)}${s.sessoes.length > 1 ? `<span class="qtd-sessoes" title="Sessões abertas por esta pessoa">${s.sessoes.length} sessões</span>` : ''}</div><div class="fone">${esc(fone(s.telefone))}</div></div></div></td>
       <td data-rot="Situação"><div class="cel"><span class="badge ${sit.badge}">${sit.rotulo}</span></div></td>
       <td data-rot="Origem"><div class="cel"><span class="badge ${s.origem === 'chat' ? 'badge-blue' : 'badge-purple'}">${s.origem === 'chat' ? 'Chat J2A' : 'Interno'}</span></div></td>
@@ -739,7 +736,7 @@
       <td data-rot="Tempo de tela"><div class="cel"><div class="num">${dur(s.segundosAtivos)} <span class="sub">de ${dur(logadoSeg)}</span></div>
         <div class="barra" title="${Math.round(pct)}% do tempo logado com a tela em uso"><i style="width:${pct}%"></i></div></div></td>
       <td data-rot="Fazendo"><div class="cel"><div class="tela"><b>${esc(s.tela || '-')}</b>${s.acao ? `<span>${esc(s.acao)}</span>` : ''}${chamado}</div></div></td>
-      <td data-rot="Chamados acessados"><div class="chamados-resumo">${s.chamados.length ? `<b>${s.chamados.length} chamado(s)</b><button type="button" class="link-chamado" data-ver-chamados>Ver todos</button>` : '<span class="sub">Nenhum registrado</span>'}</div></td>
+      <td data-rot="Chamados acessados" data-filtro-grade="${esc(s.chamados.join(' '))}"><div class="chamados-resumo">${s.chamados.length ? `<b>${s.chamados.length} chamado(s)</b><button type="button" class="link-chamado" data-ver-chamados>Ver todos</button>` : '<span class="sub">Nenhum registrado</span>'}</div></td>
       <td class="td-msg">${chat.ok && s.origem === 'chat' ? `<button type="button" class="btn btn-ghost" data-msg="${esc(s.id.replace(/^chat:/, ''))}">Enviar mensagem</button>` : ''}</td>
     </tr>`;
   }
@@ -765,7 +762,7 @@
       + (offOcultos ? ` · ${offOcultos} Off Line oculto${offOcultos === 1 ? '' : 's'} (${$('resumo').hidden ? 'expanda o resumo e clique em Off Line para ver' : 'clique no card Off Line para ver'})` : '');
     $('tbody').innerHTML = vis.length
       ? vis.map((s) => linha(s, mudaram.includes(s.id))).join('')
-      : `<tr><td colspan="8"><div class="vazio">${!d.pessoas.length ? 'Ninguém conectado nesta empresa agora.' : st.filtroSit === 'ativos' ? 'Ninguém On Line agora. Quem está Off Line aparece ao clicar no card Off Line.' : 'Nenhum usuário com esses filtros.'}</div></td></tr>`;
+      : `<tr><td colspan="9"><div class="vazio">${!d.pessoas.length ? 'Ninguém conectado nesta empresa agora.' : st.filtroSit === 'ativos' ? 'Ninguém On Line agora. Quem está Off Line aparece ao clicar no card Off Line.' : 'Nenhum usuário com esses filtros.'}</div></td></tr>`;
     renderGaveta();
   }
 
@@ -1198,16 +1195,6 @@
     st.restante = st.intervalo;
     try { localStorage.setItem(INTERVALO_KEY, String(st.intervalo)); } catch (_) {}
     tick();
-  });
-  $('busca').addEventListener('input', (e) => { st.busca = e.target.value.trim(); render(); });
-  // O Chrome às vezes preenche este campo com o usuário salvo do login do
-  // IAHub (ex.: "admin") e filtra a tabela sozinho. Preenchimento automático
-  // dispara a animação "busca-autofill" (CSS :-webkit-autofill): desfaz na hora.
-  $('busca').addEventListener('animationstart', (e) => {
-    if (e.animationName !== 'busca-autofill') return;
-    e.target.value = '';
-    st.busca = '';
-    render();
   });
   document.querySelectorAll('.kpi').forEach((k) => k.addEventListener('click', () => {
     const jaMarcado = k.getAttribute('aria-pressed') === 'true';

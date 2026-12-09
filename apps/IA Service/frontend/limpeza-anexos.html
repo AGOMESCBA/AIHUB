@@ -31,7 +31,10 @@
     .vazio { padding:24px;text-align:center;color:var(--text-lo);font-size:13px; }
     @media (max-width:760px) {
       .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
-      table.reg thead { display:none; }
+      table.reg thead { display:block; }
+      table.reg thead tr:first-child { display:none; }
+      table.reg .iasvc-col-filter-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 10px; }
+      table.reg .iasvc-col-filter-row th::before { content:attr(data-rot);display:block;color:var(--text-md);font-size:11px; }
       table.reg tr { display:block;border-bottom:1px solid var(--border);padding:8px 10px; }
       table.reg td { display:block;border:0;padding:2px 0; }
       table.reg td[data-rotulo]::before { content:attr(data-rotulo) ': ';color:var(--text-lo);font-size:11.5px; }
@@ -85,7 +88,7 @@
       <p class="nota">São apagadas só as cópias de anexos do SoftExpert de chamados encerrados; o original continua no SoftExpert e volta a ser copiado se o chamado for reaberto. Cada chamado limpo também aparece na Auditoria da IA Gestão.</p>
 
       <div class="tabela-wrap">
-        <table class="reg">
+        <table class="reg" data-agrupar-grade>
           <thead><tr><th>Data / Hora</th><th>Chamado</th><th>Anexos</th><th>Espaço</th><th>Arquivos apagados</th></tr></thead>
           <tbody id="linhas"><tr><td colspan="5" class="vazio">Carregando...</td></tr></tbody>
         </table>
@@ -95,6 +98,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script>

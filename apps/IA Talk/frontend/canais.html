@@ -56,7 +56,7 @@
           <option value="wweb">WhatsApp Web</option>
           <option value="meta">Meta Cloud API</option>
         </select>
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar canais por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar canais por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
       <div class="grupo-area" id="grupo-area">
@@ -65,7 +65,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de canais" aria-label="Carregar mais: busca a próxima página de canais"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -810,10 +810,10 @@
           },
           responsive: 0,
         },
-        { title: 'Número', field: 'numero_mascarado', minWidth: 165, formatter: (c) => `<code>${esc(c.getValue() || 'Não cadastrado')}</code>`, responsive: 1 },
-        { title: 'Provedor', field: 'provedor', minWidth: 130, formatter: (c) => `<span class="tlk-chip">${esc(nomeProvedor(c.getValue()))}</span>`, responsive: 2 },
+        { title: 'Número', field: 'numero_mascarado', headerFilter: 'input', minWidth: 165, formatter: (c) => `<code>${esc(c.getValue() || 'Não cadastrado')}</code>`, responsive: 1 },
+        { title: 'Provedor', field: 'provedor', headerFilterFunc: TalkUI.filtrarTexto(nomeProvedor), headerFilter: 'input', minWidth: 130, formatter: (c) => `<span class="tlk-chip">${esc(nomeProvedor(c.getValue()))}</span>`, responsive: 2 },
         {
-          title: 'Empresas', field: 'empresas_vinculadas', minWidth: 180, headerSort: false, responsive: 2,
+          title: 'Empresas', field: 'empresas_vinculadas', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).map((e) => e.nome).join(', ') || 'Nenhuma'), headerFilter: 'input', minWidth: 180, headerSort: false, responsive: 2,
           formatter: (c) => {
             const lista = c.getValue() || [];
             if (!lista.length) return '<span class="text-muted">Nenhuma</span>';
@@ -821,14 +821,14 @@
           },
         },
         {
-          title: 'Fila', field: 'fila_pendente', minWidth: 95, responsive: 3,
+          title: 'Fila', field: 'fila_pendente', headerFilterFunc: TalkUI.filtrarTexto((v) => Number(v || 0)), headerFilter: 'input', minWidth: 95, responsive: 3,
           formatter: (c) => {
             const n = Number(c.getValue() || 0);
             return n > 0 ? `<span class="tlk-pill tlk-pill--aviso">${n} na fila</span>` : '<span class="text-muted">0</span>';
           },
         },
         {
-          title: 'Última mensagem', field: 'ultima_mensagem_em', minWidth: 145, responsive: 3,
+          title: 'Última mensagem', field: 'ultima_mensagem_em', headerFilterFunc: TalkUI.filtrarTexto((v) => v ? `${dataHora(v)} ${relativo(v)}` : 'Sem tráfego'), headerFilter: 'input', minWidth: 145, responsive: 3,
           formatter: (c) => (c.getValue() ? esc(relativo(c.getValue())) : '<span class="text-muted">Sem tráfego</span>'),
           sorter: 'string',
         },
@@ -877,17 +877,6 @@
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregarLista(); });
   $('btn-atualizar').addEventListener('click', (e) => comGiro(e.currentTarget, () => carregarLista()));
   $('btn-mais').addEventListener('click', () => carregarLista({ continuar: true }));
-  $('btn-agrupar').addEventListener('click', () => {
-    const area = $('grupo-area');
-    const abrir = !area.classList.contains('aberta');
-    area.classList.toggle('aberta', abrir);
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(abrir));
-    const dica = abrir
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar canais por coluna';
-    TalkIcones.definirBotao(btn, { icone: abrir ? 'menos' : 'agrupar', texto: abrir ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
 
   // ── Navegação entre vistas ──────────────────────────────────────────
   function atualizarModoTerminal() {

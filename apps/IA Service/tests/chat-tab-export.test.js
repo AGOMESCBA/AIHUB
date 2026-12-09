@@ -134,7 +134,7 @@ test('todas as abas exportam conteúdo completo sem alterar a tela', async () =>
     const inlineScripts = [...legacyHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).filter(Boolean);
     inlineScripts.forEach((source, i) => new vm.Script(source, { filename: `radar-inline-${i}.js` }));
     const adapter = inlineScripts.at(-1);
-    await page.setContent(`<section id="chat-col"><div id="chat-view-tabs"><button class="view-tab active">Risco SLA</button></div><div id="chat-header-titulo">Teste</div><div class="view-panel active" id="painel-risco"><div class="risco-grid-wrap">Só uma linha visível</div></div></section>`);
+    await page.setContent(`<section id="chat-col"><div id="chat-view-tabs"><button class="view-tab active">Risco SLA</button></div><div id="chat-header-titulo">Teste</div><div class="view-panel active" id="painel-risco"><div class="risco-grid-col"><button type="button" id="risco-tela-cheia">⤢ Tela cheia</button><div class="risco-grid-wrap">Só uma linha visível</div></div></div></section>`);
     await page.evaluate(() => {
       window.riscoTable = {
         getColumnDefinitions: () => [{ title: 'Chamado', field: 'numero' }, { title: 'Consultor', field: 'consultor' }],

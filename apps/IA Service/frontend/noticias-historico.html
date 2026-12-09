@@ -42,11 +42,11 @@
         </form>
       </section>
       <section class="lista-noticias visao-noticias"><div class="lista-barra"><h2>Registros encontrados</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="registros" class="cartoes"></div></section>
-      <section class="lista-noticias visao-historico historico-painel"><div class="historico-barra"><div><h2>Coletas realizadas</h2><span class="estado">Até 100 coletas mais recentes</span></div><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="historico-scroll" aria-live="polite"></div></section>
+      <section class="lista-noticias visao-historico historico-painel" data-grade-principal data-sem-tela-cheia><div class="historico-barra"><div><h2>Coletas realizadas</h2><span class="estado">Até 100 coletas mais recentes</span></div></div><div class="iasvc-grade-barra"><button type="button" class="btn btn-ghost" id="historico-tela-cheia" data-tela-cheia-grade>⤢ Tela cheia</button></div><div id="historico" class="historico-scroll" aria-live="polite"></div></section>
       <div hidden><button id="sincronizar-envios" type="button"></button><div id="envios"></div></div>
     </main>
   </div></div>
   <dialog id="editor"><form id="form"><h2>Fonte de notícias</h2><label>Sistema<input name="sistema" maxlength="120" required></label><label>Nome<input name="nome" maxlength="200" required></label><label>URL HTTPS<input name="url" type="url" maxlength="2048" required></label><label>Observações<textarea name="observacao" maxlength="2000"></textarea></label><label><input type="checkbox" name="ativa" style="display:inline;width:auto"> Fonte ativa para agendamento</label><div class="acoes"><button type="button" class="btn" id="cancelar">Cancelar</button><button class="btn btn-primary">Salvar</button></div></form></dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
-  <script src="/js/auth.js"></script><script src="/app/ia-service/js/sidebar.js"></script><script src="/app/ia-service/js/noticias.js"></script>
+  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js"></script><script src="/app/ia-service/js/noticias.js"></script>
 </body></html>

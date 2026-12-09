@@ -142,7 +142,7 @@
       .datas { order:5;flex:1 1 100%; }
       .datas input { height:40px; }
       .barra #toggle-resumo { order:6;flex:1 1 22%; }
-      .barra #toggle-grupo { order:7;flex:1 1 38%;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis; }
+      #toggle-grupo { min-width:0;overflow:hidden;text-overflow:ellipsis; }
       .barra #btn-mais { order:8;display:inline-flex;flex:1 1 18%; }
       .barra .bar-extra { order:9;flex:1 1 40%; }
       .barra:not(.mais-aberto) .bar-extra { display:none; }
@@ -236,7 +236,6 @@
             <input id="ate" type="date" class="form-control" aria-label="Data final">
           </span>
           <button class="btn btn-ghost btn-toggle" id="toggle-resumo" type="button" aria-expanded="false" aria-controls="painel-resumo" title="Mostrar/recolher os cartões de resumo">Resumo</button>
-          <button class="btn btn-ghost btn-toggle" id="toggle-grupo" type="button" aria-expanded="false" aria-controls="painel-grupo" title="Mostrar/recolher o agrupamento">Agrupar</button>
           <button class="btn btn-ghost" id="btn-mais" type="button" aria-expanded="false" title="Mais ações">Mais</button>
           <span class="espaco"></span>
           <a class="btn btn-ghost bar-extra" href="/app/ia-service/monitor-acessos.html" title="Quem está conectado agora">Monitor ao vivo</a>
@@ -253,19 +252,22 @@
             <div class="kpi"><div class="kpi-label">Chamados</div><div class="kpi-value" id="k-chamados">-</div><div class="kpi-foot">diferentes abertos no chat</div></div>
           </div>
         </div>
-        <!-- Agrupamento: mesmo comportamento do Histórico de Interpretações -->
-        <div class="barra-corpo" id="painel-grupo" hidden>
-          <div class="group-options" id="group-options"></div>
-        </div>
       </div>
       <div id="error-banner" class="error-banner" role="alert"></div>
 
-      <div class="table-card">
+      <div class="table-card" data-sem-tela-cheia>
         <div class="modos" role="tablist" aria-label="O que mostrar">
           <button class="modo" role="tab" type="button" data-modo="acessos" title="Tempo logado = da entrada até a saída/último sinal · Tempo de tela = só com a tela visível">Acessos<span class="qtd" id="q-acessos">0</span></button>
           <button class="modo" role="tab" type="button" data-modo="falhas" title="Login por telefone do Radar J2A que não terminou em acesso">Falhas de login<span class="qtd" id="q-falhas">0</span></button>
           <button class="btn btn-ghost" id="toggle-filtros" type="button" aria-expanded="false" aria-controls="thead">Filtrar e ordenar</button>
           <span class="dica"><span id="count">carregando...</span><span id="dica"></span><button class="link-limpar" id="limpar-filtros" type="button" hidden>Limpar filtros</button></span>
+        </div>
+        <div class="iasvc-grade-barra">
+          <button class="btn btn-ghost" id="toggle-grupo" type="button" aria-expanded="false" aria-controls="painel-grupo">▸ Agrupar campos</button>
+          <button class="btn btn-ghost" id="tela-cheia-grade" type="button">⤢ Tela cheia</button>
+        </div>
+        <div class="barra-corpo" id="painel-grupo" hidden>
+          <div class="group-options" id="group-options"></div>
         </div>
         <div class="table-wrap" id="table-wrap">
           <table class="grid">
@@ -301,6 +303,7 @@
 </div>
 
 <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
 <dialog id="chamados-dialog" class="chamados-dialog" aria-labelledby="chamados-titulo">
   <form method="dialog"><div class="modal-head"><strong id="chamados-titulo">Chamados acessados</strong><button class="modal-close" aria-label="Fechar">×</button></div></form>
   <p id="chamados-contexto"></p>
@@ -434,7 +437,6 @@
       if (['chat', 'interno', 'todos'].includes(s.origem)) st.origem = s.origem;
       if (['hoje', '7', '30', 'mes'].includes(s.per)) st.per = s.per;
       st.painelResumo = !!s.painelResumo;
-      st.painelGrupo = !!s.painelGrupo;
       st.recolhidos = new Set(Array.isArray(s.recolhidos) ? s.recolhidos : []);
     } catch (_) {}
   }
@@ -442,7 +444,7 @@
     try {
       localStorage.setItem(ESTADO_KEY, JSON.stringify({
         versao: 2, grupos: st.grupos, origem: st.origem, per: st.per || '7',
-        painelResumo: st.painelResumo, painelGrupo: st.painelGrupo, recolhidos: [...st.recolhidos],
+        painelResumo: st.painelResumo, recolhidos: [...st.recolhidos],
       }));
     } catch (_) {}
   }
@@ -595,7 +597,7 @@
     const ativos = st.grupos[st.modo];
     $('painel-grupo').hidden = !st.painelGrupo;
     $('toggle-grupo').setAttribute('aria-expanded', String(st.painelGrupo));
-    $('toggle-grupo').textContent = ativos.length ? `Agrupar: ${ativos.map((g) => defs[g].rot).join(' › ')}` : 'Agrupar';
+    $('toggle-grupo').textContent = `${st.painelGrupo ? '▾' : '▸'} Agrupar campos`;
     $('group-options').innerHTML = '<span class="panel-status"><span class="so-mouse">Arraste para agrupar:</span><span class="so-toque">Toque para agrupar:</span></span>'
       + Object.entries(defs).map(([g, d]) => `<button class="group-chip${ativos.includes(g) ? ' active' : ''}" type="button" draggable="true" data-group-field="${g}">${esc(d.rot)}</button>`).join('')
       + `<div class="group-target-row"><button class="btn btn-ghost" id="group-clear" type="button">Limpar agrupamento</button>`
@@ -656,7 +658,7 @@
   function ajustarAltura() {
     const wrap = $('table-wrap');
     // Celular: cartões na rolagem da própria tela, sem área de rolagem interna.
-    if (telaCelular.matches) { wrap.style.height = ''; return; }
+    if (telaCelular.matches || wrap.parentElement.classList.contains('iasvc-em-tela-cheia')) { wrap.style.height = ''; return; }
     const topo = wrap.getBoundingClientRect().top + window.scrollY;
     wrap.style.height = `${Math.max(360, window.innerHeight - topo - 16)}px`;
   }
@@ -777,7 +779,8 @@
   });
   $('chamados-busca').addEventListener('input', renderChamados);
   $('toggle-resumo').addEventListener('click', () => { st.painelResumo = !st.painelResumo; salvarEstado(); renderPainelFiltros(); ajustarAltura(); });
-  $('toggle-grupo').addEventListener('click', () => { st.painelGrupo = !st.painelGrupo; salvarEstado(); renderPainelGrupo(); ajustarAltura(); });
+  window.IaServiceGrade.telaCheia($('table-wrap').parentElement, $('tela-cheia-grade'), ajustarAltura);
+  $('toggle-grupo').addEventListener('click', () => { st.painelGrupo = !st.painelGrupo; renderPainelGrupo(); ajustarAltura(); });
   $('btn-mais').addEventListener('click', () => {
     const aberto = document.querySelector('.barra').classList.toggle('mais-aberto');
     $('btn-mais').setAttribute('aria-expanded', String(aberto));
@@ -856,7 +859,7 @@
     e.dataTransfer.setData('text/plain', campo.dataset.groupField);
     e.dataTransfer.effectAllowed = 'copy';
     // Arrastar um cabeçalho abre o painel de agrupamento para ter onde soltar.
-    if (!st.painelGrupo) { st.painelGrupo = true; salvarEstado(); setTimeout(() => { renderPainelGrupo(); ajustarAltura(); }, 0); }
+    if (!st.painelGrupo) { st.painelGrupo = true; setTimeout(() => { renderPainelGrupo(); ajustarAltura(); }, 0); }
   });
   $('painel-grupo').addEventListener('dragover', (e) => {
     const zona = e.target.closest('#group-dropzone');

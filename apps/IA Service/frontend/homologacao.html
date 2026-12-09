@@ -128,6 +128,7 @@
 </div>
 
   <script src="/js/auth.js"></script>
+<script src="/iaservice/assets/grade-agrupamento.js"></script>
   <script src="/app/ia-service/js/sidebar.js"></script>
   <script>
     function showError(msg) {
@@ -173,7 +174,7 @@
         return;
       }
       container.innerHTML = `
-        <table>
+      <table data-agrupar-grade>
           <thead><tr><th>Valor</th><th>Total</th><th>Média (0-25)</th></tr></thead>
           <tbody>
             ${grupos.map(g => `<tr><td>${escapeHtml(g.valor)}</td><td>${g.total}</td><td>${g.media}</td></tr>`).join('')}

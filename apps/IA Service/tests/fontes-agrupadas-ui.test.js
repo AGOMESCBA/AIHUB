@@ -20,7 +20,9 @@ test('fontes são agrupadas por sistema e mantêm o estado ao atualizar',async()
     await page.goto('https://test.invalid/noticias.html');await page.getByRole('tab',{name:/Fontes/}).click();
     await page.waitForFunction(()=>document.querySelectorAll('#fontes .grupo-fontes').length===2);
     const grupos=page.locator('#fontes .grupo-fontes');assert.match(await grupos.nth(0).locator('summary').textContent(),/SoftExpert Suite · 2 fonte/);assert.match(await grupos.nth(1).locator('summary').textContent(),/TOTVS Protheus · 1 fonte/);
-    await grupos.nth(0).locator('summary').click();assert.equal(await grupos.nth(0).evaluate(e=>e.open),false);
+    // Grupos iniciam recolhidos (51ab1404); o clique abre só o grupo escolhido.
+    assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),0);
+    await grupos.nth(0).locator('summary').click();assert.equal(await grupos.nth(0).evaluate(e=>e.open),true);
     await page.locator('#alternar-grupos-fontes').click();assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),2);
     await page.locator('#alternar-grupos-fontes').click();assert.equal(await page.locator('#fontes .grupo-fontes[open]').count(),0);
     await page.getByRole('tab',{name:/Notícias/}).click();await page.getByText('Filtros de notícias',{exact:true}).click();await page.locator('#filtro-sistema').selectOption('SoftExpert Suite');await page.getByRole('tab',{name:/Fontes/}).click();

@@ -65,7 +65,7 @@
           <input class="form-control" id="f-ate" name="ate" type="date">
         </div>
 
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar eventos por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar eventos por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
 
@@ -75,7 +75,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de eventos" aria-label="Carregar mais: busca a próxima página de eventos"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -219,7 +219,7 @@
         { title: 'Aplicação', field: 'aplicacao_nome', minWidth: 130, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, responsive: 1 },
         { title: 'Tentativas', field: 'tentativas', width: 105, hozAlign: 'right', headerFilter: 'input', headerFilterPlaceholder: 'N…', responsive: 2 },
         { title: 'Último HTTP', field: 'ultimo_status_http', width: 125, headerFilter: 'input', headerFilterPlaceholder: 'HTTP…', formatter: (c) => pillHttp(c.getValue()), responsive: 2 },
-        { title: 'Ocorrido em', field: 'em', width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
+        { title: 'Ocorrido em', field: 'em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), width: 145, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => dataHora(c.getValue()), sorter: 'string', responsive: 1 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
@@ -352,15 +352,6 @@
   ['f-situacao', 'f-tipo', 'f-aplicacao', 'f-de', 'f-ate'].forEach((id) => $(id).addEventListener('change', () => carregar()));
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
 
-  $('btn-agrupar').addEventListener('click', () => {
-    const aberto = $('grupo-area').classList.toggle('open');
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(aberto));
-    const dica = aberto
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar eventos por coluna';
-    TalkIcones.definirBotao(btn, { icone: aberto ? 'menos' : 'agrupar', texto: aberto ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
 
   $('btn-atualizar').addEventListener('click', () => carregar());
   $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));

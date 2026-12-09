@@ -40,7 +40,7 @@
           <option value="ativa">Ativas</option>
           <option value="inativa">Inativas</option>
         </select>
-        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area" title="Mostrar agrupamento: abre o painel para agrupar aplicações por coluna" aria-label="Mostrar agrupamento: abre o painel para agrupar aplicações por coluna"><span data-ico="agrupar"></span> Mostrar agrupamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-agrupar" aria-expanded="false" aria-controls="grupo-area"><span data-ico="chevron_dir"></span> Agrupar campos</button>
         <span class="grupo-status" id="grupo-status">Sem agrupamento ativo</span>
       </form>
       <div class="grupo-area" id="grupo-area">
@@ -49,7 +49,7 @@
       </div>
     </div>
 
-    <div class="grade">
+    <div class="grade" data-agrupar-grade="btn-agrupar">
       <div id="estado-lista" hidden></div>
       <div id="tabela"></div>
       <div class="tlk-mais" id="mais" hidden><button class="btn btn-ghost" type="button" id="btn-mais" title="Carregar mais: busca a próxima página de aplicações" aria-label="Carregar mais: busca a próxima página de aplicações"><span data-ico="seta_baixo"></span> Carregar mais</button></div>
@@ -389,14 +389,14 @@
         { title: 'Aplicação', field: 'nome', minWidth: 190, cssClass: 'tlk-forte', headerFilter: 'input', responsive: 0 },
         { title: 'Situação', field: 'situacao', formatter: (c) => pill(c.getValue()), headerFilter: 'list', headerFilterParams: { values: { ativa: 'Ativa', inativa: 'Inativa' }, clearable: true }, responsive: 0 },
         {
-          title: 'Escopos', field: 'escopos', minWidth: 200, headerSort: false, responsive: 1,
+          title: 'Escopos', field: 'escopos', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).join(', ')), headerFilter: 'input', minWidth: 200, headerSort: false, responsive: 1,
           formatter: (c) => {
             const lista = c.getValue() || [];
             return `<div class="tlk-chips">${lista.map((e) => `<span class="tlk-chip">${esc(e)}</span>`).join('') || '—'}</div>`;
           },
         },
         {
-          title: 'Tokens ativos', field: 'tokens', minWidth: 115, responsive: 2,
+          title: 'Tokens ativos', field: 'tokens', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).filter((t) => !t.revogado_em).length || 'Nenhum'), headerFilter: 'input', minWidth: 115, responsive: 2,
           formatter: (c) => {
             const ativos = (c.getValue() || []).filter((t) => !t.revogado_em).length;
             return ativos ? `<strong>${ativos}</strong> ativo(s)` : '<span class="text-muted">Nenhum</span>';
@@ -404,7 +404,7 @@
           sorter: (a, b) => (a || []).filter((t) => !t.revogado_em).length - (b || []).filter((t) => !t.revogado_em).length,
         },
         {
-          title: 'Webhook', field: 'webhook', minWidth: 130, responsive: 2,
+          title: 'Webhook', field: 'webhook', headerFilterFunc: TalkUI.filtrarTexto((v) => !v?.url ? 'Sem webhook' : v.ativo ? 'Ativo' : 'Pausado'), headerFilter: 'input', minWidth: 130, responsive: 2,
           formatter: (c) => {
             const wh = c.getValue();
             if (!wh?.url) return '<span class="text-muted">Sem webhook</span>';
@@ -412,8 +412,8 @@
           },
           sorter: (a, b) => Number(!!a?.ativo) - Number(!!b?.ativo),
         },
-        { title: 'Descrição', field: 'descricao', minWidth: 220, formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
-        { title: 'Criada em', field: 'criado_em', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', responsive: 3 },
+        { title: 'Descrição', field: 'descricao', headerFilter: 'input', minWidth: 220, formatter: (c) => esc(c.getValue() || '—'), responsive: 3 },
+        { title: 'Criada em', field: 'criado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), headerFilter: 'input', minWidth: 140, formatter: (c) => esc(dataHora(c.getValue())), sorter: 'string', responsive: 3 },
       ],
     });
     tabela.on('tableBuilt', () => { painelGrupo.refresh(); painelGrupo.applyToTable(); });
@@ -458,17 +458,6 @@
   $('filtros').addEventListener('submit', (e) => { e.preventDefault(); carregar(); });
   $('btn-atualizar').addEventListener('click', () => carregar());
   $('btn-mais').addEventListener('click', () => carregar({ continuar: true }));
-  $('btn-agrupar').addEventListener('click', () => {
-    const area = $('grupo-area');
-    const abrir = !area.classList.contains('aberta');
-    area.classList.toggle('aberta', abrir);
-    const btn = $('btn-agrupar');
-    btn.setAttribute('aria-expanded', String(abrir));
-    const dica = abrir
-      ? 'Ocultar agrupamento: recolhe o painel de agrupamento de colunas'
-      : 'Mostrar agrupamento: abre o painel para agrupar aplicações por coluna';
-    TalkIcones.definirBotao(btn, { icone: abrir ? 'menos' : 'agrupar', texto: abrir ? 'Ocultar agrupamento' : 'Mostrar agrupamento', title: dica, ariaLabel: dica });
-  });
   $('btn-nova').addEventListener('click', () => abrirDetalhe(null));
 
   // ── Detalhe ─────────────────────────────────────────────────────────
