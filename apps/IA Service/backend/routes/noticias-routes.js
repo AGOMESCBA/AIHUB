@@ -357,7 +357,7 @@ module.exports = function registrarNoticias(app) {
   function obterRegistroNoticia(empresaId, id) {
     const db = database.getDB();
     const row = db.prepare(`
-      SELECT r.id, r.empresa_id, r.fonte_id, r.sistema, r.url, r.titulo, r.conteudo, r.publicada_em, f.nome AS fonte_nome
+      SELECT r.id, r.empresa_id, r.fonte_id, f.sistema AS sistema, r.url, r.titulo, r.conteudo, r.publicada_em, f.nome AS fonte_nome
       FROM noticias_registros r
       LEFT JOIN noticias_fontes f ON f.id = r.fonte_id AND f.empresa_id = r.empresa_id
       WHERE r.empresa_id = ? AND r.id = ?
