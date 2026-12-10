@@ -116,11 +116,11 @@
       columns: [
         { formatter: 'responsiveCollapse', width: 34, minWidth: 34, hozAlign: 'center', headerSort: false, resizable: false, responsive: 0 },
         { title: 'Recebido em', field: 'criado_em', headerFilterFunc: TalkUI.filtrarTexto(dataHora), minWidth: 140, headerFilter: 'input', headerFilterPlaceholder: 'Data…', formatter: (c) => esc(dataHora(c.getValue())), responsive: 0 },
-        { title: 'Enviado por', field: 'enviado_por', groupable: false, minWidth: 180, headerFilter: 'input', headerFilterPlaceholder: 'Remetente…', headerFilterFunc: (hv, rv) => String(quem(rv) || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(quem(c.getValue())), headerSort: false, responsive: 0 },
+        { title: 'Enviado por', field: 'enviado_por', groupable: false, minWidth: 180, headerFilter: 'input', headerFilterPlaceholder: 'Remetente…', headerFilterFunc: (hv, rv) => String(quem(rv) || '').toLowerCase().includes(String(hv || '').toLowerCase()), formatter: (c) => esc(quem(c.getValue())), sorter: TalkUI.ordenarPor((v) => (v ? quem(v) : null)), responsive: 0 },
         { title: 'Descrição do lote', field: 'desc_lote', minWidth: 150, headerFilter: 'input', headerFilterPlaceholder: 'Descrição…', formatter: (c) => esc(c.getValue() || '—'), responsive: 1 },
-        { title: 'Itens', field: 'resumo', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((r) => `${r?.aceitos || 0} aceito(s) ${r?.recusados || 0} recusado(s)`), headerFilter: 'input', minWidth: 160, headerSort: false, responsive: 1,
+        { title: 'Itens', field: 'resumo', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((r) => `${r?.aceitos || 0} aceito(s) ${r?.recusados || 0} recusado(s)`), headerFilter: 'input', minWidth: 160, sorter: TalkUI.ordenarPor((r) => r ? (Number(r.aceitos) || 0) : null), responsive: 1,
           formatter: (c) => { const r = c.getValue(); return `${r.aceitos} aceito(s)${r.recusados ? ` · <span class="tlk-texto-erro">${r.recusados} recusado(s)</span>` : ''}`; } },
-        { title: 'Envios', field: 'envios', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((e) => `${e?.total || 0} envio(s) ${e?.pendentes || 0} na fila ${e?.com_problema || 0} com problema`), headerFilter: 'input', minWidth: 200, headerSort: false, responsive: 2,
+        { title: 'Envios', field: 'envios', groupable: false, headerFilterFunc: TalkUI.filtrarTexto((e) => `${e?.total || 0} envio(s) ${e?.pendentes || 0} na fila ${e?.com_problema || 0} com problema`), headerFilter: 'input', minWidth: 200, sorter: TalkUI.ordenarPor((e) => e ? (Number(e.total) || 0) : null), responsive: 2,
           formatter: (c) => { const e = c.getValue(); const p = []; if (e.pendentes) p.push(`${e.pendentes} na fila`); if (e.com_problema) p.push(`<span class="tlk-texto-erro">${e.com_problema} com problema</span>`); return `${e.total} envio(s)${p.length ? ` · ${p.join(' · ')}` : ''}`; } },
       ],
     });

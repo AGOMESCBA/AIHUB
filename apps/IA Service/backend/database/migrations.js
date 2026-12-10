@@ -1989,6 +1989,11 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_noticias_modelos_arte_empresa
         ON noticias_modelos_arte (empresa_id, ativo);`,
   },
+  {
+    version: 101,
+    descricao: 'Horário de publicação informado pela fonte da notícia.',
+    sql: `ALTER TABLE noticias_registros ADD COLUMN publicada_data_hora TEXT;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

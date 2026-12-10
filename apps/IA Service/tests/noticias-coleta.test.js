@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97, 98]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97, 98, 101]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -13,6 +13,22 @@ const coleta = require('../backend/services/noticias-coleta-service');
 const agenda = require('../backend/services/noticias-agenda-service');
 const horarios = require('../backend/services/noticias-horarios');
 const cargaInicial = require('../backend/services/noticias-carga-inicial');
+
+test('horário de publicação preserva fuso e não inventa hora para datas isoladas',()=>{
+  const {extrairDataHora}=require('../backend/services/noticias-data-publicacao');
+  assert.equal(extrairDataHora('2026-12-10T09:30:00-04:00'),'2026-12-10T09:30:00-04:00');
+  assert.equal(extrairDataHora('2026-12-10T09:30'),'2026-12-10T09:30');
+  assert.equal(extrairDataHora('2026-12-10'),null);
+  assert.equal(extrairDataHora('Thu, 10 Dec 2026 14:30:00 GMT'),'2026-12-10T14:30:00.000Z');
+  assert.equal(extrairDataHora('2026-12-10T28:30:00Z'),null);
+  const a=coleta.artigo('<meta property="article:published_time" content="2026-12-10T09:30:00-04:00"><h1>Notícia</h1>','https://example.com/');
+  assert.equal(a.publicadaEm,'2026-12-10');assert.equal(a.publicadaDataHora,'2026-12-10T09:30:00-04:00');
+  const atualizada=coleta.artigo('<time class="updated" datetime="2026-12-10T09:30:00Z"></time><h1>Notícia</h1>','https://example.com/');
+  assert.equal(atualizada.publicadaEm,'2026-12-10');assert.equal(atualizada.publicadaDataHora,null);
+  const feed=require('../backend/services/noticias-feed-service');
+  const apenasAtualizada=feed.extrairItens(JSON.stringify({items:[{url:'https://example.com/a',title:'A',updated_at:'2026-12-10T11:00:00Z'}]}),'https://example.com/')[0];
+  assert.equal(apenasAtualizada.publicadaEm,'2026-12-10');assert.equal(apenasAtualizada.publicadaDataHora,null);
+});
 
 test('listas do IA Service só aceitam números ativos da empresa e mantêm isolamento',()=>{
   const listas=require('../backend/services/listas-destinatarios-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar;
@@ -763,6 +779,7 @@ test('historico identifica fonte da mesma empresa e preserva coleta sem fonte', 
 test('extrai data de publicacao de artigo em JSON-LD sem confundir atualizacao', () => {
   const artigo=coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Organization',datePublished:'2000-01-01'},{'@type':'NewsArticle',datePublished:'2026-12-03T10:30:00-04:00',dateModified:'2026-12-05'}]})+'</script><title>Noticia</title><article>Texto</article>','https://example.com/');
   assert.equal(artigo.publicadaEm,'2026-12-03');
+  assert.equal(artigo.publicadaDataHora,'2026-12-03T10:30:00-04:00');
   assert.equal(coleta.artigo('<script type="application/ld+json">'+JSON.stringify({'@type':'Article',dateModified:'2026-12-05'})+'</script><h1>Teste</h1>','https://example.com/').publicadaEm,null);
 });
 
@@ -1048,6 +1065,10 @@ test('fonte RSS e JSON Feed coleta publicacoes tecnicas e filtra propaganda', as
   });
   assert.equal(resJson.total, 1);
   assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=999').get().url, 'https://www.instagram.com/p/PROT1/');
+  assert.equal(db.prepare('SELECT publicada_data_hora FROM noticias_registros WHERE empresa_id=999').get().publicada_data_hora, `${hoje}T10:00:00Z`);
+  const segunda = await coleta.executar(999, fonteJson.id, {buscar:async()=>({raw:jsonFeed.replaceAll('T10:00:00Z','T11:00:00Z')}),classificarIA:async()=>null});
+  assert.equal(segunda.total,0);
+  assert.equal(db.prepare('SELECT publicada_data_hora FROM noticias_registros WHERE empresa_id=999').get().publicada_data_hora, `${hoje}T11:00:00Z`);
 
   const fontePt = fontes.criar(1001, { sistema: 'SoftExpert Suite', nome: 'RSS Idioma', url: 'https://rss.example/idioma.xml' });
   const rssIdiomas = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>

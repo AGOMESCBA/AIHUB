@@ -134,29 +134,30 @@ function artigo(html, url) {
   if (limpar(principal).length < 500) principal = semScripts;
   const conteudo = limpar(principal);
   const todosLinks = links(principal, url);
-  let publicadaEm = null;
+  let publicadaEm = null, publicadaDataHora = null;
   for (const tag of semScripts.match(/<meta\b[^>]*>|<time\b[^>]*>/gi) || []) {
     if (!/^<time\b/i.test(tag) && !/(?:article:published_time|datePublished|pubdate|publication_date)/i.test(tag)) continue;
+    const horarioAtualizacao=/^<time\b/i.test(tag) && /(?:dateModified|modified|updated|atualiza)/i.test(tag);
     const valor = (tag.match(/\b(?:content|datetime)\s*=\s*["']([^"']+)["']/i) || [])[1];
-    if (valor && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) { publicadaEm = valor.slice(0, 10); break; }
+    if (valor && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) { const dia=valor.slice(0,10); if(!publicadaEm)publicadaEm=dia; if(dia===publicadaEm&&!horarioAtualizacao)publicadaDataHora=require('./noticias-data-publicacao').extrairDataHora(valor); if(publicadaDataHora)break; }
   }
-  if (!publicadaEm) {
+  if (!publicadaDataHora) {
     const procurarData = item => {
       if (!item || typeof item !== 'object') return null;
       if (Array.isArray(item)) { for (const valor of item) { const data = procurarData(valor); if (data) return data; } return null; }
       const tipos = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
       if (tipos.some(t => typeof t === 'string' && /(?:^|\/)(?:NewsArticle|Article|TechArticle|BlogPosting|Report)$/i.test(t))) {
         const valor = item.datePublished;
-        if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) return valor.slice(0, 10);
+        if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(valor) && !Number.isNaN(Date.parse(valor))) return valor;
       }
       return procurarData(item['@graph']);
     };
     for (const bloco of String(html).matchAll(/<script\b(?=[^>]*\btype\s*=\s*["']application\/ld\+json["'])[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-      try { publicadaEm = procurarData(JSON.parse(bloco[1])); } catch (_) { /* dados estruturados invalidos */ }
-      if (publicadaEm) break;
+      try { const valor=procurarData(JSON.parse(bloco[1])); if(valor && (!publicadaEm || publicadaEm===valor.slice(0,10))){publicadaEm ||= valor.slice(0,10);publicadaDataHora=require('./noticias-data-publicacao').extrairDataHora(valor);} } catch (_) { /* dados estruturados invalidos */ }
+      if (publicadaDataHora) break;
     }
   }
-  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm };
+  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm, publicadaDataHora };
 }
 
 async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA } = {}) {
@@ -278,7 +279,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     const agora = new Date().toISOString();
     const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
-      titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado, publicada_em=COALESCE(excluded.publicada_em, noticias_registros.publicada_em)
+      titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado, publicada_data_hora=CASE WHEN excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em THEN NULL ELSE noticias_registros.publicada_data_hora END, publicada_em=COALESCE(excluded.publicada_em, noticias_registros.publicada_em)
       WHERE noticias_registros.hash <> excluded.hash OR (excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em)`);
     const agenda = db.prepare('SELECT ativa, destinatarios_json, grupos_json, talk_grupos_json FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
     const destinatarios = agenda?.ativa ? JSON.parse(agenda.destinatarios_json) : [];
@@ -333,6 +334,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
           continue;
         }
         const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm).changes;
+        if(a.publicadaDataHora && a.publicadaEm===a.publicadaDataHora.slice(0,10)) db.prepare('UPDATE noticias_registros SET publicada_data_hora=? WHERE empresa_id=? AND fonte_id=? AND url=? AND publicada_em=?').run(a.publicadaDataHora,empresaId,fonte.id,a.url,a.publicadaEm);
         total += alterado;
         if (alterado) {
           const registro = localizar.get(empresaId, fonte.id, a.url);

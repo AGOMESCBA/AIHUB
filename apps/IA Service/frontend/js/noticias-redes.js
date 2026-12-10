@@ -416,10 +416,18 @@
   document.getElementById('btn-autorizar-linkedin')?.addEventListener('click', async () => {
     try {
       const r = await api('/api/ia-service/noticias/redes/linkedin/autorizar');
-      window.location.href = r.authUrl;
+      const popup = window.open(r.authUrl, 'linkedin_oauth', 'width=620,height=720,noopener=no');
+      if (!popup) (window.top || window).location.href = r.authUrl;
     } catch (err) {
       if (mensagem) mensagem.textContent = err.message;
     }
+  });
+
+  window.addEventListener('message', (ev) => {
+    if (ev.origin !== window.location.origin) return;
+    if (ev.data?.tipo !== 'linkedin-oauth-concluido') return;
+    carregarRedesSociais();
+    if (mensagem) mensagem.textContent = ev.data.erro || 'LinkedIn autorizado com sucesso!';
   });
 
   document.getElementById('btn-atualizar-historico-redes')?.addEventListener('click', carregarRedesSociais);
@@ -428,10 +436,18 @@
   window.carregarRedesSociais = carregarRedesSociais;
 
   const params = new URLSearchParams(window.location.search);
-  if (params.get('aba') === 'redes' && typeof window.ativarAbaNoticias === 'function') {
-    window.ativarAbaNoticias('redes');
-    if (params.get('linkedin') === 'ok' && mensagem) mensagem.textContent = 'LinkedIn autorizado com sucesso!';
-    if (params.get('linkedinErro') && mensagem) mensagem.textContent = params.get('linkedinErro');
+  if (params.get('aba') === 'redes') {
+    const ok = params.get('linkedin') === 'ok';
+    const erroLi = params.get('linkedinErro');
+    if ((ok || erroLi) && window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage({ tipo: 'linkedin-oauth-concluido', ok, erro: erroLi || '' }, window.location.origin);
+        window.close();
+      } catch (_) {}
+    }
+    if (typeof window.ativarAbaNoticias === 'function') window.ativarAbaNoticias('redes');
+    if (ok && mensagem) mensagem.textContent = 'LinkedIn autorizado com sucesso!';
+    if (erroLi && mensagem) mensagem.textContent = erroLi;
   } else {
     carregarRedesSociais();
   }

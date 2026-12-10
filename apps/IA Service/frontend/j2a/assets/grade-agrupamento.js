@@ -5,6 +5,8 @@
     .iasvc-grade-barra .btn { font-size:12px;padding:5px 10px; }
     .iasvc-grade-barra [data-tela-cheia-grade] { margin-left:auto;flex-shrink:0; }
     .iasvc-grade-grupos { flex:1 1 auto;min-width:48px; }
+    /* Um cabeçalho só: regra genérica de "details" da página (margem/borda/recuo) não pode abrir uma 2ª faixa na barra. */
+    .iasvc-grade-barra > details.iasvc-grade-grupos { margin:0;border:0;padding:0;background:none; }
     .iasvc-grade-grupos summary { display:inline-flex;align-items:center;gap:2px;width:max-content;cursor:pointer;list-style:none; }
     .iasvc-grade-grupos summary::-webkit-details-marker { display:none; }
     .iasvc-grade-grupos summary::marker { content:''; }
@@ -33,6 +35,13 @@
     .iasvc-em-tela-cheia > .tabela, .iasvc-em-tela-cheia > .tabela-area, .iasvc-em-tela-cheia > .risco-grid-wrap,
     .iasvc-em-tela-cheia > .historico-scroll { flex:1;min-height:0;height:auto;max-height:none !important;overflow:auto !important; }
     .iasvc-em-tela-cheia .tabulator { flex:1;min-height:0; }
+    th.iasvc-ordenavel { cursor:pointer;user-select:none; }
+    th.iasvc-ordenavel:hover { color:var(--accent);background:var(--bg-hover); }
+    th.iasvc-ordenavel:focus-visible { outline:2px solid var(--accent);outline-offset:-2px; }
+    th.iasvc-ordenavel::after { content:'↕';display:inline-block;margin-inline-start:5px;font-size:.85em;opacity:.3;font-weight:400; }
+    th.iasvc-ordenavel[aria-sort]::after { opacity:1;color:var(--accent); }
+    th.iasvc-ordenavel[aria-sort="ascending"]::after { content:'▲';font-size:.7em; }
+    th.iasvc-ordenavel[aria-sort="descending"]::after { content:'▼';font-size:.7em; }
   `;
   document.head.append(estilo);
 
@@ -212,22 +221,50 @@
     el.dataset.iasvcCampo = campo;
   }
 
+  // ── Ordenação por coluna (mesmo comportamento do Histórico de Interpretações do
+  // IA Command): clique no título ordena crescente, novo clique inverte. Datas
+  // dd/mm/aaaa e números ordenam pelo valor; vazio ("—") fica sempre no fim.
+  // Valor próprio da célula: data-ordem (tem prioridade) ou data-valor-grade.
+  const COLADOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+  const VAZIOS = new Set(['', '—', '-', '–']);
+  function chaveDeOrdem(celula) {
+    const bruto = (celula?.dataset.ordem ?? celula?.dataset.valorGrade ?? celula?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (VAZIOS.has(bruto)) return null;
+    const d = bruto.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ ,às]+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (d) return { n: Number(`${d[3]}${d[2]}${d[1]}${d[4] || '00'}${d[5] || '00'}${d[6] || '00'}`) };
+    if (/^-?[\d.]+(,\d+)?\s*%?$/.test(bruto)) return { n: Number(bruto.replace(/\./g, '').replace(',', '.').replace('%', '')) };
+    return { t: bruto };
+  }
+  function compararChaves(a, b) {
+    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+    if ('n' in a && 'n' in b) return a.n - b.n;
+    return COLADOR.compare('t' in a ? a.t : String(a.n), 't' in b ? b.t : String(b.n));
+  }
+  function rotuloDoTitulo(th) {
+    return Array.from(th.childNodes).filter((node) => !node.matches?.('input, select, button')).map((node) => node.textContent).join('').replace(/\s+/g, ' ').trim();
+  }
+
   const tabelas = new WeakMap();
   function tabela(tbl) {
-    if (!tbl.matches('[data-agrupar-grade]')) return;
     const existente = tabelas.get(tbl);
     if (existente) return existente();
+    const agrupa = tbl.matches('[data-agrupar-grade]');
     const grade = tbl.closest('[data-grade-principal], .iasvc-grade-box');
     const barra = grade?.querySelector('.iasvc-grade-barra');
     const cabecalhos = Array.from(tbl.tHead?.rows[0]?.cells || []);
-    if (!barra || !tbl.tBodies[0] || !cabecalhos.length) return;
+    if (!tbl.tBodies[0] || !cabecalhos.length) return;
+    if (agrupa && !barra) return;
+    // Tabela que ordena por conta própria (ex.: Histórico de Acessos) ou que pediu para ficar de fora.
+    const ordena = !tbl.matches('[data-sem-ordenacao]') && !tbl.tHead.querySelector('th.sortable, th[data-sort]')
+      && !cabecalhos.some((th) => th.colSpan > 1);
+    if (!agrupa && !ordena) return;
 
     const campos = [];
     cabecalhos.forEach((th, idx) => {
-      const rotulo = Array.from(th.childNodes).filter((node) => !node.matches?.('input, select, button')).map((node) => node.textContent).join('').replace(/\s+/g, ' ').trim();
+      const rotulo = rotuloDoTitulo(th);
       if (!rotulo || /^(ações|acoes|ação|acao)$/i.test(rotulo)) return;
       campos.push([String(idx), rotulo]);
-      campoArrastavel(th, String(idx));
+      if (agrupa) campoArrastavel(th, String(idx));
     });
     if (!campos.length) return;
     const rotulos = new Map(campos);
@@ -236,6 +273,49 @@
     let ultimaOrdem = [];
     let ultimaVisibilidade = [];
     const recolhidos = new Set();
+    let ordenacao = null; // { idx, dir: 1 | -1 }
+
+    function ordenar(linhas) {
+      if (!ordenacao) return linhas;
+      const { idx, dir } = ordenacao;
+      const chaves = new Map(linhas.map((linha) => [linha, chaveDeOrdem(linha.cells[idx])]));
+      // sort estável: empate mantém a ordem que a tela entregou
+      return linhas.slice().sort((a, b) => {
+        const ka = chaves.get(a); const kb = chaves.get(b);
+        if (ka === null || kb === null) return compararChaves(ka, kb); // vazio sempre no fim
+        return compararChaves(ka, kb) * dir;
+      });
+    }
+
+    function marcarTitulos() {
+      for (const [idx, rotulo] of campos) {
+        const th = cabecalhos[Number(idx)];
+        const ativo = ordenacao && String(ordenacao.idx) === idx;
+        if (ativo) th.setAttribute('aria-sort', ordenacao.dir === 1 ? 'ascending' : 'descending');
+        else th.removeAttribute('aria-sort');
+        th.title = ativo
+          ? `Ordenado por ${rotulo} (${ordenacao.dir === 1 ? 'crescente' : 'decrescente'}). Clique para inverter.`
+          : `Clique para ordenar por ${rotulo}`;
+      }
+    }
+
+    if (ordena) {
+      for (const [idx] of campos) {
+        const th = cabecalhos[Number(idx)];
+        th.classList.add('iasvc-ordenavel');
+        th.tabIndex = 0;
+        const alternarOrdem = (ev) => {
+          if (ev.target.closest('input, select, button, a, label')) return;
+          const n = Number(idx);
+          ordenacao = ordenacao?.idx === n ? { idx: n, dir: -ordenacao.dir } : { idx: n, dir: 1 };
+          marcarTitulos();
+          atualizar(true);
+        };
+        th.addEventListener('click', alternarOrdem);
+        th.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternarOrdem(ev); } });
+      }
+      marcarTitulos();
+    }
 
     function agrupar(linhas, nivel, caminho, oculto, partes) {
       const campo = ativos[nivel];
@@ -286,19 +366,22 @@
       if (!forcar && mesmaOrdem && visiveis.length === ultimaVisibilidade.length && visiveis.every((linha, idx) => linha === ultimaVisibilidade[idx])) return;
       ultimaVisibilidade = visiveis;
       const vazio = registros.length > 0 && !visiveis.length;
-      if (!ativos.length && !forcar && !vazio && !corpo.querySelector('[data-iasvc-grupo]')) { ultimaOrdem = linhas; return; }
+      if (!ativos.length && !ordenacao && !forcar && !vazio && !corpo.querySelector('[data-iasvc-grupo]')) { ultimaOrdem = linhas; return; }
+      // Ordena só os registros; linhas de outro formato (ex.: "nenhum registro") ficam no fim.
+      const outras = ordemOriginal.filter((linha) => linha.cells.length !== cabecalhos.length);
+      const base = ordenacao ? [...ordenar(registros), ...outras] : ordemOriginal;
       const partes = [];
       if (ativos.length) {
         const conjunto = new Set(visiveis);
-        agrupar(visiveis, 0, [], false, partes);
-        for (const linha of ordemOriginal) {
+        agrupar(ordenar(visiveis), 0, [], false, partes);
+        for (const linha of base) {
           if (conjunto.has(linha)) continue;
           linha.classList.remove('iasvc-grade-grupo-oculto');
           partes.push(linha);
         }
       } else {
-        for (const linha of ordemOriginal) linha.classList.remove('iasvc-grade-grupo-oculto');
-        partes.push(...ordemOriginal);
+        for (const linha of base) linha.classList.remove('iasvc-grade-grupo-oculto');
+        partes.push(...base);
       }
       if (vazio) {
         const linha = elemento('tr', 'iasvc-grade-grupo-linha');
@@ -313,13 +396,15 @@
       return partes;
     }
 
-    painel({ grade, barra, campos, aplicar: (selecionados) => {
-      ativos = selecionados;
-      recolhidos.clear();
-      atualizar(true);
-    } });
-    const botao = barra.querySelector('[data-tela-cheia-grade]');
-    if (botao && !grade.matches('.iasvc-grade-box')) telaCheia(grade, botao);
+    if (agrupa) {
+      painel({ grade, barra, campos, aplicar: (selecionados) => {
+        ativos = selecionados;
+        recolhidos.clear();
+        atualizar(true);
+      } });
+      const botao = barra.querySelector('[data-tela-cheia-grade]');
+      if (botao && !grade.matches('.iasvc-grade-box')) telaCheia(grade, botao);
+    }
     tabelas.set(tbl, atualizar);
     atualizar();
   }

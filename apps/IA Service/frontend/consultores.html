@@ -63,14 +63,6 @@
     .modal-actions { display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border);padding-top:14px;margin-top:16px; }
     .danger-note { background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;line-height:1.5;margin-top:12px; }
 
-    /* ── Drawer de Ajuda (mesmo padrão do Histórico de Interpretações) ──── */
-    .help-drawer { position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:var(--bg-card);border-left:1px solid var(--border);z-index:510;transform:translateX(100%);transition:transform .24s;display:flex;flex-direction:column; }
-    .help-drawer.open { transform:translateX(0); }
-    .help-head { display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--border); }
-    .help-body { padding:20px;overflow:auto;color:var(--text-md);font-size:13px;line-height:1.65; }
-    .help-body h3 { color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 8px; }
-    .help-body h3:first-child { margin-top:0; }
-    .help-body code { background:var(--bg-base);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:12px; }
 
     @media (max-width: 900px) {
       .head-row { align-items:flex-start;flex-direction:column; }
@@ -106,9 +98,27 @@
           <div>
             <div class="page-kicker">Configuração</div>
             <div class="head-title">Consultores</div>
+            <details class="listagem-ajuda" data-guia="/iaservice/guia#login"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
+<h3>O que é esta tela</h3>
+    <p>Cadastro dos consultores que atendem chamados pelo IA Service — vincula um usuário já existente do IA HUB (login normal) ao seu código de técnico no SoftExpert e, opcionalmente, ao WhatsApp usado para acesso externo.</p>
+
+    <h3>ID do usuário IA HUB</h3>
+    <p>ID numérico de um usuário já cadastrado no IA HUB. Não cria login novo — só vincula um consultor a uma conta que já existe.</p>
+
+    <h3>ID SoftExpert</h3>
+    <p>Código do técnico (<code>CDUSERANA</code>) na origem SoftExpert. Sem esse vínculo, "Minha fila" no Radar de Chamados fica vazia mesmo que existam chamados atribuídos a este analista.</p>
+
+    <h3>Telefone</h3>
+    <p>WhatsApp completo, com DDI (código do país) e DDD, sem espaços ou símbolos — ex.: <code>5565999998888</code>. Habilita o login externo: o consultor acessa <code>/entrar-servico/:slug-da-empresa</code>, informa este número e recebe um código de confirmação por WhatsApp, entrando direto no chat sem senha do IA HUB.</p>
+
+    <h3>Pré-análise automática da IA</h3>
+    <p>Controla o que acontece quando este consultor abre, no Radar, um chamado que ainda não tem atendimento. Com <strong>Automática</strong>, a IA já investiga sozinha nesse instante. Com <strong>Manual</strong>, o chat abre só com o conteúdo do chamado, e a IA só responde quando o consultor perguntar algo. Não afeta a pré-análise que já roda no momento da importação/sincronização dos chamados — são dois gatilhos independentes.</p>
+
+    <h3>Exclusão em massa</h3>
+    <p>Marque os checkboxes das linhas desejadas na tabela para liberar o botão "Excluir selecionados" no topo. A exclusão é definitiva — atendimentos já registrados permanecem no histórico, só perdem a referência de qual consultor atendeu.</p>
+            </div></details>
           </div>
           <div class="head-actions">
-            <button class="btn btn-ghost" id="help-btn" type="button" title="Ajuda" style="display:inline-flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Ajuda</button>
             <button class="btn btn-ghost" id="sel-del-btn" type="button" style="display:none;font-weight:700;color:#fff;background:#dc2626;padding:5px 14px;border-radius:6px">Excluir selecionados</button>
             <button class="btn btn-ghost" id="refresh-btn" type="button">↻ Atualizar</button>
             <button class="btn btn-primary" id="novo-btn" type="button">+ Novo Consultor</button>
@@ -213,31 +223,6 @@
   </div>
 </div>
 
-<div class="help-drawer" id="help-drawer">
-  <div class="help-head">
-    <strong>Ajuda — Consultores</strong>
-    <button class="modal-close" id="close-help" type="button">&times;</button>
-  </div>
-  <div class="help-body">
-    <h3>O que é esta tela</h3>
-    <p>Cadastro dos consultores que atendem chamados pelo IA Service — vincula um usuário já existente do IA HUB (login normal) ao seu código de técnico no SoftExpert e, opcionalmente, ao WhatsApp usado para acesso externo.</p>
-
-    <h3>ID do usuário IA HUB</h3>
-    <p>ID numérico de um usuário já cadastrado no IA HUB. Não cria login novo — só vincula um consultor a uma conta que já existe.</p>
-
-    <h3>ID SoftExpert</h3>
-    <p>Código do técnico (<code>CDUSERANA</code>) na origem SoftExpert. Sem esse vínculo, "Minha fila" no Radar de Chamados fica vazia mesmo que existam chamados atribuídos a este analista.</p>
-
-    <h3>Telefone</h3>
-    <p>WhatsApp completo, com DDI (código do país) e DDD, sem espaços ou símbolos — ex.: <code>5565999998888</code>. Habilita o login externo: o consultor acessa <code>/entrar-servico/:slug-da-empresa</code>, informa este número e recebe um código de confirmação por WhatsApp, entrando direto no chat sem senha do IA HUB.</p>
-
-    <h3>Pré-análise automática da IA</h3>
-    <p>Controla o que acontece quando este consultor abre, no Radar, um chamado que ainda não tem atendimento. Com <strong>Automática</strong>, a IA já investiga sozinha nesse instante. Com <strong>Manual</strong>, o chat abre só com o conteúdo do chamado, e a IA só responde quando o consultor perguntar algo. Não afeta a pré-análise que já roda no momento da importação/sincronização dos chamados — são dois gatilhos independentes.</p>
-
-    <h3>Exclusão em massa</h3>
-    <p>Marque os checkboxes das linhas desejadas na tabela para liberar o botão "Excluir selecionados" no topo. A exclusão é definitiva — atendimentos já registrados permanecem no histórico, só perdem a referência de qual consultor atendeu.</p>
-  </div>
-</div>
 
 <script src="/js/auth.js"></script>
 <script src="/js/mascara-telefone.js"></script>
@@ -475,19 +460,25 @@
     $('confirm-delete').addEventListener('click', confirmarExclusao);
     $('delete-modal').addEventListener('click', event => { if (event.target.id === 'delete-modal') fecharModalExclusao(); });
 
-    $('help-btn').addEventListener('click', () => $('help-drawer').classList.add('open'));
-    $('close-help').addEventListener('click', () => $('help-drawer').classList.remove('open'));
 
     document.querySelectorAll('[data-filter]').forEach(el => {
       el.addEventListener('input', () => { state.filters[el.dataset.filter] = el.value; applyFilters(); });
       el.addEventListener('change', () => { state.filters[el.dataset.filter] = el.value; applyFilters(); });
     });
+    // Seta ▲/▼ no título ordenado (estilo de grade-agrupamento.js: th.iasvc-ordenavel[aria-sort]).
+    const marcarOrdem = () => document.querySelectorAll('th.sortable').forEach(th => {
+      th.classList.add('iasvc-ordenavel');
+      if (th.dataset.sort === state.sortField) th.setAttribute('aria-sort', state.sortDir === 'asc' ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    });
     document.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
       const field = th.dataset.sort;
       if (state.sortField === field) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
       else { state.sortField = field; state.sortDir = 'asc'; }
+      marcarOrdem();
       applyFilters();
     }));
+    marcarOrdem();
   }
 
   bindEvents();

@@ -12,7 +12,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, periodoChat=10, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
     const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
-    const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01' };
+    const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01', publicada_data_hora:'2099-01-01T10:30:00-04:00' };
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       consultas.push(url.pathname);
@@ -21,6 +21,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/noticias-historico.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(frontend, 'noticias-historico.html')) });
       if (url.pathname.endsWith('/assets/grade-agrupamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'j2a/assets/grade-agrupamento.js')) });
       if (url.pathname.endsWith('/js/sidebar.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/sidebar.js')) });
+      if (url.pathname.endsWith('/js/ajuda-tela.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, '../../../packages/ui/frontend/js/ajuda-tela.js')) });
       if (url.pathname.endsWith('/js/noticias.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias.js')) });
       if (url.pathname.endsWith('/css/noticias-agendamento.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
@@ -120,6 +121,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.locator('#filtros-noticias').evaluate(el=>el.open),false);
     await page.getByText('Filtros de notícias',{exact:true}).click();
     await page.selectOption('#filtro-sistema', 'SoftExpert Suite');
+    assert.match(await page.locator('#registros .metadados').first().textContent(),/01\/01\/2099, 10:30 \(UTC-04:00\)/);
     assert.equal(await page.locator('#registros article').count(), 1);
     await page.locator('#registros .cartao-noticia summary').click();
     assert.equal(await page.getByRole('link', { name: 'Manual PDF' }).getAttribute('href'), 'https://softexpert.com/manual.pdf');
@@ -203,12 +205,16 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('iasvc-em-tela-cheia')),true);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#grade-agendas').evaluate(el=>el.classList.contains('iasvc-em-tela-cheia')),false);
-    await page.getByRole('button', { name: /Ajuda/ }).click();
-    assert.equal(await page.locator('#ajuda').isVisible(), true);
-    assert.match(await page.locator('#ajuda').textContent(), /Parâmetros por Empresa/);
-    assert.match(await page.locator('#ajuda').textContent(), /autorize o canal/i);
-    assert.equal(await page.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
-    await page.locator('#fechar-ajuda').click();
+    // Ajuda no padrão IA Command: botão nas ações + gaveta lateral com o guia no rodapé.
+    await page.getByRole('button', { name: /^Ajuda: abrir a ajuda/ }).click();
+    const gavetaAjuda = page.locator('.ajuda-tela-gaveta.aberta');
+    await gavetaAjuda.waitFor();
+    assert.match(await gavetaAjuda.textContent(), /Parâmetros por Empresa/);
+    assert.match(await gavetaAjuda.textContent(), /autorize o canal/i);
+    assert.equal(await gavetaAjuda.getByRole('link', { name: /Abrir guia completo/ }).getAttribute('href'), '/iaservice/guia#noticias-whatsapp');
+    await page.getByRole('button', { name: 'Fechar a ajuda' }).click();
+    await gavetaAjuda.waitFor({ state: 'detached' }).catch(() => {});
+    assert.equal(await page.locator('.ajuda-tela-gaveta.aberta').count(), 0);
     await page.getByRole('button', { name: /Novo agendamento/ }).click();
     await page.locator('#aba-fontes').click();
     assert.equal(await page.getByLabel('Fonte Protheus').isChecked(),false);

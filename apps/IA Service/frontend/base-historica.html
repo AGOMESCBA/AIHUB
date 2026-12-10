@@ -120,6 +120,7 @@
     .jade-grade-dica #jade-atualizado.flash { color:var(--accent); font-weight:700; }
     .jade-relogio { display:flex; align-items:center; gap:14px; padding:10px 18px 10px 12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); box-shadow:var(--shadow-sm); min-width:300px; }
     .jade-relogio[hidden] { display:none; }
+    .modo-jaade .ajuda-so-base, body:not(.modo-jaade) .ajuda-so-jaade { display:none; }
     .jr-anel { width:64px; height:64px; flex-shrink:0; transform:rotate(-90deg); }
     .jr-trilho { fill:none; stroke:var(--border); stroke-width:6; }
     .jr-arco { fill:none; stroke:var(--accent); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset .9s linear, stroke .3s; }
@@ -367,21 +368,6 @@
     }
 
     /* ── Help drawer (mesmo padrão do IA Command) ── */
-    .help-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:300;opacity:0;pointer-events:none;transition:opacity .25s;}
-    .help-overlay.open{opacity:1;pointer-events:all;}
-    .help-drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:var(--bg-card);border-left:1px solid var(--border);z-index:301;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .28s cubic-bezier(.4,0,.2,1);overflow:hidden;}
-    .help-drawer.open{transform:translateX(0);}
-    .help-drawer-header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--border);flex-shrink:0;}
-    .help-drawer-title{font-size:15px;font-weight:700;color:var(--text-hi);}
-    .help-drawer-close{width:30px;height:30px;border:none;background:none;cursor:pointer;border-radius:6px;color:var(--text-lo);display:flex;align-items:center;justify-content:center;}
-    .help-drawer-close:hover{background:var(--bg-hover);color:var(--text-hi);}
-    .help-drawer-body{flex:1;overflow-y:auto;padding:22px;}
-    .help-section{margin-bottom:28px;}
-    .help-section-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);margin-bottom:12px;}
-    .help-item{margin-bottom:14px;}
-    .help-item-label{font-size:13px;font-weight:700;color:var(--text-hi);margin-bottom:4px;}
-    .help-item-desc{font-size:13px;color:var(--text-md);line-height:1.65;}
-    .help-tip{background:var(--accent-glow);border-left:3px solid var(--accent);border-radius:0 6px 6px 0;padding:10px 14px;font-size:13px;color:var(--text-md);line-height:1.6;margin-top:12px;}
   </style>
   <link rel="stylesheet" href="/iaservice/assets/conexao-servidor.css">
   <script src="/iaservice/assets/conexao-servidor.js"></script>
@@ -403,18 +389,37 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       <span class="topbar-title"><span style="color:var(--text-lo);font-weight:400">IA Service ›</span> Base Histórica</span>
-      <button class="btn btn-ghost" onclick="abrirAjuda()" title="Ajuda" style="display:flex;align-items:center;gap:6px;font-size:13px;margin-left:10px;">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        Ajuda
-      </button>
     </div>
 
     <div class="page-content">
       <div class="head-row listagem-cabecalho">
         <div>
           <div class="page-kicker">Base de Conhecimento</div>
-          <div class="listagem-titulo"><div class="head-title">Base Histórica</div><details class="listagem-ajuda"><summary>Ajuda</summary><div class="listagem-ajuda-texto head-subtitle">Fontes de dados externas e importação de atendimentos históricos.</div></details></div>
+          <div class="listagem-titulo"><div class="head-title">Base Histórica</div><details class="listagem-ajuda" id="ajuda-base" data-guia="/iaservice/guia#base-conhecimento"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
+            <h3>O que é esta tela</h3>
+            <p class="head-subtitle">Fontes de dados externas e importação de atendimentos históricos.</p>
+            <div class="ajuda-so-base">
+              <h3>Fontes históricas</h3>
+              <p><strong>A fonte é uma referência, não uma credencial.</strong> A conexão real (host, porta, usuário e senha do SQL Server) já deve estar cadastrada no Agente Local, com a mesma connection_key. O IA Service nunca cadastra nem envia credencial para o agente.</p>
+              <p>A conexão com o Agente Local (URL, token e criptografia) é configurada em <a href="/app/ia-service/config-ia.html">Configuração de IA</a>.</p>
+              <h3>Importações</h3>
+              <p><strong>Importação de período:</strong> usa a data inicial e a final informadas e não apaga nada antes; soma ao que já existe. Use na primeira carga de um intervalo ou para reprocessar um período.</p>
+              <p><strong>Sincronizar:</strong> ignora as datas. Começa no fim da última importação concluída com sucesso dessa fonte (com uma pequena margem para trás) e vai até agora. Sem nenhuma importação concluída, traz só os últimos dias. É para a rotina do dia a dia, depois da carga inicial.</p>
+              <p><strong>Diagnosticar período:</strong> conta os registros na origem para o período, sem importar nada. Mostra se um período "veio zero" por falta de dado ou por um filtro da consulta.</p>
+              <p><strong>Reimportar:</strong> apaga todo o histórico da fonte (chamados, posicionamentos, atendimentos do Radar, respostas da IA e importações) e roda uma importação do período informado. Use quando uma importação falhou e você quer recomeçar limpo.</p>
+              <h3>Apagar</h3>
+              <p><strong>Limpar log:</strong> apaga só o registro das execuções (situação e contadores da tabela de importações). Nenhum chamado, posicionamento, atendimento ou anexo é apagado.</p>
+              <p><strong>Zerar base:</strong> apaga chamados, posicionamentos, atendimentos do Radar, respostas da IA, anexos (banco e disco) e o log de importações da fonte. Diferente de Reimportar, não importa de novo em seguida.</p>
+            </div>
+            <div class="ajuda-so-jaade">
+              <h3>Como funciona</h3>
+              <p>A Jaade lê os chamados que entram em "Aguardar Retorno JAADE", analisa cada um e prepara o primeiro retorno. O relógio no topo mostra quanto falta para a próxima leitura, pelo horário do servidor.</p>
+              <h3>Leituras, lotes e auditoria</h3>
+              <p>Cada leitura é registrada com os chamados que entraram no lote e o que a Jaade fez com cada um. Use a auditoria para conferir uma decisão antes de ajustar regras ou parâmetros.</p>
+            </div>
+          </div></details></div>
         </div>
+        <div class="head-actions listagem-acoes">
         <div class="jade-relogio parado" id="jade-relogio" hidden title="Contagem até a próxima leitura da Jaade (horário do servidor)">
           <svg class="jr-anel" viewBox="0 0 64 64" aria-hidden="true">
             <circle class="jr-trilho" cx="32" cy="32" r="28"></circle>
@@ -426,6 +431,7 @@
             <div class="jr-tempo" id="jade-relogio-tempo">--:--</div>
             <div class="jr-sub" id="jade-relogio-sub"></div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -771,7 +777,7 @@
                   <th class="col-tipo sortable" data-sort="tipo">Tipo</th>
                   <th class="col-status sortable" data-sort="status">Status</th>
                   <th class="col-periodo sortable" data-sort="periodoInicio">Período</th>
-                  <th class="col-contadores">Contadores</th>
+                  <th class="col-contadores sortable" data-sort="registrosLidos">Contadores</th>
                 </tr>
               </thead>
               <tbody id="importacoes-tbody"></tbody>
@@ -780,54 +786,6 @@
           </div>
         </div>
       </div>
-    </div>
-  </div>
-</div>
-
-<div class="help-overlay" id="help-overlay" onclick="fecharAjuda()"></div>
-<div class="help-drawer" id="help-drawer">
-  <div class="help-drawer-header">
-    <span class="help-drawer-title">Ajuda — Base Histórica</span>
-    <button class="help-drawer-close" onclick="fecharAjuda()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-    </button>
-  </div>
-  <div class="help-drawer-body">
-    <div class="help-section">
-      <div class="help-section-title">Fontes Históricas</div>
-      <div class="help-item">
-        <div class="help-item-label">Fonte = referência, não credencial</div>
-        <div class="help-item-desc">A fonte aqui é só uma REFERÊNCIA — a conexão real (host, porta, usuário, senha do SQL Server) já deve estar cadastrada diretamente no Agente Local, sob esta mesma connection_key. O IA Service nunca cadastra nem envia credencial para o agente.</div>
-      </div>
-      <div class="help-tip">A conexão com o Agente Local (URL, Token, criptografia) é configurada em <a href="/app/ia-service/config-ia.html">Configuração de IA</a>, junto com as demais credenciais sensíveis.</div>
-    </div>
-    <div class="help-section">
-      <div class="help-section-title">Importações</div>
-      <div class="help-item">
-        <div class="help-item-label">Importação de Período</div>
-        <div class="help-item-desc">Usa o período definido acima (Data inicial/final) e não apaga nada antes — soma sobre o que já existe. Use para a primeira carga de um intervalo ou para reprocessar um período específico.</div>
-      </div>
-      <div class="help-item">
-        <div class="help-item-label">Sincronizar</div>
-        <div class="help-item-desc">Ignora as datas acima: calcula sozinho a partir do fim da última importação <em>concluída com sucesso</em> dessa fonte (com uma pequena margem de segurança para trás) até agora. Sem nenhuma importação concluída ainda, ele só traz os últimos dias — não serve para trazer um histórico completo. Pensado para rotina do dia a dia, depois que a carga inicial já funcionou.</div>
-      </div>
-      <div class="help-item">
-        <div class="help-item-label">Diagnosticar período</div>
-        <div class="help-item-desc">Roda consultas de contagem contra a origem para o período informado, sem importar nada — útil para entender se um período "veio zero" por falta de dado real ou por um filtro da query descartando os registros.</div>
-      </div>
-      <div class="help-item">
-        <div class="help-item-label">Reimportar</div>
-        <div class="help-item-desc">Apaga todo o histórico da fonte (chamados, posicionamentos, atendimentos do Radar/respostas da IA e importações) e em seguida roda uma importação de período no intervalo acima. Use quando uma importação anterior falhou/ficou inconsistente e você quer recomeçar limpo.</div>
-      </div>
-      <div class="help-item">
-        <div class="help-item-label">Apagar → Limpar Log</div>
-        <div class="help-item-desc">Apaga só o log de execuções (status/contadores das importações listadas na tabela abaixo). Não toca em chamados, posicionamentos, atendimentos do Radar nem anexos — use para limpar tentativas antigas sem perder nenhum dado já importado.</div>
-      </div>
-      <div class="help-item">
-        <div class="help-item-label">Apagar → Zerar Base</div>
-        <div class="help-item-desc">Reset radical: apaga chamados, posicionamentos, atendimentos do Radar/respostas da IA, anexos (banco e disco) e o log de importações — tudo da fonte selecionada. Diferente de "Reimportar", não dispara uma nova importação em seguida; use quando quiser só limpar, sem repopular na hora.</div>
-      </div>
-      <div class="help-tip">O painel e a tabela abaixo mostram apenas o resultado de cada execução de importação/sincronização.</div>
     </div>
   </div>
 </div>
@@ -881,8 +839,6 @@
   const ICONE_LOG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>';
   const ICONE_ZERAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>';
 
-  function abrirAjuda() { document.getElementById('help-overlay').classList.add('open'); document.getElementById('help-drawer').classList.add('open'); }
-  function fecharAjuda() { document.getElementById('help-overlay').classList.remove('open'); document.getElementById('help-drawer').classList.remove('open'); }
 
   function showError(msg) { const el = document.getElementById('error-banner'); el.textContent = msg; el.style.display = 'block'; }
   function hideError() { document.getElementById('error-banner').style.display = 'none'; }
@@ -998,6 +954,15 @@
     if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
     document.querySelector('.head-title').textContent = titulo;
     document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "Aguardar Retorno JAADE", com leituras, lotes e auditoria.';
+    // Ajuda: a gaveta pode já ter sido montada (ajuda-tela.js) ou não — ajusta os dois casos.
+    document.body.classList.add('modo-jaade');
+    const ajudaDet = document.getElementById('ajuda-base');
+    if (ajudaDet) { ajudaDet.dataset.guia = '/iaservice/guia#jaade-pa'; ajudaDet.dataset.titulo = `Ajuda — ${titulo}`; }
+    const gaveta = document.getElementById('ajuda-base-gaveta');
+    if (gaveta) {
+      gaveta.querySelector('.ajuda-tela-cab strong').textContent = `Ajuda — ${titulo}`;
+      const guia = gaveta.querySelector('.ajuda-tela-guia'); if (guia) guia.href = '/iaservice/guia#jaade-pa';
+    }
     document.querySelector('.tabs').style.display = 'none';
     activateTab('tab-jade-pa');
   }
@@ -2822,7 +2787,7 @@
       const dir = impState.sortDir === 'asc' ? 1 : -1;
       const av = String(a[impState.sortField] ?? '').toLowerCase();
       const bv = String(b[impState.sortField] ?? '').toLowerCase();
-      return av.localeCompare(bv, 'pt-BR') * dir;
+      return av.localeCompare(bv, 'pt-BR', { numeric: true }) * dir;
     });
     document.getElementById('importacoes-empty').style.display = rows.length ? 'none' : 'block';
     document.getElementById('importacoes-tbody').innerHTML = rows.map(i => `
@@ -2940,12 +2905,20 @@
     }
   }
 
+  // Seta ▲/▼ no título ordenado (estilo de grade-agrupamento.js: th.iasvc-ordenavel[aria-sort]).
+  const marcarOrdemImportacoes = () => document.querySelectorAll('#tab-importacoes th.sortable').forEach(th => {
+    th.classList.add('iasvc-ordenavel');
+    if (th.dataset.sort === impState.sortField) th.setAttribute('aria-sort', impState.sortDir === 'asc' ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  });
   document.querySelectorAll('#tab-importacoes th.sortable').forEach(th => th.addEventListener('click', () => {
     const field = th.dataset.sort;
     if (impState.sortField === field) impState.sortDir = impState.sortDir === 'asc' ? 'desc' : 'asc';
     else { impState.sortField = field; impState.sortDir = 'asc'; }
+    marcarOrdemImportacoes();
     renderImportacoesTable();
   }));
+  marcarOrdemImportacoes();
 
   async function retomarImportacao(fonteId, importacaoId) {
     hideError();

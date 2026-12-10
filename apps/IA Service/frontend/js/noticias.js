@@ -289,7 +289,9 @@
         else documentos.append(texto('p', 'Os links abrem os documentos na fonte original.', 'estado'));
         detalhes.append(documentos);
         const link = texto('a', 'Abrir publicação original'); const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        const data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
+        let data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
+        const hora=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(r.publicada_data_hora||'');
+        if(hora && hora[1]===r.publicada_em) {const fuso=hora[3]?.toUpperCase()==='Z'?'UTC':hora[3]?`UTC${hora[3]}`:'fuso não informado';data+=`, ${hora[2]} (${fuso})`;}
         const idade = { nova: 'Nova', antiga: 'Antiga', 'sem-data': 'Sem data' }[idadeNoticia(r)];
         const metadados = texto('div', `Fonte: ${r.fonte} · ${data} · ${idade} · ${r.ativa === 0 ? 'Inativa' : 'Ativa'}`, 'metadados');
         const acoes = document.createElement('div'); acoes.className = 'acoes';

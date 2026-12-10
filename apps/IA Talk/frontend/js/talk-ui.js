@@ -434,13 +434,55 @@
     return (termo, valor) => String(exibir(valor) ?? '').toLocaleLowerCase('pt-BR').includes(String(termo).trim().toLocaleLowerCase('pt-BR'));
   }
 
+  /**
+   * Ordenação (sorter do Tabulator) pelo valor que a coluna representa, para
+   * colunas de lista/objeto: número compara como número, texto pelo pt-BR.
+   * Vazio fica sempre no fim, nos dois sentidos.
+   */
+  const COLADOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+  function ordenarPor(valorDe) {
+    return (a, b, _ra, _rb, _col, dir) => {
+      const va = valorDe(a); const vb = valorDe(b);
+      const vazioA = va == null || va === ''; const vazioB = vb == null || vb === '';
+      if (vazioA || vazioB) return vazioA === vazioB ? 0 : (vazioA ? 1 : -1) * (dir === 'desc' ? -1 : 1);
+      if (typeof va === 'number' && typeof vb === 'number') return va - vb;
+      return COLADOR.compare(String(va), String(vb));
+    };
+  }
+
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('dialog[open]')) sairTelaCheia?.();
   });
 
+  // Ajuda da tela: o <details class="listagem-ajuda"> vira botão "Ajuda" + gaveta
+  // lateral (padrão IA Command), componente único em packages/ui/js/ajuda-tela.js.
+  const GUIA_DA_TELA = {
+    canais: 'canais', usuarios: 'usuarios', aplicacoes: 'aplicacoes', auditoria: 'auditoria',
+    configuracoes: 'configuracoes', modelos: 'atividade-modelos', setores: 'atividade-setores',
+    empresas: 'atividade-empresa', mensagens: 'atividade-acompanhar', eventos: 'atividade-acompanhar',
+    'envios-api': 'api', 'listas-destinatarios': 'atividade-grupos',
+  };
+  function montarAjudaDaTela() {
+    const tela = (location.pathname.split('/').pop() || '').replace(/\.html$/, '');
+    document.querySelectorAll('details.listagem-ajuda:not([data-guia])').forEach((d) => {
+      d.dataset.guia = `/app/ia-talk/guia.html${GUIA_DA_TELA[tela] ? `#${GUIA_DA_TELA[tela]}` : ''}`;
+    });
+    if (!document.querySelector('details.listagem-ajuda')) return;
+    document.documentElement.dataset.ajudaIconeClasse = 'tlk-ico';
+    if (window.IAHubAjudaTela) { window.IAHubAjudaTela.montar(); return; }
+    const raiz = document.documentElement;
+    raiz.classList.add('ajuda-tela-carregando');
+    const s = document.createElement('script');
+    s.src = '/app/ia-talk/ui/js/ajuda-tela.js?v=20261210';
+    const liberar = () => raiz.classList.remove('ajuda-tela-carregando');
+    s.onload = liberar; s.onerror = liberar;
+    document.head.appendChild(s);
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     iniciarExpandirGrades();
     compactarListagem();
+    montarAjudaDaTela();
   });
 
   /**
@@ -454,5 +496,5 @@
     return t == null || t === n ? `${n} ${nome}` : `${n} de ${t} ${nome}`;
   }
 
-  window.TalkUI = { contagem, esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades, agruparGrade, filtrarTexto };
+  window.TalkUI = { contagem, esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades, agruparGrade, filtrarTexto, ordenarPor };
 })();

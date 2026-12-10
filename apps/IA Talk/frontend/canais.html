@@ -814,7 +814,7 @@
         { title: 'Número', field: 'numero_mascarado', headerFilter: 'input', minWidth: 165, formatter: (c) => `<code>${esc(c.getValue() || 'Não cadastrado')}</code>`, responsive: 1 },
         { title: 'Provedor', field: 'provedor', headerFilterFunc: TalkUI.filtrarTexto(nomeProvedor), headerFilter: 'input', minWidth: 130, formatter: (c) => `<span class="tlk-chip">${esc(nomeProvedor(c.getValue()))}</span>`, responsive: 2 },
         {
-          title: 'Empresas', field: 'empresas_vinculadas', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).map((e) => e.nome).join(', ') || 'Nenhuma'), headerFilter: 'input', minWidth: 180, headerSort: false, responsive: 2,
+          title: 'Empresas', field: 'empresas_vinculadas', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).map((e) => e.nome).join(', ') || 'Nenhuma'), headerFilter: 'input', minWidth: 180, sorter: TalkUI.ordenarPor((v) => (v || []).map((e) => e.nome).join(', ')), responsive: 2,
           formatter: (c) => {
             const lista = c.getValue() || [];
             if (!lista.length) return '<span class="text-muted">Nenhuma</span>';

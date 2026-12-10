@@ -389,7 +389,7 @@
         { title: 'Aplicação', field: 'nome', minWidth: 190, cssClass: 'tlk-forte', headerFilter: 'input', responsive: 0 },
         { title: 'Situação', field: 'situacao', formatter: (c) => pill(c.getValue()), headerFilter: 'list', headerFilterParams: { values: { ativa: 'Ativa', inativa: 'Inativa' }, clearable: true }, responsive: 0 },
         {
-          title: 'Escopos', field: 'escopos', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).join(', ')), headerFilter: 'input', minWidth: 200, headerSort: false, responsive: 1,
+          title: 'Escopos', field: 'escopos', headerFilterFunc: TalkUI.filtrarTexto((v) => (v || []).join(', ')), headerFilter: 'input', minWidth: 200, sorter: TalkUI.ordenarPor((v) => (v || []).join(', ')), responsive: 1,
           formatter: (c) => {
             const lista = c.getValue() || [];
             return `<div class="tlk-chips">${lista.map((e) => `<span class="tlk-chip">${esc(e)}</span>`).join('') || '—'}</div>`;

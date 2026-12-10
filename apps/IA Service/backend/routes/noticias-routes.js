@@ -48,7 +48,7 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
       const offset = Math.max(0, Math.min(1000000, Number.parseInt(req.query?.offset, 10) || 0));
-      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
+      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.publicada_data_hora, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
       res.json(rows.map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })));

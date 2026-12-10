@@ -86,7 +86,8 @@ function filtrarPorRegra(itens, sistema) {
     conteudo: String(item.trecho || item.titulo || 'Publicação técnica identificada no Instagram.').slice(0, 100000),
     links: Array.isArray(item.links) && item.links.length ? item.links : [{ titulo: 'Publicação original', url: item.url }],
     limitado: false,
-    publicadaEm: item.publicadaEm || extrairData(`${item.titulo || ''} ${item.trecho || ''}`)
+    publicadaEm: item.publicadaEm || extrairData(`${item.titulo || ''} ${item.trecho || ''}`),
+    publicadaDataHora: item.publicadaDataHora || null
   }));
 }
 
@@ -160,7 +161,8 @@ async function filtrarCandidatos(empresaId, candidatos, sistema, { classificarIA
           conteudo,
           links: Array.isArray(orig.links) && orig.links.length ? orig.links : [{ titulo: 'Publicação original', url: orig.url }],
           limitado: false,
-          publicadaEm: data
+          publicadaEm: data,
+          publicadaDataHora: data===orig.publicadaEm ? (orig.publicadaDataHora || null) : null
         });
       }
     }

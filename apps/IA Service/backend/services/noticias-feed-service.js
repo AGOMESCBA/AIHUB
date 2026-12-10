@@ -82,9 +82,11 @@ function extrairJson(raw, base) {
     const brutoTexto = item.content_text || item.summary || item.description || item.caption || item.text || item.content_html || item.body || '';
     const trecho = textoLimpo(brutoTexto);
     const titulo = textoLimpo(item.title || item.titulo || trecho.slice(0, 120) || 'Publicação do feed');
-    const publicadaEm = parseDataFeed(item.date_published || item.published_at || item.pubDate || item.timestamp || item.date_modified || item.updated_at || item.created_at);
+    const dataPublicacao = item.date_published || item.published_at || item.pubDate || item.timestamp;
+    const publicadaEm = parseDataFeed(dataPublicacao || item.date_modified || item.updated_at || item.created_at);
+    const publicadaDataHora = require('./noticias-data-publicacao').extrairDataHora(dataPublicacao);
     const links = [{ titulo: 'Publicação original', url }, ...extrairLinksTexto(item.content_html || item.description || '', base).filter(l => l.url !== url)];
-    saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, links });
+    saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, publicadaDataHora, links });
   }
   return saida;
 }
@@ -108,9 +110,12 @@ function extrairXml(raw, base) {
     const corpoHtml = tagXml(bloco, 'content:encoded') || tagXml(bloco, 'content') || tagXml(bloco, 'description') || tagXml(bloco, 'summary');
     const trecho = textoLimpo(corpoHtml);
     const titulo = textoLimpo(tagXml(bloco, 'title')) || trecho.slice(0, 120) || 'Publicação do feed';
-    const publicadaEm = parseDataFeed(tagXml(bloco, 'pubDate') || tagXml(bloco, 'published') || tagXml(bloco, 'updated') || tagXml(bloco, 'dc:date'));
+    const atualizada=tagXml(bloco,'updated');
+    const dataPublicacao=tagXml(bloco,'pubDate') || tagXml(bloco,'published') || (!atualizada && tagXml(bloco,'dc:date'));
+    const publicadaEm = parseDataFeed(dataPublicacao || atualizada);
+    const publicadaDataHora = require('./noticias-data-publicacao').extrairDataHora(textoLimpo(dataPublicacao));
     const links = [{ titulo: 'Publicação original', url }, ...extrairLinksTexto(decodificar(corpoHtml), base).filter(l => l.url !== url)];
-    saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, links });
+    saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, publicadaDataHora, links });
   }
   return saida;
 }

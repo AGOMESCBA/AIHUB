@@ -1,6 +1,19 @@
 (function () {
   const PIN_KEY = 'iasvc_sidebar_pinned';
 
+  // Ajuda das telas: botão "Ajuda" + gaveta lateral (padrão IA Command),
+  // componente único em packages/ui (/js/ajuda-tela.js). A classe no <html>
+  // esconde o <details> antigo até o componente montar; se falhar, ele volta.
+  if (!window.IAHubAjudaTela && !document.querySelector('script[data-ajuda-tela]')) {
+    document.documentElement.classList.add('ajuda-tela-carregando');
+    const s = document.createElement('script');
+    s.src = '/js/ajuda-tela.js?v=20261210';
+    s.dataset.ajudaTela = '1';
+    const liberar = () => document.documentElement.classList.remove('ajuda-tela-carregando');
+    s.onload = liberar; s.onerror = liberar;
+    document.head.appendChild(s);
+  }
+
   // Radar SEMPRE abre pela tela de login externo por WhatsApp (2026-09,
   // decisão explícita do usuário) — mesmo para quem já está logado no
   // IAHub. Motivo: o cookie de sessão do Hub não é confiavelmente enviado
