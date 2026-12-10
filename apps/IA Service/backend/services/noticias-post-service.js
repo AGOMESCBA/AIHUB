@@ -201,12 +201,36 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
 </html>`;
 }
 
+function navegadoresInstalados() {
+  const encontrados = [
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ].filter(Boolean).filter(p => { try { return fs.existsSync(p); } catch (_) { return false; } });
+  return [...new Set(encontrados), null];
+}
+
+async function abrirNavegador() {
+  const falhas = [];
+  for (const executablePath of navegadoresInstalados()) {
+    try {
+      return await puppeteer.launch({
+        headless: 'new',
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--no-first-run', '--disable-extensions'],
+        ...(executablePath ? { executablePath } : {}),
+      });
+    } catch (err) {
+      falhas.push(`${executablePath || 'puppeteer'}: ${String(err.message).split('\n')[0]}`);
+    }
+  }
+  throw Object.assign(new Error(`Nenhum navegador disponível para gerar a arte (${falhas.join('; ')}).`), { status: 500 });
+}
+
 async function renderizarImagemPng(opcoes) {
   const html = montarHtmlCard(opcoes);
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = await abrirNavegador();
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1080, height: 1350, deviceScaleFactor: 1 });

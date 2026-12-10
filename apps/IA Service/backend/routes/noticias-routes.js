@@ -495,6 +495,12 @@ module.exports = function registrarNoticias(app) {
     } catch (err) { tratar(res, err); }
   });
 
+  const tratarSocial = (res, erro, fallback) => {
+    const status = [400, 404, 409, 502, 503].includes(erro.status) ? erro.status : 500;
+    console.error('[IA Service] Erro em redes sociais:', erro);
+    return res.status(status).json({ error: erro.message || fallback || 'Falha ao processar solicitação.' });
+  };
+
   app.post('/api/ia-service/noticias/registros/:id/arte', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
@@ -520,7 +526,7 @@ module.exports = function registrarNoticias(app) {
         legendaPadrao: postService.gerarLegendaPadrao(reg),
         imagemDataUri: `data:image/png;base64,${png.toString('base64')}`,
       });
-    } catch (err) { tratar(res, err); }
+    } catch (err) { tratarSocial(res, err, 'Não foi possível gerar a arte da notícia.'); }
   });
 
   app.post('/api/ia-service/noticias/registros/:id/reescrever-legenda', acesso, async (req, res) => {
@@ -528,7 +534,7 @@ module.exports = function registrarNoticias(app) {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
       const legenda = await postService.reescreverLegendaComIA(req.svcEmpresaId, reg, req.body?.legenda || '');
       res.json({ legenda });
-    } catch (err) { tratar(res, err); }
+    } catch (err) { tratarSocial(res, err, 'Não foi possível reescrever a legenda com IA.'); }
   });
 
   app.post('/api/ia-service/noticias/registros/:id/publicar-redes', acesso, async (req, res) => {

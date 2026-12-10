@@ -58,6 +58,14 @@
     .pub-tema-btn{padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-md);font-weight:700;font-size:13px;cursor:pointer}
     .pub-tema-btn.ativo{border-color:var(--accent);background:var(--bg-active);color:#1d4ed8}
     .pub-preview-img{width:100%;max-height:520px;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#fff;display:block}
+    .pub-preview-img[hidden]{display:none!important}
+    .pub-preview-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:360px;border-radius:8px;border:1px dashed var(--border-hi);background:var(--bg-card);color:var(--text-md);font-size:13px;font-weight:600}
+    .pub-preview-loading[hidden]{display:none!important}
+    .pub-spinner{width:28px;height:28px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:pubGiro .8s linear infinite;display:inline-block}
+    .pub-spinner-sm{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:pubGiro .8s linear infinite;display:inline-block;vertical-align:middle;margin-right:6px}
+    @keyframes pubGiro{to{transform:rotate(360deg)}}
+    .pub-status-erro{color:#b91c1c;font-weight:600}
+    .pub-link-ref{font-size:12px;color:var(--text-md);word-break:break-all;margin-top:2px}
     .pub-form-col{display:flex;flex-direction:column;gap:12px}
     .pub-form-col label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--text-hi);margin:0}
     .pub-form-col input,.pub-form-col textarea{margin:6px 0 0;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;font:inherit;font-size:13.5px;background:var(--bg-card);color:var(--text-hi)}
@@ -179,7 +187,8 @@
               <button type="button" class="pub-tema-btn" data-tema="escuro">🌙 Tema Escuro</button>
             </div>
             <label style="font-size:12px;font-weight:700;color:var(--text-md)">Ou modelo personalizado<select id="pub-modelo-custom" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="">Usar layout padrão (Claro/Escuro)</option></select></label>
-            <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia">
+            <div id="pub-preview-loading" class="pub-preview-loading" hidden><span class="pub-spinner"></span><span>Gerando arte da notícia...</span></div>
+            <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
             <div class="acoes" style="justify-content:space-between;margin-top:auto">
               <button type="button" class="btn" id="pub-atualizar-arte">↻ Atualizar arte</button>
               <button type="button" class="btn" id="pub-baixar-png">⬇ Baixar PNG</button>
@@ -192,6 +201,7 @@
             <textarea id="pub-input-resumo" rows="3" maxlength="320"></textarea>
             <label><span>Legenda da publicação</span><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></label>
             <textarea id="pub-input-legenda" rows="8"></textarea>
+            <div id="pub-link-ref" class="pub-link-ref"></div>
             <div class="pub-destinos">
               <label class="pub-destino-item"><input type="checkbox" id="pub-chk-linkedin"><div>LinkedIn<small id="pub-info-linkedin">Company Page</small></div></label>
               <label class="pub-destino-item"><input type="checkbox" id="pub-chk-instagram"><div>Instagram<small id="pub-info-instagram">Feed Comercial</small></div></label>

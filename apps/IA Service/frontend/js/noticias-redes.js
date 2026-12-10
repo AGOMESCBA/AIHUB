@@ -13,10 +13,15 @@
 
   const pubSubtitulo = document.getElementById('pub-subtitulo-cabecalho');
   const pubImg = document.getElementById('pub-preview-img');
+  const pubLoading = document.getElementById('pub-preview-loading');
   const pubTitulo = document.getElementById('pub-input-titulo');
   const pubResumo = document.getElementById('pub-input-resumo');
   const pubLegenda = document.getElementById('pub-input-legenda');
+  const pubLinkRef = document.getElementById('pub-link-ref');
   const pubStatus = document.getElementById('pub-status-msg');
+  const btnReescreverIa = document.getElementById('pub-reescrever-ia');
+  const btnAtualizarArte = document.getElementById('pub-atualizar-arte');
+  const btnBaixarPng = document.getElementById('pub-baixar-png');
   const chkLinkedin = document.getElementById('pub-chk-linkedin');
   const chkInstagram = document.getElementById('pub-chk-instagram');
   const infoLinkedin = document.getElementById('pub-info-linkedin');
@@ -173,10 +178,61 @@
     }
   }
 
+  function montarLegendaLocal(reg) {
+    const ehSoft = /softexpert/i.test(String(reg?.sistema || ''));
+    const titulo = String(reg?.titulo || '').trim();
+    const resumo = String(reg?.conteudo || titulo).replace(/\s+/g, ' ').trim().slice(0, 260);
+    const link = String(reg?.url || '').trim();
+    if (ehSoft) {
+      return [
+        'Curadoria Técnica J2A Consultoria | SoftExpert Suite',
+        '',
+        `Novidade importante para quem utiliza o SoftExpert Suite: ${titulo}.`,
+        resumo,
+        '',
+        'A equipe da J2A Consultoria acompanha cada atualização de perto para ajudar sua empresa a aplicar novos recursos com segurança e governança.',
+        link ? `\n🔗 Confira a publicação oficial da SoftExpert:\n${link}` : '',
+        '',
+        'Quer avaliar como aplicar essas novidades no seu ambiente? Fale com a J2A!',
+        '',
+        '#J2AConsultoria #SoftExpert #SoftExpertSuite #GestaoEmpresarial #Inovacao',
+      ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+    return [
+      'Comunicado Técnico J2A Consultoria | TOTVS Protheus',
+      '',
+      `Mantendo nossos clientes sempre atualizados: ${titulo}.`,
+      resumo,
+      '',
+      'A J2A Consultoria já está acompanhando essa atualização para garantir que o seu ambiente Protheus siga em conformidade e sem impactos na operação.',
+      link ? `\n🔗 Acesse a publicação oficial da TOTVS:\n${link}` : '',
+      '',
+      'Precisa de apoio para planejar ou executar essa atualização? Fale com nossos especialistas!',
+      '',
+      '#J2AConsultoria #TOTVS #Protheus #ERP #AtualizacaoProtheus',
+    ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function definirStatusPublicacao(texto, ehErro = false) {
+    if (!pubStatus) return;
+    pubStatus.className = ehErro ? 'estado pub-status-erro' : 'estado';
+    pubStatus.textContent = texto;
+  }
+
   async function gerarPreviaArte({ manterLegenda = false } = {}) {
     if (!registroAtual) return;
     pubStatus.dataset.ocupado = '1';
-    pubStatus.textContent = 'Gerando prévia da arte...';
+    definirStatusPublicacao('Gerando prévia da arte...');
+    if (pubLoading) pubLoading.hidden = false;
+    if (pubImg) pubImg.hidden = true;
+    if (btnAtualizarArte) {
+      btnAtualizarArte.disabled = true;
+      btnAtualizarArte.replaceChildren();
+      const spin = document.createElement('span');
+      spin.className = 'pub-spinner-sm';
+      btnAtualizarArte.append(spin, 'Atualizando...');
+    }
+    if (btnBaixarPng) btnBaixarPng.disabled = true;
     try {
       const data = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/arte`, {
         method: 'POST',
@@ -190,13 +246,25 @@
       });
       imagemDataUriAtual = data.imagemDataUri;
       pubImg.src = imagemDataUriAtual;
-      if (!manterLegenda && data.legendaPadrao) pubLegenda.value = data.legendaPadrao;
+      pubImg.hidden = false;
+      if (pubLoading) pubLoading.hidden = true;
+      if (!manterLegenda && data.legendaPadrao && !pubLegenda.value.trim()) pubLegenda.value = data.legendaPadrao;
       if (pubSubtitulo) {
         pubSubtitulo.textContent = `Sistema identificado: ${data.sistema} • Revise a arte e a legenda antes de publicar.`;
       }
-    } finally {
       delete pubStatus.dataset.ocupado;
       atualizarStatusContasNaTela();
+    } catch (err) {
+      if (pubLoading) pubLoading.hidden = true;
+      if (pubImg) pubImg.hidden = true;
+      delete pubStatus.dataset.ocupado;
+      definirStatusPublicacao(err.message || 'Erro ao gerar a arte.', true);
+    } finally {
+      if (btnAtualizarArte) {
+        btnAtualizarArte.disabled = false;
+        btnAtualizarArte.textContent = '↻ Atualizar arte';
+      }
+      if (btnBaixarPng) btnBaixarPng.disabled = !imagemDataUriAtual;
     }
   }
 
@@ -216,18 +284,28 @@
 
     pubTitulo.value = registro.titulo || '';
     pubResumo.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 280);
-    pubLegenda.value = '';
+    pubLegenda.value = montarLegendaLocal(registro);
+    if (pubLinkRef) {
+      pubLinkRef.replaceChildren();
+      if (registro.url && /^https:\/\//i.test(registro.url)) {
+        const span = document.createElement('span');
+        span.textContent = 'Link oficial incluído na legenda: ';
+        const a = document.createElement('a');
+        a.href = registro.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = registro.url;
+        pubLinkRef.append(span, a);
+      }
+    }
     pubImg.removeAttribute('src');
+    pubImg.hidden = true;
 
     if (!configRedesAtual) await carregarRedesSociais();
     if (chkLinkedin) chkLinkedin.checked = !chkLinkedin.disabled;
     if (chkInstagram) chkInstagram.checked = !chkInstagram.disabled;
 
-    try {
-      await gerarPreviaArte({ manterLegenda: false });
-    } catch (err) {
-      pubStatus.textContent = err.message;
-    }
+    await gerarPreviaArte({ manterLegenda: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -318,16 +396,30 @@
 
   document.getElementById('pub-voltar')?.addEventListener('click', fecharPublicacaoRedes);
   document.getElementById('pub-cancelar')?.addEventListener('click', fecharPublicacaoRedes);
-  document.getElementById('pub-atualizar-arte')?.addEventListener('click', () => {
-    gerarPreviaArte({ manterLegenda: true }).catch(err => { pubStatus.textContent = err.message; });
+  btnAtualizarArte?.addEventListener('click', () => {
+    gerarPreviaArte({ manterLegenda: true });
   });
 
-  document.getElementById('pub-baixar-png')?.addEventListener('click', () => {
-    if (!imagemDataUriAtual || !registroAtual) return;
-    const a = document.createElement('a');
-    a.href = imagemDataUriAtual;
-    a.download = `j2a-noticia-${registroAtual.id}-${temaAtual}.png`;
-    a.click();
+  btnBaixarPng?.addEventListener('click', async () => {
+    if (!imagemDataUriAtual || !registroAtual) {
+      definirStatusPublicacao('A arte ainda não foi gerada. Clique em "Atualizar arte".', true);
+      return;
+    }
+    try {
+      const resp = await fetch(imagemDataUriAtual);
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = `j2a-noticia-${registroAtual.id}-${temaAtual}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      definirStatusPublicacao('Download da imagem PNG iniciado.');
+    } catch (_) {
+      definirStatusPublicacao('Não foi possível baixar a imagem PNG.', true);
+    }
   });
 
   document.getElementById('pub-copiar-legenda')?.addEventListener('click', async () => {
@@ -339,10 +431,15 @@
     }
   });
 
-  document.getElementById('pub-reescrever-ia')?.addEventListener('click', async () => {
-    if (!registroAtual) return;
+  btnReescreverIa?.addEventListener('click', async () => {
+    if (!registroAtual || btnReescreverIa.disabled) return;
+    btnReescreverIa.disabled = true;
+    btnReescreverIa.replaceChildren();
+    const spin = document.createElement('span');
+    spin.className = 'pub-spinner-sm';
+    btnReescreverIa.append(spin, 'Reescrevendo com IA...');
     pubStatus.dataset.ocupado = '1';
-    pubStatus.textContent = 'Reescrevendo legenda com IA...';
+    definirStatusPublicacao('Reescrevendo legenda com IA...');
     try {
       const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/reescrever-legenda`, {
         method: 'POST',
@@ -350,11 +447,13 @@
         body: JSON.stringify({ legenda: pubLegenda.value }),
       });
       pubLegenda.value = r.legenda;
-      pubStatus.textContent = 'Legenda atualizada pela IA.';
+      definirStatusPublicacao('Legenda atualizada pela IA.');
     } catch (err) {
-      pubStatus.textContent = err.message;
+      definirStatusPublicacao(err.message || 'Não foi possível reescrever com IA.', true);
     } finally {
       delete pubStatus.dataset.ocupado;
+      btnReescreverIa.disabled = false;
+      btnReescreverIa.textContent = '✨ Reescrever com IA';
     }
   });
 
