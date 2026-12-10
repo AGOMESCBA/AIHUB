@@ -131,6 +131,64 @@ test('expansão por IA recupera termo alternativo e informa sua origem', () => {
   assert.ok(r.motivos.some(m => /sugeridos pela IA/.test(m) && m.includes('apropriacao404')));
 });
 
+test('pré-filtro preserva ranking histórico com acentos, URLs normalizadas e termos no posicionamento', () => {
+  const atual = chamado(1, 'prefiltro-atual', 'CONCILIAÇÃO938 MNICH');
+  const noRelato = chamado(1, 'prefiltro-relato', 'CONCILIAÇÃO938');
+  const naUrl = chamado(1, 'prefiltro-url', 'https://münich.example/');
+  const noHistorico = chamado(1, 'prefiltro-historico', 'Item genérico');
+  const pos = repo.upsertPosicionamento(1, { fonteId: 'fonte-1', oidOrigem: 'prefiltro-pos', chamadoId: noHistorico.id, resultado: 'CONCILIAÇÃO938' }).posicionamento;
+  chamado(1, 'prefiltro-parcial', 'XCONCILIAÇÃO938');
+  chamado(2, 'prefiltro-outro', 'CONCILIAÇÃO938 MNICH');
+  const ranking = repo.listarChamadosRelacionados(1, atual.id, { limite: 15 });
+  const ordemEmpate = [noRelato, naUrl].sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(ranking.map(r => [r.chamado.id, r.score]), [...ordemEmpate.map(c => [c.id, 11]), [noHistorico.id, 7]]);
+  assert.deepEqual(ranking.at(-1).registrosResultado.map(p => p.posicionamentoId), [pos.id]);
+});
+
+test('tentativas simultâneas compartilham a pesquisa e alterações invalidam o cache por empresa', async t => {
+  const pesquisa = require('../backend/services/technical-research-service');
+  const avaliacao = require('../backend/services/base-conhecimento-avaliacao-service');
+  const hibrida = require('../backend/services/base-conhecimento-hibrida-service');
+  const gate = require('../backend/services/pendencia-externa-gate');
+  const entrada = chamado(1, 'cache-chamado', 'DISTORCAO125');
+  const candidato = chamado(1, 'cache-candidato-a', 'DISTORCAO125');
+  chamado(1, 'cache-candidato-b', 'DISTORCAO125');
+  const outraEmpresa = chamado(2, 'cache-chamado', 'DISTORCAO125');
+  const candidatoOutraEmpresa = chamado(2, 'cache-candidato-a', 'DISTORCAO125');
+  let liberar;
+  const pendente = new Promise(resolve => { liberar = resolve; });
+  const execucoes = t.mock.method(avaliacao, 'expandirBusca', async () => {
+    await pendente;
+    return { termos: [], estado: 'expansao_indisponivel', etapaFalha: 'configuracao' };
+  });
+  t.mock.method(hibrida, 'combinar', async (empresa, id, candidatos) => ({ candidatos, estadoVetorial: 'desligado' }));
+  t.mock.method(gate, 'avaliarPendencia', async () => ({ externa: true, responsavel: 'cliente' }));
+
+  const abertas = [1, 15, 15, 15].map(limiteRelacionados => pesquisa.pesquisarParaChamado(1, entrada.id, { limiteRelacionados }));
+  liberar();
+  const [curta, completa, ...repetidas] = await Promise.all(abertas);
+  assert.equal(execucoes.mock.callCount(), 1);
+  assert.equal(curta.relacionados.length, 1);
+  assert.equal(completa.relacionados.length, 2);
+  for (const resposta of repetidas) assert.deepEqual(resposta, completa);
+  assert.deepEqual(await pesquisa.pesquisarParaChamado(1, entrada.id), completa);
+  assert.equal(execucoes.mock.callCount(), 1);
+
+  await assert.rejects(pesquisa.pesquisarParaChamado(2, entrada.id), /não encontrado/);
+  const isolada = await pesquisa.pesquisarParaChamado(2, outraEmpresa.id);
+  assert.deepEqual(isolada.relacionados.map(r => r.chamado.id), [candidatoOutraEmpresa.id]);
+  assert.ok(completa.relacionados.some(r => r.chamado.id === candidato.id));
+  repo.upsertPosicionamento(1, { fonteId: 'fonte-1', oidOrigem: 'cache-pos', chamadoId: entrada.id, descricao: 'Nova evidência' });
+  await pesquisa.pesquisarParaChamado(1, entrada.id);
+  chamado(1, 'cache-chamado', 'DISTORCAO125 alterada');
+  await pesquisa.pesquisarParaChamado(1, entrada.id);
+  assert.equal(execucoes.mock.callCount(), 4);
+  const depoisDoTtl = Date.now() + 181000;
+  t.mock.method(Date, 'now', () => depoisDoTtl);
+  await pesquisa.pesquisarParaChamado(1, entrada.id);
+  assert.equal(execucoes.mock.callCount(), 5);
+});
+
 test('PA envia à IA apenas candidatos do cliente confirmado', async () => {
   const clientes = require('../backend/repositories/cliente-repository');
   const avaliador = require('../backend/services/base-conhecimento-avaliacao-service');

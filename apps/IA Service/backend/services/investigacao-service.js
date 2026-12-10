@@ -21,6 +21,7 @@ const { construirRespostaBloqueada } = require('./resposta-validacao-fonte-servi
 const chamadoRepo = require('../repositories/chamado-repository');
 const baseConhecimentoAvaliacao = require('./base-conhecimento-avaliacao-service');
 const baseConhecimentoHibrida = require('./base-conhecimento-hibrida-service');
+const observabilidade = require('../../../../modules/observabilidade-event-loop');
 const baseConhecimentoEconomia = require('./base-conhecimento-economia-service');
 const anexosSoftExpertService = require('./anexos-softexpert-service');
 const technicalResearchService = require('./technical-research-service');
@@ -1388,28 +1389,31 @@ async function processarTurno(empresaId, atendimentoId, { texto, usuarioId, cons
     // cliente; usá-la como consulta adiciona palavras genéricas ao ranking.
     const contextoBusca = [textoPrintsPesquisa, escopoPrimeiroAtendimento ? null : texto, ...historico.filter(m => m.papel !== 'assistant').slice(-4).map(m => m.conteudo)].filter(Boolean).join('\n');
     try {
-    if (escopoPrimeiroAtendimento && chamado) identidadePaConfirmada = chamadoRepo.identidadeConfirmadaPa(empresaId, chamado.id);
-    const expansao = chamado && (!escopoPrimeiroAtendimento || identidadePaConfirmada)
-      ? await baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado, { textoContexto: contextoBusca })
-      : { termos: [], estado: 'nao_executada' };
-    relacionados = chamado ? chamadoRepo.listarChamadosRelacionados(empresaId, chamado.id, {
-      limite: 15,
-      escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa',
-      textoContexto: contextoBusca,
-      termosExpandidos: expansao.termos,
-    }) : [];
-    const hibrida = chamado ? await baseConhecimentoHibrida.combinar(empresaId, chamado.id, relacionados, { escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa', textoContexto: contextoBusca }) : { candidatos: relacionados, estadoVetorial: 'nao_executada' };
-    relacionados = hibrida.candidatos;
-    if (chamado && relacionados.length) {
-      const avaliacao = expansao.etapaFalha === 'provedor' || expansao.etapaFalha === 'configuracao'
-        ? { candidatos: relacionados, estado: 'avaliacao_indisponivel', etapaFalha: expansao.etapaFalha }
-        : await _medir(temposEtapasMs, 'avaliacaoBaseConhecimento', baseConhecimentoAvaliacao.avaliar(empresaId, chamado, relacionados, { textoContexto: contextoBusca })
-          .catch(() => ({ candidatos: relacionados, estado: 'avaliacao_indisponivel', etapaFalha: 'preparacao' })));
-      relacionados = avaliacao.candidatos.slice(0, 5);
-      diagnosticoBaseConhecimento = { estado: avaliacao.estado, expansao: expansao.estado, buscaVetorial: hibrida.estadoVetorial, avaliados: avaliacao.avaliados || 0, provider: avaliacao.provider || null, model: avaliacao.model || null, etapaFalha: avaliacao.etapaFalha || null, candidatosApresentados: relacionados.length };
-    } else if (chamado) {
-      diagnosticoBaseConhecimento = { estado: 'sem_candidatos', buscaVetorial: hibrida.estadoVetorial, avaliados: 0, candidatosApresentados: 0 };
-    }
+      await observabilidade.medirFluxo(escopoPrimeiroAtendimento ? 'relacionadosPrimeiroAtendimento' : 'relacionadosInvestigacao', async () => {
+        if (escopoPrimeiroAtendimento && chamado) identidadePaConfirmada = observabilidade.medir('identidadePa', () => chamadoRepo.identidadeConfirmadaPa(empresaId, chamado.id));
+        const expansao = chamado && (!escopoPrimeiroAtendimento || identidadePaConfirmada)
+          ? await observabilidade.medir('expansao', () => baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado, { textoContexto: contextoBusca }))
+          : { termos: [], estado: 'nao_executada' };
+        relacionados = chamado ? observabilidade.medir('buscaTextual', () => chamadoRepo.listarChamadosRelacionados(empresaId, chamado.id, {
+          limite: 15,
+          escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa',
+          textoContexto: contextoBusca,
+          termosExpandidos: expansao.termos,
+        })) : [];
+        const hibrida = chamado ? await observabilidade.medir('buscaHibrida', () => baseConhecimentoHibrida.combinar(empresaId, chamado.id, relacionados, { escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa', textoContexto: contextoBusca })) : { candidatos: relacionados, estadoVetorial: 'nao_executada' };
+        relacionados = hibrida.candidatos;
+        if (chamado && relacionados.length) {
+          const avaliacao = expansao.etapaFalha === 'provedor' || expansao.etapaFalha === 'configuracao'
+            ? { candidatos: relacionados, estado: 'avaliacao_indisponivel', etapaFalha: expansao.etapaFalha }
+            : await observabilidade.medir('avaliacaoRelacionados', () => _medir(temposEtapasMs, 'avaliacaoBaseConhecimento',
+              baseConhecimentoAvaliacao.avaliar(empresaId, chamado, relacionados, { textoContexto: contextoBusca })))
+              .catch(() => ({ candidatos: relacionados, estado: 'avaliacao_indisponivel', etapaFalha: 'preparacao' }));
+          relacionados = avaliacao.candidatos.slice(0, 5);
+          diagnosticoBaseConhecimento = { estado: avaliacao.estado, expansao: expansao.estado, buscaVetorial: hibrida.estadoVetorial, avaliados: avaliacao.avaliados || 0, provider: avaliacao.provider || null, model: avaliacao.model || null, etapaFalha: avaliacao.etapaFalha || null, candidatosApresentados: relacionados.length };
+        } else if (chamado) {
+          diagnosticoBaseConhecimento = { estado: 'sem_candidatos', buscaVetorial: hibrida.estadoVetorial, avaliados: 0, candidatosApresentados: 0 };
+        }
+      });
     } catch (err) {
       // A base histórica é independente da pesquisa externa. Não use candidatos
       // parciais após uma falha nem confunda indisponibilidade com busca vazia.

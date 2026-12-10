@@ -8,6 +8,7 @@ const { getDB } = require('../database');
 const chamados = require('../repositories/chamado-repository');
 const aiConfig = require('./ai-config-service');
 const { redigirTexto } = require('./redaction-service');
+const observabilidade = require('../../../../modules/observabilidade-event-loop');
 const MODELO = 'text-embedding-3-large';
 const DIMENSOES = 3072;
 
@@ -95,14 +96,16 @@ async function buscar(empresaId, chamadoId, { escopo = 'empresa', limite = 15, t
   const { keys } = resolverConfig(empresaId);
   const consulta = await embedder(redigirTexto([textoContexto, atual.texto].filter(Boolean).join('\n')).slice(0, 12000), keys.openai, { modelo });
   _vetorBuffer(consulta, dimensoes);
-  const rows = db.prepare(`SELECT e.chamado_id, e.vetor ${filtro}`).iterate(...params);
-  const resultados = [];
-  for (const row of rows) {
-    if (clienteId && !chamados.identidadeConfirmadaPa(empresaId, row.chamado_id)) continue;
-    const score = _similaridade(consulta, row.vetor, dimensoes);
-    if (score !== null) resultados.push({ chamadoId: row.chamado_id, similaridade: score });
-  }
-  return retorno(resultados.sort((a, b) => b.similaridade - a.similaridade || a.chamadoId.localeCompare(b.chamadoId)).slice(0, Math.max(1, Math.min(Number(limite) || 15, 50))), resultados.length ? 'disponivel' : 'sem_candidatos_validos');
+  return observabilidade.medir('comparacaoVetorial', () => {
+    const rows = db.prepare(`SELECT e.chamado_id, e.vetor ${filtro}`).iterate(...params);
+    const resultados = [];
+    for (const row of rows) {
+      if (clienteId && !chamados.identidadeConfirmadaPa(empresaId, row.chamado_id)) continue;
+      const score = _similaridade(consulta, row.vetor, dimensoes);
+      if (score !== null) resultados.push({ chamadoId: row.chamado_id, similaridade: score });
+    }
+    return retorno(resultados.sort((a, b) => b.similaridade - a.similaridade || a.chamadoId.localeCompare(b.chamadoId)).slice(0, Math.max(1, Math.min(Number(limite) || 15, 50))), resultados.length ? 'disponivel' : 'sem_candidatos_validos');
+  });
 }
 
 async function indexarLote(empresaId, { apos = '', limite = 5, ...opts } = {}) {

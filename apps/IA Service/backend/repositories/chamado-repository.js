@@ -339,6 +339,26 @@ function _tituloSemPrefixo(titulo) {
   return partes.length >= 3 ? partes.slice(2).join('|').trim() : titulo;
 }
 
+const bancosComPrefiltro = new WeakSet();
+
+function registrarPrefiltroRelacionados(db) {
+  if (bancosComPrefiltro.has(db)) return;
+  let ultimoPadrao;
+  let termos;
+  let documento;
+  db.function('svc_possivel_relacionado', { deterministic: true }, (padrao, texto) => {
+    if (padrao !== ultimoPadrao) {
+      ultimoPadrao = padrao;
+      termos = new RegExp(padrao);
+      documento = padrao.split('|').some(termo => termo === 'cpf' || termo === 'cnpj');
+    }
+    // A redação pode transformar URLs e introduzir os marcadores CPF/CNPJ.
+    // Nesses casos o filtro é conservador e a pontuação decide a elegibilidade.
+    return (texto.includes('://') || (documento && /\d/.test(texto)) || termos.test(texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) ? 1 : 0;
+  });
+  bancosComPrefiltro.add(db);
+}
+
 const STOPWORDS_BUSCA = new Set([
   'para', 'com', 'sem', 'erro', 'chamado', 'problema', 'sistema', 'cliente',
   'usuario', 'usuarios', 'tela', 'processo', 'protheus', 'softexpert',
@@ -397,8 +417,10 @@ function _tokensDeBusca(chamado, ignorar = new Set()) {
  *    isoladamente não tornam um chamado elegível.
  */
 function _pontuarSimilaridade(atual, candidato, tokens, textoCandidato, textoProblema, tokensOriginais) {
+  const palavrasCandidato = new Set(textoCandidato.split(/[^a-z0-9]+/).filter(Boolean));
+  const termosEncontrados = tokens.filter(token => palavrasCandidato.has(token));
+  if (!termosEncontrados.length) return null;
   let scoreEstrutural = 0;
-  let scoreTexto = 0;
   const motivos = [];
 
   if (atual.modulo && candidato.modulo === atual.modulo) { scoreEstrutural += 8; motivos.push(`Módulo: ${candidato.modulo}`); }
@@ -407,21 +429,14 @@ function _pontuarSimilaridade(atual, candidato, tokens, textoCandidato, textoPro
   if (atual.familia && candidato.familia === atual.familia) { scoreEstrutural += 4; motivos.push(`Família: ${candidato.familia}`); }
   if (atual.tipoChamadoFinal && candidato.tipoChamadoFinal === atual.tipoChamadoFinal) { scoreEstrutural += 2; motivos.push(`Tipo: ${candidato.tipoChamadoFinal}`); }
 
-  const palavrasCandidato = new Set(textoCandidato.split(/[^a-z0-9]+/).filter(Boolean));
-  const termosEncontrados = tokens.filter(token => palavrasCandidato.has(token));
   const palavrasProblema = new Set(textoProblema.split(/[^a-z0-9]+/).filter(Boolean));
   const termosSugeridos = termosEncontrados.filter(t => !tokensOriginais.has(t));
   const termosProblema = termosEncontrados.filter(t => tokensOriginais.has(t) && palavrasProblema.has(t));
   const termosHistorico = termosEncontrados.filter(t => tokensOriginais.has(t) && !palavrasProblema.has(t));
-  if (termosEncontrados.length) {
-    scoreTexto += Math.min(termosProblema.length * 6 + termosHistorico.length * 2 + termosSugeridos.length * 2, 60);
-    if (termosProblema.length) motivos.push(`Termos no relato: ${termosProblema.join(', ')}`);
-    if (termosHistorico.length) motivos.push(`Termos no histórico: ${termosHistorico.join(', ')}`);
-    if (termosSugeridos.length) motivos.push(`Termos sugeridos pela IA para busca: ${termosSugeridos.join(', ')}`);
-  }
-
-  const elegivel = termosEncontrados.length > 0;
-  if (!elegivel) return null;
+  const scoreTexto = Math.min(termosProblema.length * 6 + termosHistorico.length * 2 + termosSugeridos.length * 2, 60);
+  if (termosProblema.length) motivos.push(`Termos no relato: ${termosProblema.join(', ')}`);
+  if (termosHistorico.length) motivos.push(`Termos no histórico: ${termosHistorico.join(', ')}`);
+  if (termosSugeridos.length) motivos.push(`Termos sugeridos pela IA para busca: ${termosSugeridos.join(', ')}`);
 
   const temSolucaoAplicada = candidato.solucaoAplicada === 'Sim';
   if (temSolucaoAplicada) motivos.push('Possui solução aplicada');
@@ -492,12 +507,6 @@ function listarChamadosRelacionados(empresaId, chamadoId, { limite = 8, textoCon
     LEFT JOIN usuarios_cliente u ON u.id = ch.solicitante_id AND u.empresa_id = ch.empresa_id
     WHERE ch.empresa_id = ? AND ch.id = ?`).get(Number(empresaId), chamadoId) || {};
   const ignorar = new Set(_tokensDeBusca({ descricao: [identidade.nome, identidade.nome_fantasia, identidade.solicitante, identidade.identificador].filter(Boolean).join(' ') }));
-  const rows = db.prepare(`
-    SELECT * FROM chamados
-     WHERE empresa_id = ? AND id != ?
-       ${escopo === 'cliente_pa' ? 'AND cliente_id = ?' : ''}
-  `).iterate(Number(empresaId), chamadoId, ...(clientePa ? [clientePa] : []));
-
   const tokensOriginais = new Set([
     ..._tokensDeBusca({ descricao: textoContexto }, ignorar).slice(0, 12),
     ..._tokensDeBusca(atual, ignorar).slice(0, 16),
@@ -506,37 +515,88 @@ function listarChamadosRelacionados(empresaId, chamadoId, { limite = 8, textoCon
     ...tokensOriginais,
     ..._tokensDeBusca({ descricao: Array.isArray(termosExpandidos) ? termosExpandidos.join(' ') : '' }, ignorar).slice(0, 8),
   ])].slice(0, 36);
+  if (!tokens.length) return [];
+
+  registrarPrefiltroRelacionados(db);
+  const padrao = tokens.join('|');
+  const candidatos = db.prepare(`
+    SELECT ch.* FROM chamados ch
+    WHERE ch.empresa_id = @empresaId AND ch.id != @chamadoId
+      ${clientePa ? 'AND ch.cliente_id = @clientePa' : ''}
+      AND (
+        svc_possivel_relacionado(@padrao, coalesce(ch.titulo, '') || ' ' || coalesce(ch.assunto, '') || ' '
+          || coalesce(ch.breve_descricao, '') || ' ' || coalesce(ch.descricao, '') || ' '
+          || coalesce(ch.informacoes_adicionais, '') || ' ' || coalesce(ch.observacoes, ''))
+        OR EXISTS (SELECT 1 FROM posicionamentos p
+          WHERE p.chamado_id = ch.id AND p.empresa_id = ch.empresa_id
+            AND svc_possivel_relacionado(@padrao, coalesce(p.assunto, '') || ' ' || coalesce(p.descricao, '') || ' ' || coalesce(p.resultado, '')))
+      )
+    ORDER BY ch.id
+  `).all({ empresaId: Number(empresaId), chamadoId, clientePa, padrao });
+  if (!candidatos.length) return [];
+
   const limiteSeguro = Math.min(Number(limite) || 8, 20);
   const pontuados = [];
 
   const comparar = (a, b) => b.score - a.score || String(b.chamado.dataAbertura || '').localeCompare(String(a.chamado.dataAbertura || '')) || String(a.chamado.id).localeCompare(String(b.chamado.id));
-  const buscarPosicionamentos = db.prepare('SELECT * FROM posicionamentos WHERE empresa_id = ? AND chamado_id = ? ORDER BY data_posicionamento ASC');
-  for (const row of rows) {
-    const candidato = _chamadoParaDominio(row);
-    if (clientePa && _identidadePa(db, empresaId, candidato) !== clientePa) continue;
-    const posicionamentos = buscarPosicionamentos.all(Number(empresaId), candidato.id).map(_posicionamentoParaDominio);
-    const textoProblema = redigirTexto([_tituloSemPrefixo(candidato.titulo), candidato.assunto, candidato.breveDescricao, candidato.descricao, candidato.informacoesAdicionais, candidato.observacoes].filter(Boolean).join(' ')).toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const texto = redigirTexto([textoProblema, ...posicionamentos.flatMap(p => [p.assunto, p.descricao, p.resultado])].filter(Boolean).join(' ')).toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const historicos = db.prepare(`
+    SELECT p.chamado_id,
+      group_concat(nullif(concat_ws(' ', nullif(p.assunto, ''), nullif(p.descricao, ''), nullif(p.resultado, '')), ''),
+        ' ' ORDER BY p.data_posicionamento, p.rowid) AS texto
+    FROM json_each(?) ids CROSS JOIN posicionamentos p ON p.chamado_id = ids.value
+    WHERE p.empresa_id = ? GROUP BY p.chamado_id ORDER BY p.chamado_id
+  `).iterate(JSON.stringify(candidatos.map(row => row.id)), Number(empresaId));
+  try {
+    let proximo = historicos.next();
+    for (const row of candidatos) {
+      let historico;
+      if (!proximo.done && proximo.value.chamado_id === row.id) {
+        historico = proximo.value.texto;
+        proximo = historicos.next();
+      }
+      const candidato = _chamadoParaDominio(row);
+      if (clientePa && _identidadePa(db, empresaId, candidato) !== clientePa) continue;
+      const textoProblema = redigirTexto([_tituloSemPrefixo(candidato.titulo), candidato.assunto, candidato.breveDescricao, candidato.descricao, candidato.informacoesAdicionais, candidato.observacoes].filter(Boolean).join(' ')).toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const texto = redigirTexto([textoProblema, historico].filter(Boolean).join(' ')).toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-    const resultado = _pontuarSimilaridade(atual, candidato, tokens, texto, textoProblema, tokensOriginais);
-    if (!resultado) continue;
+      const resultado = _pontuarSimilaridade(atual, candidato, tokens, texto, textoProblema, tokensOriginais);
+      if (!resultado) continue;
 
-    pontuados.push({
-      chamado: candidato,
-      score: resultado.score,
-      temSolucaoAplicada: resultado.temSolucaoAplicada,
-      motivos: resultado.motivos,
-      avaliacao: { relevancia: 'nao_avaliada', solucaoRegistrada: 'nao_avaliada', funcionamento: 'nao_confirmado' },
-      registrosResultado: posicionamentos.filter(p => String(p.resultado || '').trim()).slice(-3).map(p => ({ posicionamentoId: p.id, data: p.dataPosicionamento, texto: p.resultado })),
-      posicionamentos: posicionamentos.slice(-8),
-    });
-    pontuados.sort(comparar);
-    if (pontuados.length > limiteSeguro) pontuados.pop();
+      pontuados.push({
+        chamado: candidato,
+        score: resultado.score,
+        temSolucaoAplicada: resultado.temSolucaoAplicada,
+        motivos: resultado.motivos,
+        avaliacao: { relevancia: 'nao_avaliada', solucaoRegistrada: 'nao_avaliada', funcionamento: 'nao_confirmado' },
+      });
+      pontuados.sort(comparar);
+      if (pontuados.length > limiteSeguro) pontuados.pop();
+    }
+  } finally {
+    historicos.return();
   }
 
-  return pontuados.map(redigirValor);
+  if (!pontuados.length) return [];
+  const porChamado = new Map(pontuados.map(item => [item.chamado.id, { posicionamentos: [], registrosResultado: [] }]));
+  const linhas = db.prepare(`
+    SELECT p.* FROM json_each(?) ids CROSS JOIN posicionamentos p ON p.chamado_id = ids.value
+    WHERE p.empresa_id = ? ORDER BY p.chamado_id, p.data_posicionamento, p.rowid
+  `).iterate(JSON.stringify([...porChamado.keys()]), Number(empresaId));
+  for (const p of linhas) {
+    const { posicionamentos, registrosResultado } = porChamado.get(p.chamado_id);
+    posicionamentos.push(_posicionamentoParaDominio(p));
+    if (posicionamentos.length > 8) posicionamentos.shift();
+    if (String(p.resultado || '').trim()) {
+      registrosResultado.push({ posicionamentoId: p.id, data: p.data_posicionamento, texto: p.resultado });
+      if (registrosResultado.length > 3) registrosResultado.shift();
+    }
+  }
+  return pontuados.map(item => {
+    const { registrosResultado, posicionamentos } = porChamado.get(item.chamado.id);
+    return redigirValor({ ...item, registrosResultado, posicionamentos });
+  });
 }
 
 /** Números (IDPROCESS) dos chamados que o banco local considera abertos, por fonte. */

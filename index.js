@@ -45,6 +45,8 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app    = express();
+const observabilidadeEventLoop = require('./modules/observabilidade-event-loop');
+if (observabilidadeEventLoop.iniciar()) app.use(observabilidadeEventLoop.middleware);
 const server = http.createServer(app);
 const io     = new Server(server);
 

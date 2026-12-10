@@ -1,9 +1,12 @@
 'use strict';
 
 const https = require('https');
+const { createHash } = require('node:crypto');
+const { getDB } = require('../database');
 const chamadoRepo = require('../repositories/chamado-repository');
 const baseConhecimentoAvaliacao = require('./base-conhecimento-avaliacao-service');
 const baseConhecimentoHibrida = require('./base-conhecimento-hibrida-service');
+const observabilidade = require('../../../../modules/observabilidade-event-loop');
 const execucaoRepo = require('../repositories/investigacao-execucao-repository');
 const aiConfigService = require('./ai-config-service');
 const aiProviderClient = require('./ai-provider-client');
@@ -2398,19 +2401,60 @@ function formatarContextoParaPrompt(pesquisa, relacionados = []) {
   return linhas.filter(Boolean).join('\n');
 }
 
-async function pesquisarParaChamado(empresaId, chamadoId, extras = {}) {
-  const chamado = chamadoRepo.getChamado(empresaId, chamadoId);
-  if (!chamado) throw new Error('Chamado não encontrado.');
-  const posicionamentos = chamadoRepo.listarPosicionamentosDoChamado(empresaId, chamadoId);
+const PESQUISA_CHAMADO_TTL_MS = 3 * 60 * 1000;
+const MAX_PESQUISAS_CHAMADO_EM_CACHE = 100;
+const pesquisaChamadoPorBanco = new WeakMap();
+
+function pesquisarParaChamado(empresaId, chamadoId, extras = {}) {
+  return observabilidade.medirFluxo('pesquisarParaChamado', async () => {
+    const db = getDB();
+    const chamado = observabilidade.medir('leituraChamado', () => chamadoRepo.getChamado(empresaId, chamadoId));
+    if (!chamado) throw new Error('Chamado não encontrado.');
+    const posicionamentos = observabilidade.medir('leituraPosicionamentos', () => chamadoRepo.listarPosicionamentosDoChamado(empresaId, chamadoId));
+    const hash = observabilidade.medir('hashConteudo', () => createHash('sha256').update(JSON.stringify([chamado, posicionamentos])).digest('hex'));
+    let cache = pesquisaChamadoPorBanco.get(db);
+    if (!cache) {
+      cache = { pendentes: new Map(), concluidas: new Map() };
+      pesquisaChamadoPorBanco.set(db, cache);
+    }
+    const chave = JSON.stringify([chamado.empresaId, chamado.id, hash]);
+    const agora = Date.now();
+    for (const [chaveConcluida, item] of cache.concluidas) {
+      if (item.expiraEm > agora) break;
+      cache.concluidas.delete(chaveConcluida);
+    }
+    let resultado = cache.concluidas.get(chave)?.resultado;
+    if (!resultado) {
+      let pendente = cache.pendentes.get(chave);
+      if (!pendente) {
+        pendente = _pesquisarParaChamado(empresaId, chamado, posicionamentos).then(concluido => {
+          // Uma revisão concluída após outra fica acessível apenas pela própria chave.
+          if (concluido.avaliacaoBaseConhecimento.estado !== 'busca_indisponivel') {
+            cache.concluidas.set(chave, { resultado: concluido, expiraEm: Date.now() + PESQUISA_CHAMADO_TTL_MS });
+            if (cache.concluidas.size > MAX_PESQUISAS_CHAMADO_EM_CACHE) cache.concluidas.delete(cache.concluidas.keys().next().value);
+          }
+          return concluido;
+        }).finally(() => cache.pendentes.delete(chave));
+        cache.pendentes.set(chave, pendente);
+      }
+      resultado = await pendente;
+    }
+    const limite = Math.max(1, Math.min(Number(extras.limiteRelacionados) || 5, 15));
+    return { ...resultado, relacionados: resultado.relacionados.slice(0, limite) };
+  });
+}
+
+async function _pesquisarParaChamado(empresaId, chamado, posicionamentos) {
+  const chamadoId = chamado.id;
   const promessaAvaliacao = (async () => {
     try {
-      const expansao = await baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado);
-      const textuais = chamadoRepo.listarChamadosRelacionados(empresaId, chamadoId, { limite: 15, termosExpandidos: expansao.termos });
-      const hibrida = await baseConhecimentoHibrida.combinar(empresaId, chamadoId, textuais);
+      const expansao = await observabilidade.medir('expansao', () => baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado));
+      const textuais = observabilidade.medir('buscaTextual', () => chamadoRepo.listarChamadosRelacionados(empresaId, chamadoId, { limite: 15, termosExpandidos: expansao.termos }));
+      const hibrida = await observabilidade.medir('buscaHibrida', () => baseConhecimentoHibrida.combinar(empresaId, chamadoId, textuais));
       const candidatos = hibrida.candidatos;
       const avaliacao = expansao.etapaFalha === 'provedor' || expansao.etapaFalha === 'configuracao'
         ? { candidatos, estado: 'avaliacao_indisponivel', etapaFalha: expansao.etapaFalha }
-        : await baseConhecimentoAvaliacao.avaliar(empresaId, chamado, candidatos)
+        : await observabilidade.medir('avaliacaoRelacionados', () => baseConhecimentoAvaliacao.avaliar(empresaId, chamado, candidatos))
           .catch(() => ({ candidatos, estado: 'avaliacao_indisponivel', etapaFalha: 'preparacao' }));
       return { ...avaliacao, expansao: expansao.estado, buscaVetorial: hibrida.estadoVetorial };
     } catch (_) {
@@ -2418,25 +2462,24 @@ async function pesquisarParaChamado(empresaId, chamadoId, extras = {}) {
       return { candidatos: [], estado: 'busca_indisponivel' };
     }
   })();
-  // Aba "Banco de conhecimento"/seleção do chamado dispara esta rota sozinha
-  // (sem pedido do analista): sob pendência externa não faz pesquisa externa;
+  // A aba de conhecimento é uma consulta automática, distinta de um pedido de investigação.
+  // Sob pendência externa não faz pesquisa externa;
   // chamados relacionados internos continuam sendo devolvidos.
-  const pendencia = await pendenciaExternaGate.avaliarPendencia({
+  const pendencia = await observabilidade.medir('pendenciaExterna', () => pendenciaExternaGate.avaliarPendencia({
     chamado, posicionamentos,
     consultarSituacaoOrigem: () => require('./situacao-origem-service').consultarSituacaoAtual(empresaId, chamado),
-  });
+  }));
   const pesquisaExternaBloqueada = pendencia.externa
     ? { responsavel: pendencia.responsavel, origemAcao: pendenciaExternaGate.ORIGEM.AUTOMATICO, motivo: `consulta automatica da aba/selecao sem pedido do analista: aguardando ${pendencia.responsavel}` }
     : null;
-  const pesquisa = await pesquisar({
+  const pesquisa = await observabilidade.medir('pesquisaExterna', () => pesquisar({
     empresaId, chamado,
     mensagens: posicionamentos.map(p => ({ conteudo: [p.assunto, p.descricao, p.resultado].filter(Boolean).join('\n') })),
     ...(pesquisaExternaBloqueada ? { pesquisaExternaBloqueada } : {}),
-  });
+  }));
   const avaliacao = await promessaAvaliacao;
-  const limiteRelacionados = Math.max(1, Math.min(Number(extras.limiteRelacionados) || 5, 15));
-  const relacionados = avaliacao.candidatos.slice(0, limiteRelacionados);
-  return { pesquisa: { ...pesquisa, resultados: _fontesVerificadas(empresaId, chamado, pesquisa) }, relacionados, avaliacaoBaseConhecimento: { estado: avaliacao.estado, expansao: avaliacao.expansao || null, buscaVetorial: avaliacao.buscaVetorial || null, avaliados: avaliacao.avaliados || 0, provider: avaliacao.provider || null, model: avaliacao.model || null, etapaFalha: avaliacao.etapaFalha || null } };
+  const resultados = observabilidade.medir('fontesVerificadas', () => _fontesVerificadas(empresaId, chamado, pesquisa));
+  return { pesquisa: { ...pesquisa, resultados }, relacionados: avaliacao.candidatos, avaliacaoBaseConhecimento: { estado: avaliacao.estado, expansao: avaliacao.expansao || null, buscaVetorial: avaliacao.buscaVetorial || null, avaliados: avaliacao.avaliados || 0, provider: avaliacao.provider || null, model: avaliacao.model || null, etapaFalha: avaliacao.etapaFalha || null } };
 }
 
 // Base de Conhecimento mostra só páginas abertas e lidas com conteúdo — desta

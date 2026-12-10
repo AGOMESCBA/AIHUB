@@ -142,6 +142,8 @@
     // andamento no servidor e decide sozinha (2026-11-18, #036996). Queda real do
     // servidor continua detectada pelas leituras (andamento, /api/version).
     if (metodo === 'POST' && /\/investigar$/.test(url.pathname)) return originalFetch(input, options);
+    // No J2A, a pesquisa da Base de Conhecimento tem prazo e tentativa próprios.
+    if (metodo === 'GET' && /^\/api\/ia-service-externo\/radar\/chamados\/[^/]+\/pesquisa-tecnica$/.test(url.pathname)) return originalFetch(input, options);
     // Downloads e operações longas mantêm seus prazos explícitos e não são repetidos.
     const leitura = metodo === 'GET' && !/download|relatorio\.pdf|anexos-softexpert/.test(url.pathname);
     if (!leitura) return consultar(input, options, false);

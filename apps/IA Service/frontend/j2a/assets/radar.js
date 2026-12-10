@@ -36,6 +36,7 @@
     miniaturasAtivas: 0,
     pendingFiles: [],
     research: null,
+    pesquisaConhecimento: null,
     dossie: null,
     investigations: [],
     trilha: [],
@@ -612,7 +613,7 @@
     state.localAttachments = [];
     state.softAttachments = [];
     state.pendingFiles = [];
-    state.research = null;
+    invalidarPesquisaConhecimento();
     state.dossie = null;
     state.investigations = [];
     state.trilha = [];
@@ -943,6 +944,7 @@
       || state.relatedById?.get(String(id))
       || (String(state.retornoBase?.id) === String(id) ? state.retornoBase : null);
     if (!ticket) return;
+    const manterConhecimento = state.activePanel === 'knowledge' && !aPartirBase && !retorno;
     if (aPartirBase && state.selected && String(state.selected.id) !== String(id)) state.retornoBase = state.selected;
     else if (retorno || !aPartirBase) state.retornoBase = null;
     $('voltar-chamado-base').hidden = !state.retornoBase;
@@ -955,7 +957,7 @@
     analiseLogs?.contextChanged();
     detalhesTecnicos?.close(false);
     retornoPanel?.contextChanged();
-    state.research = null;
+    invalidarPesquisaConhecimento();
     state.dossie = null;
     state.investigations = [];
     state.trilha = [];
@@ -970,8 +972,8 @@
     state.atendimentoId = null;
     renderQueue();
     renderCaseShell();
-    setPanel('conversation');
-    setMobileTarget('conversation');
+    setPanel(manterConhecimento ? 'knowledge' : 'conversation');
+    setMobileTarget(manterConhecimento ? 'more' : 'conversation');
     try {
       // Anexos do SoftExpert vêm ao vivo pelo Agente Local: carregam em
       // paralelo e não seguram mais a abertura da conversa (antes eram
@@ -979,6 +981,7 @@
       // Também não seguram os painéis: a lista se renderiza sozinha ao chegar.
       loadSoftAttachments(ticket.id);
       const open = await request(ext(`/radar/chamados/${encodeURIComponent(ticket.id)}/abrir-atendimento`), { method: 'POST' });
+      if (String(state.selected?.id) !== String(ticket.id)) return;
       state.atendimentoId = open.atendimentoId;
       if (open.chamado) {
         // Chamado aberto fora da fila (ex.: Base de Conhecimento): completa nomes/prazos.
@@ -990,10 +993,10 @@
       state.atendimentoIdPorChamado.set(String(ticket.id), open.atendimentoId);
       state.concluidosNaoVistos.delete(open.atendimentoId);
       syncBotoesAcao();
+      carregarPesquisaConhecimento();
       const [conversa] = await Promise.allSettled([
         loadMessages(),
         loadLocalAttachments(),
-        loadResearch(ticket.id),
         loadDossier(),
         loadInvestigations(),
         loadTrilha(),
@@ -1147,11 +1150,35 @@
         : `📎 Anexos abertura ${abertura}${outros ? ` · outros ${outros}` : ''}`;
   }
 
-  async function loadResearch(ticketId) {
+  const PESQUISA_CONHECIMENTO_TEMPO_MAX_MS = 90000;
+
+  function invalidarPesquisaConhecimento() {
+    state.pesquisaConhecimento?.controller?.abort();
+    state.pesquisaConhecimento = null;
+    state.research = null;
+  }
+
+  async function carregarPesquisaConhecimento() {
+    if (state.activePanel !== 'knowledge' || state.knowledgeTab === 'criteria'
+      || !state.selected || !state.atendimentoId || state.research || state.pesquisaConhecimento) return;
+
+    const controller = new AbortController();
+    const consulta = { controller };
+    state.pesquisaConhecimento = consulta;
+    renderKnowledge();
+    const prazo = setTimeout(() => controller.abort(), PESQUISA_CONHECIMENTO_TEMPO_MAX_MS);
     try {
-      state.research = await request(ext(`/radar/chamados/${encodeURIComponent(ticketId)}/pesquisa-tecnica`));
+      const resultado = await request(ext(`/radar/chamados/${encodeURIComponent(state.selected.id)}/pesquisa-tecnica`), { signal: controller.signal });
+      if (state.pesquisaConhecimento !== consulta || controller.signal.aborted) return;
+      if (Array.isArray(resultado?.relacionados) && resultado.pesquisa) state.research = resultado;
     } catch (_) {
-      state.research = null;
+      // O painel apresenta a falha e permite repetir a consulta sob demanda.
+    } finally {
+      clearTimeout(prazo);
+      if (state.pesquisaConhecimento === consulta) {
+        state.pesquisaConhecimento = state.research ? null : { erro: true };
+        if (state.activePanel === 'knowledge') renderKnowledge();
+      }
     }
   }
 
@@ -1812,11 +1839,12 @@
     let concluiu = false;
     let enviouPergunta = false;
     let respostasAntes = null;
-    const ticketId = state.selected.id;
     const concluirPesquisa = async () => {
       if (atendimentoId === state.atendimentoId) {
         state.trilhaExpandida = new Set();
-        await Promise.allSettled([loadMessages(), loadResearch(ticketId), loadDossier(), loadInvestigations(), loadTrilha()]);
+        invalidarPesquisaConhecimento();
+        carregarPesquisaConhecimento();
+        await Promise.allSettled([loadMessages(), loadDossier(), loadInvestigations(), loadTrilha()]);
         renderAllCaseData();
       }
       concluiu = true;
@@ -2321,7 +2349,13 @@
       return;
     }
     if (!state.research) {
-      content.innerHTML = '<div class="empty-block">Pesquisa ainda não carregada para este chamado.</div>';
+      if (state.pesquisaConhecimento?.erro) {
+        content.innerHTML = '<div class="empty-block"><p>Não foi possível carregar a Base de Conhecimento deste chamado.</p><button type="button" class="secondary-button" data-repetir-pesquisa-conhecimento>Tentar novamente</button></div>';
+      } else {
+        content.innerHTML = state.pesquisaConhecimento
+          ? '<div class="empty-block" role="status">Consultando a Base de Conhecimento...</div>'
+          : '<div class="empty-block">Pesquisa ainda não carregada para este chamado.</div>';
+      }
       return;
     }
     const internal = state.research.relacionados || [];
@@ -2849,7 +2883,10 @@
     if (panel === 'risk') loadRisk();
     if (panel === 'news') noticiasChat.carregar();
     if (panel === 'logs') analiseLogs?.abrir();
-    if (panel === 'knowledge') renderKnowledge();
+    if (panel === 'knowledge') {
+      renderKnowledge();
+      carregarPesquisaConhecimento();
+    }
     if (panel === 'pending-evaluations') carregarAvaliacoesPendentes().catch(err => { $('pending-evaluations-content').textContent = `Não foi possível carregar as avaliações: ${err.message}`; });
     if (panel === 'trail') renderTrail();
     enviarPresenca();
@@ -3160,9 +3197,18 @@
       const card = event.target.closest('[data-related-id]');
       if (card?.dataset.relatedId) selectTicket(card.dataset.relatedId, { aPartirBase: true });
     };
-    $('knowledge-content').addEventListener('click', abrirRelacionado);
+    $('knowledge-content').addEventListener('click', (event) => {
+      if (event.target.closest('[data-repetir-pesquisa-conhecimento]')) {
+        invalidarPesquisaConhecimento();
+        carregarPesquisaConhecimento();
+        return;
+      }
+      abrirRelacionado(event);
+    });
     $('knowledge-content').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrirRelacionado(event); }
+      if (!event.target.matches('[data-related-id]') || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      abrirRelacionado(event);
     });
     $('voltar-chamado-base').addEventListener('click', () => { if (state.retornoBase) selectTicket(state.retornoBase.id, { retorno: true }); });
     $('trail-content').addEventListener('click', (event) => {
@@ -3193,6 +3239,7 @@
       state.knowledgeTab = btn.dataset.knowledgeTab;
       document.querySelectorAll('[data-knowledge-tab]').forEach((b) => b.classList.toggle('active', b === btn));
       renderKnowledge();
+      carregarPesquisaConhecimento();
     }));
     document.querySelectorAll('[data-risk-filter]').forEach((btn) => btn.addEventListener('click', () => {
       state.riskFilter = btn.dataset.riskFilter;
