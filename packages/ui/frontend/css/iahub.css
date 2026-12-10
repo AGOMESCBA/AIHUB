@@ -689,6 +689,16 @@ a { text-decoration: none; color: inherit; }
 /* Ações sempre à direita, mesmo quando a faixa quebra de linha (telas com contêiner de ações próprio). */
 .listagem-cabecalho.listagem-cabecalho > :last-child:not(:first-child):not(button, .btn, details) { margin-inline-start: auto; justify-content: flex-end; }
 .listagem-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+/* No computador os botões ficam na MESMA linha do título (Ajuda primeiro, à esquerda do grupo).
+   Se não couberem, quebram dentro do próprio grupo, à direita — nunca descem para baixo do título. */
+@media (min-width: 901px) {
+  .listagem-cabecalho.listagem-cabecalho { flex-wrap: nowrap; }
+  .listagem-cabecalho.listagem-cabecalho > :first-child { flex: 0 0 auto; }
+  .listagem-cabecalho.listagem-cabecalho > :last-child:not(:first-child):not(button, .btn, details) {
+    flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+    margin-top: 0; padding-top: 0;
+  }
+}
 .listagem-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .listagem-titulo > :is(h1, h2, h3) { margin: 0; }
 .listagem-ajuda { position: relative; flex: 0 0 auto; }
@@ -713,6 +723,45 @@ a { text-decoration: none; color: inherit; }
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: var(--shadow-sm); color: var(--text-hi); font-size: 13px;
 }
+/* O <details> acima é só a forma sem JavaScript. Com /js/ajuda-tela.js ele vira
+   botão "Ajuda" nas ações + gaveta à direita (padrão do IA Command). */
+.ajuda-tela-carregando .listagem-ajuda { visibility: hidden; }
+.ajuda-tela-botao.ajuda-tela-botao { display: inline-flex; align-items: center; gap: 6px; }
+.ajuda-tela-botao[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.ajuda-tela-fundo { position: fixed; inset: 0; z-index: 509; background: rgba(15, 23, 42, .28); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.ajuda-tela-fundo.aberta { opacity: 1; pointer-events: auto; }
+.ajuda-tela-gaveta {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 510; width: min(480px, 100vw);
+  display: flex; flex-direction: column; background: var(--bg-card); border-left: 1px solid var(--border);
+  box-shadow: -12px 0 32px rgba(15, 23, 42, .14); transform: translateX(100%); transition: transform .24s;
+}
+.ajuda-tela-gaveta.aberta { transform: translateX(0); }
+.ajuda-tela-gaveta[hidden] { display: none; }
+.ajuda-tela-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); color: var(--text-hi); font-size: 15px; }
+.ajuda-tela-fechar { border: none; background: transparent; color: var(--text-lo); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 6px; border-radius: 6px; }
+.ajuda-tela-fechar:hover { color: var(--text-hi); background: var(--bg-hover); }
+.ajuda-tela-corpo { flex: 1 1 auto; padding: 20px; overflow: auto; overscroll-behavior: contain; color: var(--text-md); font-size: 13px; line-height: 1.65; }
+.ajuda-tela-corpo h3 { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px; }
+.ajuda-tela-corpo > h3:first-child, .ajuda-tela-texto > h3:first-child, .ajuda-tela-corpo > h3:first-child + .ajuda-tela-texto > h3:first-child { margin-top: 0; }
+.ajuda-tela-texto { color: inherit; font-size: inherit; }
+.ajuda-tela-corpo p { margin: 0 0 10px; }
+.ajuda-tela-corpo :is(ol, ul) { margin: 0 0 10px; padding-left: 20px; }
+.ajuda-tela-corpo li { margin-bottom: 6px; }
+.ajuda-tela-corpo strong { color: var(--text-hi); }
+.ajuda-tela-corpo code { background: var(--bg-base); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+.ajuda-tela-rodape { padding: 14px 20px 18px; border-top: 1px solid var(--border); background: var(--bg-hover); }
+.ajuda-tela-guia {
+  display: flex; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-card); color: var(--text-hi); text-decoration: none; transition: border-color .15s, box-shadow .15s;
+}
+.ajuda-tela-guia:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
+.ajuda-tela-guia:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ajuda-tela-guia-icone { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.ajuda-tela-guia-texto { display: grid; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.ajuda-tela-guia-texto b { font-size: 13px; }
+.ajuda-tela-guia-texto small { color: var(--text-lo); font-size: 12px; }
+.ajuda-tela-guia-seta { display: inline-flex; color: var(--text-lo); }
+.ajuda-tela-guia:hover .ajuda-tela-guia-seta { color: var(--accent); }
 .listagem-barra.listagem-barra { flex-wrap: wrap; background: var(--bg-hover); align-items: flex-start; }
 .listagem-barra.listagem-barra > :is(.grupo-painel, .tlk-grade-grupo) { flex: 1 0 9rem; }
 /* Sem largura mínima o painel encolhe a zero e a contagem cobre o botão de agrupar. */
@@ -736,8 +785,6 @@ a { text-decoration: none; color: inherit; }
 .seletor-empresa-painel .seletor-empresa-opcao:hover { background: var(--bg-hover); }
 @media (max-width: 540px) {
   .listagem-acoes { justify-content: flex-end; }
-  .listagem-ajuda > .listagem-ajuda-texto { position: static; width: auto; max-width: 100%; }
-  .listagem-titulo:has(.listagem-ajuda[open]) .listagem-ajuda { flex-basis: 100%; }
 }
 
 /* ── Cards ───────────────────────────────────────────────── */
