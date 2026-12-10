@@ -367,8 +367,10 @@ module.exports = function registrarNoticias(app) {
   }
 
   function resolverUrlBase(req) {
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-    const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    let host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    if (proto === 'https') host = host.replace(/:443$/, '');
+    if (proto === 'http') host = host.replace(/:80$/, '');
     return host ? `${proto}://${host}` : '';
   }
 
