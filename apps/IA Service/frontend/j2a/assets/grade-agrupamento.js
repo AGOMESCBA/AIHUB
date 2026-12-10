@@ -12,7 +12,13 @@
     .btn.iasvc-btn-icone:hover, .btn.iasvc-btn-icone[aria-pressed="true"], .iasvc-grade-grupos[open] > summary { color:var(--accent); }
     .iasvc-btn-icone svg { width:16px;height:16px;flex:none;pointer-events:none; }
     .iasvc-btn-icone .iasvc-seta { width:12px;height:12px;transition:transform .15s; }
-    .iasvc-grade-grupos[open] > summary .iasvc-seta { transform:rotate(90deg); }
+    .iasvc-grade-grupos[open] > summary .iasvc-seta, .iasvc-btn-icone[aria-expanded="true"] .iasvc-seta { transform:rotate(90deg); }
+    .btn.iasvc-btn-icone[aria-expanded="true"] { color:var(--accent); }
+    .btn.iasvc-acao { margin:0 1px; }
+    .btn.iasvc-acao:hover { background:var(--bg-hover); }
+    .btn.iasvc-acao-perigo:hover { color:#dc2626; }
+    .btn.iasvc-acao:disabled { opacity:.45;cursor:not-allowed; }
+    .iasvc-btn-marca { min-width:8px;height:8px;border-radius:50%;background:var(--accent); }
     .iasvc-grupo-opcoes, .iasvc-grupo-campos, .iasvc-grupo-destino { display:flex;flex-wrap:wrap;align-items:center;gap:6px; }
     .iasvc-grupo-opcoes { margin:8px 0 4px; }
     .iasvc-grupo-campos { flex-basis:100%; }
@@ -43,13 +49,39 @@
     sair_tela_cheia: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/>',
     agrupar: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/>',
     seta: '<polyline points="9 18 15 12 9 6"/>',
+    filtro: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+    // Ações de linha das grades.
+    editar: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    excluir: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    inativar: '<circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/>',
+    ativar: '<circle cx="12" cy="12" r="9"/><polyline points="8 12 11 15 16 9"/>',
+    executar: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    pausar: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    testar: '<path d="M9 3h6"/><path d="M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>',
+    fila: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    historico: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+    duplicar: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   };
+  /** HTML de um botão de ação de linha (ícone + dica + nome acessível), para formatters em texto. */
+  function botaoAcaoHtml({ icone, dica, nome = dica, perigo = false, atributos = '' }) {
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return `<button type="button" class="btn btn-ghost iasvc-btn-icone iasvc-acao${perigo ? ' iasvc-acao-perigo' : ''}" title="${esc(dica)}" aria-label="${esc(nome)}" ${atributos}>${svgIcone(icone)}</button>`;
+  }
+  /** Mesmo botão, criado como elemento. */
+  function botaoAcao({ icone, dica, nome = dica, perigo = false }) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `btn btn-ghost iasvc-acao${perigo ? ' iasvc-acao-perigo' : ''}`;
+    botaoIcone(b, { icone, nome, dica });
+    return b;
+  }
   function svgIcone(nome, classe = '') {
     return `<svg${classe ? ` class="${classe}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
   }
-  function botaoIcone(botao, { icone, nome, dica, seta = false }) {
+  // marca: mostra um ponto de destaque (ex.: filtros ativos).
+  function botaoIcone(botao, { icone, nome, dica, seta = false, marca = false }) {
     botao.classList.add('iasvc-btn-icone');
-    botao.innerHTML = svgIcone(icone) + (seta ? svgIcone('seta', 'iasvc-seta') : '');
+    botao.innerHTML = svgIcone(icone) + (seta ? svgIcone('seta', 'iasvc-seta') : '') + (marca ? '<span class="iasvc-btn-marca" aria-hidden="true"></span>' : '');
     botao.title = dica;
     botao.setAttribute('aria-label', nome);
   }
@@ -292,5 +324,5 @@
     atualizar();
   }
 
-  window.IaServiceGrade = { painel, telaCheia, campoArrastavel, tabela, botaoIcone };
+  window.IaServiceGrade = { painel, telaCheia, campoArrastavel, tabela, botaoIcone, botaoAcao, botaoAcaoHtml };
 })();

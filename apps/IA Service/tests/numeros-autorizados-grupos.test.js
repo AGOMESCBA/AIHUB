@@ -58,7 +58,7 @@ function chamar(handler, body, empresa) {
   });
 }
 
-test('POST de Números Autorizados grava grupos só quando enviados e mantém os de número inativo', async () => {
+test('POST de Números Autorizados grava grupos quando enviados, inclusive para número inativo', async () => {
   const emp = 15010, orig = { listar: numeros.listar, salvar: numeros.salvar, aud: presenca.registrarAuditoria };
   const pessoas = { p1: { ...ATIVO('p1', 'Ana'), idSoftexpert: '' } };
   const auditoria = [];
@@ -82,8 +82,9 @@ test('POST de Números Autorizados grava grupos só quando enviados e mantém os
     assert.equal(r.status, 400, 'grupo de fora é recusado antes de salvar o número');
 
     r = await chamar(post, { ...base, liberado: false, grupos: [] }, emp);
-    assert.equal(r.body.gruposMantidos, true);
-    assert.deepEqual(grupoIds(emp, 'p1'), ['Suporte'], 'inativo mantém os grupos');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.gruposMantidos, undefined);
+    assert.deepEqual(grupoIds(emp, 'p1'), [], 'inativo também atualiza os grupos enviados');
 
     const opcoes = rotas().get('get /api/ia-service/numeros-autorizados/opcoes');
     assert.ok(opcoes, 'rota de opções existe');
@@ -127,15 +128,16 @@ test('aba Grupos do cadastro marca os grupos atuais e envia a escolha ao salvar'
     await page.getByText('Número salvo.').waitFor();
     assert.deepEqual(corpo.grupos, [2]);
 
-    // Inativo: caixas travadas e o campo grupos não vai ao servidor.
+    // Inativo: caixas continuam habilitadas e o campo grupos também vai ao servidor.
     await page.locator('[data-editar="ana"]').click();
     await page.getByRole('tab', { name: 'Acesso ao chat' }).click();
     await page.locator('#f-liberado').selectOption('false');
     await page.getByRole('tab', { name: /Grupos/ }).click();
-    assert.equal(await page.getByRole('checkbox', { name: /Suporte/ }).isDisabled(), true);
-    await page.getByText(/Só números com acesso liberado/).waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: /Suporte/ }).isDisabled(), false);
+    assert.equal(await page.locator('#f-grupos-aviso').isHidden(), true);
+    await page.getByRole('checkbox', { name: /Suporte/ }).uncheck();
     await page.locator('#f-salvar').click();
     await page.getByText('Número salvo.').waitFor();
-    assert.equal('grupos' in corpo, false);
+    assert.deepEqual(corpo.grupos, []);
   } finally { await browser.close(); }
 });

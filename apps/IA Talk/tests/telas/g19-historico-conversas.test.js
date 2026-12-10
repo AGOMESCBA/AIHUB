@@ -212,7 +212,7 @@ test('G22 Histórico de mensagens: período enviado ao servidor encontra convers
     const ultimaQuery = queriesConversas[queriesConversas.length - 1];
     assert.equal(ultimaQuery.de, '2026-11-15');
     assert.equal(ultimaQuery.ate, '2026-11-20');
-    assert.equal((await page.textContent('#contador')).trim(), '(2)');
+    assert.equal((await page.textContent('#contador')).trim(), '2 conversas');
     assert.equal(await page.isHidden('#mais-conv'), true, 'apenas 2 registros no período: sem próxima página');
 
     const txtFiltrado = await page.textContent('#tabela-conversas');

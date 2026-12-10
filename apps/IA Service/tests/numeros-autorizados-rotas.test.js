@@ -86,6 +86,12 @@ rotas.registrar(app);
     assert.strictEqual(chamadasUpsert.at(-1).usuarioIdIahub, 7);
     assert.strictEqual(chamadasUpsert.at(-1).ativo, true);
 
+    // E-mail do formulário chega ao cadastro e aparece na lista (antes a rota descartava o campo).
+    assert.strictEqual((await pedir('', { id, ...base1, usuarioIdIahub: 7, email: 'fulano@empresa.com.br' })).status, 200);
+    assert.strictEqual(item(id).email, 'fulano@empresa.com.br', 'a lista da grade lê este mesmo cadastro');
+    assert.strictEqual((await pedir('', { id, ...base1, usuarioIdIahub: 7, email: 'invalido' })).status, 400);
+    assert.strictEqual(item(id).email, 'fulano@empresa.com.br', 'e-mail inválido não apaga o gravado');
+
     // Mesmo usuário em outro número faria o login do segundo falhar.
     const dup = await pedir('', { nome: 'Outro', numero: '5565999990002', idSoftexpert: '1', usuarioIdIahub: 7 });
     assert.strictEqual(dup.status, 409);

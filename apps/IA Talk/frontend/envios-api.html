@@ -147,7 +147,7 @@
       if (continuar) await tabela.addData(pagina.itens); else await tabela.replaceData(pagina.itens);
       tabela.redraw();
       $('mais').hidden = !cursor;
-      $('contador').textContent = String(tabela.getDataCount());
+      $('contador').textContent = TalkUI.contagem(tabela.getDataCount(), null, ['envio', 'envios']);
     } catch (err) {
       if (continuar) return TalkUI.toast(err.message, 'erro');
       TalkUI.estadoDoErro(estado, err, () => carregar());

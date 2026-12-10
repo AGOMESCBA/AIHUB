@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Notícias de sistemas · IA Service</title>
+  <title>Central de Notícias · IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <style>
     .page-content{padding:20px 24px;max-width:1480px;margin:0 auto}
@@ -45,13 +45,38 @@
     .coleta-progresso{margin:10px 0 12px}.coleta-progresso-info{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600;margin-bottom:6px}.coleta-progresso-trilho{height:8px;border-radius:999px;background:#dbeafe;overflow:hidden}.coleta-progresso-barra{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#2563eb,#3b82f6);transition:width .3s ease}.coleta-progresso.ativa .coleta-progresso-barra{background:linear-gradient(90deg,#2563eb,#60a5fa,#2563eb);background-size:200% 100%;animation:coletaPulso 1.4s linear infinite}@keyframes coletaPulso{0%{background-position:200% 0}100%{background-position:-200% 0}}
     .cartao-fonte{min-width:0;padding:14px 16px;gap:8px}.cartao-fonte h2{margin:2px 0;font-size:14.5px;font-weight:700}.cartao-fonte .fonte-badges{display:flex;flex-wrap:wrap;gap:6px}.cartao-fonte .fonte-status,.cartao-fonte .fonte-sem-data{align-self:flex-start;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700}.fonte-ativa{background:#dcfce7;color:#15803d}.fonte-desligada{background:var(--bg-hover);color:#475569}.cartao-fonte .fonte-link{color:var(--accent);font-size:12px;font-weight:600;text-decoration:none;overflow-wrap:anywhere;word-break:break-word;display:block}.cartao-fonte .fonte-link:hover{text-decoration:underline}.cartao-fonte .fonte-acoes{margin-top:auto;padding-top:10px;border-top:1px solid var(--border);gap:6px}.cartao-fonte .fonte-acoes .btn{flex:0 1 auto;padding:6px 10px;font-size:12px;border-radius:7px}
     #resultado-coleta>button{float:right}#resultado-coleta summary{cursor:pointer;font-weight:700;padding:4px 80px 4px 0}
-    .noticia-cab{display:flex;align-items:center;gap:8px}.noticia-icone{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--bg-active);color:#1d4ed8;font-size:13px;font-weight:800}.noticia-resumo{color:var(--text-md);font-size:12.5px;line-height:1.45;margin:0}
+    .noticia-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.noticia-icone{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--bg-active);color:#1d4ed8;font-size:13px;font-weight:800}.etiqueta-fonte{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--bg-base);border:1px solid var(--border);color:var(--text-hi);font-size:11px;font-weight:600;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a.etiqueta-fonte:hover{border-color:var(--accent);color:var(--accent)}.noticia-resumo{color:var(--text-md);font-size:12.5px;line-height:1.45;margin:0}
     .limpeza-dialog{width:min(570px,calc(100% - 32px));padding:24px;border-radius:12px}.limpeza-dialog h2{margin:0 0 8px}.limpeza-dialog p{color:var(--text-md);line-height:1.5}.limpeza-datas{display:flex;gap:12px;margin:18px 0}.limpeza-datas label{flex:1}.limpeza-datas input{display:block;width:100%;padding:8px;border:1px solid var(--border);border-radius:8px}.limpeza-dialog .acoes{justify-content:flex-end}
     #registros,#fontes{display:block}.grupo-noticias,.grupo-fontes{padding:12px 14px;margin:10px 0;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);box-shadow:var(--shadow-sm)}.grupo-noticias>summary,.grupo-fontes>summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--text-hi)}.grupo-noticias>.cartoes,.grupo-fontes>.cartoes{margin-top:12px}
     #registros .cartao-noticia{padding:12px 14px;gap:6px}#registros .cartao-noticia h2{font-size:14px;line-height:1.3;margin:2px 0}#registros .noticia-resumo{line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#registros .cartao-noticia details{padding-top:6px}#registros .cartao-noticia .estado{margin:0}
     .filtros-recolhiveis{margin:10px 0;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);box-shadow:var(--shadow-sm)}.filtros-recolhiveis>summary{padding:10px 14px;cursor:pointer;font-size:13px;font-weight:700;color:var(--text-hi)}.filtros-recolhiveis[open]>summary{border-bottom:1px solid var(--border)}.filtros-recolhiveis .painel-filtros{border:0;border-radius:0;padding:12px 14px}.filtros-recolhiveis>.estado{margin:0;padding:0 14px 12px}
     .limpeza-dialog[open]{position:fixed;inset:0;margin:auto;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box}.limpeza-dialog .limpeza-todas{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;cursor:pointer}.limpeza-dialog .limpeza-todas input,.desativar-sistemas input{display:inline-block;width:auto;flex:0 0 auto;margin:0}.desativar-bloco{margin:14px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-base)}.desativar-bloco>strong{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:var(--accent);margin-bottom:8px}.desativar-sistemas{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.desativar-sistemas label{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);font-size:13px;cursor:pointer}.limpeza-dialog .limpeza-datas input{box-sizing:border-box}.limpeza-dialog .limpeza-datas label{min-width:0}@media(max-width:520px){.limpeza-datas{flex-direction:column}}
-    #mais-noticias[hidden],#aviso-limite[hidden],.aba-painel[hidden]{display:none!important}
+    #mais-noticias[hidden],#aviso-limite[hidden],.aba-painel[hidden],#painel-publicar-redes[hidden]{display:none!important}
+    .pub-grid{display:grid;grid-template-columns:390px 1fr;gap:22px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px 24px;box-shadow:var(--shadow-sm)}
+    .pub-preview-col{display:flex;flex-direction:column;gap:12px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px;padding:14px}
+    .pub-tema-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .pub-tema-btn{padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-md);font-weight:700;font-size:13px;cursor:pointer}
+    .pub-tema-btn.ativo{border-color:var(--accent);background:var(--bg-active);color:#1d4ed8}
+    .pub-preview-img{width:100%;max-height:520px;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#fff;display:block}
+    .pub-form-col{display:flex;flex-direction:column;gap:12px}
+    .pub-form-col label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--text-hi);margin:0}
+    .pub-form-col input,.pub-form-col textarea{margin:6px 0 0;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;font:inherit;font-size:13.5px;background:var(--bg-card);color:var(--text-hi)}
+    .pub-destinos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px}
+    .pub-destino-item{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--bg-card);border:1.5px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px;font-weight:700}
+    .pub-destino-item input{width:auto;margin:0}
+    .pub-destino-item small{display:block;font-weight:500;color:var(--text-md);font-size:11.5px}
+    .pub-rodape{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px;border-top:1px solid var(--border)}
+    .redes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+    .redes-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--border)}
+    .redes-card-head h2{margin:0;font-size:16px}
+    .redes-pill{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#fef3c7;color:#92400e}
+    .redes-pill.ok{background:#dcfce7;color:#15803d}
+    .redes-pill.erro{background:#fee2e2;color:#b91c1c}
+    .redes-tabela{width:100%;border-collapse:collapse;font-size:13px}
+    .redes-tabela th,.redes-tabela td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .redes-tabela th{font-size:11.5px;text-transform:uppercase;color:var(--text-md)}
+    .badge-publicado{display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#15803d;font-size:11px;font-weight:700}
+    @media(max-width:960px){.pub-grid,.redes-grid,.pub-destinos{grid-template-columns:1fr}}
     .noticias-tabs{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px;background:var(--bg-hover);border:1px solid var(--border);border-radius:10px;margin:8px 0 14px}
     .noticias-tab{border:1px solid transparent;background:transparent;color:var(--text-md);font:inherit;font-size:13.5px;font-weight:700;padding:7px 16px;cursor:pointer;border-radius:7px;transition:color .2s,background .2s,border-color .2s,box-shadow .2s}
     .noticias-tab:hover{color:var(--text-hi);background:#ffffffcc}
@@ -61,10 +86,10 @@
 </head>
 <body data-visao="noticias"><div class="layout">
   <nav class="sidebar" id="sidebar"><div class="sidebar-logo" onclick="toggleSidebar()"><div class="logo-icon">⚡</div><span class="logo-text">IA Service</span></div><div class="sidebar-nav"></div><div class="sidebar-footer"></div></nav>
-  <div class="main"><div class="topbar"><button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">☰</button><span class="topbar-title">Notícias de sistemas</span></div>
-    <main class="page-content"><div class="cabecalho"><div><h1 id="titulo-visao">Notícias de sistemas</h1><p>Atualizações e orientações oficiais em um só lugar.</p></div><div class="acoes"><button class="btn visao-noticias" id="buscar-fontes" type="button">⌕ Buscar novas fontes</button><a class="btn visao-noticias" href="/app/ia-service/noticias-historico.html">◷ Histórico de coletas</a><button class="btn visao-noticias" id="exemplos">⇩ Importar Fontes Padrão</button><button class="btn visao-noticias" id="limpar-noticias" type="button">✕ Limpar notícias</button><button class="btn visao-noticias" id="desativar-noticias" type="button">⊘ Desativar notícias</button><button class="btn visao-noticias" id="atualizar-noticias" type="button">↻ Atualizar notícias</button><button class="btn visao-noticias" id="coletar-todos" type="button">⇣ Coletar Fontes</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
+  <div class="main"><div class="topbar"><button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">☰</button><span class="topbar-title">Central de Notícias</span></div>
+    <main class="page-content"><div class="cabecalho listagem-cabecalho"><div class="listagem-titulo"><h1 id="titulo-visao">Central de Notícias</h1><details class="listagem-ajuda"><summary>Ajuda</summary><div class="listagem-ajuda-texto">Atualizações e orientações oficiais em um só lugar.</div></details></div><div class="acoes"><button class="btn visao-noticias" id="buscar-fontes" type="button">⌕ Buscar novas fontes</button><a class="btn visao-noticias" href="/app/ia-service/noticias-historico.html">◷ Histórico de coletas</a><button class="btn visao-noticias" id="exemplos">⇩ Importar Fontes Padrão</button><button class="btn visao-noticias" id="limpar-noticias" type="button">✕ Limpar notícias</button><button class="btn visao-noticias" id="desativar-noticias" type="button">⊘ Desativar notícias</button><button class="btn visao-noticias" id="atualizar-noticias" type="button">↻ Atualizar notícias</button><button class="btn visao-noticias" id="coletar-todos" type="button">⇣ Coletar Fontes</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
       <p id="mensagem" role="status"></p><div id="resultado-coleta" role="status" class="visao-noticias"></div>
-      <div class="noticias-tabs visao-noticias" role="tablist" aria-label="Seções de notícias"><button type="button" class="noticias-tab ativo" role="tab" aria-selected="true" data-aba="noticias">📰 Notícias</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="fontes">🔗 Fontes</button></div>
+      <div class="noticias-tabs visao-noticias" role="tablist" aria-label="Seções de notícias"><button type="button" class="noticias-tab ativo" role="tab" aria-selected="true" data-aba="noticias">📰 Notícias</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="fontes">🔗 Fontes</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="redes">📣 Redes Sociais</button></div>
       <div class="aba-painel visao-noticias" id="painel-aba-noticias" role="tabpanel">
       <details class="filtros-recolhiveis visao-noticias" id="filtros-noticias"><summary>Filtros de notícias</summary><div class="painel-filtros"><label>Sistema<select id="filtro-sistema"><option value="">Todos os sistemas</option></select></label><label>Situação<select id="filtro-situacao"><option value="ativas">Ativas</option><option value="inativas">Inativas</option><option value="todas">Todas</option></select></label><label>Data de publicação<select id="filtro-idade"><option value="todas">Todas</option><option value="nova">Recentes</option><option value="antiga">Antigas</option><option value="sem-data">Sem data</option></select></label><label>Antigas após<select id="criterio-dias"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option><option value="20">20 dias</option><option value="30" selected>30 dias</option></select></label><label>Publicada de<input id="filtro-data-inicio" type="date"></label><label>Até<input id="filtro-data-fim" type="date"></label><label>Buscar notícia<input id="filtro-texto" type="search" autocomplete="off" readonly placeholder="Título, fonte ou conteúdo"></label></div><p class="estado">A classificação (Recentes/Antigas) usa a data de publicação informada pela fonte. Notícias sem data não são classificadas como recentes ou antigas. Este filtro afeta somente a visualização e não limita os envios do agendamento.</p></details>
       <section class="cartao visao-agenda" style="margin-top:24px"><h2>Agendamento e avisos</h2>
@@ -87,6 +112,99 @@
       <section class="lista-noticias visao-noticias"><div class="lista-barra"><div><h2>Notícias encontradas</h2><span id="total-noticias" class="estado"></span></div><div class="acoes"><button type="button" class="btn" id="alternar-sistemas">▾ Recolher sistemas</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="registros" class="cartoes"></div><button type="button" class="btn" id="mais-noticias" hidden style="margin-top:18px">Carregar mais notícias</button><p id="aviso-limite" class="estado" hidden>Os filtros consideram as notícias já carregadas. Carregue mais para consultar as anteriores.</p></section>
       </div>
       <div class="aba-painel visao-noticias" id="painel-aba-fontes" role="tabpanel" hidden><p class="resumo-operacao">A coleta visita a fonte e procura publicações relacionadas em lotes. As notícias encontradas aparecem na aba Notícias. Páginas protegidas ou dependentes de JavaScript podem não ser lidas. Documentos são apresentados como links para a fonte original.</p><section class="lista-noticias"><div class="lista-barra"><h2>Fontes</h2><div class="acoes"><button type="button" class="btn" id="alternar-grupos-fontes" aria-expanded="true">▾ Recolher sistemas</button><button type="button" class="btn" id="alternar-fontes" disabled>Ligar fontes</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="fontes"></div></section></div>
+      <div class="aba-painel visao-noticias" id="painel-aba-redes" role="tabpanel" hidden>
+        <p class="resumo-operacao">Configure os acessos das redes sociais da empresa para publicar notícias diretamente da Central de Notícias. Equipes com acesso à Central de Notícias (como Marketing) podem gerenciar estas credenciais e acompanhar o histórico de envios.</p>
+        <div class="redes-grid">
+          <section class="cartao">
+            <div class="redes-card-head">
+              <h2>📸 Instagram (Meta Graph API)</h2>
+              <span class="redes-pill" id="ig-status-pill">Não configurado</span>
+            </div>
+            <form id="form-config-instagram">
+              <label>ID da Conta Comercial (Instagram Business ID)<input name="instagramBusinessId" placeholder="Ex.: 17841400912345678"></label>
+              <label>Token de Acesso (System User Token)<input name="instagramAccessToken" type="password" placeholder="Cole o token de longa duração"></label>
+              <label>URL Pública Base do IAHub (HTTPS para entrega da imagem)<input name="urlPublicaBase" type="url" placeholder="https://iahub.j2aconsultoria.com.br"></label>
+              <div class="acoes" style="justify-content:space-between;margin-top:8px">
+                <button type="button" class="btn" id="btn-testar-instagram">⚡ Testar conexão</button>
+                <button type="submit" class="btn btn-primary">Salvar Instagram</button>
+              </div>
+            </form>
+          </section>
+          <section class="cartao">
+            <div class="redes-card-head">
+              <h2>💼 LinkedIn (Company Page)</h2>
+              <span class="redes-pill" id="li-status-pill">Não configurado</span>
+            </div>
+            <form id="form-config-linkedin">
+              <label>Client ID do App (LinkedIn Developers)<input name="linkedinClientId" placeholder="Ex.: 78abc123def456"></label>
+              <label>Client Secret<input name="linkedinClientSecret" type="password" placeholder="Cole o Client Secret"></label>
+              <label>URN da Página da Empresa (Organization URN)<input name="linkedinOrganizationUrn" placeholder="Ex.: urn:li:organization:12345678"></label>
+              <label>Nome da Página (opcional, exibição)<input name="linkedinNomePagina" placeholder="Ex.: J2A Consultoria"></label>
+              <div class="acoes" style="justify-content:space-between;margin-top:8px">
+                <button type="button" class="btn" id="btn-autorizar-linkedin">🔗 Autorizar via OAuth</button>
+                <button type="submit" class="btn btn-primary">Salvar LinkedIn</button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <section class="cartao">
+          <div class="redes-card-head">
+            <h2>📊 Últimas publicações realizadas</h2>
+            <button type="button" class="btn" id="btn-atualizar-historico-redes">↻ Atualizar</button>
+          </div>
+          <div style="overflow:auto">
+            <table class="redes-tabela">
+              <thead><tr><th>Data/Hora</th><th>Sistema</th><th>Notícia</th><th>Tema</th><th>Rede</th><th>Responsável</th><th>Situação</th></tr></thead>
+              <tbody id="redes-historico-corpo"><tr><td colspan="7" class="estado">Nenhuma publicação registrada até o momento.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <section class="visao-noticias" id="painel-publicar-redes" hidden>
+        <div class="cabecalho listagem-cabecalho" style="margin-bottom:14px">
+          <div class="listagem-titulo">
+            <h2 style="margin:0;font-size:18px" id="pub-titulo-cabecalho">Publicar notícia nas redes sociais</h2>
+            <p class="descricao" id="pub-subtitulo-cabecalho" style="margin:4px 0 0">Revise a arte e a legenda antes de publicar.</p>
+          </div>
+          <div class="acoes">
+            <button type="button" class="btn" id="pub-voltar">← Voltar para notícias</button>
+            <button type="button" class="btn" id="pub-copiar-legenda">📋 Copiar legenda</button>
+            <button type="button" class="btn btn-primary" id="pub-enviar-topo">🚀 Publicar agora</button>
+          </div>
+        </div>
+        <div class="pub-grid">
+          <div class="pub-preview-col">
+            <div class="pub-tema-switch">
+              <button type="button" class="pub-tema-btn ativo" data-tema="claro">☀ Tema Claro</button>
+              <button type="button" class="pub-tema-btn" data-tema="escuro">🌙 Tema Escuro</button>
+            </div>
+            <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia">
+            <div class="acoes" style="justify-content:space-between;margin-top:auto">
+              <button type="button" class="btn" id="pub-atualizar-arte">↻ Atualizar arte</button>
+              <button type="button" class="btn" id="pub-baixar-png">⬇ Baixar PNG</button>
+            </div>
+          </div>
+          <div class="pub-form-col">
+            <label>Título no card</label>
+            <input id="pub-input-titulo" maxlength="180">
+            <label>Resumo no card</label>
+            <textarea id="pub-input-resumo" rows="3" maxlength="320"></textarea>
+            <label><span>Legenda da publicação</span><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></label>
+            <textarea id="pub-input-legenda" rows="8"></textarea>
+            <div class="pub-destinos">
+              <label class="pub-destino-item"><input type="checkbox" id="pub-chk-linkedin"><div>LinkedIn<small id="pub-info-linkedin">Company Page</small></div></label>
+              <label class="pub-destino-item"><input type="checkbox" id="pub-chk-instagram"><div>Instagram<small id="pub-info-instagram">Feed Comercial</small></div></label>
+            </div>
+            <div class="pub-rodape">
+              <span class="estado" id="pub-status-msg"></span>
+              <div class="acoes">
+                <button type="button" class="btn" id="pub-cancelar">← Cancelar</button>
+                <button type="button" class="btn btn-primary" id="pub-enviar-rodape">🚀 Publicar agora</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
       <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de coletas</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="cartoes"></div></section>
       <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de envios</h2><div class="acoes"><button class="btn" id="sincronizar-envios" type="button">Atualizar situação das mensagens</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="envios" class="cartoes"></div></section>
     </main>
@@ -95,5 +213,5 @@
   <dialog id="editor"><form id="form"><header class="fonte-editor-cab"><div><h2>Configurar fonte</h2><p class="editor-sub">Defina onde buscar atualizações para o sistema escolhido.</p></div><div class="acoes"><button type="button" class="btn" id="cancelar">Voltar</button><button class="btn btn-primary">Salvar fonte</button></div></header><div class="fonte-editor-grid"><label>Sistema<select name="sistema" class="form-control" required><option value="">Selecione o sistema</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert</option></select></label><label>Nome da fonte<input name="nome" maxlength="200" required placeholder="Ex.: Central de atendimento"></label><label class="fonte-editor-inteiro">Endereço da fonte<input name="url" type="url" maxlength="2048" required placeholder="https://"></label><label class="fonte-editor-inteiro">Observações<textarea name="observacao" maxlength="2000" placeholder="Informações úteis para sua equipe"></textarea></label><label class="editor-switch"><input type="checkbox" name="ativa" style="display:inline;width:auto"> Incluir nas coletas agendadas</label><label class="editor-switch"><input type="checkbox" name="enviarSemData" style="display:inline;width:auto"> Permitir envio automático de notícias sem data</label></div><p class="estado">Notícias sem data só entram na fila quando esta opção estiver ligada.</p></form></dialog>
   <dialog id="busca-fontes"><form id="form-busca-fontes"><header class="fonte-editor-cab"><div><h2>Buscar novas fontes</h2><p class="editor-sub">Revise os resultados antes de adicionar. As fontes cadastradas ficam desligadas.</p></div><div class="acoes"><button type="button" class="btn" id="expandir-busca-fontes" aria-pressed="false">⛶ Tela cheia</button><button type="button" class="btn" id="fechar-busca-fontes">Voltar</button></div></header><div class="busca-controles"><label>Sistema<select name="sistema" required><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert</option></select></label><button class="btn btn-primary" type="submit">⌕ Buscar fontes</button></div><p id="busca-fontes-estado" role="status"></p><section class="lista-busca-resultados"><div class="lista-barra"><strong>Fontes encontradas</strong></div><div id="busca-fontes-resultados"></div></section><div class="acoes busca-rodape"><button type="button" class="btn btn-primary" id="adicionar-fontes" disabled>Adicionar selecionadas</button></div></form></dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
-  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261209-1038"></script>
+  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261210-1100"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261210-1100"></script>
 </body></html>

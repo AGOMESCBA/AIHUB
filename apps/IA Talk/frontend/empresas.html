@@ -181,7 +181,7 @@
       if (continuar) await tabela.addData(pagina.itens); else await tabela.replaceData(pagina.itens);
       tabela.redraw(); // a grade estava oculta durante o carregamento
       $('mais').hidden = !proximoCursor;
-      $('contador').textContent = `${tabela.getDataCount()} de ${total}`;
+      $('contador').textContent = TalkUI.contagem(tabela.getDataCount(), total, ['empresa', 'empresas']);
     } catch (err) {
       if (continuar) return TalkUI.toast(err.message, 'erro');
       TalkUI.estadoDoErro(estado, err, () => carregar());

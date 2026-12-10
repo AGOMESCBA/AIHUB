@@ -241,7 +241,7 @@
       const linhas = (pagina.itens || []).map(achatar);
       total = pagina.total ?? linhas.length;
       proximoCursor = pagina.proximo_cursor || null;
-      $('contador').textContent = total ? `(${total})` : '';
+      $('contador').textContent = total ? TalkUI.contagem(total, total, ['evento', 'eventos']) : '';
       $('mais').hidden = !proximoCursor;
 
       if (!continuar && !linhas.length) {

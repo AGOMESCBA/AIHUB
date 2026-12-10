@@ -443,5 +443,16 @@
     compactarListagem();
   });
 
-  window.TalkUI = { esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades, agruparGrade, filtrarTexto };
+  /**
+   * Texto da contagem da barra da grade, sempre com o nome do registro:
+   * "12 canais", "1 canal" ou, com filtro/paginação, "3 de 12 canais".
+   */
+  function contagem(visiveis, total, [singular, plural]) {
+    const n = Number(visiveis) || 0;
+    const t = total == null ? null : Number(total) || 0;
+    const nome = (t ?? n) === 1 ? singular : plural;
+    return t == null || t === n ? `${n} ${nome}` : `${n} de ${t} ${nome}`;
+  }
+
+  window.TalkUI = { contagem, esc, estado, estadoDoErro, pill, dataHora, relativo, toast, errosNoFormulario, limparErros, abas, formatarCelular, mascaraCelular, registrarAjuda, botaoAjuda, abrirAjuda, iniciarExpandirGrades, agruparGrade, filtrarTexto };
 })();

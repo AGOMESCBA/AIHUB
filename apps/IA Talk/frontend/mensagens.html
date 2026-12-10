@@ -462,7 +462,7 @@
 
   function atualizarContadorTopo() {
     const n = abaAtiva === 'limpeza' ? 0 : abaAtiva === 'conversas' ? convTotal : total;
-    $('contador').textContent = n ? `(${n})` : '';
+    $('contador').textContent = n ? TalkUI.contagem(n, n, abaAtiva === 'conversas' ? ['conversa', 'conversas'] : ['envio', 'envios']) : '';
   }
 
   function ajustarAlturasGrades() {
@@ -773,7 +773,7 @@
       }
       return true;
     });
-    $('conv-itens-contagem').textContent = `${filtrados.length} de ${convItens.length}`;
+    $('conv-itens-contagem').textContent = TalkUI.contagem(filtrados.length, convItens.length, ['mensagem', 'mensagens']);
 
     if (!filtrados.length) {
       fio.innerHTML = '<div class="tlk-chat-vazio">Nenhum item nesta conversa com o filtro atual.</div>';

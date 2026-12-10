@@ -318,7 +318,8 @@
     const tbody = $('tbody');
     const rows = state.view;
     $('empty-state').style.display = rows.length ? 'none' : 'flex';
-    $('count').textContent = `${rows.length} de ${state.rows.length} registro(s)`;
+    const nomeConsultor = state.rows.length === 1 ? 'consultor' : 'consultores';
+    $('count').textContent = rows.length === state.rows.length ? `${rows.length} ${nomeConsultor}` : `${rows.length} de ${state.rows.length} ${nomeConsultor}`;
     tbody.innerHTML = rows.map(renderDataRow).join('');
     atualizarBarraSelecao();
   }

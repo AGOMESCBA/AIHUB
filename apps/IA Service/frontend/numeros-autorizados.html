@@ -400,11 +400,16 @@
         },
         ...coluna,
       })), {
-        title: '', width: 153, hozAlign: 'right', headerSort: false, cssClass: 'td-acoes',
+        title: '', width: 86, hozAlign: 'right', headerSort: false, cssClass: 'td-acoes', frozen: true,
         formatter: (cell) => {
           const i = cell.getRow().getData();
-          return `<button class="btn btn-ghost" type="button" data-editar="${esc(i.id)}">Editar</button>
-            ${i.situacao !== 'inativo_cadastro' ? `<button class="btn ${i.liberado ? 'btn-danger' : 'btn-ghost'}" type="button" data-alternar="${esc(i.id)}">${i.liberado ? 'Inativar' : 'Ativar'}</button>` : ''}`;
+          const acao = window.IaServiceGrade.botaoAcaoHtml;
+          return acao({ icone: 'editar', dica: `Editar ${i.nome || 'número'}`, atributos: `data-editar="${esc(i.id)}"` })
+            + (i.situacao !== 'inativo_cadastro'
+              ? acao(i.liberado
+                ? { icone: 'inativar', dica: `Inativar ${i.nome || 'número'}: deixa de usar os sistemas`, perigo: true, atributos: `data-alternar="${esc(i.id)}"` }
+                : { icone: 'ativar', dica: `Ativar ${i.nome || 'número'}: volta a usar os sistemas`, atributos: `data-alternar="${esc(i.id)}"` })
+              : '');
         },
       }],
     });
@@ -467,11 +472,8 @@
     $('f-usuario').value = atual ? String(atual) : '';
   }
 
-  // Aba Grupos: marca os grupos atuais da pessoa; só número liberado entra em grupo
-  // (mesma regra da tela de Grupos). Inativo vê os grupos, mas eles ficam como estão.
-  function grupoLiberado() {
-    return $('f-liberado').value === 'true' && st.editando?.situacao !== 'inativo_cadastro';
-  }
+  // Aba Grupos: marca os grupos atuais da pessoa; qualquer número pode participar de grupos
+  // independentemente de ter acesso liberado ao chat.
   function marcadosGrupos() {
     return [...document.querySelectorAll('#f-grupos input[type=checkbox]:checked')].map((c) => Number(c.value));
   }
@@ -489,11 +491,10 @@
       return;
     }
     if (!st.grupos) st.grupos = new Set((st.editando?.grupos || []).map((g) => g.id));
-    const pode = grupoLiberado();
-    box.innerHTML = lista.length ? lista.map((g) => `<label data-nome="${esc(g.nome.toLowerCase())}"><input type="checkbox" value="${g.id}"${st.grupos.has(g.id) ? ' checked' : ''}${pode ? '' : ' disabled'}><span>${esc(g.nome)}${g.ativa ? '' : ' (desligado)'}<small>${g.membros} usuário(s)</small></span></label>`).join('')
+    box.innerHTML = lista.length ? lista.map((g) => `<label data-nome="${esc(g.nome.toLowerCase())}"><input type="checkbox" value="${g.id}"${st.grupos.has(g.id) ? ' checked' : ''}><span>${esc(g.nome)}${g.ativa ? '' : ' (desligado)'}<small>${g.membros} usuário(s)</small></span></label>`).join('')
       : '<div class="vazio">Nenhum grupo cadastrado nesta empresa. Crie em Grupos de Usuários.</div>';
-    $('f-grupos-aviso').hidden = pode;
-    $('f-grupos-aviso').textContent = pode ? '' : 'Só números com acesso liberado entram em grupos. Ao salvar inativo, os grupos atuais são mantidos.';
+    $('f-grupos-aviso').hidden = true;
+    $('f-grupos-aviso').textContent = '';
     filtrarGrupos();
     contarGrupos();
   }
@@ -614,8 +615,8 @@
     };
     // Sem a lista carregada, não envia o campo: o servidor mantém o vínculo atual.
     if (st.opcoes) corpo.usuarioIdIahub = $('f-usuario').value ? Number($('f-usuario').value) : null;
-    // Idem grupos: só envia se a lista carregou e o número fica liberado.
-    if (st.grupos && grupoLiberado()) corpo.grupos = marcadosGrupos();
+    // Idem grupos: só envia se a lista carregou.
+    if (st.grupos) corpo.grupos = marcadosGrupos();
     if (!st.editando?.compartilhado && !corpo.nome) return erroForm('Informe o nome.', 'geral', 'f-nome');
     if (corpo.numero.length < 10 || corpo.numero.length > 15) return erroForm('Número inválido. Informe DDI + DDD + número.', 'geral', 'f-numero');
     if (corpo.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(corpo.email)) return erroForm('E-mail inválido.', 'geral', 'f-email');
@@ -625,7 +626,7 @@
     try {
       const r = await api(url(), { method: 'POST', body: JSON.stringify(corpo) });
       fechar();
-      toast(r.gruposMantidos ? 'Número salvo. Inativo: os grupos atuais foram mantidos.' : r.inativoCadastro ? 'Acesso incluído, mas o número está inativo no cadastro geral: só um administrador reativa.'
+      toast(r.inativoCadastro ? 'Acesso incluído, mas o número está inativo no cadastro geral: só um administrador reativa.'
         : r.vinculadoAExistente ? 'Número já existia em outro sistema: acesso ao IA Service incluído.' : 'Número salvo.');
       await carregar();
       if (r.gruposErro) erro(`Número salvo, mas os grupos não foram atualizados: ${r.gruposErro} Abra o cadastro e salve de novo.`);
@@ -665,7 +666,7 @@
   $('form').addEventListener('submit', salvar);
   document.querySelector('.form-tabs').addEventListener('click', (e) => { if (e.target.dataset.aba) mudarAba(e.target.dataset.aba); });
   for (const id of ['f-numero', 'f-idse']) $(id).addEventListener('input', atualizarResumo);
-  $('f-liberado').addEventListener('change', () => { if (st.grupos) st.grupos = new Set(marcadosGrupos()); preencherGrupos(); atualizarResumo(); });
+  $('f-liberado').addEventListener('change', atualizarResumo);
   $('f-grupos').addEventListener('change', () => { st.grupos = new Set(marcadosGrupos()); contarGrupos(); });
   $('f-grupos-busca').addEventListener('input', filtrarGrupos);
   $('f-copiar').addEventListener('click', async () => {

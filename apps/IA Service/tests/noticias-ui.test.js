@@ -159,8 +159,9 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:/Expandir sistemas/}).click();
     assert.match(await page.locator('#registros .noticia-resumo').first().textContent(),/Conteúdo/);
     await page.getByRole('button',{name:'Limpar notícias'}).first().click();
-    const centro = await page.locator('.limpeza-dialog').evaluate(el=>{const r=el.getBoundingClientRect(),c=el.querySelector('[name=todas]').getBoundingClientRect(),l=el.querySelector('.limpeza-todas span').getBoundingClientRect(); return {dx:Math.abs(r.left+r.width/2-innerWidth/2),dy:Math.abs(r.top+r.height/2-innerHeight/2),alinhado:Math.abs((c.top+c.height/2)-(l.top+l.height/2))<5};});
+    const centro = await page.locator('.limpeza-dialog').evaluate(el=>{const r=el.getBoundingClientRect(),c=el.querySelector('[name=todas]').getBoundingClientRect(),l=el.querySelector('[name=todas]').closest('.limpeza-todas').querySelector('span').getBoundingClientRect(); return {dx:Math.abs(r.left+r.width/2-innerWidth/2),dy:Math.abs(r.top+r.height/2-innerHeight/2),alinhado:Math.abs((c.top+c.height/2)-(l.top+l.height/2))<5};});
     assert.ok(centro.dx<2 && centro.dy<2 && centro.alinhado);
+    assert.equal(await page.locator('.limpeza-dialog input[name=todosSistemas]').isChecked(), true);
     await page.getByLabel('Limpar todas as notícias').check();
     page.once('dialog',dialog=>dialog.accept());
     await page.locator('.limpeza-dialog button[type=submit]').click();

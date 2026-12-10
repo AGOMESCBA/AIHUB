@@ -414,7 +414,7 @@
       $('tabela').hidden = false;
       await tabela.replaceData(pagina.itens);
       tabela.redraw();
-      $('contador').textContent = String(pagina.itens.length);
+      $('contador').textContent = TalkUI.contagem(pagina.itens.length, null, ['modelo', 'modelos']);
     } catch (err) {
       TalkUI.estadoDoErro(estado, err, () => carregar());
       $('contador').textContent = '';

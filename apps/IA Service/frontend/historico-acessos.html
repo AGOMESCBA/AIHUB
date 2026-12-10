@@ -379,9 +379,9 @@
         html: (a) => `<span class="badge ${a.origem === 'chat' ? 'badge-blue' : 'badge-purple'}">${ORIGEM[a.origem]}</span>` },
       { k: 'saiu', rot: 'Saiu / último sinal', w: 150, val: (a) => fmtDataHora(a.encerradoEm || a.ultimoSinalEm), ord: (a) => a.encerradoEm || a.ultimoSinalEm || '', filtro: 'texto',
         html: (a) => { const fim = a.encerradoEm || a.ultimoSinalEm; return `<span class="num">${mesmoDia(a.entrouEm, fim) ? fmtHora(fim) : fmtDataHora(fim)}</span>`; } },
-      { k: 'duracao', rot: 'Tempo logado', w: 122, val: (a) => dur(a.duracaoSegundos), ord: (a) => a.duracaoSegundos, html: (a) => `<span class="num">${dur(a.duracaoSegundos)}</span>` },
-      { k: 'tela', rot: 'Tempo de tela', w: 115, val: (a) => dur(a.segundosAtivos), ord: (a) => a.segundosAtivos, html: (a) => `<span class="num forte">${dur(a.segundosAtivos)}</span>` },
-      { k: 'uso', rot: 'Uso ativo', w: 110, val: (a) => { const u = usoPct(a); return u === null ? '-' : `${u}%`; }, ord: (a) => usoPct(a) ?? -1,
+      { k: 'duracao', rot: 'Tempo logado', w: 122, val: (a) => dur(a.duracaoSegundos), ord: (a) => a.duracaoSegundos, filtro: 'texto', html: (a) => `<span class="num">${dur(a.duracaoSegundos)}</span>` },
+      { k: 'tela', rot: 'Tempo de tela', w: 115, val: (a) => dur(a.segundosAtivos), ord: (a) => a.segundosAtivos, filtro: 'texto', html: (a) => `<span class="num forte">${dur(a.segundosAtivos)}</span>` },
+      { k: 'uso', rot: 'Uso ativo', w: 110, val: (a) => { const u = usoPct(a); return u === null ? '-' : `${u}%`; }, ord: (a) => usoPct(a) ?? -1, filtro: 'texto',
         html: (a) => { const u = usoPct(a); return u === null ? '<span>-</span>' : `<div class="uso" title="Tempo de tela ÷ tempo logado"><span class="num">${u}%</span><span class="medidor"><i style="width:${u}%"></i></span></div>`; } },
       { k: 'chamados', rot: 'Chamados acessados', w: 175, val: (a) => a.chamados.join(', '), ord: (a) => a.chamados.length, filtro: 'texto',
         html: (a) => a.chamados.length ? `<div class="chamados-resumo"><b>${a.chamados.length} chamado(s)</b><button type="button" class="ver-chamados" data-acesso-chamados="${esc(a.id)}">Ver todos</button></div>` : '<span>-</span>' },
@@ -603,7 +603,10 @@
     const ativos = st.grupos[st.modo];
     $('painel-grupo').hidden = !st.painelGrupo;
     $('toggle-grupo').setAttribute('aria-expanded', String(st.painelGrupo));
-    $('toggle-grupo').textContent = `${st.painelGrupo ? '▾' : '▸'} Agrupar campos`;
+    if (window.IaServiceGrade?.botaoIcone) {
+      window.IaServiceGrade.botaoIcone($('toggle-grupo'), { icone: 'agrupar', nome: 'Agrupar campos', seta: true,
+        dica: st.painelGrupo ? 'Agrupar campos: fechar o painel de agrupamento' : 'Agrupar campos: agrupar as linhas por um ou mais campos' });
+    } else $('toggle-grupo').textContent = `${st.painelGrupo ? '▾' : '▸'} Agrupar campos`;
     $('group-options').innerHTML = '<span class="panel-status"><span class="so-mouse">Arraste para agrupar:</span><span class="so-toque">Toque para agrupar:</span></span>'
       + Object.entries(defs).map(([g, d]) => `<button class="group-chip${ativos.includes(g) ? ' active' : ''}" type="button" draggable="true" data-group-field="${g}">${esc(d.rot)}</button>`).join('')
       + `<div class="group-target-row"><button class="btn btn-ghost" id="group-clear" type="button">Limpar agrupamento</button>`
@@ -619,7 +622,11 @@
     $('periodo').value = st.per || 'custom';
     $('datas').hidden = !!st.per;
     const alterado = st.origem !== 'chat' || st.per !== '7';
-    $('mais-filtros-consulta').textContent = alterado ? 'Mais filtros · ativos' : 'Mais filtros';
+    if (window.IaServiceGrade?.botaoIcone) {
+      window.IaServiceGrade.botaoIcone($('mais-filtros-consulta'), { icone: 'filtro', marca: alterado,
+        nome: alterado ? 'Mais filtros (ativos)' : 'Mais filtros',
+        dica: alterado ? 'Mais filtros: origem e período alterados' : 'Mais filtros: origem e período da consulta' });
+    } else $('mais-filtros-consulta').textContent = alterado ? 'Mais filtros · ativos' : 'Mais filtros';
     $('painel-resumo').hidden = !st.painelResumo;
     $('toggle-resumo').setAttribute('aria-expanded', String(st.painelResumo));
   }

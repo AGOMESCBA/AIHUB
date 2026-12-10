@@ -46,7 +46,7 @@
     {
       id: 'agendamento', label: 'Notícias e Mensagens', icon: '📰', defaultOpen: false,
       items: [
-        { id: 'svc-noticias', label: 'Notícias de Sistemas', href: '/app/ia-service/noticias.html', icon: '📰' },
+        { id: 'svc-noticias', label: 'Central de Notícias', href: '/app/ia-service/noticias.html', icon: '📰' },
         { id: 'svc-listas-destinatarios', rotina: 'svc-numeros-autorizados', label: 'Grupos de Usuários', href: '/app/ia-service/grupos-usuarios.html', icon: '👥' },
         { id: 'svc-numeros-autorizados', label: 'Números Autorizados', href: '/app/ia-service/numeros-autorizados.html', icon: '📱' },
         { id: 'svc-noticias-agendamento', label: 'Agendamento', href: '/app/ia-service/noticias-agendamento.html', icon: '⏱' },
@@ -321,7 +321,8 @@
     const rowFiltro = tbl.tHead?.querySelector('.iasvc-col-filter-row');
     if (!tbody || !rowFiltro) return;
     const totalCols = rowFiltro.cells.length;
-    const filtros = Array.from(rowFiltro.querySelectorAll('input.iasvc-col-filter'))
+    // Só os campos ligados a uma coluna; filtros controlados pela própria tela (sem data-col-idx) ficam de fora.
+    const filtros = Array.from(rowFiltro.querySelectorAll('input.iasvc-col-filter[data-col-idx]'))
       .map((inp) => ({ idx: Number(inp.dataset.colIdx), val: inp.value.trim().toLowerCase() }))
       .filter((f) => f.val.length > 0);
     for (const tr of Array.from(tbody.rows)) {

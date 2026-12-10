@@ -52,9 +52,18 @@
     });
     const pNoticias = document.getElementById('painel-aba-noticias');
     const pFontes = document.getElementById('painel-aba-fontes');
+    const pRedes = document.getElementById('painel-aba-redes');
+    const pPublicar = document.getElementById('painel-publicar-redes');
+    if (pPublicar) pPublicar.hidden = true;
+    const tabsBar = document.querySelector('.noticias-tabs');
+    if (tabsBar) tabsBar.hidden = false;
     if (pNoticias) pNoticias.hidden = nome !== 'noticias';
     if (pFontes) pFontes.hidden = nome !== 'fontes';
+    if (pRedes) pRedes.hidden = nome !== 'redes';
+    if (nome === 'redes' && typeof window.carregarRedesSociais === 'function') window.carregarRedesSociais();
   }
+  window.ativarAbaNoticias = ativarAbaNoticias;
+  window.redesenharNoticiasCards = desenharRegistros;
   document.querySelectorAll('.noticias-tab').forEach(b => b.addEventListener('click', () => ativarAbaNoticias(b.dataset.aba)));
   document.querySelectorAll('.lista-noticias').forEach(secao => {
     const botaoGrade = secao.querySelector('[data-tela-cheia-grade]');
@@ -285,8 +294,21 @@
           try { await api(`/api/ia-service/noticias/registros/${r.id}/situacao`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ativa: r.ativa === 0 }) }); r.ativa = r.ativa === 0 ? 1 : 0; mensagem.textContent = r.ativa ? 'Notícia reativada.' : 'Notícia inativada. Use o filtro de situação para encontrá-la.'; desenharRegistros(); }
           catch (e) { mensagem.textContent = e.message; situacao.disabled = false; }
         });
-        acoes.append(link, situacao);
-        const faixa=document.createElement('div'); faixa.className='noticia-cab'; faixa.append(texto('span',/protheus/i.test(r.sistema)?'◈':'✦','noticia-icone'),texto('div',r.sistema,'etiqueta'));
+        const btnPublicar = texto('button', '📣 Publicar nas redes', 'btn'); btnPublicar.type = 'button';
+        btnPublicar.addEventListener('click', () => {
+          if (typeof window.abrirPublicacaoRedes === 'function') window.abrirPublicacaoRedes(r);
+        });
+        acoes.append(link, btnPublicar, situacao);
+        const faixa=document.createElement('div'); faixa.className='noticia-cab';
+        const urlFonte = enderecoSeguro(r.fonte_url);
+        const fonteTag = urlFonte ? texto('a', r.fonte, 'etiqueta-fonte') : texto('span', r.fonte, 'etiqueta-fonte');
+        if (urlFonte) { fonteTag.href = urlFonte; fonteTag.target = '_blank'; fonteTag.rel = 'noopener noreferrer'; }
+        fonteTag.title = `Fonte cadastrada: ${r.fonte}`;
+        faixa.append(texto('span',/protheus/i.test(r.sistema)?'◈':'✦','noticia-icone'),texto('div',r.sistema,'etiqueta'), fonteTag);
+        const redesPub = window._noticiasPublicadasMapa?.[r.id];
+        if (Array.isArray(redesPub) && redesPub.length) {
+          faixa.append(texto('span', `Publicado: ${redesPub.join(', ')}`, 'badge-publicado'));
+        }
         const trecho=String(r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';
         card.append(faixa, texto('h2', r.titulo), texto('p',resumo,'noticia-resumo'), metadados);
         if(r.aguarda_data) card.append(texto('p','Sem data: aguardando autorização da fonte para envio.','estado'));
@@ -366,8 +388,12 @@
   };
   document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
-    const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>'; document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
-    dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); const campos=ev.currentTarget.elements, dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){mensagem.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){mensagem.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
+    const sistemasDisponiveis = [...new Set([...fontesCarregadas, ...registrosCarregados].map(item => item.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha os sistemas e todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><div class="desativar-bloco"><strong>1. Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="desativar-bloco"><strong>2. Período</strong><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas" style="margin:10px 0 0"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div></div><p class="estado" data-erro role="alert" style="color:var(--error,#dc2626);font-weight:600"></p><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>';
+    const lerSistemas = montarSeletorSistemas(dialog, sistemasDisponiveis);
+    const erroLimpeza = dialog.querySelector('[data-erro]');
+    document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.querySelector('[data-cancelar]').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async ev=>{ev.preventDefault(); erroLimpeza.textContent=''; const campos=ev.currentTarget.elements, sel=lerSistemas(); if(!sel.todos && !sel.sistemas.length){erroLimpeza.textContent='Selecione ao menos um sistema ou marque Todos os sistemas.';return;} const dados={todas:campos.todas.checked,inicio:campos.inicio.value,fim:campos.fim.value}; if(!sel.todos) dados.sistemas=sel.sistemas; if(!dados.todas&&(!dados.inicio||!dados.fim||dados.inicio>dados.fim)){erroLimpeza.textContent='Informe um período válido ou marque todas as notícias.';return;} if(!window.confirm('Confirma a remoção das notícias e dos envios pendentes selecionados? A próxima coleta poderá importá-las novamente.'))return; const botao=ev.submitter;botao.disabled=true;try{const r=await api('/api/ia-service/noticias/registros/limpar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});dialog.close();mensagem.textContent=`${r.removidas} notícia(s) removida(s). Execute a coleta com as fontes desejadas ativas.`;await carregarRegistros();}catch(e){erroLimpeza.textContent=e.message;botao.disabled=false;}}; dialog.showModal();
   });
   function montarSeletorSistemas(dialog, listaSistemas) {
     const areaSistemas = dialog.querySelector('[data-sistemas]');

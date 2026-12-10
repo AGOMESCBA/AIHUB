@@ -1,0 +1,69 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const postService = require('../backend/services/noticias-post-service');
+const socialService = require('../backend/services/noticias-social-service');
+
+test('montarHtmlCard gera HTML válido para os 4 modelos e escapa caracteres especiais', () => {
+  for (const sistema of ['TOTVS Protheus', 'SoftExpert Suite']) {
+    for (const tema of ['claro', 'escuro']) {
+      const html = postService.montarHtmlCard({
+        sistema,
+        tema,
+        titulo: 'Atualização <script>alert(1)</script> Protheus & Suite',
+        resumo: 'Resumo técnico objetivo com "aspas" e detalhes.',
+        dataLabel: '2026-12-10',
+        fonteNome: 'Fonte Oficial',
+      });
+      assert.ok(html.includes('<!DOCTYPE html>'));
+      assert.ok(!html.includes('<script>alert(1)</script>'));
+      assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+      assert.ok(html.includes('10/12/2026'));
+      assert.ok(html.includes('data:image/'));
+    }
+  }
+});
+
+test('gerarLegendaPadrao enfatiza J2A Consultoria e inclui o link oficial', () => {
+  const legendaProtheus = postService.gerarLegendaPadrao({
+    sistema: 'TOTVS Protheus',
+    titulo: 'Novo pacote de atualização',
+    conteudo: 'Detalhes do pacote fiscal.',
+    publicada_em: '2026-12-10',
+    url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/123',
+  });
+  assert.match(legendaProtheus, /J2A Consultoria/);
+  assert.match(legendaProtheus, /https:\/\/centraldeatendimento\.totvs\.com\/hc\/pt-br\/articles\/123/);
+
+  const legendaSoft = postService.gerarLegendaPadrao({
+    sistema: 'SoftExpert Suite',
+    titulo: 'Release 2.2.3',
+    conteudo: 'Novidades de gamificação.',
+    publicada_em: '2026-12-10',
+    url: 'https://documents.softexpert.com/pt_BR/sesuite-223/gamification_2203',
+  });
+  assert.match(legendaSoft, /J2A Consultoria/);
+  assert.match(legendaSoft, /https:\/\/documents\.softexpert\.com\/pt_BR\/sesuite-223\/gamification_2203/);
+});
+
+test('mídia temporária efêmera aceita apenas token válido e remove após uso', () => {
+  const buf = Buffer.from('png-falso-teste');
+  const token = socialService.registrarMidiaTemporaria(buf);
+  assert.equal(token.length, 48);
+  assert.deepEqual(socialService.obterMidiaTemporaria(token), buf);
+  assert.equal(socialService.obterMidiaTemporaria('token-invalido'), null);
+  socialService.removerMidiaTemporaria(token);
+  assert.equal(socialService.obterMidiaTemporaria(token), null);
+});
+
+test('noticias.html e noticias-redes.js contêm telas em janela inteira e sem modal para publicação', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'noticias.html'), 'utf8');
+  assert.ok(html.includes('Central de Notícias'));
+  assert.ok(html.includes('id="painel-aba-redes"'));
+  assert.ok(html.includes('id="painel-publicar-redes"'));
+  assert.ok(html.includes('noticias-redes.js'));
+});

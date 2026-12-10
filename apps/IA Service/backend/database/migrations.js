@@ -1928,6 +1928,42 @@ const MIGRATIONS = [
       DROP TABLE noticias_configuracao;
       ALTER TABLE noticias_configuracao_v2 RENAME TO noticias_configuracao;`,
   },
+  {
+    version: 99,
+    descricao: 'Cria tabelas de configuracao de redes sociais e historico de publicacoes da Central de Noticias.',
+    sql: `CREATE TABLE IF NOT EXISTS noticias_redes_config (
+        empresa_id INTEGER PRIMARY KEY,
+        instagram_business_id TEXT DEFAULT '',
+        instagram_access_token TEXT DEFAULT '',
+        instagram_username TEXT DEFAULT '',
+        url_publica_base TEXT DEFAULT '',
+        linkedin_client_id TEXT DEFAULT '',
+        linkedin_client_secret TEXT DEFAULT '',
+        linkedin_organization_urn TEXT DEFAULT '',
+        linkedin_access_token TEXT DEFAULT '',
+        linkedin_refresh_token TEXT DEFAULT '',
+        linkedin_token_expira_em TEXT DEFAULT '',
+        linkedin_nome_pagina TEXT DEFAULT '',
+        atualizado_em TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS noticias_publicacoes_sociais (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id INTEGER NOT NULL,
+        registro_id INTEGER NOT NULL,
+        sistema TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        tema TEXT NOT NULL DEFAULT 'claro',
+        rede TEXT NOT NULL,
+        situacao TEXT NOT NULL,
+        post_id_externo TEXT DEFAULT '',
+        url_post TEXT DEFAULT '',
+        erro TEXT DEFAULT '',
+        usuario_nome TEXT DEFAULT '',
+        criado_em TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_pub_sociais_empresa_reg
+        ON noticias_publicacoes_sociais (empresa_id, registro_id);`,
+  },
 ];
 
 module.exports = MIGRATIONS;

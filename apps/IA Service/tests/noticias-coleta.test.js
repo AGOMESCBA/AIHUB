@@ -1242,3 +1242,56 @@ test('configuracao de periodo aceita e persiste 5 dias no banco', () => {
   assert.equal(politica.obter(1099).periodoChatDias, 10);
   assert.throws(() => politica.salvar(1099, 60), e => e.status === 400);
 });
+
+test('feed LinkedIn descarta eventos institucionais e propagandas com nome da marca', async () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const fonteLi = fontes.criar(1101, { sistema: 'SoftExpert Suite', nome: 'SoftExpert — LinkedIn', url: 'https://rss.example/linkedin-se.xml' });
+  const rssLi = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>SoftExpert LinkedIn</title>
+    <item>
+      <title>#SoftExpertOnTheRoad | Kumon Brasil</title>
+      <link>https://www.linkedin.com/posts/softexpert-on-the-road</link>
+      <description>Estivemos na sede do Kumon para fortalecer o relacionamento e compartilhar experiencias.</description>
+      <pubDate>${new Date().toUTCString()}</pubDate>
+    </item>
+    <item>
+      <title>Sua empresa tem controle sobre fornecedores?</title>
+      <link>https://www.linkedin.com/posts/softexpert-controle</link>
+      <description>Uma gestao eficiente com a SoftExpert garante conformidade. Fale com nossos especialistas.</description>
+      <pubDate>${new Date().toUTCString()}</pubDate>
+    </item>
+    <item>
+      <title>Nova funcionalidade de interpretacao de normas com IA no SoftExpert Requisito</title>
+      <link>https://www.linkedin.com/posts/softexpert-requisito-ia</link>
+      <description>Anuncia nova funcionalidade na versao 3.1 do SoftExpert Requisito para extrair requisitos tecnicos de PDFs.</description>
+      <pubDate>${new Date().toUTCString()}</pubDate>
+    </item>
+  </channel></rss>`;
+  const res = await coleta.executar(1101, fonteLi.id, { buscar: async () => ({ raw: rssLi }), classificarIA: async () => null });
+  assert.equal(res.total, 1);
+  const salvos = db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=1101').all();
+  assert.deepEqual(salvos.map(s => s.url), ['https://www.linkedin.com/posts/softexpert-requisito-ia']);
+});
+
+test('rota de limpar noticias permite filtrar por sistema ou limpar todos', async () => {
+  const rotas = new Map(), app = {};
+  for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...h) => rotas.set(metodo + ' ' + url, h);
+  require('../backend/routes/noticias-routes')(app);
+  const limpar = rotas.get('post /api/ia-service/noticias/registros/limpar').at(-1);
+  const emp = 1102, agora = new Date().toISOString();
+  const fSe = fontes.criar(emp, { sistema: 'SoftExpert Suite', nome: 'SE', url: 'https://se.example/1' });
+  const fPr = fontes.criar(emp, { sistema: 'TOTVS Protheus', nome: 'PR', url: 'https://pr.example/1' });
+  const ins = db.prepare('INSERT INTO noticias_registros (empresa_id,fonte_id,url,titulo,conteudo,links_json,hash,criado_em,atualizado_em,publicada_em) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  ins.run(emp, fSe.id, 'https://se.example/n1', 'SE 1', 'Conteudo SE 1', '[]', 'h1', agora, agora, '2026-12-09');
+  ins.run(emp, fPr.id, 'https://pr.example/n1', 'PR 1', 'Conteudo PR 1', '[]', 'h2', agora, agora, '2026-12-09');
+  const exec = (body) => new Promise(resolve => limpar({ svcEmpresaId: emp, session: { role: 'admin' }, body }, { status(c) { this.code = c; return this; }, json(d) { resolve({ status: this.code || 200, body: d }); } }));
+
+  const r1 = await exec({ todas: true, sistemas: ['SoftExpert Suite'] });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.removidas, 1);
+  assert.deepEqual(db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=?').all(emp).map(r => r.titulo), ['PR 1']);
+
+  const r2 = await exec({ todas: true });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.body.removidas, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM noticias_registros WHERE empresa_id=?').get(emp).n, 0);
+});

@@ -48,7 +48,7 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
       const offset = Math.max(0, Math.min(1000000, Number.parseInt(req.query?.offset, 10) || 0));
-      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.sistema
+      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
       res.json(rows.map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })));
@@ -65,13 +65,19 @@ module.exports = function registrarNoticias(app) {
   app.post('/api/ia-service/noticias/registros/limpar', acesso, admin, (req,res) => {
     try {
       const inicio=String(req.body?.inicio||''), fim=String(req.body?.fim||''), todas=req.body?.todas===true;
+      const sistemas = Array.isArray(req.body?.sistemas) ? [...new Set(req.body.sistemas.map(s => String(s || '').trim()).filter(Boolean))] : [];
+      if (req.body?.sistemas !== undefined && !Array.isArray(req.body.sistemas)) return res.status(400).json({ error: 'Seleção de sistemas inválida.' });
       if(!todas && (!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||Number.isNaN(Date.parse(inicio))||Number.isNaN(Date.parse(fim)))) return res.status(400).json({error:'Informe um período válido ou escolha todas as notícias.'});
       const db=database.getDB(), empresa=req.svcEmpresaId;
       const resultado=db.transaction(()=>{
         if(db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND expira_em>? LIMIT 1').get(empresa,new Date().toISOString())) throw Object.assign(new Error('Aguarde a coleta em andamento antes de limpar.'),{status:409});
         if(db.prepare("SELECT 1 FROM noticias_agenda_envios WHERE empresa_id=? AND situacao='enviando' LIMIT 1").get(empresa)) throw Object.assign(new Error('Aguarde o envio em andamento antes de limpar.'),{status:409});
         if(db.prepare("SELECT 1 FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND situacao='enviando' LIMIT 1").get(empresa)) throw Object.assign(new Error('Aguarde o teste ou envio em andamento antes de limpar.'),{status:409});
-        const registros=todas ? db.prepare('SELECT id,fonte_id,url FROM noticias_registros WHERE empresa_id=?').all(empresa) : db.prepare('SELECT id,fonte_id,url FROM noticias_registros WHERE empresa_id=? AND publicada_em BETWEEN ? AND ?').all(empresa,inicio,fim);
+        const filtros=['r.empresa_id=?'];
+        const params=[empresa];
+        if(sistemas.length) { filtros.push(`f.sistema IN (${sistemas.map(()=>'?').join(',')})`); params.push(...sistemas); }
+        if(!todas) { filtros.push('r.publicada_em BETWEEN ? AND ?'); params.push(inicio,fim); }
+        const registros=db.prepare(`SELECT r.id,r.fonte_id,r.url FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id WHERE ${filtros.join(' AND ')}`).all(...params);
         const fila=db.prepare('UPDATE noticias_fila SET verificado_em=NULL,ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND url=?');
         const pendentes=db.prepare("DELETE FROM noticias_agenda_envios WHERE empresa_id=? AND registro_id=? AND situacao='pendente'");
         const limpar=db.prepare('DELETE FROM noticias_registros WHERE empresa_id=? AND id=?');
@@ -337,6 +343,201 @@ module.exports = function registrarNoticias(app) {
       const removida = fontes.excluir(req.svcEmpresaId, req.params.id);
       if (!removida) return res.status(404).json({ error: 'Fonte não encontrada.' });
       res.json({ excluida: true, id: removida.id });
+    } catch (err) { tratar(res, err); }
+  });
+
+  // ── Publicação em Redes Sociais (Instagram & LinkedIn) ─────────────────────
+  const crypto = require('crypto');
+  const postService = require('../services/noticias-post-service');
+  const socialService = require('../services/noticias-social-service');
+  const redesRepo = require('../repositories/noticias-redes-repository');
+  const statesOauthLinkedin = new Map();
+
+  function obterRegistroNoticia(empresaId, id) {
+    const db = database.getDB();
+    const row = db.prepare(`
+      SELECT r.id, r.empresa_id, r.fonte_id, r.sistema, r.url, r.titulo, r.conteudo, r.publicada_em, f.nome AS fonte_nome
+      FROM noticias_registros r
+      LEFT JOIN noticias_fontes f ON f.id = r.fonte_id AND f.empresa_id = r.empresa_id
+      WHERE r.empresa_id = ? AND r.id = ?
+    `).get(empresaId, Number(id));
+    if (!row) throw Object.assign(new Error('Notícia não encontrada.'), { status: 404 });
+    return row;
+  }
+
+  function resolverUrlBase(req) {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    return host ? `${proto}://${host}` : '';
+  }
+
+  // Rota pública efêmera (sem sessão) para a Meta Graph API baixar a imagem no momento do post
+  app.get('/api/ia-service/noticias/midia-publica/:token.png', (req, res) => {
+    const buf = socialService.obterMidiaTemporaria(req.params.token);
+    if (!buf) return res.status(404).end();
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).send(buf);
+  });
+
+  app.get('/api/ia-service/noticias/redes/config', acesso, (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store').json({
+        config: redesRepo.obterConfigPublica(req.svcEmpresaId),
+        historico: redesRepo.listarPublicacoes(req.svcEmpresaId, 50),
+        publicadasPorRegistro: redesRepo.mapearRedesPorRegistro(req.svcEmpresaId),
+      });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.put('/api/ia-service/noticias/redes/instagram', acesso, (req, res) => {
+    try {
+      const config = redesRepo.salvarConfigInstagram(req.svcEmpresaId, req.body || {});
+      res.json({ config });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.post('/api/ia-service/noticias/redes/instagram/testar', acesso, async (req, res) => {
+    try {
+      const resultado = await socialService.testarInstagram(req.svcEmpresaId);
+      res.json({ ...resultado, config: redesRepo.obterConfigPublica(req.svcEmpresaId) });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.put('/api/ia-service/noticias/redes/linkedin', acesso, (req, res) => {
+    try {
+      const config = redesRepo.salvarConfigLinkedin(req.svcEmpresaId, req.body || {});
+      res.json({ config });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.get('/api/ia-service/noticias/redes/linkedin/autorizar', acesso, (req, res) => {
+    try {
+      const cfg = redesRepo.obterConfigBruta(req.svcEmpresaId);
+      const urlBase = (cfg?.url_publica_base || resolverUrlBase(req)).replace(/\/+$/, '');
+      const redirectUri = `${urlBase}/api/ia-service/noticias/redes/linkedin/callback`;
+      const state = crypto.randomBytes(20).toString('hex');
+      const timer = setTimeout(() => statesOauthLinkedin.delete(state), 10 * 60 * 1000);
+      if (typeof timer.unref === 'function') timer.unref();
+      statesOauthLinkedin.set(state, { empresaId: req.svcEmpresaId, redirectUri, timer });
+      const authUrl = socialService.gerarUrlAutorizacaoLinkedin(req.svcEmpresaId, redirectUri, state);
+      res.json({ authUrl, redirectUri });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.get('/api/ia-service/noticias/redes/linkedin/callback', async (req, res) => {
+    const state = String(req.query?.state || '');
+    const code = String(req.query?.code || '');
+    const erro = String(req.query?.error_description || req.query?.error || '');
+    const sessao = statesOauthLinkedin.get(state);
+    if (sessao?.timer) clearTimeout(sessao.timer);
+    statesOauthLinkedin.delete(state);
+
+    if (!sessao || !code || erro) {
+      const msg = encodeURIComponent(erro || 'Autorização do LinkedIn cancelada ou expirada.');
+      return res.redirect(`/app/ia-service/noticias.html?aba=redes&linkedinErro=${msg}`);
+    }
+    try {
+      await socialService.trocarCodigoLinkedin(sessao.empresaId, code, sessao.redirectUri);
+      return res.redirect('/app/ia-service/noticias.html?aba=redes&linkedin=ok');
+    } catch (err) {
+      const msg = encodeURIComponent(err.message || 'Falha ao concluir autorização do LinkedIn.');
+      return res.redirect(`/app/ia-service/noticias.html?aba=redes&linkedinErro=${msg}`);
+    }
+  });
+
+  app.post('/api/ia-service/noticias/registros/:id/arte', acesso, async (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const tema = req.body?.tema === 'escuro' ? 'escuro' : 'claro';
+      const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
+      const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const png = await postService.renderizarImagemPng({
+        sistema: reg.sistema,
+        tema,
+        titulo,
+        resumo,
+        dataLabel: reg.publicada_em,
+        fonteNome: reg.fonte_nome,
+      });
+      res.json({
+        sistema: postService.normalizarSistema(reg.sistema),
+        tema,
+        titulo,
+        resumo: postService.resumirTexto(resumo, 280),
+        legendaPadrao: postService.gerarLegendaPadrao(reg),
+        imagemDataUri: `data:image/png;base64,${png.toString('base64')}`,
+      });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.post('/api/ia-service/noticias/registros/:id/reescrever-legenda', acesso, async (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const legenda = await postService.reescreverLegendaComIA(req.svcEmpresaId, reg, req.body?.legenda || '');
+      res.json({ legenda });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.post('/api/ia-service/noticias/registros/:id/publicar-redes', acesso, async (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const redes = Array.isArray(req.body?.redes) ? req.body.redes.filter(r => r === 'instagram' || r === 'linkedin') : [];
+      if (!redes.length) return res.status(400).json({ error: 'Selecione ao menos uma rede social para publicar.' });
+      const legenda = String(req.body?.legenda || '').trim();
+      if (!legenda) return res.status(400).json({ error: 'Informe a legenda da publicação.' });
+
+      const tema = req.body?.tema === 'escuro' ? 'escuro' : 'claro';
+      const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
+      const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const bufferPng = await postService.renderizarImagemPng({
+        sistema: reg.sistema,
+        tema,
+        titulo,
+        resumo,
+        dataLabel: reg.publicada_em,
+        fonteNome: reg.fonte_nome,
+      });
+
+      const usuarioNome = req.session?.nome || req.session?.username || 'Marketing';
+      const urlFallback = resolverUrlBase(req);
+      const resultados = [];
+
+      for (const rede of redes) {
+        try {
+          const pub = rede === 'instagram'
+            ? await socialService.publicarNoInstagram(req.svcEmpresaId, { bufferPng, legenda, urlPublicaFallback: urlFallback })
+            : await socialService.publicarNoLinkedin(req.svcEmpresaId, { bufferPng, legenda, titulo });
+          redesRepo.registrarPublicacao(req.svcEmpresaId, {
+            registroId: reg.id,
+            sistema: reg.sistema,
+            titulo,
+            tema,
+            rede,
+            situacao: 'publicado',
+            postIdExterno: pub.postId,
+            urlPost: pub.urlPost,
+            usuarioNome,
+          });
+          resultados.push({ rede, ok: true, postId: pub.postId, urlPost: pub.urlPost });
+        } catch (erroRede) {
+          redesRepo.registrarPublicacao(req.svcEmpresaId, {
+            registroId: reg.id,
+            sistema: reg.sistema,
+            titulo,
+            tema,
+            rede,
+            situacao: 'erro',
+            erro: erroRede.message,
+            usuarioNome,
+          });
+          resultados.push({ rede, ok: false, error: erroRede.message });
+        }
+      }
+
+      res.json({
+        resultados,
+        publicadasPorRegistro: redesRepo.mapearRedesPorRegistro(req.svcEmpresaId),
+        historico: redesRepo.listarPublicacoes(req.svcEmpresaId, 50),
+      });
     } catch (err) { tratar(res, err); }
   });
 };

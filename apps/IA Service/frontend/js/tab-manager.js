@@ -516,7 +516,10 @@
           .main {
             overflow: visible !important;
           }
-          .page-content { padding: 16px !important; }
+          /* Na aba, quem rola é o documento. Uma área intermediária rolável
+             (overflow auto + overscroll contain) prende o gesto do dedo e
+             a tela não rola no celular. */
+          .page-content { padding: 16px !important; overflow: visible !important; overscroll-behavior: auto !important; }
           .page-head,
           .head-row,
           .editor-bar,
@@ -581,6 +584,8 @@
           }
           .page-content {
             padding: 10px !important;
+            overflow: visible !important;
+            overscroll-behavior: auto !important;
           }
         }
       `;

@@ -5,8 +5,10 @@ const aiProvider = require('./ai-provider-client');
 const technicalResearch = require('./technical-research-service');
 
 const PERFIS_RESERVADOS = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'developer', 'direct']);
-const RELEVANCIA_TECNICA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri|reforma|nota\s+t[ée]cnica/i;
-const PROPAGANDA = /\b(webinar|inscreva-se|garanta sua vaga|feira|congresso|vaga|trabalhe conosco|feliz|parab[eé]ns|sorteio|black friday|live gratuita|premia[çc][ãa]o|pr[êe]mio|awards)\b/i;
+const RELEVANCIA_TECNICA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|e-?social|tribut[áa]ri|reforma|nota\s+t[ée]cnica|funcionalidade|m[óo]dulo|integra[çc][ãa]o|seguran[çc]a|lgpd/i;
+const PROPAGANDA = /(?:#?softexpertontheroad\b|#?softexpertday\b|\b(?:webinar|inscreva-se|garanta sua vaga|feira|congresso|vaga|trabalhe conosco|feliz|parab[eé]ns|sorteio|black friday|live gratuita|premia[çc][ãa]o|pr[êe]mio|awards|estivemos na sede|receber clientes|fortalecer o relacionamento|compartilhar experi[êe]ncias|conhecer de perto|nosso compromisso com a evolu[çc][ãa]o|solicite uma demonstra[çc][ãa]o|agende uma demo|fale com nossos especialistas|entre em contato conosco|case de sucesso|depoimento de cliente)\b)/i;
+const TAMANHO_LOTE_IA = 8;
+const LIMITE_TRECHO_IA = 700;
 
 function ehUrlInstagram(valor) {
   try {
@@ -103,14 +105,27 @@ async function classificarComIAPadrao(empresaId, itens, sistema) {
     `Você é um curador técnico de notícias para o sistema "${sistema}".`,
     'Analise cada publicação e retorne APENAS um array JSON válido, sem texto fora do JSON.',
     'Formato de cada item: {"url":"...","relevante":true|false,"titulo":"...","resumo":"...","data":"YYYY-MM-DD" ou null}.',
-    'Marque relevante=true SOMENTE para notícias importantes e relevantes: atualizações de produto, releases, boletins técnicos, correções críticas, novas funcionalidades ou mudanças legais/tributárias.',
-    exigirProtheus ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, propagandas, eventos, premiações, webinars, vagas ou posts institucionais sem impacto técnico.' : 'Descarte rigorosamente propagandas, marketing institucional, webinars, eventos, feiras, premiações, vagas, mensagens comemorativas ou posts genéricos sem impacto técnico.',
+    'Marque relevante=true SOMENTE para notícias técnicas objetivas e importantes: atualizações de produto, releases, versões, boletins técnicos, correções críticas, novas funcionalidades concretas ou mudanças legais/tributárias.',
+    exigirProtheus
+      ? 'Para TOTVS, aceite APENAS publicações referentes ao ERP Protheus; descarte Datasul, RM, Fluig, propagandas, eventos, visitas a clientes, premiações, webinars, vagas ou posts institucionais/comerciais sem impacto técnico.'
+      : 'Descarte rigorosamente propagandas, textos comerciais/de vendas (ex.: perguntas retóricas sobre dores do negócio sem anunciar atualização concreta), visitas a clientes, eventos (#OnTheRoad, #Day), marketing institucional, webinars, feiras, premiações, vagas, mensagens comemorativas ou posts genéricos sem impacto técnico.',
     'Aceite APENAS publicações escritas em português (pt-BR); descarte publicações em inglês, espanhol ou outros idiomas.',
     'Nunca invente datas: só preencha "data" (YYYY-MM-DD) se estiver explícita no título ou trecho; caso contrário use null.'
   ].join('\n');
-  const userPrompt = JSON.stringify(itens.map(i => ({ url: i.url, titulo: i.titulo, trecho: i.trecho })));
-  const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], { maxTokens: 1500, temperature: 0.1, timeoutMs: 20000, totalTimeoutMs: 35000, maxProviderRounds: 1 });
-  return parseRespostaIA(resposta?.texto || resposta);
+  const avaliacoes = [];
+  for (let i = 0; i < itens.length; i += TAMANHO_LOTE_IA) {
+    const lote = itens.slice(i, i + TAMANHO_LOTE_IA);
+    const userPrompt = JSON.stringify(lote.map(item => ({
+      url: item.url,
+      titulo: String(item.titulo || '').slice(0, 300),
+      trecho: String(item.trecho || '').slice(0, LIMITE_TRECHO_IA)
+    })));
+    const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], { maxTokens: 2000, temperature: 0.1, timeoutMs: 25000, totalTimeoutMs: 40000, maxProviderRounds: 1 });
+    const parsed = parseRespostaIA(resposta?.texto || resposta);
+    if (!parsed) return null;
+    avaliacoes.push(...parsed);
+  }
+  return avaliacoes;
 }
 
 async function filtrarCandidatos(empresaId, candidatos, sistema, { classificarIA } = {}) {
@@ -122,15 +137,20 @@ async function filtrarCandidatos(empresaId, candidatos, sistema, { classificarIA
       ? await classificarIA(candidatos, sistema)
       : await classificarComIAPadrao(empresaId, candidatos, sistema);
     if (Array.isArray(avaliacoes)) {
+      const exigirProtheus = /protheus/i.test(sistema || '');
       const mapa = new Map(candidatos.map(c => [c.url, c]));
       selecionados = [];
       for (const av of avaliacoes) {
         if (!av || av.relevante !== true) continue;
-        const orig = mapa.get(normalizarUrlInstagram(av.url) || av.url);
+        const orig = mapa.get(normalizarUrlInstagram(av.url) || av.url) || mapa.get(av.url);
         if (!orig) continue;
         const titulo = String(av.titulo || orig.titulo || 'Publicação').trim().slice(0, 500);
         const conteudo = String(av.resumo || orig.trecho || orig.titulo || '').trim().slice(0, 100000);
         if (!titulo || conteudo.length < 20) continue;
+        const textoOriginal = `${orig.titulo || ''} ${orig.trecho || ''}`;
+        if (PROPAGANDA.test(textoOriginal) || PROPAGANDA.test(`${titulo} ${conteudo}`)) continue;
+        if (pareceEstrangeiro(textoOriginal)) continue;
+        if (exigirProtheus && !/protheus/i.test(`${textoOriginal} ${titulo} ${conteudo}`)) continue;
         const data = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
           ? av.data
           : (orig.publicadaEm || extrairData(`${orig.titulo} ${orig.trecho}`));

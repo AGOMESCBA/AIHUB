@@ -292,7 +292,7 @@
       if (continuar) await tabela.addData(pagina.itens); else await tabela.replaceData(pagina.itens);
       tabela.redraw();
       $('mais').hidden = !proximoCursor;
-      $('contador').textContent = pagina.total != null ? `${tabela.getDataCount()} de ${total}` : `${tabela.getDataCount()}`;
+      $('contador').textContent = TalkUI.contagem(tabela.getDataCount(), pagina.total != null ? total : null, ['usuário', 'usuários']);
     } catch (err) {
       if (continuar) return TalkUI.toast(err.message, 'erro');
       TalkUI.estadoDoErro(estado, err, () => carregar());

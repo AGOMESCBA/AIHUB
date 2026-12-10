@@ -202,7 +202,13 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       const origem = await lerPagina(fonte.url, buscar);
       const base = origem.finalUrl || fonte.url;
       if (!origem.indice && feed.ehFeed(origem.raw)) {
-        const candidatosFeed = feed.extrairItens(origem.raw, base);
+        const candidatosFeed = feed.extrairItens(origem.raw, base).filter(item => {
+          if (item.publicadaEm && politica.avaliar(item.publicadaEm, periodoDias, !!fonteAtual.enviar_sem_data, inicio) === 'antiga') {
+            antigasIgnoradas++;
+            return false;
+          }
+          return true;
+        });
         const filtrados = await instagram.filtrarCandidatos(empresaId, candidatosFeed, fonte.sistema, { classificarIA });
         artigosProntos = filtrados.artigos;
         erros.push(...filtrados.avisos);
