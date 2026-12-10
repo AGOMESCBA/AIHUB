@@ -65,5 +65,33 @@ test('noticias.html e noticias-redes.js contêm telas em janela inteira e sem mo
   assert.ok(html.includes('Central de Notícias'));
   assert.ok(html.includes('id="painel-aba-redes"'));
   assert.ok(html.includes('id="painel-publicar-redes"'));
+  assert.ok(html.includes('id="painel-aba-modelos"'));
+  assert.ok(html.includes('id="painel-editor-modelo"'));
   assert.ok(html.includes('noticias-redes.js'));
+  assert.ok(html.includes('noticias-modelos.js'));
+});
+
+test('montarHtmlCard aplica personalizações do Modo 2 (cores, kicker, rodapé e logos)', () => {
+  const html = postService.montarHtmlCard({
+    sistema: 'TOTVS Protheus',
+    tema: 'claro',
+    titulo: 'Notícia customizada',
+    resumo: 'Resumo customizado.',
+    dataLabel: '2026-12-10',
+    fonteNome: 'TOTVS',
+    modelo: {
+      temaBase: 'escuro',
+      corFundo: '#112233',
+      corDestaque: '#ff5500',
+      corTexto: '#fefefe',
+      kicker: 'Campanha Especial',
+      ctaTitulo: 'J2A Fiscal',
+      ctaTexto: 'Fale com nosso time fiscal',
+    },
+  });
+  assert.ok(html.includes('#112233'));
+  assert.ok(html.includes('#ff5500'));
+  assert.ok(html.includes('Campanha Especial'));
+  assert.ok(html.includes('J2A Fiscal'));
+  assert.ok(html.includes('Fale com nosso time fiscal'));
 });

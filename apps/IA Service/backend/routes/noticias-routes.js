@@ -351,6 +351,7 @@ module.exports = function registrarNoticias(app) {
   const postService = require('../services/noticias-post-service');
   const socialService = require('../services/noticias-social-service');
   const redesRepo = require('../repositories/noticias-redes-repository');
+  const modelosArteRepo = require('../repositories/noticias-modelos-repository');
   const statesOauthLinkedin = new Map();
 
   function obterRegistroNoticia(empresaId, id) {
@@ -444,10 +445,60 @@ module.exports = function registrarNoticias(app) {
     }
   });
 
+  app.get('/api/ia-service/noticias/modelos-arte', acesso, (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store').json({ modelos: modelosArteRepo.listar(req.svcEmpresaId) });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.post('/api/ia-service/noticias/modelos-arte', acesso, (req, res) => {
+    try {
+      res.status(201).json({ modelo: modelosArteRepo.criar(req.svcEmpresaId, req.body || {}) });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.put('/api/ia-service/noticias/modelos-arte/:id', acesso, (req, res) => {
+    try {
+      const modelo = modelosArteRepo.atualizar(req.svcEmpresaId, req.params.id, req.body || {});
+      if (!modelo) return res.status(404).json({ error: 'Modelo de arte não encontrado.' });
+      res.json({ modelo });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.delete('/api/ia-service/noticias/modelos-arte/:id', acesso, (req, res) => {
+    try {
+      if (!modelosArteRepo.excluir(req.svcEmpresaId, req.params.id)) {
+        return res.status(404).json({ error: 'Modelo de arte não encontrado.' });
+      }
+      res.json({ excluido: true });
+    } catch (err) { tratar(res, err); }
+  });
+
+  app.post('/api/ia-service/noticias/modelos-arte/previa', acesso, async (req, res) => {
+    try {
+      const m = req.body || {};
+      const sistema = m.sistema === 'SoftExpert Suite' ? 'SoftExpert Suite' : 'TOTVS Protheus';
+      const png = await postService.renderizarImagemPng({
+        sistema,
+        tema: m.temaBase === 'escuro' ? 'escuro' : 'claro',
+        titulo: sistema === 'SoftExpert Suite'
+          ? 'SoftExpert Suite 2.2.3: novidades de Gamificação'
+          : 'Atualização obrigatória de artefatos a partir de 07/12/2026',
+        resumo: 'Exemplo visual de como o conteúdo da notícia será exibido automaticamente dentro deste modelo.',
+        dataLabel: new Date().toISOString().slice(0, 10),
+        fonteNome: sistema === 'SoftExpert Suite' ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS',
+        modelo: m,
+      });
+      res.json({ imagemDataUri: `data:image/png;base64,${png.toString('base64')}` });
+    } catch (err) { tratar(res, err); }
+  });
+
   app.post('/api/ia-service/noticias/registros/:id/arte', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
-      const tema = req.body?.tema === 'escuro' ? 'escuro' : 'claro';
+      const modeloId = req.body?.modeloId ? Number(req.body.modeloId) : null;
+      const modelo = modeloId ? modelosArteRepo.obterPorId(req.svcEmpresaId, modeloId) : null;
+      const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
       const png = await postService.renderizarImagemPng({
@@ -457,6 +508,7 @@ module.exports = function registrarNoticias(app) {
         resumo,
         dataLabel: reg.publicada_em,
         fonteNome: reg.fonte_nome,
+        modelo,
       });
       res.json({
         sistema: postService.normalizarSistema(reg.sistema),
@@ -485,7 +537,9 @@ module.exports = function registrarNoticias(app) {
       const legenda = String(req.body?.legenda || '').trim();
       if (!legenda) return res.status(400).json({ error: 'Informe a legenda da publicação.' });
 
-      const tema = req.body?.tema === 'escuro' ? 'escuro' : 'claro';
+      const modeloId = req.body?.modeloId ? Number(req.body.modeloId) : null;
+      const modelo = modeloId ? modelosArteRepo.obterPorId(req.svcEmpresaId, modeloId) : null;
+      const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
       const bufferPng = await postService.renderizarImagemPng({
@@ -495,6 +549,7 @@ module.exports = function registrarNoticias(app) {
         resumo,
         dataLabel: reg.publicada_em,
         fonteNome: reg.fonte_nome,
+        modelo,
       });
 
       const usuarioNome = req.session?.nome || req.session?.username || 'Marketing';

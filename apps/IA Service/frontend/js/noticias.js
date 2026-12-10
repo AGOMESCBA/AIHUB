@@ -53,14 +53,19 @@
     const pNoticias = document.getElementById('painel-aba-noticias');
     const pFontes = document.getElementById('painel-aba-fontes');
     const pRedes = document.getElementById('painel-aba-redes');
+    const pModelos = document.getElementById('painel-aba-modelos');
     const pPublicar = document.getElementById('painel-publicar-redes');
+    const pEditorModelo = document.getElementById('painel-editor-modelo');
     if (pPublicar) pPublicar.hidden = true;
+    if (pEditorModelo) pEditorModelo.hidden = true;
     const tabsBar = document.querySelector('.noticias-tabs');
     if (tabsBar) tabsBar.hidden = false;
     if (pNoticias) pNoticias.hidden = nome !== 'noticias';
     if (pFontes) pFontes.hidden = nome !== 'fontes';
     if (pRedes) pRedes.hidden = nome !== 'redes';
+    if (pModelos) pModelos.hidden = nome !== 'modelos';
     if (nome === 'redes' && typeof window.carregarRedesSociais === 'function') window.carregarRedesSociais();
+    if (nome === 'modelos' && typeof window.carregarModelosArte === 'function') window.carregarModelosArte();
   }
   window.ativarAbaNoticias = ativarAbaNoticias;
   window.redesenharNoticiasCards = desenharRegistros;

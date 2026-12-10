@@ -1964,6 +1964,31 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_noticias_pub_sociais_empresa_reg
         ON noticias_publicacoes_sociais (empresa_id, registro_id);`,
   },
+  {
+    version: 100,
+    descricao: 'Cria tabela de modelos de arte customizaveis para publicacao na Central de Noticias.',
+    sql: `CREATE TABLE IF NOT EXISTS noticias_modelos_arte (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id INTEGER NOT NULL,
+        nome TEXT NOT NULL,
+        sistema TEXT NOT NULL DEFAULT 'Ambos',
+        tema_base TEXT NOT NULL DEFAULT 'claro',
+        cor_fundo TEXT DEFAULT '',
+        cor_destaque TEXT DEFAULT '',
+        cor_texto TEXT DEFAULT '',
+        kicker TEXT DEFAULT '',
+        cta_titulo TEXT DEFAULT '',
+        cta_texto TEXT DEFAULT '',
+        logo_empresa_data_uri TEXT DEFAULT '',
+        logo_sistema_data_uri TEXT DEFAULT '',
+        imagem_fundo_data_uri TEXT DEFAULT '',
+        ativo INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_noticias_modelos_arte_empresa
+        ON noticias_modelos_arte (empresa_id, ativo);`,
+  },
 ];
 
 module.exports = MIGRATIONS;

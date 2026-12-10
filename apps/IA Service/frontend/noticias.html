@@ -51,7 +51,7 @@
     #registros .cartao-noticia{padding:12px 14px;gap:6px}#registros .cartao-noticia h2{font-size:14px;line-height:1.3;margin:2px 0}#registros .noticia-resumo{line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#registros .cartao-noticia details{padding-top:6px}#registros .cartao-noticia .estado{margin:0}
     .filtros-recolhiveis{margin:10px 0;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);box-shadow:var(--shadow-sm)}.filtros-recolhiveis>summary{padding:10px 14px;cursor:pointer;font-size:13px;font-weight:700;color:var(--text-hi)}.filtros-recolhiveis[open]>summary{border-bottom:1px solid var(--border)}.filtros-recolhiveis .painel-filtros{border:0;border-radius:0;padding:12px 14px}.filtros-recolhiveis>.estado{margin:0;padding:0 14px 12px}
     .limpeza-dialog[open]{position:fixed;inset:0;margin:auto;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box}.limpeza-dialog .limpeza-todas{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;cursor:pointer}.limpeza-dialog .limpeza-todas input,.desativar-sistemas input{display:inline-block;width:auto;flex:0 0 auto;margin:0}.desativar-bloco{margin:14px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-base)}.desativar-bloco>strong{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:var(--accent);margin-bottom:8px}.desativar-sistemas{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.desativar-sistemas label{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);font-size:13px;cursor:pointer}.limpeza-dialog .limpeza-datas input{box-sizing:border-box}.limpeza-dialog .limpeza-datas label{min-width:0}@media(max-width:520px){.limpeza-datas{flex-direction:column}}
-    #mais-noticias[hidden],#aviso-limite[hidden],.aba-painel[hidden],#painel-publicar-redes[hidden]{display:none!important}
+    #mais-noticias[hidden],#aviso-limite[hidden],.aba-painel[hidden],#painel-publicar-redes[hidden],#painel-editor-modelo[hidden]{display:none!important}
     .pub-grid{display:grid;grid-template-columns:390px 1fr;gap:22px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px 24px;box-shadow:var(--shadow-sm)}
     .pub-preview-col{display:flex;flex-direction:column;gap:12px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px;padding:14px}
     .pub-tema-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -89,7 +89,7 @@
   <div class="main"><div class="topbar"><button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">☰</button><span class="topbar-title">Central de Notícias</span></div>
     <main class="page-content"><div class="cabecalho listagem-cabecalho"><div class="listagem-titulo"><h1 id="titulo-visao">Central de Notícias</h1><details class="listagem-ajuda"><summary>Ajuda</summary><div class="listagem-ajuda-texto">Atualizações e orientações oficiais em um só lugar.</div></details></div><div class="acoes"><button class="btn visao-noticias" id="buscar-fontes" type="button">⌕ Buscar novas fontes</button><a class="btn visao-noticias" href="/app/ia-service/noticias-historico.html">◷ Histórico de coletas</a><button class="btn visao-noticias" id="exemplos">⇩ Importar Fontes Padrão</button><button class="btn visao-noticias" id="limpar-noticias" type="button">✕ Limpar notícias</button><button class="btn visao-noticias" id="desativar-noticias" type="button">⊘ Desativar notícias</button><button class="btn visao-noticias" id="atualizar-noticias" type="button">↻ Atualizar notícias</button><button class="btn visao-noticias" id="coletar-todos" type="button">⇣ Coletar Fontes</button><button class="btn btn-primary visao-noticias" id="nova">+ Nova fonte</button></div></div>
       <p id="mensagem" role="status"></p><div id="resultado-coleta" role="status" class="visao-noticias"></div>
-      <div class="noticias-tabs visao-noticias" role="tablist" aria-label="Seções de notícias"><button type="button" class="noticias-tab ativo" role="tab" aria-selected="true" data-aba="noticias">📰 Notícias</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="fontes">🔗 Fontes</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="redes">📣 Redes Sociais</button></div>
+      <div class="noticias-tabs visao-noticias" role="tablist" aria-label="Seções de notícias"><button type="button" class="noticias-tab ativo" role="tab" aria-selected="true" data-aba="noticias">📰 Notícias</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="fontes">🔗 Fontes</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="redes">📣 Redes Sociais</button><button type="button" class="noticias-tab" role="tab" aria-selected="false" data-aba="modelos">🎨 Modelos de Arte</button></div>
       <div class="aba-painel visao-noticias" id="painel-aba-noticias" role="tabpanel">
       <details class="filtros-recolhiveis visao-noticias" id="filtros-noticias"><summary>Filtros de notícias</summary><div class="painel-filtros"><label>Sistema<select id="filtro-sistema"><option value="">Todos os sistemas</option></select></label><label>Situação<select id="filtro-situacao"><option value="ativas">Ativas</option><option value="inativas">Inativas</option><option value="todas">Todas</option></select></label><label>Data de publicação<select id="filtro-idade"><option value="todas">Todas</option><option value="nova">Recentes</option><option value="antiga">Antigas</option><option value="sem-data">Sem data</option></select></label><label>Antigas após<select id="criterio-dias"><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option><option value="20">20 dias</option><option value="30" selected>30 dias</option></select></label><label>Publicada de<input id="filtro-data-inicio" type="date"></label><label>Até<input id="filtro-data-fim" type="date"></label><label>Buscar notícia<input id="filtro-texto" type="search" autocomplete="off" readonly placeholder="Título, fonte ou conteúdo"></label></div><p class="estado">A classificação (Recentes/Antigas) usa a data de publicação informada pela fonte. Notícias sem data não são classificadas como recentes ou antigas. Este filtro afeta somente a visualização e não limita os envios do agendamento.</p></details>
       <section class="cartao visao-agenda" style="margin-top:24px"><h2>Agendamento e avisos</h2>
@@ -178,6 +178,7 @@
               <button type="button" class="pub-tema-btn ativo" data-tema="claro">☀ Tema Claro</button>
               <button type="button" class="pub-tema-btn" data-tema="escuro">🌙 Tema Escuro</button>
             </div>
+            <label style="font-size:12px;font-weight:700;color:var(--text-md)">Ou modelo personalizado<select id="pub-modelo-custom" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="">Usar layout padrão (Claro/Escuro)</option></select></label>
             <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia">
             <div class="acoes" style="justify-content:space-between;margin-top:auto">
               <button type="button" class="btn" id="pub-atualizar-arte">↻ Atualizar arte</button>
@@ -205,6 +206,70 @@
           </div>
         </div>
       </section>
+      <div class="aba-painel visao-noticias" id="painel-aba-modelos" role="tabpanel" hidden>
+        <div class="lista-barra" style="margin-top:0">
+          <div>
+            <h2>Modelos de Arte (Modo 2 — Encaixe Automático)</h2>
+            <p class="estado" style="margin:4px 0 0">Os layouts padrão (Claro e Escuro) continuam disponíveis. Aqui você pode criar novos modelos trocando logos, cores, imagem de fundo e textos do rodapé sem precisar alinhar coordenadas.</p>
+          </div>
+          <div class="acoes">
+            <button type="button" class="btn btn-primary" id="btn-novo-modelo">+ Novo modelo de arte</button>
+          </div>
+        </div>
+        <div id="lista-modelos-arte" class="cartoes"></div>
+      </div>
+      <section class="visao-noticias" id="painel-editor-modelo" hidden>
+        <div class="cabecalho listagem-cabecalho" style="margin-bottom:14px">
+          <div class="listagem-titulo">
+            <h2 style="margin:0;font-size:18px" id="mod-editor-titulo">Novo modelo de arte</h2>
+            <p class="descricao" style="margin:4px 0 0">Personalize cores, logos e textos. O conteúdo da notícia se ajusta automaticamente.</p>
+          </div>
+          <div class="acoes">
+            <button type="button" class="btn" id="mod-voltar">← Voltar para modelos</button>
+            <button type="button" class="btn" id="mod-atualizar-previa">↻ Atualizar prévia</button>
+            <button type="button" class="btn btn-primary" id="mod-salvar-topo">Salvar modelo</button>
+          </div>
+        </div>
+        <form id="form-modelo-arte" class="pub-grid">
+          <div class="pub-preview-col">
+            <strong style="font-size:13px">Prévia ao vivo (1080×1350)</strong>
+            <img id="mod-preview-img" class="pub-preview-img" alt="Prévia do modelo de arte">
+            <span class="estado" id="mod-status-msg">Clique em "Atualizar prévia" para visualizar suas alterações.</span>
+          </div>
+          <div class="pub-form-col">
+            <div class="redes-grid" style="margin-bottom:0">
+              <label style="display:block">Nome do modelo<input name="nome" required maxlength="80" placeholder="Ex.: Protheus Campanha Fiscal"></label>
+              <label style="display:block">Sistema<select name="sistema" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="Ambos">Ambos (Protheus e SoftExpert)</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert Suite</option></select></label>
+            </div>
+            <div class="redes-grid" style="margin-bottom:0">
+              <label style="display:block">Tema base<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+              <label style="display:block">Etiqueta superior (kicker)<input name="kicker" maxlength="80" placeholder="Ex.: Boletim Técnico • Atualização"></label>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+              <label style="display:block">Cor de fundo (opcional)<input name="corFundo" placeholder="#f8fafc" maxlength="7"></label>
+              <label style="display:block">Cor de destaque<input name="corDestaque" placeholder="#0284c7" maxlength="7"></label>
+              <label style="display:block">Cor do texto<input name="corTexto" placeholder="#0f172a" maxlength="7"></label>
+            </div>
+            <div class="redes-grid" style="margin-bottom:0">
+              <label style="display:block">Título do rodapé<input name="ctaTitulo" maxlength="80" placeholder="Ex.: Alerta Técnico J2A Consultoria"></label>
+              <label style="display:block">Chamada do rodapé<input name="ctaTexto" maxlength="120" placeholder="Ex.: Precisa de apoio? Fale conosco"></label>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+              <label style="display:block">Logo da empresa (substituir)<input type="file" id="mod-file-empresa" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-empresa" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão J2A</button></label>
+              <label style="display:block">Logo do sistema (substituir)<input type="file" id="mod-file-sistema" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-sistema" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão TOTVS/SE</button></label>
+              <label style="display:block">Imagem de fundo (opcional)<input type="file" id="mod-file-fundo" accept="image/png,image/jpeg,image/webp"><button type="button" class="btn" id="mod-limpar-fundo" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Remover fundo</button></label>
+            </div>
+            <label style="justify-content:flex-start;gap:8px;padding:10px;background:var(--bg-base);border:1px solid var(--border);border-radius:8px;cursor:pointer"><input type="checkbox" name="ativo" checked style="width:auto;margin:0"> Modelo ativo para publicação</label>
+            <div class="pub-rodape">
+              <span></span>
+              <div class="acoes">
+                <button type="button" class="btn" id="mod-cancelar">← Cancelar</button>
+                <button type="submit" class="btn btn-primary">Salvar modelo</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </section>
       <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de coletas</h2><button type="button" class="btn expandir">⛶ Tela cheia</button></div><div id="historico" class="cartoes"></div></section>
       <section class="lista-noticias visao-historico"><div class="lista-barra"><h2>Histórico de envios</h2><div class="acoes"><button class="btn" id="sincronizar-envios" type="button">Atualizar situação das mensagens</button><button type="button" class="btn expandir">⛶ Tela cheia</button></div></div><div id="envios" class="cartoes"></div></section>
     </main>
@@ -213,5 +278,5 @@
   <dialog id="editor"><form id="form"><header class="fonte-editor-cab"><div><h2>Configurar fonte</h2><p class="editor-sub">Defina onde buscar atualizações para o sistema escolhido.</p></div><div class="acoes"><button type="button" class="btn" id="cancelar">Voltar</button><button class="btn btn-primary">Salvar fonte</button></div></header><div class="fonte-editor-grid"><label>Sistema<select name="sistema" class="form-control" required><option value="">Selecione o sistema</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert</option></select></label><label>Nome da fonte<input name="nome" maxlength="200" required placeholder="Ex.: Central de atendimento"></label><label class="fonte-editor-inteiro">Endereço da fonte<input name="url" type="url" maxlength="2048" required placeholder="https://"></label><label class="fonte-editor-inteiro">Observações<textarea name="observacao" maxlength="2000" placeholder="Informações úteis para sua equipe"></textarea></label><label class="editor-switch"><input type="checkbox" name="ativa" style="display:inline;width:auto"> Incluir nas coletas agendadas</label><label class="editor-switch"><input type="checkbox" name="enviarSemData" style="display:inline;width:auto"> Permitir envio automático de notícias sem data</label></div><p class="estado">Notícias sem data só entram na fila quando esta opção estiver ligada.</p></form></dialog>
   <dialog id="busca-fontes"><form id="form-busca-fontes"><header class="fonte-editor-cab"><div><h2>Buscar novas fontes</h2><p class="editor-sub">Revise os resultados antes de adicionar. As fontes cadastradas ficam desligadas.</p></div><div class="acoes"><button type="button" class="btn" id="expandir-busca-fontes" aria-pressed="false">⛶ Tela cheia</button><button type="button" class="btn" id="fechar-busca-fontes">Voltar</button></div></header><div class="busca-controles"><label>Sistema<select name="sistema" required><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert</option></select></label><button class="btn btn-primary" type="submit">⌕ Buscar fontes</button></div><p id="busca-fontes-estado" role="status"></p><section class="lista-busca-resultados"><div class="lista-barra"><strong>Fontes encontradas</strong></div><div id="busca-fontes-resultados"></div></section><div class="acoes busca-rodape"><button type="button" class="btn btn-primary" id="adicionar-fontes" disabled>Adicionar selecionadas</button></div></form></dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
-  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261210-1100"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261210-1100"></script>
+  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261210-1100"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261210-1100"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
 </body></html>

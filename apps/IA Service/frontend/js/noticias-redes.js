@@ -7,6 +7,9 @@
   const pNoticias = document.getElementById('painel-aba-noticias');
   const pFontes = document.getElementById('painel-aba-fontes');
   const pRedes = document.getElementById('painel-aba-redes');
+  const pModelos = document.getElementById('painel-aba-modelos');
+  const pEditorModelo = document.getElementById('painel-editor-modelo');
+  const selModeloCustom = document.getElementById('pub-modelo-custom');
 
   const pubSubtitulo = document.getElementById('pub-subtitulo-cabecalho');
   const pubImg = document.getElementById('pub-preview-img');
@@ -180,6 +183,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tema: temaAtual,
+          modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
           titulo: pubTitulo.value,
           resumo: pubResumo.value,
         }),
@@ -205,7 +209,10 @@
     if (pNoticias) pNoticias.hidden = true;
     if (pFontes) pFontes.hidden = true;
     if (pRedes) pRedes.hidden = true;
+    if (pModelos) pModelos.hidden = true;
+    if (pEditorModelo) pEditorModelo.hidden = true;
     if (painelPublicar) painelPublicar.hidden = false;
+    await preencherSelectModelos(registro.sistema);
 
     pubTitulo.value = registro.titulo || '';
     pubResumo.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 280);
@@ -250,6 +257,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tema: temaAtual,
+          modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
           titulo: pubTitulo.value,
           resumo: pubResumo.value,
           legenda: pubLegenda.value,
@@ -272,8 +280,35 @@
     }
   }
 
+  async function preencherSelectModelos(sistemaNoticia) {
+    if (!selModeloCustom) return;
+    selModeloCustom.replaceChildren();
+    const optPadrao = document.createElement('option');
+    optPadrao.value = '';
+    optPadrao.textContent = 'Usar layout padrão (Claro/Escuro)';
+    selModeloCustom.append(optPadrao);
+    try {
+      const data = await api('/api/ia-service/noticias/modelos-arte');
+      const ehSoft = /softexpert/i.test(String(sistemaNoticia || ''));
+      const alvo = ehSoft ? 'SoftExpert Suite' : 'TOTVS Protheus';
+      for (const m of (data.modelos || [])) {
+        if (!m.ativo) continue;
+        if (m.sistema !== 'Ambos' && m.sistema !== alvo) continue;
+        const opt = document.createElement('option');
+        opt.value = String(m.id);
+        opt.textContent = `${m.nome} (${m.temaBase === 'escuro' ? 'Escuro' : 'Claro'})`;
+        selModeloCustom.append(opt);
+      }
+    } catch (_) {}
+  }
+
+  selModeloCustom?.addEventListener('change', () => {
+    gerarPreviaArte({ manterLegenda: true }).catch(err => { pubStatus.textContent = err.message; });
+  });
+
   document.querySelectorAll('.pub-tema-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
+      if (selModeloCustom) selModeloCustom.value = '';
       temaAtual = btn.dataset.tema === 'escuro' ? 'escuro' : 'claro';
       atualizarBotoesTema();
       try { await gerarPreviaArte({ manterLegenda: true }); }

@@ -52,10 +52,11 @@ function resumirTexto(texto, limite = 260) {
   return `${(ultimoEspaco > 140 ? corte.slice(0, ultimoEspaco) : corte).trim()}...`;
 }
 
-function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome }) {
+function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, modelo = null }) {
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
-  const ehEscuro = tema === 'escuro';
+  const temaEfetivo = modelo?.temaBase || tema;
+  const ehEscuro = temaEfetivo === 'escuro';
 
   const tituloSafe = escaparHtml(String(titulo || '').trim().slice(0, 180) || 'Atualização técnica');
   const resumoSafe = escaparHtml(resumirTexto(resumo, 280) || 'Confira os detalhes técnicos desta atualização no link oficial.');
@@ -63,26 +64,28 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome })
   const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
 
   const fontSizeTitulo = tituloSafe.length > 95 ? 46 : tituloSafe.length > 65 ? 52 : 60;
-  const j2aUri = ehEscuro ? logos.j2aEscuro : logos.j2aClaro;
-  const marcaSistemaUri = ehSoftExpert ? logos.softexpert : logos.totvs;
+  const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
+  const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
   const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
-  const kicker = ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização';
-  const ctaTitulo = ehSoftExpert ? 'Curadoria Técnica J2A Consultoria' : 'Alerta Técnico J2A Consultoria';
-  const ctaTexto = ehSoftExpert
+  const kicker = escaparHtml(modelo?.kicker || (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização'));
+  const ctaTitulo = escaparHtml(modelo?.ctaTitulo || (ehSoftExpert ? 'Curadoria Técnica J2A Consultoria' : 'Alerta Técnico J2A Consultoria'));
+  const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
     ? 'Quer aplicar essas novidades? Fale com a J2A'
-    : 'Precisa de apoio na atualização? Fale conosco';
+    : 'Precisa de apoio na atualização? Fale conosco'));
 
-  const bgBody = ehEscuro
-    ? 'linear-gradient(155deg, #0b1635 0%, #132554 55%, #0e1d44 100%)'
-    : '#f8fafc';
-  const corTexto = ehEscuro ? '#ffffff' : '#0f172a';
-  const corResumo = ehEscuro ? '#e2e8f0' : '#334155';
-  const corMeta = ehEscuro ? '#94a3b8' : '#64748b';
-  const corMetaForte = ehEscuro ? '#e2e8f0' : '#1e293b';
-  const corKicker = ehEscuro ? '#38bdf8' : '#0284c7';
-  const corBordaCard = ehEscuro ? '#00aeef' : (ehSoftExpert ? '#2563eb' : '#0284c7');
-  const bgCard = ehEscuro ? 'rgba(255, 255, 255, 0.06)' : '#ffffff';
-  const bordaCard = ehEscuro ? 'rgba(255, 255, 255, 0.14)' : '#e2e8f0';
+  const bgBody = modelo?.imagemFundoDataUri
+    ? `url('${modelo.imagemFundoDataUri}') center/cover no-repeat`
+    : (modelo?.corFundo
+      ? modelo.corFundo
+      : (ehEscuro ? 'linear-gradient(155deg, #0b1635 0%, #132554 55%, #0e1d44 100%)' : '#f8fafc'));
+  const corTexto = modelo?.corTexto || (ehEscuro ? '#ffffff' : '#0f172a');
+  const corResumo = modelo?.corTexto || (ehEscuro ? '#e2e8f0' : '#334155');
+  const corMeta = ehEscuro ? '#cbd5e1' : '#64748b';
+  const corMetaForte = modelo?.corTexto || (ehEscuro ? '#e2e8f0' : '#1e293b');
+  const corKicker = modelo?.corDestaque || (ehEscuro ? '#38bdf8' : '#0284c7');
+  const corBordaCard = modelo?.corDestaque || (ehEscuro ? '#00aeef' : (ehSoftExpert ? '#2563eb' : '#0284c7'));
+  const bgCard = ehEscuro ? 'rgba(15, 23, 42, 0.58)' : 'rgba(255, 255, 255, 0.94)';
+  const bordaCard = ehEscuro ? 'rgba(255, 255, 255, 0.16)' : '#e2e8f0';
 
   const badgeBg = ehSoftExpert
     ? '#ffffff'
@@ -93,10 +96,12 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome })
   const badgeSepColor = ehSoftExpert ? '#cbd5e1' : 'rgba(255, 255, 255, 0.28)';
   const badgeTextColor = ehSoftExpert ? '#1d4ed8' : (ehEscuro ? '#7dd3fc' : '#38bdf8');
 
-  const decoracaoFundo = ehSoftExpert
-    ? `<svg style="position:absolute;top:-90px;right:-90px;width:460px;height:460px;opacity:${ehEscuro ? '0.08' : '0.08'};pointer-events:none" viewBox="0 0 100 100"><polygon points="50,3 93,27 93,73 50,97 7,73 7,27" fill="${ehEscuro ? '#38bdf8' : '#1d4ed8'}"/></svg>
-       <svg style="position:absolute;bottom:110px;left:-120px;width:340px;height:340px;opacity:0.06;pointer-events:none" viewBox="0 0 100 100"><polygon points="50,3 93,27 93,73 50,97 7,73 7,27" fill="${ehEscuro ? '#2563eb' : '#0284c7'}"/></svg>`
-    : `<div style="position:absolute;inset:0;background-image:linear-gradient(rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px),linear-gradient(90deg,rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px);background-size:54px 54px;pointer-events:none"></div>`;
+  const decoracaoFundo = modelo?.imagemFundoDataUri
+    ? ''
+    : (ehSoftExpert
+      ? `<svg style="position:absolute;top:-90px;right:-90px;width:460px;height:460px;opacity:${ehEscuro ? '0.08' : '0.08'};pointer-events:none" viewBox="0 0 100 100"><polygon points="50,3 93,27 93,73 50,97 7,73 7,27" fill="${ehEscuro ? '#38bdf8' : '#1d4ed8'}"/></svg>
+         <svg style="position:absolute;bottom:110px;left:-120px;width:340px;height:340px;opacity:0.06;pointer-events:none" viewBox="0 0 100 100"><polygon points="50,3 93,27 93,73 50,97 7,73 7,27" fill="${ehEscuro ? '#2563eb' : '#0284c7'}"/></svg>`
+      : `<div style="position:absolute;inset:0;background-image:linear-gradient(rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px),linear-gradient(90deg,rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px);background-size:54px 54px;pointer-events:none"></div>`);
 
   const footerStyle = ehEscuro
     ? 'padding-top:34px;border-top:1px solid rgba(255,255,255,0.16);'
