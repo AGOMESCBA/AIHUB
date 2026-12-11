@@ -177,7 +177,9 @@ async function executar(empresa,id, deps={}) {
     const claim=db.prepare("UPDATE noticias_agenda_envios SET situacao='enviando',atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='pendente'");
     const fim=db.prepare("UPDATE noticias_agenda_envios SET situacao=?,mensagem_id=?,erro=?,atualizado_em=? WHERE empresa_id=? AND agenda_id=? AND registro_id=? AND hash=? AND tipo=? AND destino=? AND situacao='enviando'");
     const verificarAssunto = db.prepare('SELECT assunto FROM noticias_registros WHERE empresa_id=? AND id=? AND ativa=1');
-    for(const p of pendentes) {
+    const { normalizar } = fontes.catalogoSistemas(empresa);
+    for (const pendente of pendentes) {
+      const p = { ...pendente, sistema: normalizar(pendente.sistema) };
       const a=obter(empresa,id); if(!a.ativa) break;
       const origens=JSON.parse(p.listas_origem_json||'[]');
       let pessoa=p.tipo==='pessoa' ? a.destinatarios.find(x=>x.telefone===p.destino) : null;
@@ -280,6 +282,7 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
   const db=database.getDB(), agenda=obter(empresa,id);
   const noticia=db.prepare('SELECT r.id,r.fonte_id,r.titulo,r.conteudo,r.url,r.publicada_em,r.publicada_data_hora,r.assunto,f.sistema,f.nome AS fonte_nome FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.id=? AND r.ativa=1').get(empresa,registroId);
   if (!noticia) throw Object.assign(new Error('Notícia ativa não encontrada nesta empresa.'),{status:404});
+  noticia.sistema = fontes.catalogoSistemas(empresa).normalizar(noticia.sistema);
   noticia.resumo = resumoNoticia(noticia.conteudo);
   noticia.fonteNome = noticia.fonte_nome;
   noticia.publicadaEm = noticia.publicada_em;

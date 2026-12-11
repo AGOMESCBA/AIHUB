@@ -10,7 +10,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
     let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, periodoChat=10, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
-    const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
+    const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true, buscaFontesEnviada; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01', publicada_data_hora:'2099-01-01T10:30:00-04:00' };
     await page.route('**/*', async route => {
@@ -26,7 +26,11 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname.endsWith('/css/noticias-agendamento.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(frontend,'css/noticias-agendamento.css')) });
       if (url.pathname.endsWith('/js/noticias-agendamento.js')) return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(frontend, 'js/noticias-agendamento.js')) });
       if (url.pathname === '/api/ia-service/noticias/fontes/exemplos') return route.fulfill({ json: { incluidos: 1, noticiasIncluidas: 1 } });
-      if (url.pathname === '/api/ia-service/noticias/fontes/buscar') return route.fulfill({json:{fontes:[{nome:'Nova fonte',url:'https://example.com/noticias',descricao:'Boletins'}]}});
+      if (url.pathname === '/api/ia-service/noticias/fontes/sistemas') return route.fulfill({json:['Sankhya','SoftExpert Suite','TOTVS Protheus', ...(fontesAdicionadas ? [fontesAdicionadas.sistema] : [])]});
+      if (url.pathname === '/api/ia-service/noticias/fontes/buscar') {
+        buscaFontesEnviada = route.request().postDataJSON();
+        return route.fulfill({json:{fontes:[{nome:'Nova fonte',url:'https://example.com/noticias',descricao:'Boletins',noSiteInformado:true}]}});
+      }
       if (url.pathname === '/api/ia-service/noticias/fontes/adicionar-encontradas') {fontesAdicionadas=route.request().postDataJSON();return route.fulfill({json:{incluidos:1,repetidos:0}});}
       if (url.pathname === '/api/ia-service/noticias/fontes/10/situacao') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:fonteTeste}); }
       if (url.pathname === '/api/ia-service/noticias/fontes/10' && route.request().method()==='DELETE') { excluidaFonte=true; return route.fulfill({json:{excluida:true,id:10}}); }
@@ -68,12 +72,15 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     });
     await page.goto('https://test.invalid/noticias.html');
     await page.locator('#buscar-fontes').click();
-    await page.locator('#form-busca-fontes [name=sistema]').selectOption('SoftExpert Suite');
+    await page.locator('#form-busca-fontes [name=sistema]').selectOption({label:'Outro sistema'});
+    await page.getByLabel('Nome do novo sistema').fill('Sistema novo');
+    await page.locator('#form-busca-fontes [name=siteFornecedor]').fill('example.com');
     await page.locator('#form-busca-fontes button[type=submit]').click();
     await page.getByLabel('Selecionar Nova fonte').check();
     await page.locator('#adicionar-fontes').click();
     await page.waitForFunction(()=>document.querySelector('#mensagem').textContent.includes('fonte(s) adicionada(s)'));
-    assert.equal(fontesAdicionadas.sistema,'SoftExpert Suite');
+    assert.deepEqual(buscaFontesEnviada, { sistema: 'Sistema novo', siteFornecedor: 'example.com' });
+    assert.equal(fontesAdicionadas.sistema,'Sistema novo');
     assert.equal(fontesAdicionadas.fontes[0].url,'https://example.com/noticias');
     await page.getByRole('tab', { name: /Fontes/ }).click();
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
@@ -171,6 +178,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.click('#exemplos');
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('1 registro'));
     await page.click('#nova');
+    await page.waitForFunction(() => [...document.querySelectorAll('#sistemas-fonte option')].some(opcao => opcao.value === 'Sistema novo'));
     await page.getByRole('button', { name: 'Ajuda: URL HTTPS' }).click();
     assert.equal(await page.locator('#ajuda-dialog').isVisible(), true);
     await page.getByRole('button', { name: 'Entendi' }).click();

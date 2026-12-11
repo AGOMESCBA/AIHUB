@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const database = require('../backend/database');
 const db = new Database(':memory:');
-for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97, 98, 101]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
+for (const v of [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 97, 98, 101, 102]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 database.getDB = () => db;
 const fontes = require('../backend/repositories/noticias-fontes-repository');
 // Cenários antigos de envio usam páginas sem data: autorizam explicitamente essa fonte.
@@ -109,6 +109,89 @@ test('busca e inclusão de fontes ignoram duplicatas da empresa e preservam isol
   } finally {pesquisa.pesquisar=origPesquisa;config.resolverConfigPesquisa=origConfig;}
 });
 
+test('descobre e cadastra fontes técnicas de um sistema novo pelo nome e pelo site do fornecedor', async () => {
+  const empresa = 12993;
+  const pesquisa = require('../backend/services/technical-research-service');
+  const config = require('../backend/services/ai-config-service');
+  const pesquisar = pesquisa.pesquisar, resolver = config.resolverConfigPesquisa, resolverIA = config.resolverKeysEOrdem;
+  const consultas = [];
+  pesquisa.pesquisar = async ({ aprofundamento }) => {
+    consultas.push(aprofundamento.consultas);
+    return { configurado: true, resultados: [
+      { url: 'https://acme.status.example/', titulo: 'Status do Acme ERP' },
+      { url: 'https://suporte.acme.example/releases/', titulo: 'Notas de versão do Acme ERP' },
+      { url: 'https://www.acme.example/noticias/uma-noticia-especifica', titulo: 'Artigo individual' },
+      { url: 'https://www.acme.example/demo', titulo: 'Solicite uma demonstração' },
+      { url: 'https://www.linkedin.com/company/acme/', titulo: 'Boletins da Acme' },
+    ] };
+  };
+  config.resolverConfigPesquisa = () => ({});
+  config.resolverKeysEOrdem = () => ({ keys: {}, cfg: {} });
+  try {
+    const rotas = new Map(), app = {};
+    for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...handlers) => rotas.set(url, handlers);
+    require('../backend/routes/noticias-routes')(app);
+    async function chamar(rota, body) {
+      const handlers = rotas.get('/api/ia-service/noticias/fontes/' + rota);
+      const req = { svcEmpresaId: empresa, session: { role: 'admin' }, body };
+      let status = 200, resposta;
+      const res = { status(codigo) { status = codigo; return this; }, json(valor) { resposta = valor; return this; } };
+      await handlers.at(-1)(req, res);
+      return { status, resposta };
+    }
+    assert.equal((await chamar('buscar', { sistema: 'Acme ERP', siteFornecedor: 'https://user@acme.example/' })).status, 400);
+    const semSite = await chamar('buscar', { sistema: 'Acme ERP' });
+    assert.equal(semSite.status, 200);
+    assert.equal(semSite.resposta.fontes.length, 2);
+    assert.ok(consultas[0].every(q => q.includes('"Acme ERP"') && !q.includes('site:')));
+    const comSite = await chamar('buscar', { sistema: 'Acme ERP ', siteFornecedor: 'https://www.acme.example/produtos' });
+    assert.equal(comSite.status, 200);
+    assert.ok(consultas[1].some(q => q.startsWith('site:acme.example "Acme ERP"')));
+    assert.deepEqual(comSite.resposta.fontes.map(f => [f.url, !!f.noSiteInformado]), [
+      ['https://suporte.acme.example/releases', true], ['https://acme.status.example/', false]
+    ]);
+    const inclusao = await chamar('adicionar-encontradas', { sistema: 'Acme ERP', fontes: comSite.resposta.fontes });
+    assert.deepEqual(inclusao.resposta, { incluidos: 2, repetidos: 0 });
+    assert.ok(fontes.listar(empresa).every(f => f.sistema === 'Acme ERP' && !f.ativa && !f.enviar_sem_data));
+    assert.deepEqual(fontes.listar(empresa + 1), []);
+  } finally {
+    pesquisa.pesquisar = pesquisar;
+    config.resolverConfigPesquisa = resolver;
+    config.resolverKeysEOrdem = resolverIA;
+  }
+});
+
+test('busca de fontes lista ERPs do catálogo e sistemas de notícias da empresa atual', async () => {
+  const empresa = 12997;
+  fontes.criar(empresa, { sistema: 'Sistema local', nome: 'Boletins', url: 'https://local.example/boletins' });
+  const antiga = fontes.criar(empresa, { sistema: 'SoftExpert', nome: 'Documentação', url: 'https://local.example/docs' });
+  const sankhya = fontes.criar(empresa, { sistema: 'SANKHYA', nome: 'Atualizações', url: 'https://local.example/sankhya' });
+  assert.equal(antiga.sistema, 'SoftExpert Suite');
+  assert.equal(sankhya.sistema, 'Sankhya');
+  db.prepare('UPDATE noticias_fontes SET sistema=? WHERE id=?').run('SoftExpert', antiga.id);
+  db.prepare('UPDATE noticias_fontes SET sistema=? WHERE id=?').run('SANKHYA', sankhya.id);
+  fontes.criar(empresa + 1, { sistema: 'Sistema de outra empresa', nome: 'Notícias', url: 'https://outra.example/' });
+  const app = {};
+  const rotas = new Map();
+  for (const metodo of ['get', 'post', 'put', 'delete']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`, handlers);
+  require('../backend/routes/noticias-routes')(app);
+  const handlers = rotas.get('get /api/ia-service/noticias/fontes/sistemas');
+  let sistemas;
+  const req = { svcEmpresaId: empresa, session: { role: 'admin' } };
+  const res = { set() { return this; }, json(valor) { sistemas = valor; return this; } };
+  await handlers.at(-1)(req, res);
+  assert.ok(sistemas.includes('Sankhya'));
+  assert.ok(sistemas.includes('TOTVS Protheus'));
+  assert.equal(sistemas.filter(nome => nome === 'SoftExpert Suite').length, 1);
+  assert.ok(!sistemas.includes('SoftExpert'));
+  assert.ok(!sistemas.includes('SANKHYA'));
+  assert.equal(fontes.listar(empresa).find(f => f.id === antiga.id).sistema, 'SoftExpert Suite');
+  assert.deepEqual(fontes.catalogoSistemas(empresa).originais(['Sankhya']), ['SANKHYA']);
+  assert.ok(sistemas.includes('Sistema local'));
+  assert.ok(!sistemas.includes('Sistema de outra empresa'));
+  assert.ok(!sistemas.includes('IA Command'));
+});
+
 test('fontes por agenda isolam sistemas na coleta, na fila e no teste',async()=>{
   const svc=require('../backend/services/noticias-agendas-service'), numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=12002;
   numeros.listar=e=>e===empresa?[{id:'ana',nome:'Ana',numero:'5565999999999',situacao:'ativo'}]:[];
@@ -118,7 +201,7 @@ test('fontes por agenda isolam sistemas na coleta, na fila e no teste',async()=>
     const a=svc.salvar(empresa,null,{...base,fontesIds:[fa.id]}), b=svc.salvar(empresa,null,{...base,nome:'Outra',fontesIds:[fb.id]}), todas=svc.salvar(empresa,null,{...base,nome:'Todas',fontesIds:[]});
     assert.equal(todas.fontesIds,null);
     assert.throws(()=>svc.salvar(empresa,null,{...base,fontesIds:[999999]}),e=>e.status===400);
-    const buscar=async()=>({raw:'<h1>Notícia</h1><article>'+('Conteúdo de notícia. '.repeat(15))+'</article>'});
+    const buscar=async url=>({raw:'<h1>Notícia '+(url.includes('fonte-a')?'Protheus':'SoftExpert')+'</h1><article>'+('Conteúdo de notícia. '.repeat(15))+'</article>'});
     await coleta.executar(empresa,fa.id,{buscar}); await coleta.executar(empresa,fb.id,{buscar});
     const filas=db.prepare('SELECT e.agenda_id,r.fonte_id FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? ORDER BY e.agenda_id,r.fonte_id').all(empresa);
     assert.deepEqual(filas.filter(x=>x.agenda_id===a.id).map(x=>x.fonte_id),[fa.id]);
@@ -208,7 +291,7 @@ test('fonte Protheus não importa notícia de outro produto que mencione Protheu
   const fonte = fontes.criar(302, { sistema: 'TOTVS Protheus', nome: 'Fonte', url: 'https://example.com/' });
   const buscar = async url => ({ raw: url.endsWith('/')
     ? '<h1>Índice de produtos</h1><article>' + 'Texto '.repeat(25) + '<a href="/atualizacao-rm">Atualização RM</a><a href="/atualizacao-protheus">Atualização Protheus</a></article>'
-    : url.includes('atualizacao-rm') ? '<h1>Atualização RM</h1><article>' + 'O menu também menciona Protheus. '.repeat(10) + '</article>'
+    : url.includes('atualizacao-rm') ? '<h1>Atualização RM</h1><article>' + 'Atualização do RM para integração com um módulo do Protheus. '.repeat(10) + '</article>'
       : '<h1>Atualização Protheus</h1><article>' + 'Informação técnica. '.repeat(10) + '</article>' });
   await coleta.executar(302, fonte.id, { buscar });
   const registros = db.prepare('SELECT titulo FROM noticias_registros WHERE empresa_id=302').all();
@@ -927,26 +1010,36 @@ test('falha ao consultar numeros autorizados aparece no historico sem perder a p
 test('secao da Central TOTVS coleta artigos Protheus via API oficial usando data de atualizacao', async () => {
   const secaoUrl = 'https://centraldeatendimento.totvs.com/hc/pt-br/sections/56479483719059-Reforma-Tributaria';
   const artigoUrl = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/56892316883219-Protheus-SIGACTB';
+  const artigoComHora = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/56892316883220-Protheus-Fiscal';
   const fonte = fontes.criar(994, { sistema: 'TOTVS Protheus', nome: 'Central Reforma', url: secaoUrl });
   const hoje = new Date().toISOString().slice(0, 10);
   const visitados = [];
   const buscar = async (destino) => {
     visitados.push(destino);
-    if (destino === secaoUrl || destino === artigoUrl) throw new Error('HTTP 403');
+    if ([secaoUrl, artigoUrl, artigoComHora].includes(destino)) throw new Error('HTTP 403');
     if (destino.includes('/sections/56479483719059/articles.json')) {
-      return { raw: JSON.stringify({ articles: [{ html_url: artigoUrl, title: 'Cross Segmento - Linha Protheus - SIGACTB' }, { html_url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/999-Datasul', title: 'Linha Datasul - Fiscal' }] }) };
+      return { raw: JSON.stringify({ articles: [
+        { html_url: artigoUrl, title: 'Cross Segmento - Linha Protheus - SIGACTB' },
+        { html_url: artigoComHora, title: 'Protheus - Nota fiscal' },
+        { html_url: 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/999-Datasul', title: 'Linha Datasul - Fiscal' }
+      ] }) };
     }
     if (destino.includes('/articles/56892316883219.json')) {
       return { raw: JSON.stringify({ article: { title: 'Cross Segmento - Linha Protheus - SIGACTB', created_at: '2020-01-01T00:00:00Z', updated_at: `${hoje}T12:00:00Z`, body: '<p>' + 'Atualizacao contabil Protheus. '.repeat(10) + '</p>' } }) };
     }
+    if (destino.includes('/articles/56892316883220.json')) {
+      return { raw: JSON.stringify({ article: { title: 'Protheus - Nota fiscal', created_at: `${hoje}T08:20:00-04:00`, updated_at: `${hoje}T12:30:00-04:00`, body: '<p>' + 'Orientação fiscal do Protheus. '.repeat(10) + '</p>' } }) };
+    }
     throw new Error('URL inesperada: ' + destino);
   };
   const resultado = await coleta.executar(994, fonte.id, { buscar });
-  assert.equal(resultado.total, 1);
+  assert.equal(resultado.total, 2);
   assert.ok(visitados.some(u => u.includes('/sections/56479483719059/articles.json')));
-  const salvo = db.prepare('SELECT titulo, publicada_em FROM noticias_registros WHERE empresa_id=994').get();
-  assert.equal(salvo.titulo, 'Cross Segmento - Linha Protheus - SIGACTB');
-  assert.equal(salvo.publicada_em, hoje);
+  const salvos = db.prepare('SELECT titulo, publicada_em, publicada_data_hora FROM noticias_registros WHERE empresa_id=994 ORDER BY titulo').all();
+  assert.deepEqual(salvos, [
+    { titulo: 'Cross Segmento - Linha Protheus - SIGACTB', publicada_em: hoje, publicada_data_hora: null },
+    { titulo: 'Protheus - Nota fiscal', publicada_em: hoje, publicada_data_hora: `${hoje}T08:20:00-04:00` }
+  ]);
 });
 
 test('fonte Instagram usa pesquisa web e filtro por IA para separar noticias tecnicas de propaganda', async () => {
@@ -978,28 +1071,38 @@ test('fonte Instagram usa pesquisa web e filtro por IA para separar noticias tec
   assert.equal(salvos[0].publicada_em, hoje);
 });
 
-test('envio no WhatsApp inclui resumo inicial do card tanto em texto direto quanto em modelo', async () => {
+test('notícia com Protheus só no artigo mantém o resumo e o horário no WhatsApp', async () => {
   const svc = require('../backend/services/noticias-agendas-service'), numeros = require('../../IAHUB/backend/platform-numeros-ia-service'), original = numeros.listar, empresa = 996;
   numeros.listar = e => e === empresa ? [{ id: 'ana', nome: 'Ana', numero: '5565999999999', situacao: 'ativo' }] : [];
   try {
     const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS Informa — Geral (RSS)', url: 'https://resumo.example/' });
     const hoje = new Date().toISOString().slice(0, 10);
     const [ano, mes, dia] = hoje.split('-');
-    await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: `<meta property="article:published_time" content="${hoje}"><h1>Atualizacao Protheus</h1><article>Para garantir a seguranca e a conformidade do ambiente, atualize os artefatos obrigatorios ate 07/12/2026 conforme orientacao oficial da TOTVS.</article>` }) });
+    const dataHora = `${hoje}T08:20:00-04:00`;
+    const outroProduto = await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: `<meta property="article:published_time" content="${dataHora}"><nav>Protheus</nav><h1>Atualizacao Datasul</h1><article>${'Aviso de manutenção exclusivo do Datasul. '.repeat(5)}</article>` }) });
+    assert.equal(outroProduto.total, 0);
+    await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: `<meta property="article:published_time" content="${dataHora}"><h1>Atualizacao fiscal</h1><article>Para garantir a seguranca e a conformidade do Protheus, atualize os artefatos obrigatorios ate 07/12/2026 conforme orientacao oficial da TOTVS.</article>` }) });
     const reg = db.prepare('SELECT id FROM noticias_registros WHERE empresa_id=?').get(empresa);
+    const chat = require('../backend/repositories/noticias-chat-repository');
+    assert.equal(chat.listar(empresa).itens[0].id, reg.id);
+    db.prepare('UPDATE noticias_fontes SET sistema=? WHERE id=?').run('Protheus', fonte.id);
+    assert.equal(chat.listarFontes(empresa).itens[0].sistema, 'TOTVS Protheus');
     let textoEnviado = null, noticiaModelo = null;
     const agendaDireta = svc.salvar(empresa, null, { nome: 'Direta', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: false, talkGrupos: [] });
     await svc.testarNoticia(empresa, agendaDireta.id, reg.id, { enviarPessoas: async (_e, _p, texto) => { textoEnviado = texto; return { destinatarios: [{ mensagemId: 'm1' }] }; }, consultar: async () => ({}) });
-    assert.match(textoEnviado, /Atualizacao Protheus/);
+    assert.match(textoEnviado, /Atualizacao fiscal/);
+    assert.match(textoEnviado, /TOTVS Protheus · Fonte/);
     assert.match(textoEnviado, /Para garantir a seguranca/);
     assert.match(textoEnviado, /Fonte: TOTVS Informa — Geral \(RSS\)/);
-    assert.match(textoEnviado, new RegExp(`Publicado em ${dia}/${mes}/${ano}`));
+    assert.ok(textoEnviado.includes(`Publicado em ${dia}/${mes}/${ano}, 08:20 (UTC-04:00)`));
 
     const agendaModelo = svc.salvar(empresa, null, { nome: 'Modelo', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: true, talkGrupos: [] });
     await svc.testarNoticia(empresa, agendaModelo.id, reg.id, { enviarModelo: async (_e, _d, noticia) => { noticiaModelo = noticia; return { mensagemId: 'm2' }; }, consultar: async () => ({}) });
     assert.match(noticiaModelo.resumo, /Para garantir a seguranca/);
     assert.equal(noticiaModelo.fonteNome, 'TOTVS Informa — Geral (RSS)');
     assert.equal(noticiaModelo.publicadaEm, hoje);
+    assert.equal(noticiaModelo.publicadaDataHora, dataHora);
+    assert.equal(noticiaModelo.sistema, 'TOTVS Protheus');
   } finally { numeros.listar = original; }
 });
 

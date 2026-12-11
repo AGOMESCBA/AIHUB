@@ -2,6 +2,38 @@ const { getDB } = require('../database');
 const exemplos = require('../services/noticias-fontes-exemplo.json');
 const noticiasExemplo = require('../services/noticias-registros-exemplo.json');
 const crypto = require('crypto');
+const { listarErps } = require('../../../IA Command/modules/erp/core/erp-registry');
+
+function limparNomeSistema(nome) {
+  return nome.trim().replace(/\s+/g, ' ').normalize('NFC');
+}
+
+function chaveSistema(nome) {
+  return limparNomeSistema(nome).toLocaleLowerCase('pt-BR');
+}
+
+function catalogoSistemas(empresaId, db = getDB()) {
+  const registros = db.prepare('SELECT sistema FROM noticias_fontes WHERE empresa_id=? ORDER BY id').all(empresaId);
+  const nomes = new Map(listarErps().map(erp => {
+    const nome = erp.id === 'SoftExpert' ? 'SoftExpert Suite' : erp.label;
+    return [chaveSistema(nome), nome];
+  }));
+  if (nomes.has('softexpert suite')) nomes.set('softexpert', nomes.get('softexpert suite'));
+  if (nomes.has('totvs protheus')) nomes.set('protheus', nomes.get('totvs protheus'));
+  for (const { sistema } of registros) {
+    const chave = chaveSistema(sistema);
+    if (chave && !nomes.has(chave)) nomes.set(chave, limparNomeSistema(sistema));
+  }
+  const normalizar = nome => typeof nome === 'string' ? (nomes.get(chaveSistema(nome)) ?? limparNomeSistema(nome)) : nome;
+  return {
+    normalizar,
+    listar: () => [...new Set(nomes.values())].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    originais: sistemas => {
+      const selecionados = new Set(sistemas.map(normalizar));
+      return [...new Set(registros.map(r => r.sistema).filter(nome => selecionados.has(normalizar(nome))))];
+    }
+  };
+}
 
 function validar(dados) {
   const sistema = String(dados.sistema || '').trim();
@@ -20,11 +52,14 @@ function validar(dados) {
 }
 
 function listar(empresaId) {
-  return getDB().prepare('SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em, rede_social FROM noticias_fontes WHERE empresa_id = ? ORDER BY sistema, nome').all(empresaId);
+  const { normalizar } = catalogoSistemas(empresaId);
+  return getDB().prepare('SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em, rede_social FROM noticias_fontes WHERE empresa_id = ? ORDER BY sistema, nome').all(empresaId)
+    .map(fonte => ({...fonte, sistema: normalizar(fonte.sistema)}));
 }
 
 function criar(empresaId, dados) {
   const fonte = validar(dados);
+  fonte.sistema = catalogoSistemas(empresaId).normalizar(fonte.sistema);
   const agora = new Date().toISOString();
   try {
     if(dados.enviarSemData!==undefined && typeof dados.enviarSemData!=='boolean') throw new Error('Opção de notícias sem data inválida.');
@@ -65,6 +100,7 @@ function atualizar(empresaId, id, dados) {
   try {
     const db = getDB();
     return db.transaction(() => {
+      fonte.sistema = catalogoSistemas(empresaId).normalizar(fonte.sistema);
       const anterior = db.prepare('SELECT url,enviar_sem_data,rede_social FROM noticias_fontes WHERE empresa_id=? AND id=?').get(empresaId, id);
       if (!anterior) return null;
       if (db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND expira_em>?').get(empresaId, id, new Date().toISOString())) {
@@ -137,4 +173,4 @@ function excluir(empresaId, id) {
   }).immediate();
 }
 
-module.exports = { validar, listar, criar, atualizar, excluir, importarExemplos, alterarSituacaoEmLote, alterarSituacao };
+module.exports = { validar, listar, criar, atualizar, excluir, importarExemplos, alterarSituacaoEmLote, alterarSituacao, catalogoSistemas };

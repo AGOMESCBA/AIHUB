@@ -47,6 +47,7 @@ function salvar(empresaId, dados) {
 }
 async function enviarPendentes(empresaId, { enviar = iatalk.enviarParaPessoas, enviarModelo = iatalk.enviarNoticiaModelo } = {}) {
   const db = database.getDB();
+  const { normalizar } = fontes.catalogoSistemas(empresaId);
   recuperarPessoasOrfas(empresaId);
   const pendentes = db.prepare(`SELECT e.registro_id, e.hash, e.telefone, r.titulo, r.url, r.publicada_em, r.publicada_data_hora, r.assunto, r.hash AS hash_atual, f.sistema
     FROM noticias_envios e JOIN noticias_registros r ON r.id=e.registro_id AND r.empresa_id=e.empresa_id JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
@@ -66,7 +67,7 @@ async function enviarPendentes(empresaId, { enviar = iatalk.enviarParaPessoas, e
     try {
       const texto = textoLegado(p);
       const d = config.talkModelo
-        ? await enviarModelo(empresaId, { tipo: 'telefone', numero: `+${p.telefone}` }, { id: p.registro_id, titulo: p.titulo, sistema: p.sistema, url: p.url, publicadaEm: p.publicada_em, publicadaDataHora: p.publicada_data_hora }, `noticia-${p.registro_id}-${p.hash}-${p.telefone}`.slice(0, 128))
+        ? await enviarModelo(empresaId, { tipo: 'telefone', numero: `+${p.telefone}` }, { id: p.registro_id, titulo: p.titulo, sistema: normalizar(p.sistema), url: p.url, publicadaEm: p.publicada_em, publicadaDataHora: p.publicada_data_hora }, `noticia-${p.registro_id}-${p.hash}-${p.telefone}`.slice(0, 128))
         : (await enviar(empresaId, [pessoa], texto, { chaveBase: `noticia-${p.registro_id}-${p.hash}`, origem: 'iaservice-noticias' })).destinatarios?.[0];
       if (!d?.mensagemId) {
         const erro = d?.erro || 'Mensagem recusada.';
@@ -169,6 +170,7 @@ function recuperarGruposTalkOrfaos(empresaId) {
 }
 async function enviarGruposTalkPendentes(empresaId, { enviar = iatalk.enviarNoticiaModelo } = {}) {
   const db = database.getDB(); recuperarGruposTalkOrfaos(empresaId);
+  const { normalizar } = fontes.catalogoSistemas(empresaId);
   const itens = db.prepare(`SELECT e.registro_id, e.hash, e.grupo_codigo, r.titulo, r.url, r.publicada_em, r.publicada_data_hora, r.assunto, r.hash AS hash_atual, f.sistema
     FROM noticias_envios_talk_grupos e JOIN noticias_registros r ON r.id=e.registro_id AND r.empresa_id=e.empresa_id
     JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
@@ -185,7 +187,7 @@ async function enviarGruposTalkPendentes(empresaId, { enviar = iatalk.enviarNoti
     }
     try {
       const sufixo = crypto.createHash('sha256').update(item.grupo_codigo).digest('hex').slice(0, 16);
-      const resultado = await enviar(empresaId, { tipo: 'grupo', codigo: item.grupo_codigo }, { id: item.registro_id, titulo: item.titulo, sistema: item.sistema, url: item.url, publicadaEm: item.publicada_em, publicadaDataHora: item.publicada_data_hora }, `noticia-grupo-${item.registro_id}-${item.hash}-${sufixo}`.slice(0, 128));
+      const resultado = await enviar(empresaId, { tipo: 'grupo', codigo: item.grupo_codigo }, { id: item.registro_id, titulo: item.titulo, sistema: normalizar(item.sistema), url: item.url, publicadaEm: item.publicada_em, publicadaDataHora: item.publicada_data_hora }, `noticia-grupo-${item.registro_id}-${item.hash}-${sufixo}`.slice(0, 128));
       if (!resultado?.mensagemId) throw new Error('IA Talk não confirmou o resultado; confira antes de reenviar.');
       atualizar.run('aceita', resultado.mensagemId, null, new Date().toISOString(), ...chave);
     } catch (err) {

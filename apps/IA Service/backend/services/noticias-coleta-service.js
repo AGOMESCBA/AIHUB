@@ -7,6 +7,9 @@ const web = require('./safe-web-fetch-service');
 const politica = require('./noticias-politica');
 const instagram = require('./noticias-instagram-service');
 const feed = require('./noticias-feed-service');
+const { extrairDataHora } = require('./noticias-data-publicacao');
+const PROTHEUS_NO_TEXTO = /\b(?:no|do|ao|para(?:\s+o)?|linha|erp|sistema|ambiente)\s+(?:totvs\s+)?protheus\b|\bprotheus\s+(?:vers[ãa]o|\d{1,2}\.\d+|recebeu|passa\s+a|ter[áa])\b/i;
+const OUTRA_LINHA_TOTVS = /\b(?:datasul|fluig|logix|rm)\b/i;
 
 function limparTrackingUrl(valor) {
   try {
@@ -55,7 +58,10 @@ async function lerPagina(url, buscar) {
         const titulo = esc(artigo.title || '');
         const brutoData = artigo.updated_at || artigo.created_at || '';
         const data = /^\d{4}-\d{2}-\d{2}/.test(brutoData) ? brutoData.slice(0, 10) : '';
-        return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${data}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
+        const publicacao = extrairDataHora(artigo.created_at);
+        // Preserva o dia usado pela política e só inclui o horário de publicação desse dia.
+        const dataDaFonte = publicacao && publicacao.slice(0, 10) === data ? publicacao : data;
+        return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${dataDaFonte}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
       } catch (_) { throw erroOriginal; }
     }
     const mColecao = /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/(sections|categories)\/(\d+)/i.exec(u.pathname);
@@ -130,9 +136,12 @@ function artigo(html, url) {
   const og = (semScripts.match(/<meta\b(?=[^>]*(?:property|name)=["']og:title["'])[^>]*\bcontent=["']([^"']*)["'][^>]*>/i) || [])[1];
   const titulo = limpar(og || (semScripts.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i) || semScripts.match(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i) || [])[1]);
   const blocos = [...semScripts.matchAll(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map(m => m[2]);
-  let principal = blocos.sort((a, b) => limpar(b).length - limpar(a).length)[0] || semScripts;
+  const blocoPrincipal = blocos.sort((a, b) => limpar(b).length - limpar(a).length)[0];
+  let principal = blocoPrincipal || semScripts;
   if (limpar(principal).length < 500) principal = semScripts;
   const conteudo = limpar(principal);
+  const mencionaProtheus = PROTHEUS_NO_TEXTO.test(conteudo) &&
+    PROTHEUS_NO_TEXTO.test(limpar((blocoPrincipal || semScripts).replace(/<(nav|header|footer|aside|a)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')));
   const todosLinks = links(principal, url);
   let publicadaEm = null, publicadaDataHora = null;
   for (const tag of semScripts.match(/<meta\b[^>]*>|<time\b[^>]*>/gi) || []) {
@@ -157,7 +166,7 @@ function artigo(html, url) {
       if (publicadaDataHora) break;
     }
   }
-  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm, publicadaDataHora };
+  return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm, publicadaDataHora, mencionaProtheus };
 }
 
 async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA } = {}) {
@@ -291,9 +300,10 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const localizar = db.prepare('SELECT id,publicada_em,assunto FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
+    const nomesDoSistema = JSON.stringify(fontes.catalogoSistemas(empresaId).originais([fonte.sistema]));
     const existeDuplicada = db.prepare(`SELECT 1 FROM noticias_registros r
       JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
-      WHERE r.empresa_id=? AND (r.url IN (?, ?, ?) OR (f.sistema=? AND (?='' OR f.rede_social=?)
+      WHERE r.empresa_id=? AND (r.url IN (?, ?, ?) OR (f.sistema IN (SELECT value FROM json_each(?)) AND (?='' OR f.rede_social=?)
         AND lower(trim(r.titulo))=lower(trim(?)) AND substr(r.conteudo,1,300)=substr(?,1,300))) LIMIT 1`);
     const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=?, ignorado_periodo=0 WHERE empresa_id=? AND fonte_id=? AND id=?');
     const ignorarAntiga=db.prepare('UPDATE noticias_fila SET verificado_em=?,ultimo_erro=NULL,ignorado_periodo=1 WHERE empresa_id=? AND fonte_id=? AND id=?');
@@ -319,7 +329,9 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const a = item.a;
         // Fontes TOTVS podem misturar linhas de produto. Só registrar como
         // Protheus quando a própria publicação trouxer essa identificação.
-        if (!fonte.rede_social && /totvs\s+protheus/i.test(fonte.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`)) {
+        if (!fonte.rede_social && /totvs\s+protheus/i.test(fonte.sistema) &&
+            !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`) &&
+            (OUTRA_LINHA_TOTVS.test(`${a.titulo} ${a.url}`) || !(a.mencionaProtheus ?? PROTHEUS_NO_TEXTO.test(a.conteudo)))) {
           if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }
@@ -336,7 +348,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
         const [u1, u2, u3] = variantesUrl(a.url);
-        if (!anterior && existeDuplicada.get(empresaId, u1, u2, u3, fonte.sistema, fonte.rede_social, fonte.rede_social, a.titulo, a.conteudo)) {
+        if (!anterior && existeDuplicada.get(empresaId, u1, u2, u3, nomesDoSistema, fonte.rede_social, fonte.rede_social, a.titulo, a.conteudo)) {
           if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }

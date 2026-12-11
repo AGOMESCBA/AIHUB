@@ -9,6 +9,11 @@ test('envio ao IA Talk usa contrato de lote e modelo para grupo', async () => {
   let chamada;
   parametros.valores = () => ({ 'iatalk.envio.token': 'token-teste' });
   global.fetch = async (url, opcoes) => {
+    if (url.endsWith('/modelos-noticias')) {
+      return { ok: true, status: 200, json: async () => ({
+        itens: [{ codigo: 'modelo_horario', variaveis: ['sistema', 'titulo', 'url', 'fonte', 'data'] }]
+      }) };
+    }
     chamada = { url, opcoes, corpo: JSON.parse(opcoes.body) };
     return { ok: true, status: 202, json: async () => ({ lote_id: 'lt_1', itens: [{ situacao: 'aceito', envios: [{ id: 'msg_1' }] }] }) };
   };
@@ -27,5 +32,13 @@ test('envio ao IA Talk usa contrato de lote e modelo para grupo', async () => {
       publicadaEm: '2026-12-11', publicadaDataHora: '2026-12-11T08:20:00-04:00'
     }, 'chave-hora');
     assert.match(chamada.corpo.mensagens[0].variaveis.sistema, /11\/12\/2026, 08:20 \(UTC-04:00\)$/);
+
+    const noticia = { id: 10, sistema: 'SoftExpert Suite', titulo: 'Atualização', fonteNome: 'Boletins', url: 'https://exemplo.com/noticia', publicadaEm: '2026-12-11' };
+    const destino = { tipo: 'telefone', numero: '+5565999999999' };
+    await talk.enviarNoticiaModelo(1, destino, { ...noticia, publicadaDataHora: '2026-12-11T08:20:00-04:00' }, 'chave-modelo-com-hora', 'modelo_horario');
+    assert.equal(chamada.corpo.mensagens[0].variaveis.data, '11/12/2026, 08:20 (UTC-04:00)');
+    assert.equal(chamada.corpo.mensagens[0].variaveis.sistema, 'SoftExpert Suite');
+    await talk.enviarNoticiaModelo(1, destino, noticia, 'chave-modelo-sem-hora', 'modelo_horario');
+    assert.equal(chamada.corpo.mensagens[0].variaveis.data, '11/12/2026');
   } finally { parametros.valores = originalValores; global.fetch = originalFetch; }
 });
