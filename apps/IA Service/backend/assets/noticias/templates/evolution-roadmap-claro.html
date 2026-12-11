@@ -9,20 +9,20 @@
     --fs-titulo: 46px;
     --fs-bloco: 23px;
     --pad-body: 54px 64px 48px;
-    --gap-main: 18px;
+    --gap-main: 26px;
     --pad-col: 28px;
   }
   body.densidade-media {
     --fs-titulo: 38px;
     --fs-bloco: 20px;
-    --gap-main: 13px;
+    --gap-main: 18px;
     --pad-col: 20px;
   }
   body.densidade-alta {
     --fs-titulo: 33px;
     --fs-bloco: 18px;
     --pad-body: 42px 58px 38px;
-    --gap-main: 10px;
+    --gap-main: 14px;
     --pad-col: 16px;
   }
   body {
@@ -48,7 +48,7 @@
   .brand-pill {
     display: inline-flex;
     align-items: center;
-    gap: 14px;
+    gap: 22px;
     background: #f8fafc;
     border: 1.5px solid #cbd5e1;
     padding: 10px 20px;
@@ -63,11 +63,12 @@
   .brand-pill span { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #1b2856; }
   .date-badge { font-size: 19px; font-weight: 700; color: #64748b; }
   .content {
-    margin: auto 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
+    justify-content: space-evenly;
     gap: var(--gap-main);
-    padding: 10px 0;
+    padding: 20px 0;
   }
   .cat-tag {
     align-self: flex-start;
@@ -93,7 +94,7 @@
   .roadmap-track {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 22px;
     padding: 18px 28px;
     border-radius: 16px;
     background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%);

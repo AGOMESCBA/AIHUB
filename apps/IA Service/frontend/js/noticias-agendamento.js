@@ -65,26 +65,82 @@
     for (const p of visiveis) { const label=document.createElement('label'); label.className='pessoa-opcao'+(p.disponivel?'':' pessoa-indisponivel'); const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=selecionadas.has(p.telefone); cb.disabled=!p.disponivel&&!cb.checked; cb.setAttribute('aria-label', `${p.nome} ${p.telefone}`); const corpo=document.createElement('span'), nome=document.createElement('strong'), meta=document.createElement('small'); nome.textContent=p.nome; meta.textContent=`+${p.telefone}${p.disponivel?'':' · Indisponível ou inativo; remova para atualizar'}`; corpo.append(nome,meta); label.append(cb,corpo); cb.addEventListener('change',()=>{ if(cb.checked) selecionadas.set(p.telefone,{id:p.id,nome:p.nome,telefone:p.telefone}); else selecionadas.delete(p.telefone); desenharPessoas(); resumo(); }); area.append(label); }
   }
   function horario(valor = '') { linha('horarios', [{ label: 'Horário', classe: 'hora', value: valor, type: 'time' }]); }
-  function dados() { const grupos = gruposDisponiveis ? [...$('grupos').querySelectorAll('input:checked')].map(x => x.value) : atual.grupos; return { nome:form.elements.nome.value.trim(), ativa: form.elements.ativa.value === 'true', tipo: form.elements.tipo.value, intervaloMinutos: Number(form.elements.intervaloMinutos.value), timezone: form.elements.timezone.value.trim(), horario: { times: [...$('horarios').querySelectorAll('.hora')].map(x => x.value), weekdays: [...dias], month_day: Number(form.elements.diaMes.value) }, destinatarios: [...selecionadas.values()], talkModelo: form.elements.talkModelo.checked, modeloCodigo: form.elements.modeloCodigo.value, talkGrupos: atual.talkGrupos || [], grupos, assunto: form.elements.assunto.value, fontesIds: [...fontesSelecionadas] }; }
+  function dados() {
+    const grupos = gruposDisponiveis ? [...$('grupos').querySelectorAll('input:checked')].map(x => x.value) : atual.grupos;
+    const selecaoIndividual = fontesAlteradas && !$('todas-fontes-agenda').checked;
+    const fontesIds = fontesAlteradas ? (selecaoIndividual ? [...fontesSelecionadas] : null) : atual.fontesIds ?? null;
+    return { nome:form.elements.nome.value.trim(), ativa: form.elements.ativa.value === 'true', tipo: form.elements.tipo.value, intervaloMinutos: Number(form.elements.intervaloMinutos.value), timezone: form.elements.timezone.value.trim(), horario: { times: [...$('horarios').querySelectorAll('.hora')].map(x => x.value), weekdays: [...dias], month_day: Number(form.elements.diaMes.value) }, destinatarios: [...selecionadas.values()], talkModelo: form.elements.talkModelo.checked, modeloCodigo: form.elements.modeloCodigo.value, talkGrupos: atual.talkGrupos || [], grupos, assunto: selecaoIndividual ? 'tecnico' : atual.assunto || 'tecnico', fontesIds, fontesExplicitas: true };
+  }
   function resumo() { const a = dados(); $('resumo-nome').textContent=a.nome||'Novo agendamento'; $('resumo-status').textContent = a.ativa ? 'Ativo' : 'Desligado'; $('resumo-agenda').textContent = legenda(a); $('resumo-destinos').textContent = totais(a); }
   function recorrencia() { const tipo = form.elements.tipo.value; $('campo-intervalo').hidden = tipo !== 'intervalo'; $('campo-horarios').hidden = tipo === 'intervalo'; $('campo-dias').hidden = tipo !== 'weekly'; $('campo-mes').hidden = tipo !== 'monthly'; resumo(); }
   const abasEditor=['agenda','fontes','destinatarios'];
   function selecionarAba(nome) { for(const n of abasEditor) { const ativo=n===nome; $('aba-'+n).setAttribute('aria-selected',String(ativo)); $('aba-'+n).tabIndex=ativo?0:-1; $('painel-'+n).hidden=!ativo; } }
-  let fontesSelecionadas=new Set();
+  let fontesSelecionadas = new Set(), fontesAlteradas = false;
   async function prepararFontes(a) {
-    fontesSelecionadas=new Set(a.fontesIds||[]); const area=$('fontes-agenda'); area.textContent='Carregando fontes...';
+    fontesSelecionadas = new Set(a.fontesIds || []);
+    fontesAlteradas = false;
+    const area = $('fontes-agenda'), todas = $('todas-fontes-agenda');
+    todas.checked = a.fontesIds == null;
+    todas.disabled = true;
+    $('rotulo-todas-fontes').textContent = a.assunto === 'marketing' ? 'Todas as fontes de Marketing' : 'Todas as fontes técnicas';
+    area.textContent = 'Carregando fontes…';
     try {
-      const fontes=await api('/api/ia-service/noticias/agendas/fontes'); if(atual!==a)return;
-      area.replaceChildren(); const grupos=new Map();
-      for(const f of fontes) { if(!grupos.has(f.sistema)) { const grupo=document.createElement('fieldset'), legenda=document.createElement('legend'); legenda.textContent=f.sistema; grupo.append(legenda); grupos.set(f.sistema,grupo); area.append(grupo); }
-        const label=document.createElement('label'), cb=document.createElement('input'), nome=document.createElement('span'); cb.type='checkbox'; cb.checked=fontesSelecionadas.has(f.id); nome.textContent=f.nome+(f.ativa?'':' · Desligada'); cb.onchange=()=>{if(cb.checked)fontesSelecionadas.add(f.id);else fontesSelecionadas.delete(f.id);}; label.append(cb,nome); grupos.get(f.sistema).append(label); }
-      const ids=new Set(fontes.map(f=>f.id)); for(const id of fontesSelecionadas) if(!ids.has(id)) {const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.checked=true;cb.onchange=()=>{fontesSelecionadas.delete(id);label.remove();};label.append(cb,document.createTextNode('Fonte indisponível · remova da seleção'));area.append(label);}
-      if(!fontes.length&&!fontesSelecionadas.size) area.textContent='Nenhuma fonte cadastrada. Cadastre fontes na tela de notícias.';
-    } catch(e) {if(atual===a)area.textContent='Não foi possível carregar as fontes. A seleção salva será preservada; atualize para alterar.';}
+      const fontes = await api('/api/ia-service/noticias/agendas/fontes');
+      if (atual !== a) return;
+      area.replaceChildren();
+      const grupos = new Map(), ids = new Set();
+      for (const fonte of fontes) {
+        if (!grupos.has(fonte.sistema)) {
+          const grupo = document.createElement('fieldset'), legenda = document.createElement('legend');
+          legenda.textContent = fonte.sistema;
+          grupo.append(legenda);
+          grupos.set(fonte.sistema, grupo);
+          area.append(grupo);
+        }
+        const assuntoLegado = a.assunto || 'tecnico';
+        const opcoes = fonte.opcoes || [fonte];
+        if (fontesSelecionadas.delete(fonte.id)) {
+          const legada = opcoes.find(opcao => (opcao.assunto || 'tecnico') === assuntoLegado);
+          if (legada) fontesSelecionadas.add(legada.id);
+        }
+        for (const opcao of opcoes) {
+          ids.add(opcao.id);
+          const label = document.createElement('label'), cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = fontesSelecionadas.has(opcao.id);
+          cb.onchange = () => {
+            fontesAlteradas = true;
+            todas.checked = false;
+            if (cb.checked) fontesSelecionadas.add(opcao.id);
+            else fontesSelecionadas.delete(opcao.id);
+          };
+          label.append(cb, document.createTextNode(opcao.nome + (fonte.ativa ? '' : ' · Desligada')));
+          grupos.get(fonte.sistema).append(label);
+        }
+      }
+      for (const id of fontesSelecionadas) {
+        if (ids.has(id)) continue;
+        const label = document.createElement('label'), cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = true;
+        cb.onchange = () => { fontesAlteradas = true; fontesSelecionadas.delete(id); label.remove(); };
+        label.append(cb, document.createTextNode('Fonte indisponível · remova da seleção'));
+        area.append(label);
+      }
+      todas.disabled = false;
+      todas.onchange = () => {
+        fontesAlteradas = true;
+        if (todas.checked) {
+          fontesSelecionadas.clear();
+          for (const cb of area.querySelectorAll('input[type=checkbox]')) cb.checked = false;
+        }
+      };
+      if (!fontes.length && !fontesSelecionadas.size) area.textContent = 'Nenhuma fonte cadastrada. Cadastre fontes na Central de Notícias.';
+    } catch (e) { if (atual === a) area.textContent = 'Não foi possível carregar as fontes. A seleção salva será preservada.'; }
   }
   for(const n of abasEditor) { $('aba-'+n).onclick=()=>selecionarAba(n); $('aba-'+n).onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const i=abasEditor.indexOf(n), proxima=abasEditor[(i+(e.key==='ArrowRight'?1:-1)+abasEditor.length)%abasEditor.length];selecionarAba(proxima);$('aba-'+proxima).focus();}}; }
   form.addEventListener('invalid',e=>{const painel=e.target.closest('[role=tabpanel]');if(painel)selecionarAba(painel.id.replace('painel-',''));},true);
-  function editar(a) { selecionarAba('agenda'); atual=a; form.elements.assunto.value = a.assunto || 'tecnico'; prepararFontes(a); form.elements.nome.value=atual.nome||''; form.elements.ativa.value = String(atual.ativa); form.elements.tipo.value = atual.tipo; form.elements.intervaloMinutos.value = atual.intervaloMinutos; const fuso = form.elements.timezone; fuso.querySelector('[data-fuso-salvo]')?.remove(); if (atual.timezone && ![...fuso.options].some(opcao => opcao.value === atual.timezone)) { const opcao = new Option(`${atual.timezone} (fuso salvo)`, atual.timezone); opcao.dataset.fusoSalvo = 'true'; fuso.add(opcao); } fuso.value = atual.timezone || 'America/Manaus'; form.elements.diaMes.value = atual.horario.month_day || 1; form.elements.talkModelo.checked = atual.talkModelo; desenharModelos(atual.modeloCodigo || 'msg_iaservice_noticia'); selecionadas = new Map(atual.destinatarios.map(p=>[p.telefone,p])); $('buscar-pessoas').value=''; desenharPessoas(); $('horarios').replaceChildren(); (atual.horario.times?.length ? atual.horario.times : ['08:00']).forEach(horario); dias = new Set(atual.horario.weekdays || []); desenharDias(); if(gruposDisponiveis) { for(const antigo of $('grupos').querySelectorAll('[data-indisponivel]')) antigo.remove(); for(const id of atual.grupos.filter(x=>x.startsWith('svc:')&&!gruposDisponiveis.some(g=>String(g.id)===x))) { const l=document.createElement('label'),cb=document.createElement('input');l.dataset.indisponivel='1';cb.type='checkbox';cb.value=id;l.append(cb,document.createTextNode('Lista do IA Service indisponível (desmarque para remover)'));$('grupos').append(l); } } for (const cb of $('grupos').querySelectorAll('input')) cb.checked = atual.grupos.includes(cb.value); $('aviso-listas-antigas').hidden=!atual.grupos.some(x=>!x.startsWith('svc:')); $('historico-atual').disabled=!atual.id; $('visao-lista').hidden = true; $('visao-editor').hidden = false; mensagem.textContent = ''; recorrencia(); }
+  function editar(a) { selecionarAba('agenda'); atual=a; prepararFontes(a); form.elements.nome.value=atual.nome||''; form.elements.ativa.value = String(atual.ativa); form.elements.tipo.value = atual.tipo; form.elements.intervaloMinutos.value = atual.intervaloMinutos; const fuso = form.elements.timezone; fuso.querySelector('[data-fuso-salvo]')?.remove(); if (atual.timezone && ![...fuso.options].some(opcao => opcao.value === atual.timezone)) { const opcao = new Option(`${atual.timezone} (fuso salvo)`, atual.timezone); opcao.dataset.fusoSalvo = 'true'; fuso.add(opcao); } fuso.value = atual.timezone || 'America/Manaus'; form.elements.diaMes.value = atual.horario.month_day || 1; form.elements.talkModelo.checked = atual.talkModelo; desenharModelos(atual.modeloCodigo || 'msg_iaservice_noticia'); selecionadas = new Map(atual.destinatarios.map(p=>[p.telefone,p])); $('buscar-pessoas').value=''; desenharPessoas(); $('horarios').replaceChildren(); (atual.horario.times?.length ? atual.horario.times : ['08:00']).forEach(horario); dias = new Set(atual.horario.weekdays || []); desenharDias(); if(gruposDisponiveis) { for(const antigo of $('grupos').querySelectorAll('[data-indisponivel]')) antigo.remove(); for(const id of atual.grupos.filter(x=>x.startsWith('svc:')&&!gruposDisponiveis.some(g=>String(g.id)===x))) { const l=document.createElement('label'),cb=document.createElement('input');l.dataset.indisponivel='1';cb.type='checkbox';cb.value=id;l.append(cb,document.createTextNode('Lista do IA Service indisponível (desmarque para remover)'));$('grupos').append(l); } } for (const cb of $('grupos').querySelectorAll('input')) cb.checked = atual.grupos.includes(cb.value); $('aviso-listas-antigas').hidden=!atual.grupos.some(x=>!x.startsWith('svc:')); $('historico-atual').disabled=!atual.id; $('visao-lista').hidden = true; $('visao-editor').hidden = false; mensagem.textContent = ''; recorrencia(); }
   function desenharModelos(codigo) { const select=$('modelo-codigo'); select.replaceChildren(); for(const m of modelosDisponiveis || []) select.add(new Option(`${m.nome} (${m.codigo})`,m.codigo)); if(![...select.options].some(o=>o.value===codigo)) select.add(new Option(`${codigo} (modelo salvo ou indisponível)`,codigo)); select.value=codigo; $('modelos-situacao').textContent=!modelosDisponiveis ? 'Não foi possível consultar o IA Talk. O modelo salvo será preservado; confira a conexão e atualize.' : !modelosDisponiveis.length ? 'Nenhum modelo compatível e autorizado foi encontrado. Crie ou ative um modelo de notícia no IA Talk e autorize seu canal na aplicação.' : 'O canal é definido no modelo. São exibidos modelos autorizados com as variáveis sistema, titulo e url.'; }
   function desenharDias() { $('dias').replaceChildren(); ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].forEach((dia, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = dia; b.setAttribute('aria-pressed', String(dias.has(i))); b.addEventListener('click', () => { dias.has(i) ? dias.delete(i) : dias.add(i); desenharDias(); resumo(); }); $('dias').append(b); }); }
   async function carregar() { $('novo').disabled = true; try { agendas = await api('/api/ia-service/noticias/agendas'); try { pessoasDisponiveis = await api('/api/ia-service/noticias/destinatarios'); if (!Array.isArray(pessoasDisponiveis)) throw new Error('Lista inválida.'); } catch (_) { pessoasDisponiveis = null; } try { modelosDisponiveis=await api('/api/ia-service/noticias/modelos-iatalk'); if(!Array.isArray(modelosDisponiveis)) throw new Error('Lista inválida.'); } catch (_) { modelosDisponiveis=null; } try { gruposDisponiveis = await api('/api/ia-service/noticias/grupos'); $('grupos').replaceChildren(); for (const g of gruposDisponiveis) { const l = document.createElement('label'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = String(g.id); l.append(cb, document.createTextNode(g.nome)); $('grupos').append(l); } if (!gruposDisponiveis.length) $('grupos').textContent = 'Nenhuma lista ativa cadastrada.'; } catch (_) { gruposDisponiveis = null; $('grupos').textContent = 'Listas do IA Service indisponíveis. A seleção salva será preservada.'; } lista(); await verificarExecutor(); $('novo').disabled = false; return true; } catch (e) { mensagem.textContent = e.message; return false; } }
@@ -240,7 +296,7 @@
       }; desenhar(); return true;
     } catch(e) { area.textContent=e.message; mensagem.textContent=e.message; return false; }
   }
-  $('novo').onclick = () => editar({nome:'',ativa:false,tipo:'daily',intervaloMinutos:1440,timezone:'America/Manaus',horario:{},destinatarios:[],grupos:[],talkGrupos:[],talkModelo:true}); $('atualizar').onclick = async()=>{const b=$('atualizar');b.disabled=true;mensagem.textContent='Atualizando agendamentos...';try{if(await carregar())mensagem.textContent='Agendamentos atualizados.';}finally{b.disabled=false;}}; $('voltar').onclick = () => { $('visao-editor').hidden = true; $('visao-lista').hidden = false; mensagem.textContent = ''; }; $('historico-atual').onclick=()=>historico(atual); $('limpar-historico').onclick=()=>limparHistorico(agendaHistorico); $('fechar-historico').onclick=()=>{ $('visao-historico').hidden=true; $(origemHistorico==='editor'?'visao-editor':'visao-lista').hidden=false; }; $('atualizar-historico').onclick=async()=>{const b=$('atualizar-historico');b.disabled=true;mensagem.textContent='Atualizando hist\u00f3rico...';try{if(await historico(agendaHistorico))mensagem.textContent='Hist\u00f3rico atualizado.';}finally{b.disabled=false;}}; $('filtro-agendas').addEventListener('input',lista); $('alternar-legenda').onclick=()=>{ const legenda=$('legenda'); legenda.hidden=!legenda.hidden; $('alternar-legenda').setAttribute('aria-expanded',String(!legenda.hidden)); $('alternar-legenda').textContent=legenda.hidden?'ⓘ Mostrar legenda':'ⓘ Ocultar legenda'; };
+  $('novo').onclick = () => editar({nome:'',ativa:false,tipo:'daily',intervaloMinutos:1440,timezone:'America/Manaus',horario:{},destinatarios:[],grupos:[],talkGrupos:[],talkModelo:true,fontesIds:[]}); $('atualizar').onclick = async()=>{const b=$('atualizar');b.disabled=true;mensagem.textContent='Atualizando agendamentos...';try{if(await carregar())mensagem.textContent='Agendamentos atualizados.';}finally{b.disabled=false;}}; $('voltar').onclick = () => { $('visao-editor').hidden = true; $('visao-lista').hidden = false; mensagem.textContent = ''; }; $('historico-atual').onclick=()=>historico(atual); $('limpar-historico').onclick=()=>limparHistorico(agendaHistorico); $('fechar-historico').onclick=()=>{ $('visao-historico').hidden=true; $(origemHistorico==='editor'?'visao-editor':'visao-lista').hidden=false; }; $('atualizar-historico').onclick=async()=>{const b=$('atualizar-historico');b.disabled=true;mensagem.textContent='Atualizando hist\u00f3rico...';try{if(await historico(agendaHistorico))mensagem.textContent='Hist\u00f3rico atualizado.';}finally{b.disabled=false;}}; $('filtro-agendas').addEventListener('input',lista); $('alternar-legenda').onclick=()=>{ const legenda=$('legenda'); legenda.hidden=!legenda.hidden; $('alternar-legenda').setAttribute('aria-expanded',String(!legenda.hidden)); $('alternar-legenda').textContent=legenda.hidden?'ⓘ Mostrar legenda':'ⓘ Ocultar legenda'; };
   $('buscar-pessoas').addEventListener('input', desenharPessoas); $('marcar-pessoas').onclick = () => { if (!pessoasDisponiveis) return; const busca=$('buscar-pessoas').value.trim().toLocaleLowerCase('pt-BR'); for(const p of pessoasDisponiveis.filter(p=>`${p.nome} ${p.telefone}`.toLocaleLowerCase('pt-BR').includes(busca))) selecionadas.set(p.telefone,p); desenharPessoas(); resumo(); }; $('limpar-pessoas').onclick = () => { selecionadas.clear(); desenharPessoas(); resumo(); }; $('adicionar-horario').onclick = () => { if ($('horarios').children.length < 10) horario(); };
   form.addEventListener('input', resumo); form.addEventListener('change', recorrencia);
   $('filtro-agendas').addEventListener('focus',()=>{$('filtro-agendas').readOnly=false;},{once:true});

@@ -2,6 +2,7 @@ const { getDB } = require('../database');
 const exemplos = require('../services/noticias-fontes-exemplo.json');
 const noticiasExemplo = require('../services/noticias-registros-exemplo.json');
 const crypto = require('crypto');
+const { idDaFonte, opcoesDaFonte } = require('../services/noticias-agenda-fontes');
 const { listarErps } = require('../../../IA Command/modules/erp/core/erp-registry');
 
 function limparNomeSistema(nome) {
@@ -54,7 +55,7 @@ function validar(dados) {
 function listar(empresaId) {
   const { normalizar } = catalogoSistemas(empresaId);
   return getDB().prepare('SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em, rede_social FROM noticias_fontes WHERE empresa_id = ? ORDER BY sistema, nome').all(empresaId)
-    .map(fonte => ({...fonte, sistema: normalizar(fonte.sistema)}));
+    .map(fonte => ({ ...fonte, sistema: normalizar(fonte.sistema), ...(fonte.rede_social ? { opcoes: opcoesDaFonte(fonte) } : {}) }));
 }
 
 function criar(empresaId, dados) {
@@ -163,8 +164,8 @@ function excluir(empresaId, id) {
     for (const a of agendas) {
       try {
         const ids = JSON.parse(a.fontes_ids_json);
-        if (Array.isArray(ids) && ids.includes(fonteId)) {
-          updAgenda.run(JSON.stringify(ids.filter(x => x !== fonteId)), empresaId, a.id);
+        if (Array.isArray(ids) && ids.some(ref => idDaFonte(ref) === fonteId)) {
+          updAgenda.run(JSON.stringify(ids.filter(ref => idDaFonte(ref) !== fonteId)), empresaId, a.id);
         }
       } catch (_) {}
     }

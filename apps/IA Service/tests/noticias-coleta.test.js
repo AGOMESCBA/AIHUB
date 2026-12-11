@@ -217,6 +217,61 @@ test('fontes por agenda isolam sistemas na coleta, na fila e no teste',async()=>
   } finally {numeros.listar=original;}
 });
 
+test('agenda marca Técnico e Marketing por rede e coleta cada feed selecionado uma vez', async () => {
+  const empresa = 12003;
+  const svc = require('../backend/services/noticias-agendas-service');
+  const numeros = require('../../IAHUB/backend/platform-numeros-ia-service');
+  const listar = numeros.listar, executarColeta = coleta.executar;
+  numeros.listar = () => [{ id:'ana', nome:'Ana', numero:'5565999999999', situacao:'ativo' }];
+  try {
+    const rede = (empresaId, tipo) => fontes.criar(empresaId, { sistema:'SoftExpert Suite', nome:tipo, url:`https://feeds.example/${tipo}.xml`, ativa:true, rede_social:tipo });
+    const instagram = rede(empresa, 'instagram'), linkedin = rede(empresa, 'linkedin');
+    const outraEmpresa = rede(empresa + 1, 'linkedin');
+    const base = { nome:'Seleção social', ativa:true, tipo:'intervalo', intervaloMinutos:60, timezone:'America/Manaus', horario:{}, grupos:[], talkGrupos:[], talkModelo:false, destinatarios:[{ id:'ana', nome:'Ana', telefone:'5565999999999' }], fontesExplicitas:true };
+    const agenda = svc.salvar(empresa, null, { ...base, fontesIds:[...instagram.opcoes.map(o => o.id), linkedin.opcoes.find(o => o.assunto === 'marketing').id] });
+    const semFontes = svc.salvar(empresa, null, { ...base, fontesIds:[] });
+    assert.deepEqual(semFontes.fontesIds, []);
+    assert.throws(() => svc.salvar(empresa,null,{ ...base, fontesIds:[outraEmpresa.opcoes[0].id] }), e => e.status === 400);
+
+    const agora = new Date().toISOString();
+    const inserir = db.prepare('INSERT INTO noticias_registros (empresa_id,fonte_id,url,titulo,conteudo,links_json,hash,criado_em,atualizado_em,publicada_em,assunto) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+    const registros = [];
+    for (const fonte of [instagram,linkedin]) {
+      for (const assunto of ['tecnico','marketing','revisao']) {
+        const nome = `${fonte.nome} ${assunto}`;
+        const id = Number(inserir.run(empresa,fonte.id,`https://posts.example/${fonte.id}/${assunto}`,nome,'Conteúdo da publicação','[]',nome,agora,agora,agora.slice(0,10),assunto).lastInsertRowid);
+        registros.push({ id, nome });
+        svc.enfileirar(db,empresa,id,nome,agora);
+      }
+    }
+    const esperadas = ['instagram marketing','instagram tecnico','linkedin marketing'];
+    const itens = db.prepare('SELECT e.agenda_id,r.titulo FROM noticias_agenda_envios e JOIN noticias_registros r ON r.empresa_id=e.empresa_id AND r.id=e.registro_id WHERE e.empresa_id=? ORDER BY r.titulo').all(empresa);
+    assert.deepEqual(itens.map(item => item.agenda_id), esperadas.map(() => agenda.id));
+    assert.deepEqual(itens.map(item => item.titulo), esperadas);
+    const app = {}, rotas = new Map();
+    for (const metodo of ['get','post','put','delete']) app[metodo] = (url, ...handlers) => rotas.set(`${metodo} ${url}`,handlers.at(-1));
+    require('../backend/routes/noticias-routes')(app);
+    const req = { svcEmpresaId:empresa, params:{ id:String(agenda.id) } };
+    let opcoesTeste;
+    await rotas.get('get /api/ia-service/noticias/agendas/:id/noticias-teste')(req, { json(valor) { opcoesTeste = valor; } });
+    assert.deepEqual(opcoesTeste.map(item => item.titulo).sort(), esperadas);
+    await assert.rejects(svc.testarNoticia(empresa,agenda.id,registros.find(r => r.nome === 'linkedin tecnico').id), /assunto/);
+    const consultadas = [], mensagens = [];
+    coleta.executar = async (_empresa,id) => { consultadas.push(id); return { situacao:'concluida', total:0 }; };
+    const envio = await svc.executar(empresa,agenda.id,{
+      enviarPessoas: async (_empresa,_pessoas,texto) => {
+        mensagens.push(texto);
+        return { destinatarios:[{ mensagemId:`simulada-${mensagens.length}` }] };
+      }, consultar: async () => ({})
+    });
+    assert.equal(envio.processados,3);
+    assert.deepEqual(consultadas.sort((a,b) => a-b),[instagram.id,linkedin.id]);
+    assert.ok(esperadas.every(titulo => mensagens.some(texto => texto.includes(titulo))));
+    fontes.excluir(empresa,instagram.id);
+    assert.deepEqual(svc.obter(empresa,agenda.id).fontesIds,[linkedin.opcoes[1].id]);
+  } finally { numeros.listar = listar; coleta.executar = executarColeta; }
+});
+
 test('período por empresa e autorização da fonte controlam coleta e fila de envio',async()=>{
   const politica=require('../backend/services/noticias-politica'), svc=require('../backend/services/noticias-agendas-service');
   const numeros=require('../../IAHUB/backend/platform-numeros-ia-service'), original=numeros.listar, empresa=12001;

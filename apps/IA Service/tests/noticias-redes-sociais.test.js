@@ -180,5 +180,32 @@ test('montarHtmlCard renderiza categoria curiosidade nos templates Insight Spotl
     assert.ok(html.includes('Contexto / A dúvida'), `Faltou bloco1 em ${estilo}`);
     assert.ok(html.includes('Como funciona na prática'), `Faltou bloco2 em ${estilo}`);
     assert.ok(html.includes('Curiosidade sobre a contabilização de NDF e NCC'), `Faltou chamada em ${estilo}`);
+    assert.ok(!html.includes('Curadoria Técnica'), `Não deveria conter Curadoria Técnica por padrão em ${estilo}`);
+    assert.ok(html.includes('J2A Consultoria'), `Faltou J2A Consultoria por padrão em ${estilo}`);
   }
+});
+
+test('montarHtmlCard aplica rodapé personalizado acima do padrão e do modelo', () => {
+  for (const estilo of ['classico', 'editorial', 'insight-spotlight']) {
+    const html = postService.montarHtmlCard({
+      sistema: 'TOTVS Protheus',
+      estilo,
+      rodapeTitulo: 'J2A • Especialistas Protheus',
+      rodapeTexto: 'Fale com nossa consultoria hoje mesmo',
+      titulo: 'Título teste',
+      resumo: 'Bloco 1.\n\nBloco 2.',
+      dataLabel: '2026-12-11',
+      fonteNome: 'TOTVS',
+      modelo: { ctaTitulo: 'Modelo Título', ctaTexto: 'Modelo Texto' },
+    });
+    assert.ok(html.includes('J2A • Especialistas Protheus'), `Faltou rodapeTitulo em ${estilo}`);
+    assert.ok(html.includes('Fale com nossa consultoria hoje mesmo'), `Faltou rodapeTexto em ${estilo}`);
+    assert.ok(!html.includes('Modelo Título'), `Modelo não deveria sobrescrever rodapeTitulo em ${estilo}`);
+  }
+  const htmlUi = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'noticias.html'), 'utf8');
+  const jsRedes = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'noticias-redes.js'), 'utf8');
+  assert.ok(htmlUi.includes('id="pub-input-rodape-titulo"'));
+  assert.ok(htmlUi.includes('id="pub-input-rodape-texto"'));
+  assert.ok(jsRedes.includes('pub-input-rodape-titulo'));
+  assert.ok(jsRedes.includes('pub-input-rodape-texto'));
 });

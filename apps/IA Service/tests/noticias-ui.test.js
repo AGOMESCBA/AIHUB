@@ -52,7 +52,14 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/registros/limpar') return route.fulfill({json:{removidas:2}});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/noticias-teste') return route.fulfill({json:[{id:2,sistema:'SoftExpert',titulo:'Notícia existente'}]});
       if (url.pathname === '/api/ia-service/noticias/agendas/1/testar-noticia') { testeEnviado=route.request().postDataJSON(); return route.fulfill({json:{processados:1}}); }
-      if (url.pathname === '/api/ia-service/noticias/agendas/fontes') return route.fulfill({json:[{id:10,sistema:'TOTVS Protheus',nome:'Fonte Protheus',ativa:1},{id:11,sistema:'SoftExpert Suite',nome:'Fonte SoftExpert',ativa:1}]});
+      if (url.pathname === '/api/ia-service/noticias/agendas/fontes') return route.fulfill({json:[
+        {id:10,sistema:'TOTVS Protheus',nome:'Fonte Protheus',ativa:1},
+        {id:11,sistema:'SoftExpert Suite',nome:'Fonte SoftExpert',ativa:1},
+        {id:12,sistema:'TOTVS Protheus',nome:'TOTVS — LinkedIn',ativa:1,opcoes:[
+          {id:'12:tecnico',assunto:'tecnico',nome:'TOTVS — LinkedIn — Técnico'},
+          {id:'12:marketing',assunto:'marketing',nome:'TOTVS — LinkedIn — Marketing'}
+        ]}
+      ]});
       if (url.pathname === '/api/ia-service/noticias/agendas') {
         if (route.request().method() === 'POST') { agendaEnviada = route.request().postDataJSON(); const agendaCriada={ id: 1, proximaEm:null, ...agendaEnviada }; agendasTeste.push(agendaCriada); return route.fulfill({json:agendaCriada}); }
         return route.fulfill({ json: agendasTeste.map(a=>({...a,estadoExecutor:estadoAgenda})) });
@@ -86,9 +93,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.getByRole('link',{name:'Hist\u00f3rico de coletas'}).getAttribute('href'),'/app/ia-service/noticias-historico.html');
     await page.getByRole('tab', { name: /Notícias/ }).click();
     await page.waitForSelector('#registros .grupo-noticias');
-    await page.getByRole('button', { name: /Atualizar notícias/ }).click();
+    await page.locator('#menu-noticias-btn').click();
+    await page.getByRole('menuitem', { name: /Atualizar notícias/ }).click();
     await page.getByText(/Notícias atualizadas/).waitFor();
-    falhaRegistros=true; await page.getByRole('button', { name: /Atualizar notícias/ }).click();
+    falhaRegistros=true;
+    await page.locator('#menu-noticias-btn').click();
+    await page.getByRole('menuitem', { name: /Atualizar notícias/ }).click();
     await page.getByText('Falha de teste ao atualizar').waitFor(); falhaRegistros=false;
     await page.getByRole('button', { name: /Coletar Fontes/ }).click();
     await page.getByRole('button', { name: 'Iniciar coleta' }).click();
@@ -167,7 +177,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button',{name:/Expandir sistemas/}).waitFor();
     await page.getByRole('button',{name:/Expandir sistemas/}).click();
     assert.match(await page.locator('#registros .noticia-resumo').first().textContent(),/Conteúdo/);
-    await page.getByRole('button',{name:'Limpar notícias'}).first().click();
+    await page.locator('#menu-noticias-btn').click();
+    await page.getByRole('menuitem',{name:'Limpar notícias'}).click();
     const centro = await page.locator('.limpeza-dialog').evaluate(el=>{const r=el.getBoundingClientRect(),c=el.querySelector('[name=todas]').getBoundingClientRect(),l=el.querySelector('[name=todas]').closest('.limpeza-todas').querySelector('span').getBoundingClientRect(); return {dx:Math.abs(r.left+r.width/2-innerWidth/2),dy:Math.abs(r.top+r.height/2-innerHeight/2),alinhado:Math.abs((c.top+c.height/2)-(l.top+l.height/2))<5};});
     assert.ok(centro.dx<2 && centro.dy<2 && centro.alinhado);
     assert.equal(await page.locator('.limpeza-dialog input[name=todosSistemas]').isChecked(), true);
@@ -227,6 +238,8 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.locator('#aba-fontes').click();
     assert.equal(await page.getByLabel('Fonte Protheus').isChecked(),false);
     await page.getByLabel('Fonte Protheus').check();
+    await page.getByLabel('TOTVS — LinkedIn — Marketing').check();
+    assert.equal(await page.getByLabel('TOTVS — LinkedIn — Técnico').isChecked(),false);
     assert.equal(await page.getByLabel('Fonte SoftExpert').isChecked(),false);
     await page.locator('#aba-agenda').click();
     await page.locator('#agenda [name=nome]').fill('Avisos de suporte');
@@ -277,7 +290,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(agendaEnviada.talkModelo, true);
     assert.equal(agendaEnviada.modeloCodigo, 'modelo_equipe');
     assert.deepEqual(agendaEnviada.talkGrupos, []);
-    assert.deepEqual(agendaEnviada.fontesIds,[10]);
+    assert.deepEqual(agendaEnviada.fontesIds,[10,'12:marketing']);
     await page.getByRole('button', {name:/Fila de envios Avisos de suporte/}).click();
     assert.match(await page.locator('#fila-titulo').textContent(),/Avisos de suporte/);
     await page.getByLabel('Selecionar Notícia pendente para Ana').check();
@@ -427,7 +440,8 @@ test('tela de notícias ordena cartões por data de publicação da mais recente
       payloadDesativar = route.request().postDataJSON();
       return route.fulfill({ json: { desativadas: 1 } });
     });
-    await page.getByRole('button', { name: /Desativar notícias/ }).click();
+    await page.locator('#menu-noticias-btn').click();
+    await page.getByRole('menuitem', { name: /Desativar notícias/ }).click();
     assert.equal(await page.locator('.limpeza-dialog').getByLabel('Todos os sistemas').isChecked(), true);
     assert.equal(await page.locator('.limpeza-dialog input[name=sistema]').first().isDisabled(), true);
     await page.locator('.limpeza-dialog').getByLabel('Todos os sistemas').uncheck();

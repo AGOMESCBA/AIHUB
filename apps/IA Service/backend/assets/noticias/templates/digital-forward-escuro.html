@@ -9,20 +9,20 @@
     --fs-titulo: 46px;
     --fs-bloco: 24px;
     --pad-body: 54px 64px 48px;
-    --gap-main: 18px;
+    --gap-main: 26px;
     --pad-bloco: 24px 30px;
   }
   body.densidade-media {
     --fs-titulo: 38px;
     --fs-bloco: 21px;
-    --gap-main: 13px;
+    --gap-main: 18px;
     --pad-bloco: 18px 24px;
   }
   body.densidade-alta {
     --fs-titulo: 33px;
     --fs-bloco: 19px;
     --pad-body: 42px 58px 38px;
-    --gap-main: 10px;
+    --gap-main: 14px;
     --pad-bloco: 14px 22px;
   }
   body {
@@ -68,7 +68,7 @@
   .brand-pill {
     display: inline-flex;
     align-items: center;
-    gap: 14px;
+    gap: 22px;
     background: rgba(255, 255, 255, 0.08);
     border: 1.5px solid rgba(96, 165, 250, 0.35);
     padding: 10px 20px;
@@ -98,11 +98,12 @@
   .content {
     position: relative;
     z-index: 2;
-    margin: auto 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
+    justify-content: space-evenly;
     gap: var(--gap-main);
-    padding: 10px 0;
+    padding: 20px 0;
   }
   .cat-tag {
     align-self: flex-start;
@@ -128,7 +129,7 @@
   .df-cards {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 22px;
   }
   .df-card {
     background: rgba(30, 58, 138, 0.34);

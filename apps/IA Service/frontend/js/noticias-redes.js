@@ -22,6 +22,8 @@
   const pubTitulo = document.getElementById('pub-input-titulo');
   const pubResumo = document.getElementById('pub-input-resumo');
   const pubLegenda = document.getElementById('pub-input-legenda');
+  const pubRodapeTitulo = document.getElementById('pub-input-rodape-titulo');
+  const pubRodapeTexto = document.getElementById('pub-input-rodape-texto');
   const pubLinkRef = document.getElementById('pub-link-ref');
   const pubStatus = document.getElementById('pub-status-msg');
   const btnResumirIa = document.getElementById('pub-resumir-ia');
@@ -364,6 +366,8 @@
           perfilPost: selPerfilPost?.value || 'boletim',
           modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
           chamada: pubChamada?.value || '',
+          rodapeTitulo: pubRodapeTitulo?.value || '',
+          rodapeTexto: pubRodapeTexto?.value || '',
           titulo: pubTitulo.value,
           resumo: pubResumo.value,
         }),
@@ -411,6 +415,8 @@
     await preencherSelectModelos(registro.sistema);
 
     if (pubChamada) pubChamada.value = '';
+    if (pubRodapeTitulo) pubRodapeTitulo.value = '';
+    if (pubRodapeTexto) pubRodapeTexto.value = '';
     pubTitulo.value = registro.titulo || '';
     pubResumo.value = '';
     pubLegenda.value = montarLegendaLocal(registro);
@@ -512,6 +518,8 @@
             perfilPost: selPerfilPost?.value || 'boletim',
             modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
             chamada: pubChamada?.value || '',
+            rodapeTitulo: pubRodapeTitulo?.value || '',
+            rodapeTexto: pubRodapeTexto?.value || '',
             titulo: pubTitulo.value,
             resumo: pubResumo.value,
             legenda: pubLegenda.value,

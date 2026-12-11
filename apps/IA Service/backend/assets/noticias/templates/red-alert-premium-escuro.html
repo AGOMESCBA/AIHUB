@@ -9,20 +9,20 @@
     --fs-titulo: 45px;
     --fs-bloco: 23.5px;
     --pad-body: 46px 64px 48px;
-    --gap-main: 18px;
+    --gap-main: 26px;
     --pad-bloco: 24px 30px;
   }
   body.densidade-media {
     --fs-titulo: 37px;
     --fs-bloco: 20.5px;
-    --gap-main: 13px;
+    --gap-main: 18px;
     --pad-bloco: 18px 24px;
   }
   body.densidade-alta {
     --fs-titulo: 32px;
     --fs-bloco: 18.5px;
     --pad-body: 38px 56px 38px;
-    --gap-main: 10px;
+    --gap-main: 14px;
     --pad-bloco: 14px 20px;
   }
   body {
@@ -82,11 +82,12 @@
   .content {
     position: relative;
     z-index: 2;
-    margin: auto 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
+    justify-content: space-evenly;
     gap: var(--gap-main);
-    padding: 10px 0;
+    padding: 20px 0;
   }
   .red-pill {
     align-self: flex-start;
@@ -108,7 +109,7 @@
     overflow-wrap: anywhere;
     word-break: break-word;
   }
-  .ra-cards { display: flex; flex-direction: column; gap: 14px; }
+  .ra-cards { display: flex; flex-direction: column; gap: 22px; }
   .ra-card-1 {
     background: rgba(30, 58, 138, 0.48);
     border: 1.5px solid rgba(147, 197, 253, 0.28);

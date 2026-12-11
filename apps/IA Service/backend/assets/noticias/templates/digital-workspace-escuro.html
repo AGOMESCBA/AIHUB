@@ -9,20 +9,20 @@
     --fs-titulo: 42px;
     --fs-bloco: 22px;
     --pad-body: 50px 60px 44px;
-    --gap-main: 18px;
+    --gap-main: 26px;
     --pad-win: 26px 28px;
   }
   body.densidade-media {
     --fs-titulo: 35px;
     --fs-bloco: 19.5px;
-    --gap-main: 12px;
+    --gap-main: 18px;
     --pad-win: 20px 24px;
   }
   body.densidade-alta {
     --fs-titulo: 30px;
     --fs-bloco: 17.5px;
     --pad-body: 40px 54px 36px;
-    --gap-main: 10px;
+    --gap-main: 14px;
     --pad-win: 16px 20px;
   }
   body {
@@ -73,11 +73,12 @@
   .content {
     position: relative;
     z-index: 2;
-    margin: auto 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
+    justify-content: space-evenly;
     gap: var(--gap-main);
-    padding: 10px 0;
+    padding: 20px 0;
   }
   .cat-tag {
     align-self: flex-start;
@@ -120,7 +121,7 @@
   .ws-panels {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
+    gap: 22px;
     padding: var(--pad-win);
   }
   .ws-panels.so-bloco1 { grid-template-columns: 1fr; }

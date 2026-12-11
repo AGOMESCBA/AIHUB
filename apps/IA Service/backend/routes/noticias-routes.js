@@ -1,4 +1,5 @@
 const fontes = require('../repositories/noticias-fontes-repository');
+const selecaoFontes = require('../services/noticias-agenda-fontes');
 const buscaFontes = require('../services/noticias-busca-fontes-service');
 const { formatarPublicacao } = require('../services/noticias-data-publicacao');
 const { requireRotinaSvc } = require('../services/rotina-permissao');
@@ -238,7 +239,11 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   }
   app.post('/api/ia-service/noticias/agendas', acessoAgenda, salvarAgenda);
-  app.get('/api/ia-service/noticias/agendas/fontes', acessoAgenda, (req,res) => { try { res.json(fontes.listar(req.svcEmpresaId).map(({id,sistema,nome,ativa})=>({id,sistema,nome,ativa}))); } catch(err) { tratar(res,err); } });
+  app.get('/api/ia-service/noticias/agendas/fontes', acessoAgenda, (req, res) => {
+    try {
+      res.json(fontes.listar(req.svcEmpresaId).map(({id, sistema, nome, ativa, opcoes}) => ({id, sistema, nome, ativa, opcoes})));
+    } catch (err) { tratar(res, err); }
+  });
   app.put('/api/ia-service/noticias/agendas/:id', acessoAgenda, salvarAgenda);
   app.get('/api/ia-service/noticias/modelos-iatalk', acessoAgenda, async (req,res) => {
     try { res.set('Cache-Control','no-store').json(await require('../services/iatalk-envio-service').listarModelosNoticias(req.svcEmpresaId)); }
@@ -259,7 +264,15 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/noticias-teste', acessoAgenda, (req,res) => {
-    try { const agenda=agendas.obter(req.svcEmpresaId,Number(req.params.id)), selecao=agenda.fontesIds===null?null:JSON.stringify(agenda.fontesIds); const rows=database.getDB().prepare('SELECT r.id,r.fonte_id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 AND r.assunto=? AND (? IS NULL OR r.fonte_id IN (SELECT value FROM json_each(?))) ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId,agenda.assunto,selecao,selecao); res.json(rows); } catch(err) { tratar(res,err); }
+    try {
+      const agenda = agendas.obter(req.svcEmpresaId, Number(req.params.id));
+      const filtro = selecaoFontes.filtroNoticias(agenda);
+      const rows = database.getDB().prepare(`SELECT r.id,r.fonte_id,r.titulo,f.sistema
+        FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+        WHERE r.empresa_id=? AND r.ativa=1 AND (${filtro.sql}) ORDER BY r.id DESC LIMIT 200`)
+        .all(req.svcEmpresaId, ...filtro.parametros);
+      res.json(rows);
+    } catch (err) { tratar(res, err); }
   });
   app.post('/api/ia-service/noticias/agendas/:id/testar-noticia', acessoAgenda, async (req,res) => {
     try { const id=Number(req.params.id), noticia=Number(req.body?.registroId); if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(noticia)||noticia<1) return res.status(400).json({error:'Agendamento ou notícia inválida.'}); res.json(await agendas.testarNoticia(req.svcEmpresaId,id,noticia)); } catch(err) { tratar(res,err); }
@@ -544,6 +557,8 @@ module.exports = function registrarNoticias(app) {
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
       const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
+      const rodapeTitulo = String(req.body?.rodapeTitulo ?? '').trim().slice(0, 80);
+      const rodapeTexto = String(req.body?.rodapeTexto ?? '').trim().slice(0, 120);
       const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
       const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const png = await postService.renderizarImagemPng({
@@ -552,6 +567,8 @@ module.exports = function registrarNoticias(app) {
         estilo,
         perfilPost,
         chamada,
+        rodapeTitulo,
+        rodapeTexto,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,
@@ -706,6 +723,8 @@ module.exports = function registrarNoticias(app) {
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
       const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
+      const rodapeTitulo = String(req.body?.rodapeTitulo ?? '').trim().slice(0, 80);
+      const rodapeTexto = String(req.body?.rodapeTexto ?? '').trim().slice(0, 120);
       const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
       const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const bufferPng = await postService.renderizarImagemPng({
@@ -714,6 +733,8 @@ module.exports = function registrarNoticias(app) {
         estilo,
         perfilPost,
         chamada,
+        rodapeTitulo,
+        rodapeTexto,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,

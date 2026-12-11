@@ -6,23 +6,23 @@
   html { width: 1080px; height: 1350px; overflow: hidden; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --fs-titulo: 44px;
-    --fs-bloco: 24px;
-    --pad-body: 52px 62px 46px;
-    --gap-main: 18px;
-    --pad-card: 26px 30px;
+    --fs-titulo: 46px;
+    --fs-bloco: 26px;
+    --pad-body: 50px 62px 46px;
+    --gap-main: 30px;
+    --pad-card: 30px 34px;
   }
   body.densidade-media {
-    --fs-titulo: 37px;
-    --fs-bloco: 21px;
-    --gap-main: 14px;
-    --pad-card: 20px 26px;
+    --fs-titulo: 39px;
+    --fs-bloco: 23px;
+    --gap-main: 24px;
+    --pad-card: 24px 28px;
   }
   body.densidade-alta {
     --fs-titulo: 32px;
     --fs-bloco: 19px;
     --pad-body: 40px 56px 36px;
-    --gap-main: 10px;
+    --gap-main: 16px;
     --pad-card: 16px 22px;
   }
   body {
@@ -102,11 +102,12 @@
   .content {
     position: relative;
     z-index: 2;
-    margin: auto 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
+    justify-content: space-evenly;
     gap: var(--gap-main);
-    padding: 10px 0;
+    padding: 22px 0;
   }
   .callout-wrap {
     display: flex;
@@ -120,6 +121,7 @@
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
     align-self: flex-start;
     max-width: 100%;
+    margin-bottom: 6px;
   }
   .callout-icon {
     flex: 0 0 auto;
@@ -132,7 +134,7 @@
     margin-top: 1px;
   }
   .cat-tag {
-    font-size: 23px;
+    font-size: 25px;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -153,7 +155,7 @@
   .bento-grid {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 28px;
   }
   .bento-card {
     position: relative;

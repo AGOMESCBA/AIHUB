@@ -108,7 +108,7 @@ function obterPerfilPost(chave) {
   return PERFIS_POST[chave] || PERFIS_POST.boletim;
 }
 
-function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = '', rodapeTitulo = '', rodapeTexto = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
   const ehEscuro = (modelo?.temaBase || tema) === 'escuro';
@@ -155,10 +155,12 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = 
   const chamadaCustom = String(chamada || '').trim().slice(0, 180);
   const eyebrow = escaparHtml(chamadaCustom || modelo?.kicker || perfil.tag);
   const estiloChamadaCustom = chamadaCustom
-    ? `text-transform: none; letter-spacing: 0.02em; ${chamadaCustom.length > 75 ? 'font-size: 19px;' : 'font-size: 22px;'}`
+    ? `text-transform: none; letter-spacing: 0.02em; ${chamadaCustom.length > 75 ? 'font-size: 21px;' : 'font-size: 25px;'}`
     : '';
-  const ctaTitulo = escaparHtml(modelo?.ctaTitulo || `Curadoria Técnica • J2A Consultoria`);
-  const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
+  const rodapeTituloCustom = String(rodapeTitulo || '').trim().slice(0, 80);
+  const rodapeTextoCustom = String(rodapeTexto || '').trim().slice(0, 120);
+  const ctaTitulo = escaparHtml(rodapeTituloCustom || modelo?.ctaTitulo || 'J2A Consultoria');
+  const ctaTexto = escaparHtml(rodapeTextoCustom || modelo?.ctaTexto || (ehSoftExpert
     ? 'Apoio especializado SoftExpert para sua equipe'
     : 'Apoio especializado Protheus para sua equipe'));
 
@@ -197,8 +199,8 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = 
         }
         .mig-dots { display: flex; gap: 8px; }
         .mig-dots i { width: 11px; height: 11px; border-radius: 50%; display: block; background: ${ehEscuro ? 'rgba(255,255,255,0.22)' : '#cbd5e1'}; }
-        .mig-win-body { padding: 30px 32px; display: flex; flex-direction: column; gap: 22px; }
-        .mig-cols { display: grid; grid-template-columns: ${p2 ? '1fr 1fr' : '1fr'}; gap: 18px; }
+        .mig-win-body { padding: 32px 34px; display: flex; flex-direction: column; gap: 28px; }
+        .mig-cols { display: grid; grid-template-columns: ${p2 ? '1fr 1fr' : '1fr'}; gap: 24px; }
         .mig-col {
           background: ${ehEscuro ? 'rgba(255,255,255,0.04)' : '#f8fafc'};
           border: 1.5px solid ${cardBorder}; border-radius: 16px; padding: 24px;
@@ -370,16 +372,16 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = 
     font-family: 'Consolas', 'Courier New', monospace; font-size: 20px; font-weight: 700; color: ${corSub};
   }
   .meta-top .dot { width: 10px; height: 10px; border-radius: 50%; background: ${accent}; }
-  .main { margin: auto 0; padding: 14px 0; display: flex; flex-direction: column; gap: 22px; }
+  .main { flex: 1; padding: 20px 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 28px; }
   .eyebrow {
     display: inline-flex; align-items: center; align-self: flex-start;
     background: ${accentSoftBg}; color: ${accentText}; font-size: 22px; font-weight: 800;
-    letter-spacing: 0.08em; text-transform: uppercase; padding: 10px 20px; border-radius: 8px;
-    white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere;
+    letter-spacing: 0.08em; text-transform: uppercase; padding: 11px 22px; border-radius: 10px;
+    white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere; margin-bottom: 6px;
     ${estiloChamadaCustom}
   }
-  h1 { font-size: ${fontSizeTitulo}px; line-height: 1.12; font-weight: 800; letter-spacing: -0.025em; color: ${corTexto}; overflow-wrap: break-word; }
-  .blocks { display: flex; flex-direction: column; gap: 16px; }
+  h1 { font-size: ${fontSizeTitulo}px; line-height: 1.14; font-weight: 800; letter-spacing: -0.025em; color: ${corTexto}; overflow-wrap: break-word; margin-bottom: 4px; }
+  .blocks { display: flex; flex-direction: column; gap: 24px; }
   .block {
     background: ${cardBg}; border: 1.5px solid ${cardBorder}; border-radius: 20px; padding: 26px 32px;
     display: flex; gap: 20px; align-items: flex-start;
@@ -432,7 +434,7 @@ function carregarTemplateHtml(arquivo) {
   return cacheTemplatesHtml.get(arquivo);
 }
 
-function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = '', rodapeTitulo = '', rodapeTexto = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
   const meta = NOVOS_TEMPLATES[templateId];
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
@@ -457,6 +459,8 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = 
   const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
 
   const chamadaCustom = String(chamada || '').trim().slice(0, 180);
+  const rodapeTituloCustom = String(rodapeTitulo || '').trim().slice(0, 80);
+  const rodapeTextoCustom = String(rodapeTexto || '').trim().slice(0, 120);
   const substituicoes = {
     '{{classeDensidade}}': classeDensidade,
     '{{classeSistema}}': ehSoftExpert ? 'softexpert' : 'protheus',
@@ -472,8 +476,8 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = 
     '{{bloco2Titulo}}': escaparHtml(perfil.bloco2),
     '{{bloco2Texto}}': escaparHtml(b2),
     '{{fonte}}': fonteSafe,
-    '{{rodapeTitulo}}': escaparHtml(modelo?.ctaTitulo || 'Curadoria Técnica • J2A Consultoria'),
-    '{{rodapeTexto}}': escaparHtml(modelo?.ctaTexto || (ehSoftExpert
+    '{{rodapeTitulo}}': escaparHtml(rodapeTituloCustom || modelo?.ctaTitulo || 'J2A Consultoria'),
+    '{{rodapeTexto}}': escaparHtml(rodapeTextoCustom || modelo?.ctaTexto || (ehSoftExpert
       ? 'Apoio especializado SoftExpert para sua equipe'
       : 'Apoio especializado Protheus para sua equipe')),
     '{{logoEmpresa}}': `<img src="${j2aUri}" alt="J2A Consultoria">`,
@@ -484,8 +488,8 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = 
     html = html.split(chave).join(valor);
   }
   if (chamadaCustom) {
-    const fsTag = chamadaCustom.length > 75 ? 'font-size: 19px;' : 'font-size: 22px;';
-    const overrideCss = `<style>.cat-tag, .red-pill, .alert-pill { text-transform: none; letter-spacing: 0.02em; white-space: pre-wrap; line-height: 1.32; overflow-wrap: anywhere; ${fsTag} }</style>`;
+    const fsTag = chamadaCustom.length > 75 ? 'font-size: 21px;' : 'font-size: 25px;';
+    const overrideCss = `<style>.cat-tag, .red-pill, .alert-banner, .alert-banner span { text-transform: none; letter-spacing: 0.02em; white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere; ${fsTag} } .callout-wrap, .cat-tag, .red-pill, .alert-banner { margin-bottom: 6px; }</style>`;
     html = html.replace('</head>', `${overrideCss}\n</head>`);
   }
   return html;
@@ -498,7 +502,7 @@ function montarHtmlCard(opcoes) {
   if (opcoes?.estilo === 'editorial') {
     return montarHtmlEditorial(opcoes);
   }
-  const { sistema, tema, perfilPost = 'boletim', chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null } = opcoes;
+  const { sistema, tema, perfilPost = 'boletim', chamada = '', rodapeTitulo = '', rodapeTexto = '', titulo, resumo, dataLabel, fonteNome, modelo = null } = opcoes;
   const perfil = obterPerfilPost(perfilPost);
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
@@ -516,9 +520,11 @@ function montarHtmlCard(opcoes) {
   const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
   const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
   const chamadaCustom = String(chamada || '').trim().slice(0, 180);
+  const rodapeTituloCustom = String(rodapeTitulo || '').trim().slice(0, 80);
+  const rodapeTextoCustom = String(rodapeTexto || '').trim().slice(0, 120);
   const kicker = escaparHtml(chamadaCustom || modelo?.kicker || (opcoes?.perfilPost ? perfil.tag : (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização')));
-  const ctaTitulo = escaparHtml(modelo?.ctaTitulo || (ehSoftExpert ? 'Curadoria Técnica J2A Consultoria' : 'Alerta Técnico J2A Consultoria'));
-  const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
+  const ctaTitulo = escaparHtml(rodapeTituloCustom || modelo?.ctaTitulo || 'J2A Consultoria');
+  const ctaTexto = escaparHtml(rodapeTextoCustom || modelo?.ctaTexto || (ehSoftExpert
     ? 'Quer aplicar essas novidades? Fale com a J2A'
     : 'Precisa de apoio na atualização? Fale conosco'));
 
@@ -594,15 +600,15 @@ function montarHtmlCard(opcoes) {
     border: 1.5px solid ${ehEscuro ? 'rgba(255,255,255,0.16)' : '#e2e8f0'};
     padding: 12px 24px; border-radius: 12px;
   }
-  .content { position: relative; z-index: 2; margin: auto 0; padding: 14px 0; }
+  .content { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; padding: 20px 0; }
   .kicker {
-    font-size: ${chamadaCustom.length > 75 ? 21 : 24}px; font-weight: 800; text-transform: ${chamadaCustom ? 'none' : 'uppercase'};
-    letter-spacing: ${chamadaCustom ? '0.02em' : '0.1em'}; color: ${corKicker}; margin-bottom: 16px;
+    font-size: ${chamadaCustom.length > 75 ? 23 : 26}px; font-weight: 800; text-transform: ${chamadaCustom ? 'none' : 'uppercase'};
+    letter-spacing: ${chamadaCustom ? '0.02em' : '0.1em'}; color: ${corKicker}; margin-bottom: 24px;
     white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere;
   }
   h1 {
     font-size: ${fontSizeTitulo}px; line-height: 1.15; font-weight: 800;
-    letter-spacing: -0.02em; color: ${corTexto}; margin-bottom: 28px;
+    letter-spacing: -0.02em; color: ${corTexto}; margin-bottom: 34px;
     overflow-wrap: break-word;
   }
   .card-resumo {
