@@ -8,8 +8,9 @@ const ESTILOS_VALIDOS = new Set([
   'editorial', 'classico',
   'editorial-evolution', 'digital-forward', 'evolution-roadmap',
   'digital-workspace', 'compliance-alert', 'red-alert-premium',
+  'insight-spotlight', 'insight-spotlight-dark',
 ]);
-const PERFIS_VALIDOS = new Set(['boletim', 'migracao', 'marketing', 'urgente']);
+const PERFIS_VALIDOS = new Set(['boletim', 'migracao', 'marketing', 'urgente', 'curiosidade']);
 const MAX_DATA_URI_LEN = 2 * 1024 * 1024; // ~2MB
 
 function validarCorHex(valor) {

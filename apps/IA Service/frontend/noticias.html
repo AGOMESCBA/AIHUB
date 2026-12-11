@@ -189,17 +189,21 @@
               <button type="button" class="pub-tema-btn ativo" data-tema="claro">☀ Tema Claro</button>
               <button type="button" class="pub-tema-btn" data-tema="escuro">🌙 Tema Escuro</button>
             </div>
-            <label style="font-size:12px;font-weight:700;color:var(--text-md)">Layout / Modelo visual<select id="pub-estilo-visual" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px">
-              <option value="editorial">Editorial Modular 01/02 (Boletim / Padrão)</option>
-              <option value="editorial-evolution">Editorial Evolution (Migração — Claro)</option>
-              <option value="digital-forward">Digital Forward (Migração — Escuro)</option>
-              <option value="evolution-roadmap">Evolution Roadmap (Migração — Claro)</option>
-              <option value="digital-workspace">Digital Workspace (Migração — Escuro)</option>
-              <option value="compliance-alert">Compliance Alert (Importante — Claro)</option>
-              <option value="red-alert-premium">Red Alert Premium (Importante — Escuro)</option>
-              <option value="classico">Clássico (Cartão Simples)</option>
-            </select></label>
-            <label style="font-size:12px;font-weight:700;color:var(--text-md)">Categoria do post<select id="pub-perfil-post" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="boletim">Boletim Técnico / Legal</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span style="font-size:12px;font-weight:700;color:var(--text-md)">Layout / Modelo visual</span>
+              <button type="button" class="btn" id="pub-btn-guia-layouts" style="padding:2px 8px;font-size:11.5px" title="Entender quando usar cada layout e categoria">? Guia dos layouts</button>
+            </div>
+            <select id="pub-estilo-visual" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px">
+              <option value="editorial">Boletim Editorial (01/02) — Padrão versátil</option>
+              <option value="editorial-evolution">Lista Executiva — Novidades e Migração (2 blocos)</option>
+              <option value="evolution-roadmap">Roadmap em Cards — Evolução de Versão (2 colunas)</option>
+              <option value="compliance-alert">Alerta Crítico (Vermelho) — Prazos e Atenção</option>
+              <option value="insight-spotlight">Bento Curiosidade &amp; Dúvida — Destaque em 2 blocos</option>
+              <option value="classico">Cartão Simples — Recado rápido (1 bloco)</option>
+            </select>
+            <small id="pub-estilo-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:3px"></small>
+            <label style="font-size:12px;font-weight:700;color:var(--text-md)">Categoria do post<select id="pub-perfil-post" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="boletim">Boletim Técnico / Legal</option><option value="curiosidade">Curiosidades &amp; Dúvidas</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
+            <small id="pub-perfil-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:-4px"></small>
             <label style="font-size:12px;font-weight:700;color:var(--text-md)">Ou modelo personalizado<select id="pub-modelo-custom" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="">Usar layout padrão</option></select></label>
             <div id="pub-preview-loading" class="pub-preview-loading" hidden><span class="pub-spinner"></span><span>Gerando arte da notícia...</span></div>
             <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
@@ -209,6 +213,8 @@
             </div>
           </div>
           <div class="pub-form-col">
+            <label>Chamada no cabeçalho da imagem <small style="font-weight:400;color:var(--text-md)">(opcional — se vazio, usa a categoria/modelo)</small></label>
+            <textarea id="pub-input-chamada" rows="2" maxlength="180" placeholder="Ex.: Curiosidade sobre a contabilização de NDF e NCC"></textarea>
             <label>Título no card</label>
             <input id="pub-input-titulo" maxlength="180">
             <label><span>Resumo no card</span><button type="button" class="btn" id="pub-resumir-ia" style="padding:4px 10px;font-size:12px">✨ Gerar resumo com IA</button></label>
@@ -307,10 +313,10 @@
             </div>
             <div class="redes-grid" style="margin-bottom:0">
               <label style="display:block">Tema base<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
-              <label style="display:block">Estilo do layout<select name="estilo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="editorial">Editorial v2 (Modular / Split)</option><option value="editorial-evolution">Editorial Evolution (Claro)</option><option value="digital-forward">Digital Forward (Escuro)</option><option value="evolution-roadmap">Evolution Roadmap (Claro)</option><option value="digital-workspace">Digital Workspace (Escuro)</option><option value="compliance-alert">Compliance Alert (Claro)</option><option value="red-alert-premium">Red Alert Premium (Escuro)</option><option value="classico">Clássico</option></select></label>
+              <label style="display:block">Estilo do layout<select name="estilo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="editorial">Boletim Editorial (01/02 — Padrão)</option><option value="editorial-evolution">Lista Executiva (Migração — Claro)</option><option value="digital-forward">Lista Executiva (Migração — Escuro)</option><option value="evolution-roadmap">Roadmap em Cards (Migração — Claro)</option><option value="digital-workspace">Roadmap em Cards (Migração — Escuro)</option><option value="compliance-alert">Alerta Crítico Vermelho (Claro)</option><option value="red-alert-premium">Alerta Crítico Vermelho (Escuro)</option><option value="insight-spotlight">Bento Curiosidade &amp; Dúvida (Claro)</option><option value="insight-spotlight-dark">Bento Curiosidade &amp; Dúvida (Escuro)</option><option value="classico">Cartão Simples (1 bloco)</option></select></label>
             </div>
             <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Categoria do post<select name="perfilPost" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="boletim">Boletim Técnico / Legal</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
+              <label style="display:block">Categoria do post<select name="perfilPost" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="boletim">Boletim Técnico / Legal</option><option value="curiosidade">Curiosidades &amp; Dúvidas</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
               <label style="display:block">Etiqueta superior (kicker)<input name="kicker" maxlength="80" placeholder="Opcional (padrão da categoria)"></label>
             </div>
             <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
@@ -366,5 +372,5 @@
     </form>
   </dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
-  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261211-5"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261210-1100"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
+  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261211-6"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261211-1430"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
 </body></html>

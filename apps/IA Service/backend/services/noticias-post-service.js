@@ -93,13 +93,22 @@ const PERFIS_POST = {
     corEscuro: '#f87171',
     focoIA: 'Destaque obrigatoriedade, prazos importantes e as ações necessárias para manter o ambiente em conformidade, sem tom sensacionalista.',
   },
+  curiosidade: {
+    chave: 'curiosidade',
+    tag: 'CURIOSIDADE & DÚVIDA • NA PRÁTICA',
+    bloco1: 'Contexto / A dúvida',
+    bloco2: 'Como funciona na prática',
+    corClaro: '#7c3aed',
+    corEscuro: '#a78bfa',
+    focoIA: 'Explique de forma clara, didática e objetiva a dúvida técnica ou curiosidade da rotina, destacando o porquê e como aplicar na prática.',
+  },
 };
 
 function obterPerfilPost(chave) {
   return PERFIS_POST[chave] || PERFIS_POST.boletim;
 }
 
-function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
   const ehEscuro = (modelo?.temaBase || tema) === 'escuro';
@@ -143,7 +152,11 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
   const badgeSep = ehSoftExpert ? '#cbd5e1' : 'rgba(255,255,255,0.25)';
   const badgeTxt = ehSoftExpert ? '#1d4ed8' : '#38bdf8';
 
-  const eyebrow = escaparHtml(modelo?.kicker || perfil.tag);
+  const chamadaCustom = String(chamada || '').trim().slice(0, 180);
+  const eyebrow = escaparHtml(chamadaCustom || modelo?.kicker || perfil.tag);
+  const estiloChamadaCustom = chamadaCustom
+    ? `text-transform: none; letter-spacing: 0.02em; ${chamadaCustom.length > 75 ? 'font-size: 19px;' : 'font-size: 22px;'}`
+    : '';
   const ctaTitulo = escaparHtml(modelo?.ctaTitulo || `Curadoria Técnica • J2A Consultoria`);
   const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
     ? 'Apoio especializado SoftExpert para sua equipe'
@@ -163,8 +176,9 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
       }
       .split-side .brand-pill { flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; }
       .split-side .split-tag {
-        font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
-        line-height: 1.35; color: #d1fae5; margin-top: 24px;
+        font-size: 22px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+        line-height: 1.35; color: #d1fae5; margin-top: 24px; white-space: pre-wrap; overflow-wrap: anywhere;
+        ${estiloChamadaCustom}
       }
       .split-side .split-date { font-family: 'Consolas', monospace; font-size: 20px; font-weight: 700; opacity: 0.9; }
       .split-main { flex: 1; padding: 54px 52px 48px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
@@ -177,7 +191,7 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
           box-shadow: ${ehEscuro ? '0 18px 40px rgba(0,0,0,0.3)' : '0 16px 38px rgba(15,23,42,0.06)'};
         }
         .mig-win-bar {
-          display: flex; align-items: center; justify-content: space-between;
+          display: flex; align-items: center; justify-content: space-between; gap: 14px;
           padding: 14px 24px; background: ${ehEscuro ? 'rgba(255,255,255,0.05)' : '#f1f5f9'};
           border-bottom: 1px solid ${cardBorder};
         }
@@ -211,8 +225,9 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
           .urg-hero .meta-top .dot { background: #fde047; }
           .urg-pill {
             align-self: flex-start; background: #fde047; color: #7f1d1d;
-            font-size: 18px; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase;
-            padding: 8px 18px; border-radius: 8px;
+            font-size: 22px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+            padding: 10px 20px; border-radius: 8px; white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere;
+            ${estiloChamadaCustom}
           }
           .urg-hero h1 { color: #ffffff; font-size: ${Math.max(38, fontSizeTitulo - 2)}px; }
           .urg-p1 { font-size: 26px; line-height: 1.44; color: rgba(255,255,255,0.94); white-space: pre-wrap; }
@@ -268,7 +283,7 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
           <div class="mig-window">
             <div class="mig-win-bar">
               <div class="mig-dots"><i></i><i></i><i></i></div>
-              <span style="font-family:Consolas,monospace;font-size:17px;font-weight:700;color:${accentText}">${eyebrow}</span>
+              <span style="font-family:Consolas,monospace;font-size:${chamadaCustom.length > 75 ? 18 : 20}px;font-weight:700;color:${accentText};white-space:pre-wrap;line-height:1.35;text-align:right;overflow-wrap:anywhere">${eyebrow}</span>
             </div>
             <div class="mig-win-body">
               <h1>${tituloSafe}</h1>
@@ -358,8 +373,10 @@ function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, re
   .main { margin: auto 0; padding: 14px 0; display: flex; flex-direction: column; gap: 22px; }
   .eyebrow {
     display: inline-flex; align-items: center; align-self: flex-start;
-    background: ${accentSoftBg}; color: ${accentText}; font-size: 18px; font-weight: 800;
-    letter-spacing: 0.09em; text-transform: uppercase; padding: 8px 18px; border-radius: 8px;
+    background: ${accentSoftBg}; color: ${accentText}; font-size: 22px; font-weight: 800;
+    letter-spacing: 0.08em; text-transform: uppercase; padding: 10px 20px; border-radius: 8px;
+    white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere;
+    ${estiloChamadaCustom}
   }
   h1 { font-size: ${fontSizeTitulo}px; line-height: 1.12; font-weight: 800; letter-spacing: -0.025em; color: ${corTexto}; overflow-wrap: break-word; }
   .blocks { display: flex; flex-direction: column; gap: 16px; }
@@ -404,6 +421,8 @@ const NOVOS_TEMPLATES = {
   'digital-workspace': { arquivo: 'digital-workspace-escuro.html', tema: 'escuro', perfilPadrao: 'migracao' },
   'compliance-alert': { arquivo: 'compliance-alert-claro.html', tema: 'claro', perfilPadrao: 'urgente' },
   'red-alert-premium': { arquivo: 'red-alert-premium-escuro.html', tema: 'escuro', perfilPadrao: 'urgente' },
+  'insight-spotlight': { arquivo: 'insight-spotlight-claro.html', tema: 'claro', perfilPadrao: 'curiosidade' },
+  'insight-spotlight-dark': { arquivo: 'insight-spotlight-escuro.html', tema: 'escuro', perfilPadrao: 'curiosidade' },
 };
 
 function carregarTemplateHtml(arquivo) {
@@ -413,7 +432,7 @@ function carregarTemplateHtml(arquivo) {
   return cacheTemplatesHtml.get(arquivo);
 }
 
-function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
   const meta = NOVOS_TEMPLATES[templateId];
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
@@ -437,6 +456,7 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, titulo, re
   const subtituloSistema = ehSoftExpert ? 'SUITE' : 'PROTHEUS';
   const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
 
+  const chamadaCustom = String(chamada || '').trim().slice(0, 180);
   const substituicoes = {
     '{{classeDensidade}}': classeDensidade,
     '{{classeSistema}}': ehSoftExpert ? 'softexpert' : 'protheus',
@@ -445,7 +465,7 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, titulo, re
     '{{logoSistema}}': `<img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}">`,
     '{{sistemaSubtitulo}}': subtituloSistema,
     '{{data}}': escaparHtml(formatarDataBr(dataLabel)),
-    '{{categoria}}': escaparHtml(modelo?.kicker || perfil.tag),
+    '{{categoria}}': escaparHtml(chamadaCustom || modelo?.kicker || perfil.tag),
     '{{titulo}}': escaparHtml(tituloLimpo),
     '{{bloco1Titulo}}': escaparHtml(perfil.bloco1),
     '{{bloco1Texto}}': escaparHtml(b1),
@@ -463,6 +483,11 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, titulo, re
   for (const [chave, valor] of Object.entries(substituicoes)) {
     html = html.split(chave).join(valor);
   }
+  if (chamadaCustom) {
+    const fsTag = chamadaCustom.length > 75 ? 'font-size: 19px;' : 'font-size: 22px;';
+    const overrideCss = `<style>.cat-tag, .red-pill, .alert-pill { text-transform: none; letter-spacing: 0.02em; white-space: pre-wrap; line-height: 1.32; overflow-wrap: anywhere; ${fsTag} }</style>`;
+    html = html.replace('</head>', `${overrideCss}\n</head>`);
+  }
   return html;
 }
 
@@ -473,7 +498,7 @@ function montarHtmlCard(opcoes) {
   if (opcoes?.estilo === 'editorial') {
     return montarHtmlEditorial(opcoes);
   }
-  const { sistema, tema, perfilPost = 'boletim', titulo, resumo, dataLabel, fonteNome, modelo = null } = opcoes;
+  const { sistema, tema, perfilPost = 'boletim', chamada = '', titulo, resumo, dataLabel, fonteNome, modelo = null } = opcoes;
   const perfil = obterPerfilPost(perfilPost);
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
@@ -490,7 +515,8 @@ function montarHtmlCard(opcoes) {
   const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
   const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
   const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
-  const kicker = escaparHtml(modelo?.kicker || (opcoes?.perfilPost ? perfil.tag : (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização')));
+  const chamadaCustom = String(chamada || '').trim().slice(0, 180);
+  const kicker = escaparHtml(chamadaCustom || modelo?.kicker || (opcoes?.perfilPost ? perfil.tag : (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização')));
   const ctaTitulo = escaparHtml(modelo?.ctaTitulo || (ehSoftExpert ? 'Curadoria Técnica J2A Consultoria' : 'Alerta Técnico J2A Consultoria'));
   const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
     ? 'Quer aplicar essas novidades? Fale com a J2A'
@@ -570,8 +596,9 @@ function montarHtmlCard(opcoes) {
   }
   .content { position: relative; z-index: 2; margin: auto 0; padding: 14px 0; }
   .kicker {
-    font-size: 21px; font-weight: 800; text-transform: uppercase;
-    letter-spacing: 0.1em; color: ${corKicker}; margin-bottom: 16px;
+    font-size: ${chamadaCustom.length > 75 ? 21 : 24}px; font-weight: 800; text-transform: ${chamadaCustom ? 'none' : 'uppercase'};
+    letter-spacing: ${chamadaCustom ? '0.02em' : '0.1em'}; color: ${corKicker}; margin-bottom: 16px;
+    white-space: pre-wrap; line-height: 1.35; overflow-wrap: anywhere;
   }
   h1 {
     font-size: ${fontSizeTitulo}px; line-height: 1.15; font-weight: 800;

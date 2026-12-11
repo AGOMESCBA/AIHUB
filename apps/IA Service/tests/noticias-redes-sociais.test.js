@@ -138,3 +138,47 @@ test('montarHtmlCard aplica personalizações do Modo 2 (cores, kicker, rodapé 
   assert.ok(html.includes('J2A Fiscal'));
   assert.ok(html.includes('Fale com nosso time fiscal'));
 });
+
+test('montarHtmlCard aplica chamada personalizada no cabeçalho acima da categoria e do modelo', () => {
+  const chamada = 'Dúvida:\nComo visualizar impostos na rotina CTBA940?';
+  for (const estilo of ['classico', 'editorial', 'editorial-evolution']) {
+    const html = postService.montarHtmlCard({
+      sistema: 'TOTVS Protheus',
+      tema: 'claro',
+      estilo,
+      perfilPost: 'boletim',
+      chamada,
+      titulo: 'Configurador de Tributos no Conciliador',
+      resumo: 'Bloco 1.\n\nBloco 2.',
+      dataLabel: '2026-12-11',
+      fonteNome: 'TOTVS',
+      modelo: { kicker: 'Kicker do Modelo' },
+    });
+    assert.ok(html.includes('Dúvida:\nComo visualizar impostos na rotina CTBA940?'), `Faltou chamada em ${estilo}`);
+    assert.ok(!html.includes('Kicker do Modelo'), `Kicker do modelo não deveria sobrescrever chamada em ${estilo}`);
+    assert.ok(html.includes('text-transform: none'), `Deveria preservar capitalização em ${estilo}`);
+  }
+
+  const htmlUi = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'noticias.html'), 'utf8');
+  const jsRedes = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'noticias-redes.js'), 'utf8');
+  assert.ok(htmlUi.includes('id="pub-input-chamada"'));
+  assert.ok(jsRedes.includes('pub-input-chamada'));
+});
+
+test('montarHtmlCard renderiza categoria curiosidade nos templates Insight Spotlight claro e escuro', () => {
+  for (const estilo of ['insight-spotlight', 'insight-spotlight-dark']) {
+    const html = postService.montarHtmlCard({
+      sistema: 'TOTVS Protheus',
+      estilo,
+      perfilPost: 'curiosidade',
+      chamada: 'Curiosidade sobre a contabilização de NDF e NCC',
+      titulo: 'Como funciona na rotina',
+      resumo: 'Entenda a regra.\n\nVeja como aplicar no Protheus.',
+      dataLabel: '2026-12-11',
+      fonteNome: 'TOTVS',
+    });
+    assert.ok(html.includes('Contexto / A dúvida'), `Faltou bloco1 em ${estilo}`);
+    assert.ok(html.includes('Como funciona na prática'), `Faltou bloco2 em ${estilo}`);
+    assert.ok(html.includes('Curiosidade sobre a contabilização de NDF e NCC'), `Faltou chamada em ${estilo}`);
+  }
+});

@@ -18,6 +18,7 @@
   const pubSubtitulo = document.getElementById('pub-subtitulo-cabecalho');
   const pubImg = document.getElementById('pub-preview-img');
   const pubLoading = document.getElementById('pub-preview-loading');
+  const pubChamada = document.getElementById('pub-input-chamada');
   const pubTitulo = document.getElementById('pub-input-titulo');
   const pubResumo = document.getElementById('pub-input-resumo');
   const pubLegenda = document.getElementById('pub-input-legenda');
@@ -61,19 +62,50 @@
   }
 
   const PARES_TEMA_LAYOUT = {
-    'editorial-evolution': { claro: 'editorial-evolution', escuro: 'digital-forward', tema: 'claro' },
-    'digital-forward': { claro: 'editorial-evolution', escuro: 'digital-forward', tema: 'escuro' },
-    'evolution-roadmap': { claro: 'evolution-roadmap', escuro: 'digital-workspace', tema: 'claro' },
-    'digital-workspace': { claro: 'evolution-roadmap', escuro: 'digital-workspace', tema: 'escuro' },
-    'compliance-alert': { claro: 'compliance-alert', escuro: 'red-alert-premium', tema: 'claro' },
-    'red-alert-premium': { claro: 'compliance-alert', escuro: 'red-alert-premium', tema: 'escuro' },
+    'editorial-evolution': { claro: 'editorial-evolution', escuro: 'digital-forward', familia: 'editorial-evolution' },
+    'digital-forward': { claro: 'editorial-evolution', escuro: 'digital-forward', familia: 'editorial-evolution' },
+    'evolution-roadmap': { claro: 'evolution-roadmap', escuro: 'digital-workspace', familia: 'evolution-roadmap' },
+    'digital-workspace': { claro: 'evolution-roadmap', escuro: 'digital-workspace', familia: 'evolution-roadmap' },
+    'compliance-alert': { claro: 'compliance-alert', escuro: 'red-alert-premium', familia: 'compliance-alert' },
+    'red-alert-premium': { claro: 'compliance-alert', escuro: 'red-alert-premium', familia: 'compliance-alert' },
+    'insight-spotlight': { claro: 'insight-spotlight', escuro: 'insight-spotlight-dark', familia: 'insight-spotlight' },
+    'insight-spotlight-dark': { claro: 'insight-spotlight', escuro: 'insight-spotlight-dark', familia: 'insight-spotlight' },
   };
+
+  const DESCRICOES_ESTILO = {
+    'editorial': 'Versátil para o dia a dia: adapta a cor e os blocos 01/02 conforme a categoria.',
+    'editorial-evolution': 'Visual executivo limpo em 2 blocos; ótimo para novidades de versão e melhorias.',
+    'evolution-roadmap': 'Cards em 2 colunas lado a lado; ideal para migração de versão e passo a passo.',
+    'compliance-alert': 'Destaque forte em vermelho; use para prazos legais, obrigatoriedades e alertas.',
+    'insight-spotlight': 'Visual moderno (violeta/ciano) feito para dúvidas práticas, dicas e curiosidades.',
+    'classico': 'Cartão único sem divisão 01/02; bom para recados curtos e comunicados diretos.',
+  };
+
+  const DESCRICOES_PERFIL = {
+    'boletim': 'Blocos: "O que você precisa saber" + "Na prática" (padrão técnico/legal).',
+    'curiosidade': 'Blocos: "Contexto / A dúvida" + "Como funciona na prática" (didático).',
+    'migracao': 'Blocos: "Novidades e requisitos" + "Como preparar o ambiente".',
+    'marketing': 'Blocos: "O que há de novo" + "Ganho para sua operação" (foco em valor).',
+    'urgente': 'Blocos: "Impacto na operação" + "Ações necessárias" (tom de urgência).',
+  };
+
+  const pubEstiloAjuda = document.getElementById('pub-estilo-ajuda');
+  const pubPerfilAjuda = document.getElementById('pub-perfil-ajuda');
+
+  function atualizarDicasCombos() {
+    const familia = PARES_TEMA_LAYOUT[estiloAtual]?.familia || estiloAtual;
+    if (pubEstiloAjuda) pubEstiloAjuda.textContent = DESCRICOES_ESTILO[familia] || '';
+    if (pubPerfilAjuda) pubPerfilAjuda.textContent = DESCRICOES_PERFIL[selPerfilPost?.value || 'boletim'] || '';
+  }
 
   function atualizarBotoesTema() {
     document.querySelectorAll('.pub-tema-btn[data-tema]').forEach(btn => {
       btn.classList.toggle('ativo', btn.dataset.tema === temaAtual);
     });
-    if (selEstiloVisual) selEstiloVisual.value = estiloAtual;
+    if (selEstiloVisual) {
+      selEstiloVisual.value = PARES_TEMA_LAYOUT[estiloAtual]?.familia || estiloAtual;
+    }
+    atualizarDicasCombos();
   }
 
   function atualizarStatusContasNaTela() {
@@ -331,6 +363,7 @@
           estilo: estiloAtual,
           perfilPost: selPerfilPost?.value || 'boletim',
           modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
+          chamada: pubChamada?.value || '',
           titulo: pubTitulo.value,
           resumo: pubResumo.value,
         }),
@@ -377,6 +410,7 @@
     if (painelPublicar) painelPublicar.hidden = false;
     await preencherSelectModelos(registro.sistema);
 
+    if (pubChamada) pubChamada.value = '';
     pubTitulo.value = registro.titulo || '';
     pubResumo.value = '';
     pubLegenda.value = montarLegendaLocal(registro);
@@ -477,6 +511,7 @@
             estilo: estiloAtual,
             perfilPost: selPerfilPost?.value || 'boletim',
             modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
+            chamada: pubChamada?.value || '',
             titulo: pubTitulo.value,
             resumo: pubResumo.value,
             legenda: pubLegenda.value,
@@ -541,15 +576,54 @@
 
   selEstiloVisual?.addEventListener('change', () => {
     if (selModeloCustom) selModeloCustom.value = '';
-    estiloAtual = selEstiloVisual.value || 'editorial';
-    if (PARES_TEMA_LAYOUT[estiloAtual]) {
-      temaAtual = PARES_TEMA_LAYOUT[estiloAtual].tema;
-    }
+    const familia = selEstiloVisual.value || 'editorial';
+    estiloAtual = PARES_TEMA_LAYOUT[familia]?.[temaAtual] || familia;
     atualizarBotoesTema();
     gerarPreviaArte({ manterLegenda: true });
   });
 
+  document.getElementById('pub-btn-guia-layouts')?.addEventListener('click', () => {
+    const dialog = document.getElementById('ajuda-dialog');
+    const titulo = document.getElementById('ajuda-titulo');
+    const corpo = document.getElementById('ajuda-conteudo');
+    if (!dialog || !titulo || !corpo) return;
+    titulo.textContent = 'Guia rápido: Layouts e Categorias';
+    corpo.replaceChildren();
+    const secoes = [
+      ['Layouts visuais (use os botões Claro/Escuro no topo para alternar o fundo)', [
+        'Boletim Editorial (01/02): padrão versátil; muda cores e estrutura conforme a categoria.',
+        'Lista Executiva: visual limpo em 2 blocos, ótimo para novidades e melhorias.',
+        'Roadmap em Cards: 2 colunas lado a lado, ideal para migração de versão e etapas.',
+        'Alerta Crítico (Vermelho): destaque forte para prazos obrigatórios e comunicados urgentes.',
+        'Bento Curiosidade & Dúvida: visual violeta/ciano pensado para dúvidas práticas e curiosidades.',
+        'Cartão Simples: apenas 1 bloco de texto, bom para recados curtos e diretos.',
+      ]],
+      ['Categorias do post (definem os títulos dos blocos e o foco da IA)', [
+        'Boletim Técnico / Legal: "O que você precisa saber" + "Na prática".',
+        'Curiosidades & Dúvidas: "Contexto / A dúvida" + "Como funciona na prática".',
+        'Atualização / Migração: "Novidades e requisitos" + "Como preparar o ambiente".',
+        'Marketing & Produto: "O que há de novo" + "Ganho para sua operação".',
+        'Comunicado Importante / Prazo: "Impacto na operação" + "Ações necessárias".',
+      ]],
+    ];
+    for (const [subtitulo, itens] of secoes) {
+      const h = document.createElement('h3');
+      h.textContent = subtitulo;
+      corpo.append(h);
+      const ul = document.createElement('ul');
+      ul.style.cssText = 'margin:6px 0 12px 18px;padding:0;line-height:1.5';
+      for (const item of itens) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        ul.append(li);
+      }
+      corpo.append(ul);
+    }
+    dialog.showModal();
+  });
+
   selPerfilPost?.addEventListener('change', async () => {
+    atualizarDicasCombos();
     if (!registroAtual) return;
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Adaptando resumo e legenda com IA para a categoria...');

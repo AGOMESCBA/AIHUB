@@ -543,6 +543,7 @@ module.exports = function registrarNoticias(app) {
       const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
       const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
       const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const png = await postService.renderizarImagemPng({
@@ -550,6 +551,7 @@ module.exports = function registrarNoticias(app) {
         tema,
         estilo,
         perfilPost,
+        chamada,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,
@@ -703,6 +705,7 @@ module.exports = function registrarNoticias(app) {
       const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
       const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
       const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const bufferPng = await postService.renderizarImagemPng({
@@ -710,6 +713,7 @@ module.exports = function registrarNoticias(app) {
         tema,
         estilo,
         perfilPost,
+        chamada,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,
