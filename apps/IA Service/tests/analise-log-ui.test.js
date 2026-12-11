@@ -59,7 +59,7 @@ test('aba real J2A: avulso sem chamado, seleção automática, troca de chamado 
       if (url.pathname.endsWith('/mensagens') || url.pathname.endsWith('/anexos')) data = [];
       if (url.pathname.endsWith('/radar/logs')) {
         const id = url.searchParams.get('chamadoId');
-        data = { chamadoId: id, numero: id === 'A' ? '123' : '456', arquivos: [{ id: `anexo-${id}`, nome: `error-${id}.log`, tipo: 'chat', origem: 'Chat J2iA', disponivel: true }], avisos: [] };
+        data = { chamadoId: id, numero: id === 'A' ? '123' : '456', arquivos: [{ id: `anexo-${id}`, nome: `error-${id}.log`, tipo: 'chat', origem: 'Chat Jaade IA', disponivel: true }], avisos: [] };
         if (modoLista === 'vazio') data.arquivos = [];
         // 4xx: o 5xx é repetido sozinho pelo aviso de conexão (conexao-servidor.js) e não chega à tela.
         if (modoLista === 'erro') { res.statusCode = 404; data = { error: 'Chamado não encontrado.' }; }

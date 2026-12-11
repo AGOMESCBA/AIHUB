@@ -47,6 +47,8 @@
       nome: form.nome.value.trim(),
       sistema: form.sistema.value,
       temaBase: form.temaBase.value,
+      estilo: form.estilo?.value || 'editorial',
+      perfilPost: form.perfilPost?.value || 'boletim',
       corFundo: form.corFundo.value.trim(),
       corDestaque: form.corDestaque.value.trim(),
       corTexto: form.corTexto.value.trim(),
@@ -86,6 +88,8 @@
     form.nome.value = modelo?.nome || '';
     form.sistema.value = modelo?.sistema || 'Ambos';
     form.temaBase.value = modelo?.temaBase || 'claro';
+    if (form.estilo) form.estilo.value = modelo?.estilo || 'editorial';
+    if (form.perfilPost) form.perfilPost.value = modelo?.perfilPost || 'boletim';
     form.corFundo.value = modelo?.corFundo || '';
     form.corDestaque.value = modelo?.corDestaque || '';
     form.corTexto.value = modelo?.corTexto || '';

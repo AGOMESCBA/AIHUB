@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 
 test('consulta do chat exige sessão e retorna somente notícias ativas da empresa', async () => {
   const banco = new Database(':memory:');
-  for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  for (const versao of [73,74,75,76,77,78,79,80,81,82,83,101,102]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
   banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
   const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
   const login=require('../backend/services/login-externo-service'), validarOriginal=login.validarSessaoExterna;
@@ -50,7 +50,7 @@ test('cartões agrupam notícias, mostram conteúdo e não executam HTML ou link
 
 test('chat ordena notícias por data da mais recente para a mais antiga e deixa sem data por último', async () => {
   const banco = new Database(':memory:');
-  for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  for (const versao of [73,74,75,76,77,78,79,80,81,82,83,101,102]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
   banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
   const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
   try {
@@ -76,7 +76,7 @@ test('chat ordena notícias por data da mais recente para a mais antiga e deixa 
 
 test('chat separa aba de fontes somente leitura e isola por empresa', async () => {
   const banco = new Database(':memory:');
-  for (const versao of [73,74,80,81]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
+  for (const versao of [73,74,75,76,77,78,79,80,81,82,83,101,102]) banco.exec(require('../backend/database/migrations').find(m=>m.version===versao).sql);
   banco.exec('ALTER TABLE noticias_fontes ADD COLUMN enviar_sem_data INTEGER NOT NULL DEFAULT 0 CHECK (enviar_sem_data IN (0,1));');
   const database = require('../backend/database'), getOriginal=database.getDB; database.getDB=()=>banco;
   const login=require('../backend/services/login-externo-service'), validarOriginal=login.validarSessaoExterna;

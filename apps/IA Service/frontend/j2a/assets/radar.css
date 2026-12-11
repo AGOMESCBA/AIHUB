@@ -945,6 +945,11 @@ button.loading .loader { display: block; }
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Descrição longa (ex.: #037059) empurrava a conversa e o campo de mensagem
+     para fora da tela no desktop: rola por dentro, como já acontece no celular. */
+  max-height: min(240px, 28vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .tab-panel { display: none; min-height: 0; overflow: auto; }

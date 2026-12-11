@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  html { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --fs-titulo: 46px;
+    --fs-bloco: 24px;
+    --pad-body: 54px 64px 48px;
+    --gap-main: 20px;
+    --pad-bloco: 22px 0;
+  }
+  body.densidade-media {
+    --fs-titulo: 38px;
+    --fs-bloco: 21px;
+    --gap-main: 14px;
+    --pad-bloco: 16px 0;
+  }
+  body.densidade-alta {
+    --fs-titulo: 33px;
+    --fs-bloco: 19px;
+    --pad-body: 42px 58px 38px;
+    --gap-main: 10px;
+    --pad-bloco: 12px 0;
+  }
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: #f8fafc;
+    color: #0f172a;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--pad-body);
+    position: relative;
+  }
+  .bg-decor {
+    position: absolute;
+    top: -40px;
+    right: -30px;
+    width: 440px;
+    height: 440px;
+    opacity: 0.06;
+    pointer-events: none;
+  }
+  .top-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 20px;
+    border-bottom: 2px solid #e2e8f0;
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    background: #ffffff;
+    border: 1.5px solid #dbeafe;
+    padding: 10px 20px;
+    border-radius: 12px;
+  }
+  .brand-pill img {
+    height: 28px;
+    width: auto;
+    max-width: 170px;
+    object-fit: contain;
+    display: block;
+    filter: brightness(0) saturate(100%) invert(14%) sepia(42%) saturate(2600%) hue-rotate(212deg) brightness(92%) contrast(96%);
+  }
+  .brand-pill.softexpert img { filter: none; }
+  .brand-sep { width: 1.5px; height: 22px; background: #cbd5e1; }
+  .brand-pill span {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #1d4ed8;
+  }
+  .date-badge {
+    font-size: 19px;
+    font-weight: 700;
+    color: #475569;
+    letter-spacing: 0.04em;
+  }
+  .content {
+    position: relative;
+    z-index: 2;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-main);
+    padding: 12px 0;
+  }
+  .cat-tag {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border-left: 4px solid #d61f26;
+    padding: 7px 16px;
+    border-radius: 0 8px 8px 0;
+  }
+  .title-row { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+  .title-arrow { flex: 0 0 auto; width: 64px; height: 64px; opacity: 0.9; }
+  h1 {
+    font-size: var(--fs-titulo);
+    line-height: 1.13;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #0f172a;
+    overflow-wrap: break-word;
+    flex: 1;
+  }
+  .editorial-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 2px solid #1b2856;
+  }
+  .ed-item {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    padding: var(--pad-bloco);
+    border-bottom: 1.5px solid #cbd5e1;
+  }
+  .ed-num {
+    flex: 0 0 auto;
+    font-size: 28px;
+    font-weight: 900;
+    color: #1d4ed8;
+    line-height: 1.1;
+    min-width: 44px;
+  }
+  .ed-item.segundo .ed-num { color: #d61f26; }
+  .ed-body { flex: 1; min-width: 0; }
+  .ed-body strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #1b2856;
+    margin-bottom: 6px;
+  }
+  .ed-body p {
+    font-size: var(--fs-bloco);
+    line-height: 1.42;
+    color: #334155;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .source-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 18px;
+    color: #64748b;
+  }
+  .source-row strong { color: #0f172a; }
+  .footer {
+    position: relative;
+    z-index: 2;
+    background: #1b2856;
+    color: #ffffff;
+    border-radius: 18px;
+    padding: 20px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .footer-txt span {
+    display: block;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: #93c5fd;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .footer-txt strong {
+    font-size: 23px;
+    color: #ffffff;
+    font-weight: 800;
+    line-height: 1.25;
+    display: block;
+  }
+  .footer-logo img {
+    height: 70px;
+    width: auto;
+    max-width: 170px;
+    object-fit: contain;
+    display: block;
+  }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body class="{{classeDensidade}} {{classeSistema}}">
+  <svg class="bg-decor" viewBox="0 0 200 200" fill="none">
+    <path d="M30 160 L100 90 L125 115 L175 45" stroke="#1d4ed8" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M135 45 H175 V85" stroke="#d61f26" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <header class="top-bar">
+    <div class="brand-pill {{classeSistema}}">
+      {{logoSistema}}
+      <div class="brand-sep"></div>
+      <span>{{sistemaSubtitulo}}</span>
+    </div>
+    <div class="date-badge">{{data}}</div>
+  </header>
+  <main class="content">
+    <div class="cat-tag">{{categoria}}</div>
+    <div class="title-row">
+      <h1>{{titulo}}</h1>
+      <svg class="title-arrow" viewBox="0 0 64 64" fill="none"><path d="M22 14 L42 32 L22 50" stroke="#2563eb" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="editorial-list">
+      <div class="ed-item">
+        <div class="ed-num">01</div>
+        <div class="ed-body">
+          <strong>{{bloco1Titulo}}</strong>
+          <p>{{bloco1Texto}}</p>
+        </div>
+      </div>
+      <div class="ed-item segundo {{classeBloco2}}">
+        <div class="ed-num">02</div>
+        <div class="ed-body">
+          <strong>{{bloco2Titulo}}</strong>
+          <p>{{bloco2Texto}}</p>
+        </div>
+      </div>
+    </div>
+    <div class="source-row">
+      <span>Fonte oficial: <strong>{{fonte}}</strong></span>
+      <span>Link completo na legenda ↗</span>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-txt">
+      <span>{{rodapeTitulo}}</span>
+      <strong>{{rodapeTexto}}</strong>
+    </div>
+    <div class="footer-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

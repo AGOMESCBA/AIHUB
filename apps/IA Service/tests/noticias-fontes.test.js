@@ -10,6 +10,7 @@ db.exec(require('../backend/database/migrations').find(m => m.version === 78).sq
 db.exec(require('../backend/database/migrations').find(m => m.version === 79).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 81).sql);
 db.exec(require('../backend/database/migrations').find(m => m.version === 88).sql);
+for (const v of [75, 76, 77, 82, 83, 101, 102]) db.exec(require('../backend/database/migrations').find(m => m.version === v).sql);
 // Esperado derivado dos catálogos: notícia de exemplo só entra se a fonte dela existe no catálogo.
 const catalogoFontes = require('../backend/services/noticias-fontes-exemplo.json');
 const noticiasEsperadas = require('../backend/services/noticias-registros-exemplo.json').filter(n => catalogoFontes.some(f => f.url === n.fonteUrl)).length;

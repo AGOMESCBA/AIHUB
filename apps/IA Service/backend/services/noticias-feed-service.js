@@ -1,5 +1,7 @@
 'use strict';
 
+const { extrairDataHora } = require('./noticias-data-publicacao');
+
 function decodificar(s) {
   return String(s || '')
     .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
@@ -83,8 +85,8 @@ function extrairJson(raw, base) {
     const trecho = textoLimpo(brutoTexto);
     const titulo = textoLimpo(item.title || item.titulo || trecho.slice(0, 120) || 'Publicação do feed');
     const dataPublicacao = item.date_published || item.published_at || item.pubDate || item.timestamp;
-    const publicadaEm = parseDataFeed(dataPublicacao || item.date_modified || item.updated_at || item.created_at);
-    const publicadaDataHora = require('./noticias-data-publicacao').extrairDataHora(dataPublicacao);
+    const publicadaDataHora = extrairDataHora(dataPublicacao);
+    const publicadaEm = publicadaDataHora?.slice(0, 10) || parseDataFeed(dataPublicacao || item.date_modified || item.updated_at || item.created_at);
     const links = [{ titulo: 'Publicação original', url }, ...extrairLinksTexto(item.content_html || item.description || '', base).filter(l => l.url !== url)];
     saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, publicadaDataHora, links });
   }
@@ -112,8 +114,8 @@ function extrairXml(raw, base) {
     const titulo = textoLimpo(tagXml(bloco, 'title')) || trecho.slice(0, 120) || 'Publicação do feed';
     const atualizada=tagXml(bloco,'updated');
     const dataPublicacao=tagXml(bloco,'pubDate') || tagXml(bloco,'published') || (!atualizada && tagXml(bloco,'dc:date'));
-    const publicadaEm = parseDataFeed(dataPublicacao || atualizada);
-    const publicadaDataHora = require('./noticias-data-publicacao').extrairDataHora(textoLimpo(dataPublicacao));
+    const publicadaDataHora = extrairDataHora(textoLimpo(dataPublicacao));
+    const publicadaEm = publicadaDataHora?.slice(0, 10) || parseDataFeed(dataPublicacao || atualizada);
     const links = [{ titulo: 'Publicação original', url }, ...extrairLinksTexto(decodificar(corpoHtml), base).filter(l => l.url !== url)];
     saida.push({ url, titulo: titulo.slice(0, 500), trecho: trecho.slice(0, 100000), publicadaEm, publicadaDataHora, links });
   }

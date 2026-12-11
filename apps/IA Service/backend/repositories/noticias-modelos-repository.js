@@ -4,6 +4,12 @@ const database = require('../database');
 
 const SISTEMAS_VALIDOS = new Set(['TOTVS Protheus', 'SoftExpert Suite', 'Ambos']);
 const TEMAS_VALIDOS = new Set(['claro', 'escuro']);
+const ESTILOS_VALIDOS = new Set([
+  'editorial', 'classico',
+  'editorial-evolution', 'digital-forward', 'evolution-roadmap',
+  'digital-workspace', 'compliance-alert', 'red-alert-premium',
+]);
+const PERFIS_VALIDOS = new Set(['boletim', 'migracao', 'marketing', 'urgente']);
 const MAX_DATA_URI_LEN = 2 * 1024 * 1024; // ~2MB
 
 function validarCorHex(valor) {
@@ -32,10 +38,14 @@ function normalizarEntrada(dados) {
   if (!nome) throw Object.assign(new Error('Informe o nome do modelo de arte.'), { status: 400 });
   const sistema = SISTEMAS_VALIDOS.has(dados?.sistema) ? dados.sistema : 'Ambos';
   const temaBase = TEMAS_VALIDOS.has(dados?.temaBase) ? dados.temaBase : 'claro';
+  const estilo = ESTILOS_VALIDOS.has(dados?.estilo) ? dados.estilo : 'editorial';
+  const perfilPost = PERFIS_VALIDOS.has(dados?.perfilPost) ? dados.perfilPost : 'boletim';
   return {
     nome,
     sistema,
     temaBase,
+    estilo,
+    perfilPost,
     corFundo: validarCorHex(dados?.corFundo),
     corDestaque: validarCorHex(dados?.corDestaque),
     corTexto: validarCorHex(dados?.corTexto),
@@ -56,6 +66,8 @@ function mapearLinha(row) {
     nome: row.nome,
     sistema: row.sistema,
     temaBase: row.tema_base,
+    estilo: row.estilo || 'editorial',
+    perfilPost: row.perfil_post || 'boletim',
     corFundo: row.cor_fundo || '',
     corDestaque: row.cor_destaque || '',
     corTexto: row.cor_texto || '',
@@ -94,12 +106,12 @@ function criar(empresaId, dados) {
   const agora = new Date().toISOString();
   const info = db.prepare(`
     INSERT INTO noticias_modelos_arte (
-      empresa_id, nome, sistema, tema_base, cor_fundo, cor_destaque, cor_texto,
+      empresa_id, nome, sistema, tema_base, estilo, perfil_post, cor_fundo, cor_destaque, cor_texto,
       kicker, cta_titulo, cta_texto, logo_empresa_data_uri, logo_sistema_data_uri,
       imagem_fundo_data_uri, ativo, criado_em, atualizado_em
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    empresaId, n.nome, n.sistema, n.temaBase, n.corFundo, n.corDestaque, n.corTexto,
+    empresaId, n.nome, n.sistema, n.temaBase, n.estilo, n.perfilPost, n.corFundo, n.corDestaque, n.corTexto,
     n.kicker, n.ctaTitulo, n.ctaTexto, n.logoEmpresaDataUri, n.logoSistemaDataUri,
     n.imagemFundoDataUri, n.ativo, agora, agora
   );
@@ -114,12 +126,12 @@ function atualizar(empresaId, id, dados) {
   const agora = new Date().toISOString();
   db.prepare(`
     UPDATE noticias_modelos_arte
-    SET nome = ?, sistema = ?, tema_base = ?, cor_fundo = ?, cor_destaque = ?, cor_texto = ?,
+    SET nome = ?, sistema = ?, tema_base = ?, estilo = ?, perfil_post = ?, cor_fundo = ?, cor_destaque = ?, cor_texto = ?,
         kicker = ?, cta_titulo = ?, cta_texto = ?, logo_empresa_data_uri = ?,
         logo_sistema_data_uri = ?, imagem_fundo_data_uri = ?, ativo = ?, atualizado_em = ?
     WHERE empresa_id = ? AND id = ?
   `).run(
-    n.nome, n.sistema, n.temaBase, n.corFundo, n.corDestaque, n.corTexto,
+    n.nome, n.sistema, n.temaBase, n.estilo, n.perfilPost, n.corFundo, n.corDestaque, n.corTexto,
     n.kicker, n.ctaTitulo, n.ctaTexto, n.logoEmpresaDataUri,
     n.logoSistemaDataUri, n.imagemFundoDataUri, n.ativo, agora,
     empresaId, Number(id)

@@ -5,7 +5,7 @@
 // responsável (DYNITSM.RESPONSAVEL) e sem nenhum posicionamento na grade — e,
 // para cada um, uma única vez:
 //   1. importa o chamado e copia os anexos (mesmo caminho do Radar);
-//   2. faz a análise técnica no chat da J2iA (fica para o consultor);
+//   2. faz a análise técnica no chat da Jaade IA (fica para o consultor);
 //   3. escreve o texto ao cliente a partir dela: orientação (responder →
 //      IA-RESPONDIDO) ou pedido de evidências (devolver → IA-INFORMACAO).
 // Fase 1: nada é enviado ao SoftExpert — o resultado fica em "simulado".
@@ -224,7 +224,7 @@ async function _importarChamado(empresaId, fonteId, numero) {
 }
 
 // Sempre uma análise nova, com pesquisa na documentação oficial, gravada no
-// chat da J2iA. Não reaproveita a que já estiver no chat: ela pode ser antiga
+// chat da Jaade IA. Não reaproveita a que já estiver no chat: ela pode ser antiga
 // e sem pesquisa, e o retorno ao cliente sairia sem os links oficiais (caso
 // real #037059, 2026-11-20).
 async function _obterAnaliseTecnica(empresaId, atendimentoId, anexos, chamadoId, textoAnalise = TEXTO_ANALISE_PA) {
@@ -834,7 +834,7 @@ async function processarExecucao(cfg, fonte, exec) {
     const analise = await _obterAnaliseTecnica(empresaId, atendimento.id, anexos, chamado.id, _textoAnalise(chamado, referenciasCliente, { semPedido: !!servicoDireto }));
     const fontes = fontesDaAnalise(empresaId, atendimento.id, analise.id);
     _evento(exec, 'analise', 'ok',
-      `Análise técnica com pesquisa feita em ${Math.round((Date.now() - inicioAnalise) / 1000)} s e gravada no chat da J2iA — ${fontes.length ? `${fontes.length} página(s) oficial(is) lida(s)` : 'nenhuma página oficial lida'}`,
+      `Análise técnica com pesquisa feita em ${Math.round((Date.now() - inicioAnalise) / 1000)} s e gravada no chat da Jaade IA — ${fontes.length ? `${fontes.length} página(s) oficial(is) lida(s)` : 'nenhuma página oficial lida'}`,
     { analise: _limitar(analise.conteudo, 8000), fontesOficiais: fontes.length ? fontes.map(x => `${x.titulo} — ${x.url}`) : undefined });
     etapa = 'retorno';
     // Suspensão deliberada em todos os modos, inclusive na simulação do ciclo.

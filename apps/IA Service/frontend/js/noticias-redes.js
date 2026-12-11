@@ -9,7 +9,11 @@
   const pRedes = document.getElementById('painel-aba-redes');
   const pModelos = document.getElementById('painel-aba-modelos');
   const pEditorModelo = document.getElementById('painel-editor-modelo');
+  const pAvulsa = document.getElementById('painel-noticia-avulsa');
+  const formAvulsa = document.getElementById('form-noticia-avulsa');
   const selModeloCustom = document.getElementById('pub-modelo-custom');
+  const selPerfilPost = document.getElementById('pub-perfil-post');
+  const selEstiloVisual = document.getElementById('pub-estilo-visual');
 
   const pubSubtitulo = document.getElementById('pub-subtitulo-cabecalho');
   const pubImg = document.getElementById('pub-preview-img');
@@ -39,6 +43,7 @@
 
   let registroAtual = null;
   let temaAtual = 'claro';
+  let estiloAtual = 'editorial';
   let imagemDataUriAtual = '';
   let configRedesAtual = null;
 
@@ -55,10 +60,20 @@
     return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('pt-BR');
   }
 
+  const PARES_TEMA_LAYOUT = {
+    'editorial-evolution': { claro: 'editorial-evolution', escuro: 'digital-forward', tema: 'claro' },
+    'digital-forward': { claro: 'editorial-evolution', escuro: 'digital-forward', tema: 'escuro' },
+    'evolution-roadmap': { claro: 'evolution-roadmap', escuro: 'digital-workspace', tema: 'claro' },
+    'digital-workspace': { claro: 'evolution-roadmap', escuro: 'digital-workspace', tema: 'escuro' },
+    'compliance-alert': { claro: 'compliance-alert', escuro: 'red-alert-premium', tema: 'claro' },
+    'red-alert-premium': { claro: 'compliance-alert', escuro: 'red-alert-premium', tema: 'escuro' },
+  };
+
   function atualizarBotoesTema() {
-    document.querySelectorAll('.pub-tema-btn').forEach(btn => {
+    document.querySelectorAll('.pub-tema-btn[data-tema]').forEach(btn => {
       btn.classList.toggle('ativo', btn.dataset.tema === temaAtual);
     });
+    if (selEstiloVisual) selEstiloVisual.value = estiloAtual;
   }
 
   function atualizarStatusContasNaTela() {
@@ -313,6 +328,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tema: temaAtual,
+          estilo: estiloAtual,
+          perfilPost: selPerfilPost?.value || 'boletim',
           modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
           titulo: pubTitulo.value,
           resumo: pubResumo.value,
@@ -346,6 +363,8 @@
   async function abrirPublicacaoRedes(registro) {
     registroAtual = registro;
     temaAtual = 'claro';
+    estiloAtual = 'editorial';
+    if (selPerfilPost) selPerfilPost.value = 'boletim';
     atualizarBotoesTema();
 
     if (tabsBar) tabsBar.hidden = true;
@@ -354,6 +373,7 @@
     if (pRedes) pRedes.hidden = true;
     if (pModelos) pModelos.hidden = true;
     if (pEditorModelo) pEditorModelo.hidden = true;
+    if (pAvulsa) pAvulsa.hidden = true;
     if (painelPublicar) painelPublicar.hidden = false;
     await preencherSelectModelos(registro.sistema);
 
@@ -405,7 +425,12 @@
       } catch (_) {}
 
       if (!carregouRascunho) {
-        const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, { method: 'POST' });
+        const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ perfilPost: selPerfilPost?.value || 'boletim' }),
+        });
+        if (prep.tituloCard) pubTitulo.value = prep.tituloCard;
         if (prep.resumoCard) pubResumo.value = prep.resumoCard;
         if (prep.legenda) pubLegenda.value = prep.legenda;
         await salvarRascunhoAgora(true);
@@ -449,6 +474,8 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             tema: temaAtual,
+            estilo: estiloAtual,
+            perfilPost: selPerfilPost?.value || 'boletim',
             modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
             titulo: pubTitulo.value,
             resumo: pubResumo.value,
@@ -500,14 +527,45 @@
     gerarPreviaArte({ manterLegenda: true }).catch(err => { pubStatus.textContent = err.message; });
   });
 
-  document.querySelectorAll('.pub-tema-btn').forEach(btn => {
+  document.querySelectorAll('.pub-tema-btn[data-tema]').forEach(btn => {
     btn.addEventListener('click', async () => {
       if (selModeloCustom) selModeloCustom.value = '';
       temaAtual = btn.dataset.tema === 'escuro' ? 'escuro' : 'claro';
+      if (PARES_TEMA_LAYOUT[estiloAtual]) {
+        estiloAtual = PARES_TEMA_LAYOUT[estiloAtual][temaAtual];
+      }
       atualizarBotoesTema();
-      try { await gerarPreviaArte({ manterLegenda: true }); }
-      catch (err) { pubStatus.textContent = err.message; }
+      gerarPreviaArte({ manterLegenda: true });
     });
+  });
+
+  selEstiloVisual?.addEventListener('change', () => {
+    if (selModeloCustom) selModeloCustom.value = '';
+    estiloAtual = selEstiloVisual.value || 'editorial';
+    if (PARES_TEMA_LAYOUT[estiloAtual]) {
+      temaAtual = PARES_TEMA_LAYOUT[estiloAtual].tema;
+    }
+    atualizarBotoesTema();
+    gerarPreviaArte({ manterLegenda: true });
+  });
+
+  selPerfilPost?.addEventListener('change', async () => {
+    if (!registroAtual) return;
+    pubStatus.dataset.ocupado = '1';
+    definirStatusPublicacao('Adaptando resumo e legenda com IA para a categoria...');
+    if (pubLoading) pubLoading.hidden = false;
+    if (pubImg) pubImg.hidden = true;
+    try {
+      const prep = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/preparar-post`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ perfilPost: selPerfilPost.value }),
+      });
+      if (prep.resumoCard) pubResumo.value = prep.resumoCard;
+      if (prep.legenda) pubLegenda.value = prep.legenda;
+    } catch (_) {}
+    delete pubStatus.dataset.ocupado;
+    await gerarPreviaArte({ manterLegenda: true });
   });
 
   document.getElementById('pub-voltar')?.addEventListener('click', fecharPublicacaoRedes);
@@ -621,7 +679,11 @@
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Analisando notícia com IA...');
     try {
-      const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/resumir-card`, { method: 'POST' });
+      const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/resumir-card`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ perfilPost: selPerfilPost?.value || 'boletim' }),
+      });
       pubResumo.value = r.resumoCard;
       await gerarPreviaArte({ manterLegenda: true });
     } catch (err) {
@@ -744,6 +806,50 @@
 
   document.getElementById('btn-atualizar-historico-redes')?.addEventListener('click', (ev) => {
     executarComAnimacaoBotao(ev.currentTarget, carregarRedesSociais, { carregando: 'Atualizando...', sucesso: '✔ Atualizado!' }).catch(() => {});
+  });
+
+  function abrirNoticiaAvulsa() {
+    if (tabsBar) tabsBar.hidden = true;
+    if (pNoticias) pNoticias.hidden = true;
+    if (pFontes) pFontes.hidden = true;
+    if (pRedes) pRedes.hidden = true;
+    if (pModelos) pModelos.hidden = true;
+    if (pEditorModelo) pEditorModelo.hidden = true;
+    if (painelPublicar) painelPublicar.hidden = true;
+    if (pAvulsa) pAvulsa.hidden = false;
+    formAvulsa?.reset();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function fecharNoticiaAvulsa() {
+    if (pAvulsa) pAvulsa.hidden = true;
+    if (typeof window.ativarAbaNoticias === 'function') window.ativarAbaNoticias('noticias');
+  }
+
+  document.getElementById('btn-noticia-avulsa')?.addEventListener('click', abrirNoticiaAvulsa);
+  document.getElementById('avulsa-voltar')?.addEventListener('click', fecharNoticiaAvulsa);
+  document.getElementById('avulsa-cancelar')?.addEventListener('click', fecharNoticiaAvulsa);
+
+  formAvulsa?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = document.getElementById('avulsa-continuar');
+    try {
+      await executarComAnimacaoBotao(btn, async () => {
+        const resp = await api('/api/ia-service/noticias/registros/avulso', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sistema: formAvulsa.sistema.value,
+            titulo: formAvulsa.titulo.value,
+            url: formAvulsa.url.value,
+            conteudo: formAvulsa.conteudo.value,
+          }),
+        });
+        await abrirPublicacaoRedes(resp.registro);
+      }, { carregando: 'Preparando...', sucesso: '✔ Pronta!' });
+    } catch (err) {
+      if (mensagem) mensagem.textContent = err.message;
+    }
   });
 
   window.abrirPublicacaoRedes = abrirPublicacaoRedes;

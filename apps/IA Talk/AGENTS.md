@@ -33,7 +33,7 @@ Em telas de listagem, siga o [padrão obrigatório de telas de listagem do IAHub
    Registre em `docs/andamento.md` e combine; não invente campo no front nem no back.
 5. **Isolamento entre empresas:** empresa vem da sessão ou do token, nunca do corpo/URL. Dado de
    empresa só por `escopo(contexto)` (`backend/repositorios/base.js`). Registro de outra empresa = 404.
-6. **Reaproveitar antes de criar:** apelido + login por telefone (J2iA), sites autorizados
+6. **Reaproveitar antes de criar:** apelido + login por telefone (Jaade IA), sites autorizados
    (IAHub), token de sessão servidor a servidor (chat Protheus), token por empresa (Agente
    Local), e-mail de envio ("E-mail Geral" do IA Recruit), telas de referência (Histórico de
    Interpretações, Jobs). Citar o arquivo de origem no comentário quando copiar um padrão.

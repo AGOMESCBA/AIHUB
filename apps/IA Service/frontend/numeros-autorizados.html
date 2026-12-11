@@ -22,7 +22,7 @@
     #numeros-grid { border:0;background:var(--bg-card);color:var(--text-hi);font-size:13px; }
     #numeros-grid .tabulator-header, #numeros-grid .tabulator-header .tabulator-col { background:var(--bg-base);border-color:var(--border);color:var(--text-lo); }
     #numeros-grid .tabulator-col-title { padding:4px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em; }
-    #numeros-grid .tabulator-header-filter input, #numeros-grid .tabulator-header-filter select { min-height:28px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;background:var(--bg-card);color:var(--text-hi);font:inherit; }
+    #numeros-grid .tabulator-header-filter input, #numeros-grid .tabulator-header-filter select { border:1px solid var(--border);background:var(--bg-card);color:var(--text-hi); }
     #numeros-grid .tabulator-row { background:var(--bg-card);color:var(--text-hi);border-bottom:1px solid var(--border); }
     #numeros-grid .tabulator-row:hover { background:var(--bg-hover); }
     #numeros-grid .tabulator-cell { border-right:0;padding:7px 12px; }
@@ -400,7 +400,7 @@
         },
         ...coluna,
       })), {
-        title: '', width: 86, hozAlign: 'right', headerSort: false, cssClass: 'td-acoes', frozen: true,
+        title: 'Ações', width: 92, hozAlign: 'left', headerSort: false, cssClass: 'td-acoes', frozen: true,
         formatter: (cell) => {
           const i = cell.getRow().getData();
           const acao = window.IaServiceGrade.botaoAcaoHtml;

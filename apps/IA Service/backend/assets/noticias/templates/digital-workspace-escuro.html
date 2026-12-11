@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  html { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --fs-titulo: 42px;
+    --fs-bloco: 22px;
+    --pad-body: 50px 60px 44px;
+    --gap-main: 18px;
+    --pad-win: 26px 28px;
+  }
+  body.densidade-media {
+    --fs-titulo: 35px;
+    --fs-bloco: 19.5px;
+    --gap-main: 12px;
+    --pad-win: 20px 24px;
+  }
+  body.densidade-alta {
+    --fs-titulo: 30px;
+    --fs-bloco: 17.5px;
+    --pad-body: 40px 54px 36px;
+    --gap-main: 10px;
+    --pad-win: 16px 20px;
+  }
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: radial-gradient(circle at 18% 12%, rgba(37, 99, 235, 0.24), transparent 44%), #081026;
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--pad-body);
+    position: relative;
+  }
+  .geo-decor {
+    position: absolute;
+    bottom: 90px;
+    right: -40px;
+    width: 280px;
+    height: 280px;
+    opacity: 0.08;
+    pointer-events: none;
+  }
+  .top-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(96, 165, 250, 0.35);
+    padding: 10px 20px;
+    border-radius: 12px;
+  }
+  .brand-pill.softexpert { background: #ffffff; border-color: #dbeafe; }
+  .brand-pill img { height: 28px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .brand-sep { width: 1.5px; height: 22px; background: rgba(255,255,255,0.28); }
+  .brand-pill.softexpert .brand-sep { background: #cbd5e1; }
+  .brand-pill span { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #93c5fd; }
+  .brand-pill.softexpert span { color: #1d4ed8; }
+  .date-badge { font-size: 19px; font-weight: 700; color: #93c5fd; }
+  .content {
+    position: relative;
+    z-index: 2;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-main);
+    padding: 10px 0;
+  }
+  .cat-tag {
+    align-self: flex-start;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #93c5fd;
+    border-bottom: 3px solid #2563eb;
+    padding-bottom: 6px;
+  }
+  h1 {
+    font-size: var(--fs-titulo);
+    line-height: 1.14;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .ws-window {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1.5px solid rgba(96, 165, 250, 0.32);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.38);
+  }
+  .ws-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 22px;
+    background: rgba(30, 58, 138, 0.45);
+    border-bottom: 1px solid rgba(96, 165, 250, 0.22);
+  }
+  .ws-dots { display: flex; gap: 8px; }
+  .ws-dots i { width: 11px; height: 11px; border-radius: 50%; display: block; background: #60a5fa; opacity: 0.7; }
+  .ws-dots i:first-child { background: #d61f26; opacity: 0.9; }
+  .ws-bar span { font-size: 15px; font-weight: 700; color: #bfdbfe; letter-spacing: 0.06em; text-transform: uppercase; }
+  .ws-panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: var(--pad-win);
+  }
+  .ws-panels.so-bloco1 { grid-template-columns: 1fr; }
+  .ws-panel {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 20px 22px;
+  }
+  .ws-panel.segundo {
+    background: rgba(37, 99, 235, 0.18);
+    border-color: rgba(96, 165, 250, 0.38);
+  }
+  .ws-panel strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #60a5fa;
+    margin-bottom: 8px;
+  }
+  .ws-panel p {
+    font-size: var(--fs-bloco);
+    line-height: 1.44;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .source-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 18px;
+    color: #94a3b8;
+  }
+  .source-row strong { color: #ffffff; }
+  .footer {
+    position: relative;
+    z-index: 2;
+    border-top: 2px solid #2563eb;
+    padding-top: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .footer-txt span {
+    display: block;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: #93c5fd;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .footer-txt strong { font-size: 23px; color: #ffffff; font-weight: 800; display: block; line-height: 1.25; }
+  .footer-logo img { height: 70px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body class="{{classeDensidade}} {{classeSistema}}">
+  <svg class="geo-decor" viewBox="0 0 100 100" fill="none">
+    <rect x="10" y="10" width="80" height="80" rx="16" stroke="#60a5fa" stroke-width="6"/>
+    <rect x="28" y="28" width="44" height="44" rx="10" stroke="#d61f26" stroke-width="6"/>
+  </svg>
+  <header class="top-bar">
+    <div class="brand-pill {{classeSistema}}">
+      {{logoSistema}}
+      <div class="brand-sep"></div>
+      <span>{{sistemaSubtitulo}}</span>
+    </div>
+    <div class="date-badge">{{data}}</div>
+  </header>
+  <main class="content">
+    <div class="cat-tag">{{categoria}}</div>
+    <h1>{{titulo}}</h1>
+    <div class="ws-window">
+      <div class="ws-bar">
+        <div class="ws-dots"><i></i><i></i><i></i></div>
+        <span>{{sistemaSubtitulo}}</span>
+      </div>
+      <div class="ws-panels {{classeGrid}}">
+        <div class="ws-panel">
+          <strong>{{bloco1Titulo}}</strong>
+          <p>{{bloco1Texto}}</p>
+        </div>
+        <div class="ws-panel segundo {{classeBloco2}}">
+          <strong>{{bloco2Titulo}}</strong>
+          <p>{{bloco2Texto}}</p>
+        </div>
+      </div>
+    </div>
+    <div class="source-row">
+      <span>Fonte oficial: <strong>{{fonte}}</strong></span>
+      <span>Link completo na legenda ↗</span>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-txt">
+      <span>{{rodapeTitulo}}</span>
+      <strong>{{rodapeTexto}}</strong>
+    </div>
+    <div class="footer-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

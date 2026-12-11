@@ -54,7 +54,7 @@ function criarDados() {
     { id: 'app_iacommand', nome: 'IA Command', descricao: 'Respostas e relatórios do assistente do ERP.', situacao: 'ativa',
       escopos: ['mensagens:enviar', 'mensagens:ler', 'eventos:ler'], canais_autorizados: ['cn_suporte'],
       webhook: { url: 'http://127.0.0.1:3000/api/ia-command/talk/eventos', ativo: true, segredo_configurado: true }, tokens: tokens('iacommand', 2), criado_em: em(30 * DIA) },
-    { id: 'app_iaservice', nome: 'IA Service', descricao: 'Código de login do J2iA e avisos da Jaade.', situacao: 'ativa',
+    { id: 'app_iaservice', nome: 'IA Service', descricao: 'Código de login da Jaade IA e avisos da Jaade.', situacao: 'ativa',
       escopos: ['mensagens:enviar'], canais_autorizados: ['cn_suporte'], webhook: { url: null, ativo: false, segredo_configurado: false }, tokens: tokens('iaservice', 1), criado_em: em(25 * DIA) },
     { id: 'app_jobs', nome: 'IAHub-Jobs', descricao: 'Alertas operacionais dos jobs.', situacao: 'inativa',
       escopos: ['mensagens:enviar'], canais_autorizados: [], webhook: { url: null, ativo: false, segredo_configurado: false }, tokens: [], criado_em: em(8 * DIA) },
@@ -98,7 +98,7 @@ function criarDados() {
   ];
 
   const ESTADOS_ROTACAO = ['lida', 'entregue', 'lida', 'enviada', 'lida', 'aguardando', 'lida', 'falhou', 'lida', 'desconhecida', 'entregue', 'lida'];
-  const PREVIAS = ['Seu código de acesso ao J2iA é ••••••', '📎 vendas-novembro.pdf', 'Faturamento do dia: R$ ••••', 'Alerta: job "Sincronizar SX3" falhou 3 vezes',
+  const PREVIAS = ['Seu código de acesso à Jaade IA é ••••••', '📎 vendas-novembro.pdf', 'Faturamento do dia: R$ ••••', 'Alerta: job "Sincronizar SX3" falhou 3 vezes',
     'Bom dia! Segue o relatório solicitado.', '🖼 grafico-contas-a-pagar.png', 'PA Respondido: 4 chamados', 'Pedido de compra aprovado.'];
   const appsRot = [aplicacoes[0], aplicacoes[1], aplicacoes[0], null];
   const mensagens = Array.from({ length: 64 }, (_, i) => {

@@ -2019,6 +2019,12 @@ const MIGRATIONS = [
         PRIMARY KEY (empresa_id, registro_id)
       );`,
   },
+  {
+    version: 104,
+    descricao: 'Adiciona estilo (classico/editorial) e perfil_post em noticias_modelos_arte.',
+    sql: `ALTER TABLE noticias_modelos_arte ADD COLUMN estilo TEXT NOT NULL DEFAULT 'editorial';
+      ALTER TABLE noticias_modelos_arte ADD COLUMN perfil_post TEXT NOT NULL DEFAULT 'boletim';`,
+  },
 ];
 
 module.exports = MIGRATIONS;

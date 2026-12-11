@@ -2449,7 +2449,7 @@ async function _pesquisarParaChamado(empresaId, chamado, posicionamentos) {
   const promessaAvaliacao = (async () => {
     try {
       const expansao = await observabilidade.medir('expansao', () => baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado));
-      const textuais = observabilidade.medir('buscaTextual', () => chamadoRepo.listarChamadosRelacionados(empresaId, chamadoId, { limite: 15, termosExpandidos: expansao.termos }));
+      const textuais = await observabilidade.medir('buscaTextual', () => require('./busca-relacionados-service').executar('textual', [empresaId, chamadoId, { limite: 15, termosExpandidos: expansao.termos }]));
       const hibrida = await observabilidade.medir('buscaHibrida', () => baseConhecimentoHibrida.combinar(empresaId, chamadoId, textuais));
       const candidatos = hibrida.candidatos;
       const avaliacao = expansao.etapaFalha === 'provedor' || expansao.etapaFalha === 'configuracao'

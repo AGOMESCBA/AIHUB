@@ -56,7 +56,425 @@ function resumirTexto(texto, limite = 320) {
   return `${(ultimoEspaco > 140 ? corte.slice(0, ultimoEspaco) : corte).trim()}...`;
 }
 
-function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+const PERFIS_POST = {
+  boletim: {
+    chave: 'boletim',
+    tag: 'BOLETIM TÉCNICO • ATUALIZAÇÃO',
+    bloco1: 'O que você precisa saber',
+    bloco2: 'Na prática',
+    corClaro: '#2563eb',
+    corEscuro: '#38bdf8',
+    focoIA: 'Foque no impacto técnico objetivo, regras e o que muda na prática para quem opera o sistema.',
+  },
+  migracao: {
+    chave: 'migracao',
+    tag: 'ATUALIZAÇÃO • MIGRAÇÃO DE VERSÃO',
+    bloco1: 'Novidades e requisitos',
+    bloco2: 'Como preparar o ambiente',
+    corClaro: '#4f46e5',
+    corEscuro: '#818cf8',
+    focoIA: 'Foque em versões, pré-requisitos de ambiente, compatibilidade e cuidados para uma virada segura.',
+  },
+  marketing: {
+    chave: 'marketing',
+    tag: 'PRODUTO & INOVAÇÃO • VALOR',
+    bloco1: 'O que há de novo',
+    bloco2: 'Ganho para sua operação',
+    corClaro: '#059669',
+    corEscuro: '#34d399',
+    focoIA: 'Foque nos benefícios estratégicos, eficiência operacional, governança e valor para o cliente.',
+  },
+  urgente: {
+    chave: 'urgente',
+    tag: 'COMUNICADO IMPORTANTE • PRAZO E ATENÇÃO',
+    bloco1: 'Impacto na operação',
+    bloco2: 'Ações necessárias',
+    corClaro: '#dc2626',
+    corEscuro: '#f87171',
+    focoIA: 'Destaque obrigatoriedade, prazos importantes e as ações necessárias para manter o ambiente em conformidade, sem tom sensacionalista.',
+  },
+};
+
+function obterPerfilPost(chave) {
+  return PERFIS_POST[chave] || PERFIS_POST.boletim;
+}
+
+function montarHtmlEditorial({ sistema, tema, perfilPost = 'boletim', titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+  const logos = carregarLogos();
+  const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
+  const ehEscuro = (modelo?.temaBase || tema) === 'escuro';
+  const perfil = obterPerfilPost(perfilPost);
+
+  const tituloSafe = escaparHtml(String(titulo || '').trim().slice(0, 180) || 'Atualização técnica');
+  const resumoLimpo = resumirTexto(resumo, 480) || 'Confira os detalhes técnicos desta atualização no link oficial.';
+  const paragrafos = resumoLimpo.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  const p1 = escaparHtml(paragrafos[0] || resumoLimpo);
+  const p2 = paragrafos.length > 1 ? escaparHtml(paragrafos.slice(1).join('\n\n')) : '';
+
+  const dataSafe = escaparHtml(formatarDataBr(dataLabel));
+  const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
+  const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
+  const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
+  const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
+
+  const accent = modelo?.corDestaque || (ehEscuro ? perfil.corEscuro : perfil.corClaro);
+  const accentSoftBg = ehEscuro ? 'rgba(56, 189, 248, 0.12)' : '#e0f2fe';
+  const accentText = ehEscuro ? accent : accent;
+  const corTexto = modelo?.corTexto || (ehEscuro ? '#f8fafc' : '#0f172a');
+  const corSub = ehEscuro ? '#94a3b8' : '#64748b';
+  const cardBg = ehEscuro ? 'rgba(255, 255, 255, 0.045)' : '#ffffff';
+  const cardBorder = ehEscuro ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0';
+  const card2Bg = ehEscuro ? 'rgba(56, 189, 248, 0.08)' : '#eff6ff';
+  const card2Border = ehEscuro ? 'rgba(56, 189, 248, 0.28)' : '#bfdbfe';
+  const footerBg = ehEscuro ? '#1b2856' : '#ffffff';
+  const footerBorder = ehEscuro ? 'rgba(255,255,255,0.14)' : '#e2e8f0';
+  const bg = modelo?.imagemFundoDataUri
+    ? `url('${modelo.imagemFundoDataUri}') center/cover no-repeat`
+    : (modelo?.corFundo
+      ? modelo.corFundo
+      : (ehEscuro
+        ? 'radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.16), transparent 42%), radial-gradient(circle at 12% 85%, rgba(37, 99, 235, 0.18), transparent 45%), #090e1a'
+        : 'radial-gradient(circle at 90% 8%, rgba(37, 99, 235, 0.10), transparent 40%), radial-gradient(circle at 10% 88%, rgba(14, 165, 233, 0.08), transparent 42%), #f8fafc'));
+
+  const fontSizeTitulo = tituloSafe.length > 95 ? 42 : tituloSafe.length > 65 ? 46 : 54;
+  const fontSizeBody = p2 ? (resumoLimpo.length > 260 ? 24 : 26) : (resumoLimpo.length > 260 ? 26 : 29);
+  const badgeBg = ehSoftExpert ? '#ffffff' : '#0f172a';
+  const badgeBorder = ehSoftExpert ? '1.5px solid #dbeafe' : '1px solid rgba(255,255,255,0.14)';
+  const badgeSep = ehSoftExpert ? '#cbd5e1' : 'rgba(255,255,255,0.25)';
+  const badgeTxt = ehSoftExpert ? '#1d4ed8' : '#38bdf8';
+
+  const eyebrow = escaparHtml(modelo?.kicker || perfil.tag);
+  const ctaTitulo = escaparHtml(modelo?.ctaTitulo || `Curadoria Técnica • J2A Consultoria`);
+  const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
+    ? 'Apoio especializado SoftExpert para sua equipe'
+    : 'Apoio especializado Protheus para sua equipe'));
+
+  const ehMigracao = perfil.chave === 'migracao';
+  const ehMarketing = perfil.chave === 'marketing';
+  const ehUrgente = perfil.chave === 'urgente';
+
+  const cssExtraPerfil = ehMarketing
+    ? `
+      body { padding: 0; flex-direction: row; }
+      .split-side {
+        width: 290px; flex: 0 0 290px; padding: 54px 36px;
+        background: ${ehEscuro ? 'linear-gradient(180deg, #065f46 0%, #0f172a 100%)' : 'linear-gradient(180deg, #059669 0%, #0284c7 100%)'};
+        color: #ffffff; display: flex; flex-direction: column; justify-content: space-between;
+      }
+      .split-side .brand-pill { flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; }
+      .split-side .split-tag {
+        font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+        line-height: 1.35; color: #d1fae5; margin-top: 24px;
+      }
+      .split-side .split-date { font-family: 'Consolas', monospace; font-size: 20px; font-weight: 700; opacity: 0.9; }
+      .split-main { flex: 1; padding: 54px 52px 48px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+      .split-main h1 { font-size: ${Math.max(36, fontSizeTitulo - 6)}px; }
+    `
+    : (ehMigracao
+      ? `
+        .mig-window {
+          background: ${cardBg}; border: 1.5px solid ${cardBorder}; border-radius: 22px; overflow: hidden;
+          box-shadow: ${ehEscuro ? '0 18px 40px rgba(0,0,0,0.3)' : '0 16px 38px rgba(15,23,42,0.06)'};
+        }
+        .mig-win-bar {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 14px 24px; background: ${ehEscuro ? 'rgba(255,255,255,0.05)' : '#f1f5f9'};
+          border-bottom: 1px solid ${cardBorder};
+        }
+        .mig-dots { display: flex; gap: 8px; }
+        .mig-dots i { width: 11px; height: 11px; border-radius: 50%; display: block; background: ${ehEscuro ? 'rgba(255,255,255,0.22)' : '#cbd5e1'}; }
+        .mig-win-body { padding: 30px 32px; display: flex; flex-direction: column; gap: 22px; }
+        .mig-cols { display: grid; grid-template-columns: ${p2 ? '1fr 1fr' : '1fr'}; gap: 18px; }
+        .mig-col {
+          background: ${ehEscuro ? 'rgba(255,255,255,0.04)' : '#f8fafc'};
+          border: 1.5px solid ${cardBorder}; border-radius: 16px; padding: 24px;
+        }
+        .mig-col.prep {
+          background: ${ehEscuro ? 'rgba(99, 102, 241, 0.14)' : '#eef2ff'};
+          border-color: ${ehEscuro ? 'rgba(129, 140, 248, 0.4)' : '#c7d2fe'};
+        }
+        .mig-col strong { display: block; font-size: 16px; text-transform: uppercase; letter-spacing: 0.08em; color: ${accentText}; margin-bottom: 10px; }
+        .mig-col p { font-size: ${p2 ? 23 : 27}px; line-height: 1.44; color: ${ehEscuro ? '#e2e8f0' : '#1e293b'}; white-space: pre-wrap; }
+      `
+      : (ehUrgente
+        ? `
+          body { padding: 0; }
+          .urg-hero {
+            background: ${ehEscuro
+              ? 'linear-gradient(145deg, #7f1d1d 0%, #b91c1c 55%, #450a0a 100%)'
+              : 'linear-gradient(145deg, #dc2626 0%, #b91c1c 65%, #991b1b 100%)'};
+            color: #ffffff; padding: 52px 64px 44px;
+            display: flex; flex-direction: column; gap: 24px;
+          }
+          .urg-hero .header-bar { border-bottom-color: rgba(255,255,255,0.22); padding-bottom: 20px; }
+          .urg-hero .meta-top { color: rgba(255,255,255,0.88); }
+          .urg-hero .meta-top .dot { background: #fde047; }
+          .urg-pill {
+            align-self: flex-start; background: #fde047; color: #7f1d1d;
+            font-size: 18px; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase;
+            padding: 8px 18px; border-radius: 8px;
+          }
+          .urg-hero h1 { color: #ffffff; font-size: ${Math.max(38, fontSizeTitulo - 2)}px; }
+          .urg-p1 { font-size: 26px; line-height: 1.44; color: rgba(255,255,255,0.94); white-space: pre-wrap; }
+          .urg-bottom {
+            flex: 1; padding: 36px 64px 48px;
+            display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
+          }
+          .urg-action {
+            background: ${ehEscuro ? 'rgba(248,113,113,0.1)' : '#ffffff'};
+            border: 2px solid ${ehEscuro ? 'rgba(248,113,113,0.45)' : '#fecaca'};
+            border-radius: 20px; padding: 28px 34px;
+            box-shadow: ${ehEscuro ? 'none' : '0 14px 32px rgba(220,38,38,0.08)'};
+          }
+          .urg-action strong { display: block; font-size: 18px; text-transform: uppercase; letter-spacing: 0.08em; color: ${ehEscuro ? '#fca5a5' : '#dc2626'}; margin-bottom: 8px; }
+          .urg-action p { font-size: 26px; line-height: 1.44; color: ${ehEscuro ? '#f8fafc' : '#1e293b'}; white-space: pre-wrap; }
+        `
+        : ''));
+
+  const corpoHtml = ehMarketing
+    ? `
+      <aside class="split-side">
+        <div>
+          <div class="brand-pill"><img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}"><span>${subtituloSistema}</span></div>
+          <div class="split-tag">${eyebrow}</div>
+        </div>
+        <div class="split-date">${dataSafe}<br>${subtituloSistema.toUpperCase()}</div>
+      </aside>
+      <div class="split-main">
+        <div class="main" style="margin:auto 0;padding:0">
+          <h1>${tituloSafe}</h1>
+          <div class="blocks">
+            <div class="block">
+              <div class="num">01</div>
+              <div class="block-body"><strong>${escaparHtml(perfil.bloco1)}</strong><p>${p1}</p></div>
+            </div>
+            ${p2 ? `<div class="block destaque"><div class="num">02</div><div class="block-body"><strong>${escaparHtml(perfil.bloco2)}</strong><p>${p2}</p></div></div>` : ''}
+          </div>
+          <div class="source-line"><span>Fonte: <strong>${fonteSafe}</strong></span><span>Link na legenda ↗</span></div>
+        </div>
+        <div class="footer">
+          <div class="footer-left"><span>${ctaTitulo}</span><strong>${ctaTexto}</strong></div>
+          <img src="${j2aUri}" alt="J2A Consultoria">
+        </div>
+      </div>
+    `
+    : (ehMigracao
+      ? `
+        <div class="header-bar">
+          <div class="brand-pill"><img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}"><div class="sep"></div><span>${subtituloSistema}</span></div>
+          <div class="meta-top"><span class="dot"></span>${dataSafe} • RELEASE</div>
+        </div>
+        <div class="main">
+          <div class="mig-window">
+            <div class="mig-win-bar">
+              <div class="mig-dots"><i></i><i></i><i></i></div>
+              <span style="font-family:Consolas,monospace;font-size:17px;font-weight:700;color:${accentText}">${eyebrow}</span>
+            </div>
+            <div class="mig-win-body">
+              <h1>${tituloSafe}</h1>
+              <div class="mig-cols">
+                <div class="mig-col"><strong>01 • ${escaparHtml(perfil.bloco1)}</strong><p>${p1}</p></div>
+                ${p2 ? `<div class="mig-col prep"><strong>02 → ${escaparHtml(perfil.bloco2)}</strong><p>${p2}</p></div>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="source-line"><span>Fonte: <strong>${fonteSafe}</strong></span><span>Link oficial na legenda ↗</span></div>
+        </div>
+        <div class="footer">
+          <div class="footer-left"><span>${ctaTitulo}</span><strong>${ctaTexto}</strong></div>
+          <img src="${j2aUri}" alt="J2A Consultoria">
+        </div>
+      `
+      : (ehUrgente
+        ? `
+          <section class="urg-hero">
+            <div class="header-bar">
+              <div class="brand-pill"><img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}"><div class="sep"></div><span>${subtituloSistema}</span></div>
+              <div class="meta-top"><span class="dot"></span>${dataSafe} • URGENTE</div>
+            </div>
+            <div class="urg-pill">⚠ ${eyebrow}</div>
+            <h1>${tituloSafe}</h1>
+            <p class="urg-p1">${p1}</p>
+          </section>
+          <div class="urg-bottom">
+            ${p2 ? `<div class="urg-action"><strong>→ ${escaparHtml(perfil.bloco2)}</strong><p>${p2}</p></div>` : ''}
+            <div class="source-line"><span>Fonte: <strong>${fonteSafe}</strong></span><span>Link oficial na legenda ↗</span></div>
+            <div class="footer">
+              <div class="footer-left"><span>${ctaTitulo}</span><strong>${ctaTexto}</strong></div>
+              <img src="${j2aUri}" alt="J2A Consultoria">
+            </div>
+          </div>
+        `
+        : `
+          <div class="header-bar">
+            <div class="brand-pill"><img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}"><div class="sep"></div><span>${subtituloSistema}</span></div>
+            <div class="meta-top"><span class="dot"></span>${dataSafe} • ${subtituloSistema.toUpperCase()}</div>
+          </div>
+          <div class="main">
+            <div class="eyebrow">${eyebrow}</div>
+            <h1>${tituloSafe}</h1>
+            <div class="blocks">
+              <div class="block">
+                <div class="num">01</div>
+                <div class="block-body"><strong>${escaparHtml(perfil.bloco1)}</strong><p>${p1}</p></div>
+              </div>
+              ${p2 ? `<div class="block destaque"><div class="num">02</div><div class="block-body"><strong>${escaparHtml(perfil.bloco2)}</strong><p>${p2}</p></div></div>` : ''}
+            </div>
+            <div class="source-line"><span>Fonte: <strong>${fonteSafe}</strong></span><span>Link oficial na legenda ↗</span></div>
+          </div>
+          <div class="footer">
+            <div class="footer-left"><span>${ctaTitulo}</span><strong>${ctaTexto}</strong></div>
+            <img src="${j2aUri}" alt="J2A Consultoria">
+          </div>
+        `));
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1080px; height: 1350px;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: ${bg}; color: ${corTexto};
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 58px 66px 52px; position: relative; overflow: hidden;
+  }
+  .header-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 24px; border-bottom: 1.5px solid ${cardBorder};
+  }
+  .brand-pill {
+    display: inline-flex; align-items: center; gap: 14px;
+    background: ${badgeBg}; padding: 11px 22px; border-radius: 12px; border: ${badgeBorder};
+  }
+  .brand-pill img { height: ${ehSoftExpert ? 30 : 26}px; width: auto; display: block; image-rendering: -webkit-optimize-contrast; }
+  .brand-pill .sep { width: 1.5px; height: 22px; background: ${badgeSep}; }
+  .brand-pill span { font-size: 19px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: ${badgeTxt}; }
+  .meta-top {
+    display: flex; align-items: center; gap: 12px;
+    font-family: 'Consolas', 'Courier New', monospace; font-size: 20px; font-weight: 700; color: ${corSub};
+  }
+  .meta-top .dot { width: 10px; height: 10px; border-radius: 50%; background: ${accent}; }
+  .main { margin: auto 0; padding: 14px 0; display: flex; flex-direction: column; gap: 22px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; align-self: flex-start;
+    background: ${accentSoftBg}; color: ${accentText}; font-size: 18px; font-weight: 800;
+    letter-spacing: 0.09em; text-transform: uppercase; padding: 8px 18px; border-radius: 8px;
+  }
+  h1 { font-size: ${fontSizeTitulo}px; line-height: 1.12; font-weight: 800; letter-spacing: -0.025em; color: ${corTexto}; overflow-wrap: break-word; }
+  .blocks { display: flex; flex-direction: column; gap: 16px; }
+  .block {
+    background: ${cardBg}; border: 1.5px solid ${cardBorder}; border-radius: 20px; padding: 26px 32px;
+    display: flex; gap: 20px; align-items: flex-start;
+    box-shadow: ${ehEscuro ? '0 14px 32px rgba(0,0,0,0.22)' : '0 10px 30px rgba(15,23,42,0.04)'};
+  }
+  .block.destaque { background: ${card2Bg}; border-color: ${card2Border}; }
+  .num {
+    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px; background: ${accent};
+    color: ${ehEscuro ? '#090e1a' : '#ffffff'}; display: grid; place-items: center;
+    font-family: 'Consolas', monospace; font-size: 20px; font-weight: 800; margin-top: 2px;
+  }
+  .block-body strong { display: block; font-size: 17px; text-transform: uppercase; letter-spacing: 0.08em; color: ${accentText}; margin-bottom: 6px; }
+  .block-body p { font-size: ${fontSizeBody}px; line-height: 1.44; color: ${ehEscuro ? '#e2e8f0' : '#1e293b'}; white-space: pre-wrap; overflow-wrap: break-word; }
+  .source-line { font-size: 20px; color: ${corSub}; display: flex; justify-content: space-between; align-items: center; }
+  .source-line strong { color: ${corTexto}; font-weight: 700; }
+  .footer {
+    background: ${footerBg}; border: 1.5px solid ${footerBorder}; border-radius: 20px; padding: 20px 30px;
+    display: flex; justify-content: space-between; align-items: center;
+    box-shadow: ${ehEscuro ? '0 14px 34px rgba(0,0,0,0.28)' : '0 10px 26px rgba(15,23,42,0.05)'};
+  }
+  .footer-left span { display: block; font-size: 17px; text-transform: uppercase; letter-spacing: 0.09em; color: ${ehEscuro ? '#93c5fd' : '#64748b'}; font-weight: 700; margin-bottom: 4px; }
+  .footer-left strong { font-size: 25px; color: ${ehEscuro ? '#ffffff' : '#0f172a'}; font-weight: 800; }
+  .footer img { height: 74px; width: auto; display: block; image-rendering: -webkit-optimize-contrast; }
+  ${cssExtraPerfil}
+</style></head>
+<body>
+  ${corpoHtml}
+</body>
+</html>`;
+}
+
+const TEMPLATES_DIR = path.join(ASSETS_DIR, 'templates');
+const cacheTemplatesHtml = new Map();
+
+const NOVOS_TEMPLATES = {
+  'editorial-evolution': { arquivo: 'editorial-evolution-claro.html', tema: 'claro', perfilPadrao: 'migracao' },
+  'digital-forward': { arquivo: 'digital-forward-escuro.html', tema: 'escuro', perfilPadrao: 'migracao' },
+  'evolution-roadmap': { arquivo: 'evolution-roadmap-claro.html', tema: 'claro', perfilPadrao: 'migracao' },
+  'digital-workspace': { arquivo: 'digital-workspace-escuro.html', tema: 'escuro', perfilPadrao: 'migracao' },
+  'compliance-alert': { arquivo: 'compliance-alert-claro.html', tema: 'claro', perfilPadrao: 'urgente' },
+  'red-alert-premium': { arquivo: 'red-alert-premium-escuro.html', tema: 'escuro', perfilPadrao: 'urgente' },
+};
+
+function carregarTemplateHtml(arquivo) {
+  if (!cacheTemplatesHtml.has(arquivo)) {
+    cacheTemplatesHtml.set(arquivo, fs.readFileSync(path.join(TEMPLATES_DIR, arquivo), 'utf8'));
+  }
+  return cacheTemplatesHtml.get(arquivo);
+}
+
+function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, titulo, resumo, dataLabel, fonteNome, modelo = null }) {
+  const meta = NOVOS_TEMPLATES[templateId];
+  const logos = carregarLogos();
+  const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
+  const ehEscuro = meta.tema === 'escuro';
+  const perfil = obterPerfilPost(perfilPost || meta.perfilPadrao);
+
+  const tituloLimpo = String(titulo || '').trim().slice(0, 180) || 'Atualização técnica';
+  const resumoBruto = resumirTexto(resumo, 980) || 'Confira os detalhes técnicos desta atualização no link oficial.';
+  const partes = resumoBruto.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  const b1 = partes[0] ? partes[0].slice(0, 480) : resumoBruto.slice(0, 480);
+  const b2 = partes.length > 1 ? partes.slice(1).join('\n\n').slice(0, 480) : '';
+
+  const totalChars = tituloLimpo.length + b1.length + b2.length;
+  const quebras = (b1.match(/\n/g) || []).length + (b2.match(/\n/g) || []).length;
+  const classeDensidade = (totalChars > 560 || quebras >= 5)
+    ? 'densidade-alta'
+    : ((totalChars > 320 || quebras >= 3) ? 'densidade-media' : '');
+
+  const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
+  const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
+  const subtituloSistema = ehSoftExpert ? 'SUITE' : 'PROTHEUS';
+  const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
+
+  const substituicoes = {
+    '{{classeDensidade}}': classeDensidade,
+    '{{classeSistema}}': ehSoftExpert ? 'softexpert' : 'protheus',
+    '{{classeBloco2}}': b2 ? '' : 'oculto',
+    '{{classeGrid}}': b2 ? '' : 'so-bloco1',
+    '{{logoSistema}}': `<img src="${marcaSistemaUri}" alt="${escaparHtml(sistema)}">`,
+    '{{sistemaSubtitulo}}': subtituloSistema,
+    '{{data}}': escaparHtml(formatarDataBr(dataLabel)),
+    '{{categoria}}': escaparHtml(modelo?.kicker || perfil.tag),
+    '{{titulo}}': escaparHtml(tituloLimpo),
+    '{{bloco1Titulo}}': escaparHtml(perfil.bloco1),
+    '{{bloco1Texto}}': escaparHtml(b1),
+    '{{bloco2Titulo}}': escaparHtml(perfil.bloco2),
+    '{{bloco2Texto}}': escaparHtml(b2),
+    '{{fonte}}': fonteSafe,
+    '{{rodapeTitulo}}': escaparHtml(modelo?.ctaTitulo || 'Curadoria Técnica • J2A Consultoria'),
+    '{{rodapeTexto}}': escaparHtml(modelo?.ctaTexto || (ehSoftExpert
+      ? 'Apoio especializado SoftExpert para sua equipe'
+      : 'Apoio especializado Protheus para sua equipe')),
+    '{{logoEmpresa}}': `<img src="${j2aUri}" alt="J2A Consultoria">`,
+  };
+
+  let html = carregarTemplateHtml(meta.arquivo);
+  for (const [chave, valor] of Object.entries(substituicoes)) {
+    html = html.split(chave).join(valor);
+  }
+  return html;
+}
+
+function montarHtmlCard(opcoes) {
+  if (opcoes?.estilo && NOVOS_TEMPLATES[opcoes.estilo]) {
+    return montarHtmlTemplateArquivo(opcoes.estilo, opcoes);
+  }
+  if (opcoes?.estilo === 'editorial') {
+    return montarHtmlEditorial(opcoes);
+  }
+  const { sistema, tema, perfilPost = 'boletim', titulo, resumo, dataLabel, fonteNome, modelo = null } = opcoes;
+  const perfil = obterPerfilPost(perfilPost);
   const logos = carregarLogos();
   const ehSoftExpert = normalizarSistema(sistema) === 'SoftExpert Suite';
   const temaEfetivo = modelo?.temaBase || tema;
@@ -72,7 +490,7 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
   const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
   const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
   const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
-  const kicker = escaparHtml(modelo?.kicker || (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização'));
+  const kicker = escaparHtml(modelo?.kicker || (opcoes?.perfilPost ? perfil.tag : (ehSoftExpert ? 'Release Notes • Novidades' : 'Boletim Técnico • Atualização')));
   const ctaTitulo = escaparHtml(modelo?.ctaTitulo || (ehSoftExpert ? 'Curadoria Técnica J2A Consultoria' : 'Alerta Técnico J2A Consultoria'));
   const ctaTexto = escaparHtml(modelo?.ctaTexto || (ehSoftExpert
     ? 'Quer aplicar essas novidades? Fale com a J2A'
@@ -346,8 +764,9 @@ function limparConteudoBruto(conteudo, titulo) {
   return s;
 }
 
-async function prepararPostComIA(empresaId, registro) {
+async function prepararPostComIA(empresaId, registro, perfilPost = 'boletim') {
   const sistema = normalizarSistema(registro?.sistema);
+  const perfil = obterPerfilPost(perfilPost);
   const titulo = String(registro?.titulo || '').trim();
   const link = String(registro?.url || '').trim();
   const conteudoLimpo = limparConteudoBruto(registro?.conteudo || '', titulo);
@@ -363,13 +782,17 @@ async function prepararPostComIA(empresaId, registro) {
 
   const systemPrompt = [
     'Você é especialista em comunicação técnica B2B da J2A Consultoria.',
-    `Analise o documento técnico abaixo sobre ${sistema} e retorne APENAS um objeto JSON válido com duas chaves:`,
-    '{"resumoCard":"...","legenda":"..."}',
+    `Analise o documento abaixo sobre ${sistema} com enfoque "${perfil.tag}" e retorne APENAS um objeto JSON válido:`,
+    '{"tituloCard":"...","resumoCard":"...","legenda":"..."}',
     '',
-    'Regras para "resumoCard" (vai aparecer dentro da imagem do post):',
+    'Regras para "tituloCard" (título exibido na imagem):',
+    '- Crie um título claro, completo e objetivo (máximo 110 caracteres), SEM terminar em reticências ("...") ou frases cortadas.',
+    '- Se o título original já estiver completo e bom, pode mantê-lo ou apenas deixá-lo mais direto.',
+    '',
+    'Regras para "resumoCard" (vai aparecer dentro da imagem do post em 2 blocos):',
+    `- ${perfil.focoIA}`,
     '- Ignore completamente menus de site, breadcrumbs, listas de produtos (ex.: Cloud E-learning, Fluig, CMNET, Datasul, Logix) ou cabeçalhos de navegação.',
-    '- Explique de forma objetiva, clara e instrutiva do que se trata o documento/atualização e qual o impacto prático para quem usa o sistema.',
-    '- Máximo de 380 caracteres (2 a 3 frases curtas; pode usar \\n\\n para separar em 2 parágrafos curtos se ajudar na leitura).',
+    '- Estruture em EXATAMENTE 2 parágrafos curtos separados por \\n\\n (bloco 1: contexto/novidade; bloco 2: impacto prático/ação). Máximo total de 380 caracteres.',
     '',
     'Regras para "legenda" (texto que acompanha o post no LinkedIn e Instagram):',
     '- Dê ênfase à J2A Consultoria como parceira que mantém os clientes atualizados e oferece apoio técnico.',
@@ -397,6 +820,7 @@ async function prepararPostComIA(empresaId, registro) {
     if (parsed?.resumoCard && parsed?.legenda) {
       return {
         usouIA: true,
+        tituloCard: parsed.tituloCard ? String(parsed.tituloCard).replace(/[.…]+$/, '').trim().slice(0, 180) : titulo,
         resumoCard: resumirTexto(String(parsed.resumoCard), 480),
         legenda: String(parsed.legenda).trim(),
       };
@@ -412,15 +836,17 @@ async function prepararPostComIA(empresaId, registro) {
   };
 }
 
-async function gerarResumoCardComIA(empresaId, registro) {
+async function gerarResumoCardComIA(empresaId, registro, perfilPost = 'boletim') {
   const { keys, cfg } = aiConfig.resolverKeysEOrdem(empresaId);
   if (!Object.values(keys).some(Boolean)) {
     throw Object.assign(new Error('Nenhum provedor de IA configurado para esta empresa.'), { status: 400 });
   }
   const sistema = normalizarSistema(registro?.sistema);
+  const perfil = obterPerfilPost(perfilPost);
   const systemPrompt = [
     `Você é especialista em comunicação técnica B2B da J2A Consultoria para ${sistema}.`,
-    'Leia o documento técnico e escreva APENAS um resumo objetivo e instrutivo (máximo 380 caracteres, 2 a 3 frases) explicando do que se trata a publicação e seu impacto prático.',
+    `Enfoque da publicação: ${perfil.tag}. ${perfil.focoIA}`,
+    'Leia o documento e escreva APENAS um resumo objetivo em 2 parágrafos curtos separados por linha em branco (máximo 380 caracteres).',
     'Ignore completamente menus de navegação, breadcrumbs ou listas de produtos do cabeçalho do site.',
     'Retorne APENAS o texto do resumo, sem aspas ou explicações.',
   ].join('\n');
@@ -442,9 +868,13 @@ async function gerarResumoCardComIA(empresaId, registro) {
 }
 
 module.exports = {
+  PERFIS_POST,
+  NOVOS_TEMPLATES,
   normalizarSistema,
   resumirTexto,
   montarHtmlCard,
+  montarHtmlEditorial,
+  montarHtmlTemplateArquivo,
   renderizarImagemPng,
   gerarLegendaPadrao,
   reescreverLegendaComIA,

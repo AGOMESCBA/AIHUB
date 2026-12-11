@@ -67,8 +67,51 @@ test('noticias.html e noticias-redes.js contêm telas em janela inteira e sem mo
   assert.ok(html.includes('id="painel-publicar-redes"'));
   assert.ok(html.includes('id="painel-aba-modelos"'));
   assert.ok(html.includes('id="painel-editor-modelo"'));
+  assert.ok(html.includes('id="painel-noticia-avulsa"'));
   assert.ok(html.includes('noticias-redes.js'));
   assert.ok(html.includes('noticias-modelos.js'));
+});
+
+test('montarHtmlCard renderiza Layout Editorial v2 em 2 blocos e aplica perfil de publicação', () => {
+  const html = postService.montarHtmlCard({
+    sistema: 'TOTVS Protheus',
+    tema: 'escuro',
+    estilo: 'editorial',
+    perfilPost: 'migracao',
+    titulo: 'Migração para Release 12.1.2410',
+    resumo: 'Primeiro bloco de novidades.\n\nSegundo bloco na prática.',
+    dataLabel: '2026-12-11',
+    fonteNome: 'TOTVS',
+  });
+  assert.ok(html.includes('Novidades e requisitos'));
+  assert.ok(html.includes('Como preparar o ambiente'));
+  assert.ok(html.includes('mig-window'));
+  assert.ok(html.includes('Primeiro bloco de novidades.'));
+  assert.ok(html.includes('Segundo bloco na prática.'));
+
+  const htmlMkt = postService.montarHtmlCard({
+    sistema: 'SoftExpert Suite',
+    tema: 'claro',
+    estilo: 'editorial',
+    perfilPost: 'marketing',
+    titulo: 'Novidades SoftExpert 2.2.3',
+    resumo: 'Bloco 1.\n\nBloco 2.',
+    dataLabel: '2026-12-11',
+    fonteNome: 'SoftExpert',
+  });
+  assert.ok(htmlMkt.includes('split-side'));
+
+  const htmlUrg = postService.montarHtmlCard({
+    sistema: 'TOTVS Protheus',
+    tema: 'escuro',
+    estilo: 'editorial',
+    perfilPost: 'urgente',
+    titulo: 'Prazo obrigatório eSocial',
+    resumo: 'Bloco 1.\n\nBloco 2.',
+    dataLabel: '2026-12-11',
+    fonteNome: 'TOTVS',
+  });
+  assert.ok(htmlUrg.includes('urg-hero'));
 });
 
 test('montarHtmlCard aplica personalizações do Modo 2 (cores, kicker, rodapé e logos)', () => {

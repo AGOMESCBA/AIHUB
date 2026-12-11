@@ -98,8 +98,7 @@
     #jade-tabulator .tabulator-header .tabulator-col-title { font-weight:800; text-transform:uppercase; letter-spacing:.03em; font-size:11px; color:var(--text-md); }
     #jade-tabulator .tabulator-header-filter input,
     #jade-tabulator .tabulator-header-filter select {
-      width:100%; box-sizing:border-box; padding:4px 7px; font-size:12px; font-family:inherit;
-      background:var(--bg-card); color:var(--text-hi); border:1px solid var(--border); border-radius:6px; outline:none;
+      background:var(--bg-card); color:var(--text-hi); border:1px solid var(--border);
     }
     #jade-tabulator .tabulator-header-filter input:focus,
     #jade-tabulator .tabulator-header-filter select:focus { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-glow); }
@@ -1608,7 +1607,7 @@
           },
         },
         {
-          title: '', field: 'id', width: 100, headerSort: false, hozAlign: 'right',
+          title: 'Ações', field: 'id', width: 110, headerSort: false, hozAlign: 'left', frozen: true,
           formatter: (cell) => cell.getRow().getData()._vazioLote ? '' : '<button class="btn btn-ghost" type="button">Auditoria</button>',
         },
       ],
@@ -1711,7 +1710,7 @@
     { id: 'importacao', rotulo: 'Importação do chamado', desc: 'Dados do chamado trazidos do SoftExpert para a base do IA Service.' },
     { id: 'anexos', rotulo: 'Anexos', desc: 'Arquivos do chamado copiados e entregues à IA.' },
     { id: 'referencia', rotulo: 'Chamado de referência', desc: 'Chamado informado pelo cliente (campo "Chamado de referência" ou citado no texto), atualizado no SoftExpert. Só entra se for do mesmo cliente; o histórico vai para a análise e o retorno diz o que já foi feito nele.' },
-    { id: 'analise', rotulo: 'Análise técnica', desc: 'Pesquisa da IA para o ANALISTA, gravada no chat da J2iA do chamado. Este texto NÃO vai ao cliente; é a base do retorno ao cliente.' },
+    { id: 'analise', rotulo: 'Análise técnica', desc: 'Pesquisa da IA para o ANALISTA, gravada no chat da Jaade IA do chamado. Este texto NÃO vai ao cliente; é a base do retorno ao cliente.' },
     { id: 'retorno', rotulo: 'Retorno ao cliente', desc: 'Texto que vai ao CLIENTE (gravado na grade do SoftExpert no modo Publicar), a decisão (responder ou devolver) e as versões recusadas pela verificação.' },
     { id: 'envio', rotulo: 'Incluindo Registro na Grade', desc: 'Posicionamento gravado na grade do chamado: campos enviados e resposta do SoftExpert.' },
     { id: 'workflow', rotulo: 'Gerando Workflow ITSM-02-I.A-P.A', desc: 'Abertura de uma instância do processo ITSM-02-I.A-P.A com o mesmo registro da grade e execução da ATV-01. O SoftExpert segue pelo TEXTO4 (IA-RESPONDIDO: atendimento com analista; IA-INFORMACAO: volta ao cliente) e envia os e-mails.' },

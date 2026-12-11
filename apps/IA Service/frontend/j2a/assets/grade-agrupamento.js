@@ -42,6 +42,37 @@
     th.iasvc-ordenavel[aria-sort]::after { opacity:1;color:var(--accent); }
     th.iasvc-ordenavel[aria-sort="ascending"]::after { content:'▲';font-size:.7em; }
     th.iasvc-ordenavel[aria-sort="descending"]::after { content:'▼';font-size:.7em; }
+    /* Título que ordena e também arrasta para agrupar: vale o "clique para ordenar" (mão de apontar). */
+    th.iasvc-ordenavel[draggable="true"] { cursor:pointer; }
+
+    /* ── Padrão visual único das grades do IA Service ─────────────────────────────
+       As telas usam duas tecnologias (tabela simples com este componente e Tabulator);
+       aqui as duas ficam com a mesma seta de ordenação, o mesmo filtro e a mesma
+       coluna de ações fixa à direita. */
+    .tabulator .tabulator-header .tabulator-col.tabulator-sortable,
+    .tabulator .tabulator-header .tabulator-col.tabulator-sortable [draggable="true"] { cursor:pointer; }
+    .tabulator .tabulator-header .tabulator-col.tabulator-sortable.tabulator-col-sorter-element:hover { color:var(--accent);background:var(--bg-hover); }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-title-holder { display:flex;align-items:center; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-title-holder .tabulator-col-title { flex:0 1 auto;width:auto;min-width:0;padding-right:0; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter { position:static;flex:none;margin-inline-start:5px;color:inherit; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter .tabulator-arrow { width:auto;height:auto;border:0 !important;font-size:12px;line-height:1; }
+    .tabulator .tabulator-header .tabulator-col[aria-sort="none"] .tabulator-col-sorter .tabulator-arrow::before { content:'↕';opacity:.3;font-weight:400; }
+    .tabulator .tabulator-header .tabulator-col[aria-sort="ascending"] .tabulator-col-sorter .tabulator-arrow::before { content:'▲';font-size:.7em;color:var(--accent); }
+    .tabulator .tabulator-header .tabulator-col[aria-sort="descending"] .tabulator-col-sorter .tabulator-arrow::before { content:'▼';font-size:.7em;color:var(--accent); }
+    .tabulator .tabulator-header .tabulator-col .tabulator-header-filter input,
+    .tabulator .tabulator-header .tabulator-col .tabulator-header-filter select { width:100%;box-sizing:border-box;height:26px;min-height:0;padding:3px 7px;font-family:inherit;font-size:11.5px;font-weight:400;text-transform:none;letter-spacing:normal;border-radius:5px; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-header-filter input:focus,
+    .tabulator .tabulator-header .tabulator-col .tabulator-header-filter select:focus { border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-glow);outline:none; }
+    .tabulator .tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left,
+    .tabulator .tabulator-header .tabulator-col.tabulator-frozen.tabulator-frozen-left { border-right:0; }
+    .tabulator .tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-right,
+    .tabulator .tabulator-header .tabulator-col.tabulator-frozen.tabulator-frozen-right { border-left:0;box-shadow:inset 1px 0 0 var(--border); }
+    /* Coluna "Ações" fixa à direita na tabela simples (a grade rola para o lado por baixo dela). */
+    table[data-iasvc-acoes-fixas] > thead > tr > :last-child,
+    table[data-iasvc-acoes-fixas] > tbody > tr > :last-child:not([colspan]) { position:sticky;right:0;z-index:1;box-shadow:inset 1px 0 0 var(--border); }
+    table[data-iasvc-acoes-fixas] > thead > tr > :last-child { background:var(--bg-base);z-index:2; }
+    table[data-iasvc-acoes-fixas] > tbody > tr > :last-child:not([colspan]) { background:var(--bg-card); }
+    table[data-iasvc-acoes-fixas] > tbody > tr:hover > :last-child:not([colspan]) { background:var(--bg-hover); }
   `;
   document.head.append(estilo);
 
@@ -253,6 +284,10 @@
     const barra = grade?.querySelector('.iasvc-grade-barra');
     const cabecalhos = Array.from(tbl.tHead?.rows[0]?.cells || []);
     if (!tbl.tBodies[0] || !cabecalhos.length) return;
+    // Última coluna "Ações" fica fixa à direita, como no Tabulator (frozen).
+    if (/^(ações|acoes)$/i.test(rotuloDoTitulo(cabecalhos[cabecalhos.length - 1])) && !tbl.matches('[data-acoes-soltas]')) {
+      tbl.setAttribute('data-iasvc-acoes-fixas', '');
+    }
     if (agrupa && !barra) return;
     // Tabela que ordena por conta própria (ex.: Histórico de Acessos) ou que pediu para ficar de fora.
     const ordena = !tbl.matches('[data-sem-ordenacao]') && !tbl.tHead.querySelector('th.sortable, th[data-sort]')

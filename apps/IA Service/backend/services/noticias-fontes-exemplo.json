@@ -52,29 +52,33 @@
   {
     "sistema": "TOTVS Protheus",
     "nome": "TOTVS — LinkedIn (ERP Protheus)",
+    "rede_social": "linkedin",
     "url": "https://rss.app/feeds/MTITCoZl1ogSujl3.xml",
-    "observacao": "Feed RSS do LinkedIn da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.",
+    "observacao": "Feed RSS do LinkedIn da TOTVS com classificação de publicações por assunto do ERP Protheus.",
     "ativa": false
   },
   {
     "sistema": "TOTVS Protheus",
     "nome": "TOTVS — Instagram (ERP Protheus)",
+    "rede_social": "instagram",
     "url": "https://rss.app/feeds/J3IqSicTdRIEf2FC.xml",
-    "observacao": "Feed RSS do Instagram da TOTVS filtrado por IA para publicações técnicas do ERP Protheus.",
+    "observacao": "Feed RSS do Instagram da TOTVS com classificação de publicações por assunto do ERP Protheus.",
     "ativa": false
   },
   {
     "sistema": "SoftExpert Suite",
     "nome": "SoftExpert — LinkedIn",
+    "rede_social": "linkedin",
     "url": "https://rss.app/feeds/PSApWvJMIZZsd5V6.xml",
-    "observacao": "Feed RSS do LinkedIn da SoftExpert filtrado por IA para publicações técnicas.",
+    "observacao": "Feed RSS do LinkedIn da SoftExpert com classificação de publicações por assunto.",
     "ativa": false
   },
   {
     "sistema": "SoftExpert Suite",
     "nome": "SoftExpert — Instagram",
+    "rede_social": "instagram",
     "url": "https://rss.app/feeds/jA60ZA39EsM7DJwr.xml",
-    "observacao": "Feed RSS do Instagram da SoftExpert filtrado por IA para publicações técnicas.",
+    "observacao": "Feed RSS do Instagram da SoftExpert com classificação de publicações por assunto.",
     "ativa": false
   },
   {

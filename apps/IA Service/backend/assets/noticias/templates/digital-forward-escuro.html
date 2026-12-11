@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  html { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --fs-titulo: 46px;
+    --fs-bloco: 24px;
+    --pad-body: 54px 64px 48px;
+    --gap-main: 18px;
+    --pad-bloco: 24px 30px;
+  }
+  body.densidade-media {
+    --fs-titulo: 38px;
+    --fs-bloco: 21px;
+    --gap-main: 13px;
+    --pad-bloco: 18px 24px;
+  }
+  body.densidade-alta {
+    --fs-titulo: 33px;
+    --fs-bloco: 19px;
+    --pad-body: 42px 58px 38px;
+    --gap-main: 10px;
+    --pad-bloco: 14px 22px;
+  }
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: radial-gradient(circle at 88% 10%, rgba(37, 99, 235, 0.28), transparent 44%), linear-gradient(160deg, #070e24 0%, #0e1a3d 60%, #162452 100%);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--pad-body);
+    position: relative;
+  }
+  .grid-tex {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(96, 165, 250, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(96, 165, 250, 0.06) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+  }
+  .arrows-decor {
+    position: absolute;
+    top: 84px;
+    right: 48px;
+    width: 240px;
+    height: 120px;
+    opacity: 0.22;
+    pointer-events: none;
+  }
+  .top-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 20px;
+    border-bottom: 1.5px solid rgba(147, 197, 253, 0.2);
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(96, 165, 250, 0.35);
+    padding: 10px 20px;
+    border-radius: 12px;
+  }
+  .brand-pill.softexpert { background: #ffffff; border-color: #dbeafe; }
+  .brand-pill img { height: 28px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .brand-sep { width: 1.5px; height: 22px; background: rgba(255,255,255,0.28); }
+  .brand-pill.softexpert .brand-sep { background: #cbd5e1; }
+  .brand-pill span {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #93c5fd;
+  }
+  .brand-pill.softexpert span { color: #1d4ed8; }
+  .date-badge {
+    font-size: 19px;
+    font-weight: 700;
+    color: #bfdbfe;
+    background: rgba(37, 99, 235, 0.2);
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    padding: 8px 18px;
+    border-radius: 10px;
+  }
+  .content {
+    position: relative;
+    z-index: 2;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-main);
+    padding: 10px 0;
+  }
+  .cat-tag {
+    align-self: flex-start;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #ffffff;
+    background: linear-gradient(90deg, #2563eb 0%, #1d4ed8 100%);
+    padding: 8px 18px;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+  }
+  h1 {
+    font-size: var(--fs-titulo);
+    line-height: 1.13;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #ffffff;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .df-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .df-card {
+    background: rgba(30, 58, 138, 0.34);
+    border: 1.5px solid rgba(96, 165, 250, 0.28);
+    border-radius: 18px;
+    padding: var(--pad-bloco);
+    position: relative;
+  }
+  .df-card.segundo {
+    background: rgba(15, 23, 42, 0.65);
+    border-color: rgba(214, 31, 38, 0.55);
+    border-left: 6px solid #d61f26;
+  }
+  .df-card strong {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #60a5fa;
+    margin-bottom: 8px;
+  }
+  .df-card.segundo strong { color: #fca5a5; }
+  .df-card p {
+    font-size: var(--fs-bloco);
+    line-height: 1.42;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .source-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 18px;
+    color: #94a3b8;
+  }
+  .source-row strong { color: #e2e8f0; }
+  .footer {
+    position: relative;
+    z-index: 2;
+    background: #1b2856;
+    border: 1.5px solid rgba(96, 165, 250, 0.3);
+    border-radius: 18px;
+    padding: 20px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .footer-txt span {
+    display: block;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: #93c5fd;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .footer-txt strong { font-size: 23px; color: #ffffff; font-weight: 800; display: block; line-height: 1.25; }
+  .footer-logo img { height: 70px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body class="{{classeDensidade}} {{classeSistema}}">
+  <div class="grid-tex"></div>
+  <svg class="arrows-decor" viewBox="0 0 240 120" fill="none">
+    <path d="M20 90 L60 60 L20 30" stroke="#60a5fa" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M85 90 L125 60 L85 30" stroke="#60a5fa" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M150 90 L190 60 L150 30" stroke="#d61f26" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <header class="top-bar">
+    <div class="brand-pill {{classeSistema}}">
+      {{logoSistema}}
+      <div class="brand-sep"></div>
+      <span>{{sistemaSubtitulo}}</span>
+    </div>
+    <div class="date-badge">{{data}}</div>
+  </header>
+  <main class="content">
+    <div class="cat-tag">{{categoria}}</div>
+    <h1>{{titulo}}</h1>
+    <div class="df-cards">
+      <div class="df-card">
+        <strong>▸ {{bloco1Titulo}}</strong>
+        <p>{{bloco1Texto}}</p>
+      </div>
+      <div class="df-card segundo {{classeBloco2}}">
+        <strong>▸ {{bloco2Titulo}}</strong>
+        <p>{{bloco2Texto}}</p>
+      </div>
+    </div>
+    <div class="source-row">
+      <span>Fonte oficial: <strong>{{fonte}}</strong></span>
+      <span>Link completo na legenda ↗</span>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-txt">
+      <span>{{rodapeTitulo}}</span>
+      <strong>{{rodapeTexto}}</strong>
+    </div>
+    <div class="footer-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

@@ -21,5 +21,11 @@ test('envio ao IA Talk usa contrato de lote e modelo para grupo', async () => {
 
     await talk.enviarNoticiaModelo(1, { tipo: 'telefone', numero: '+5565999999999' }, { id: 8, sistema: 'TOTVS Protheus', titulo: 'Atualização', resumo: 'Resumo inicial do card', url: 'https://exemplo.com/noticia' }, 'chave-resumo');
     assert.deepEqual(chamada.corpo.mensagens[0].variaveis, { sistema: 'TOTVS Protheus', titulo: 'Atualização — Resumo inicial do card', url: 'https://exemplo.com/noticia' });
+
+    await talk.enviarNoticiaModelo(1, { tipo: 'telefone', numero: '+5565999999999' }, {
+      id: 9, sistema: 'SoftExpert', titulo: 'Atualização', fonteNome: 'F'.repeat(120), url: 'https://exemplo.com/noticia',
+      publicadaEm: '2026-12-11', publicadaDataHora: '2026-12-11T08:20:00-04:00'
+    }, 'chave-hora');
+    assert.match(chamada.corpo.mensagens[0].variaveis.sistema, /11\/12\/2026, 08:20 \(UTC-04:00\)$/);
   } finally { parametros.valores = originalValores; global.fetch = originalFetch; }
 });

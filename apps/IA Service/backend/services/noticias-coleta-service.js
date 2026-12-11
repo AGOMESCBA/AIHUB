@@ -195,7 +195,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     let artigosProntos = null;
     let paginas = [];
     const falhasFila = [];
-    if (instagram.ehUrlInstagram(fonte.url)) {
+    if (!fonte.rede_social && instagram.ehUrlInstagram(fonte.url)) {
       const ig = await instagram.coletar(empresaId, fonte, { pesquisar, classificarIA });
       artigosProntos = ig.artigos;
       erros.push(...ig.avisos);
@@ -210,10 +210,13 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
           }
           return true;
         });
-        const filtrados = await instagram.filtrarCandidatos(empresaId, candidatosFeed, fonte.sistema, { classificarIA });
+        const filtrados = fonte.rede_social
+          ? await instagram.classificarPublicacoes(empresaId, candidatosFeed, fonte, { classificarIA })
+          : await instagram.filtrarCandidatos(empresaId, candidatosFeed, fonte.sistema, { classificarIA });
         artigosProntos = filtrados.artigos;
         erros.push(...filtrados.avisos);
       } else {
+        if (fonte.rede_social) throw new Error('A fonte da rede social deve fornecer um feed RSS, Atom ou JSON Feed válido.');
         const baseUrl = new URL(base);
         const host = baseUrl.hostname;
         const mSoftExpertVersao = host === 'documents.softexpert.com' && /\/(sesuite-\d+)\/news_\d+\/?$/i.exec(baseUrl.pathname);
@@ -277,29 +280,33 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       }
     }
     const agora = new Date().toISOString();
-    const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
+    const salvar = db.prepare(`INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, conteudo_limitado, publicada_em, assunto)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(empresa_id, fonte_id, url) DO UPDATE SET
       titulo=excluded.titulo, conteudo=excluded.conteudo, links_json=excluded.links_json, hash=excluded.hash, atualizado_em=excluded.atualizado_em, conteudo_limitado=excluded.conteudo_limitado, publicada_data_hora=CASE WHEN excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em THEN NULL ELSE noticias_registros.publicada_data_hora END, publicada_em=COALESCE(excluded.publicada_em, noticias_registros.publicada_em)
-      WHERE noticias_registros.hash <> excluded.hash OR (excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em)`);
+      , assunto=CASE WHEN noticias_registros.assunto_revisado=1 THEN noticias_registros.assunto ELSE excluded.assunto END
+      WHERE noticias_registros.hash <> excluded.hash OR (noticias_registros.assunto_revisado=0 AND noticias_registros.assunto <> excluded.assunto) OR (excluded.publicada_em IS NOT NULL AND noticias_registros.publicada_em IS NOT excluded.publicada_em)`);
     const agenda = db.prepare('SELECT ativa, destinatarios_json, grupos_json, talk_grupos_json FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
     const destinatarios = agenda?.ativa ? JSON.parse(agenda.destinatarios_json) : [];
     const grupos = agenda?.ativa ? JSON.parse(agenda.grupos_json) : [];
     const enfileirar = db.prepare("INSERT OR IGNORE INTO noticias_envios (empresa_id, registro_id, hash, telefone, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
     const enfileirarGrupos = db.prepare("INSERT OR IGNORE INTO noticias_envios_grupos (empresa_id, registro_id, hash, grupos_json, situacao, atualizado_em) VALUES (?, ?, ?, ?, 'pendente', ?)");
-    const localizar = db.prepare('SELECT id,publicada_em FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
+    const localizar = db.prepare('SELECT id,publicada_em,assunto FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?');
     const existeDuplicada = db.prepare(`SELECT 1 FROM noticias_registros r
       JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
-      WHERE r.empresa_id=? AND (r.url IN (?, ?, ?) OR (f.sistema=? AND lower(trim(r.titulo))=lower(trim(?)) AND substr(r.conteudo,1,300)=substr(?,1,300))) LIMIT 1`);
+      WHERE r.empresa_id=? AND (r.url IN (?, ?, ?) OR (f.sistema=? AND (?='' OR f.rede_social=?)
+        AND lower(trim(r.titulo))=lower(trim(?)) AND substr(r.conteudo,1,300)=substr(?,1,300))) LIMIT 1`);
     const atualizarFila = db.prepare('UPDATE noticias_fila SET verificado_em=?, ultimo_erro=?, ignorado_periodo=0 WHERE empresa_id=? AND fonte_id=? AND id=?');
     const ignorarAntiga=db.prepare('UPDATE noticias_fila SET verificado_em=?,ultimo_erro=NULL,ignorado_periodo=1 WHERE empresa_id=? AND fonte_id=? AND id=?');
     db.transaction(() => {
       conferirTrava();
       if(fonteAtual.enviar_sem_data) {
-        const aguardando=db.prepare('SELECT id,hash FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND aguarda_data=1 AND ativa=1 AND publicada_em IS NULL').all(empresaId,fonte.id);
+        const aguardando=db.prepare('SELECT id,hash,assunto FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND aguarda_data=1 AND ativa=1 AND publicada_em IS NULL').all(empresaId,fonte.id);
         for(const r of aguardando) {
           require('./noticias-agendas-service').enfileirar(db,empresaId,r.id,r.hash,agora);
-          for(const d of destinatarios) enfileirar.run(empresaId,r.id,r.hash,d.telefone,agora);
-          if(grupos.length) enfileirarGrupos.run(empresaId,r.id,r.hash,JSON.stringify(grupos),agora);
+          if (r.assunto === 'tecnico') {
+            for(const d of destinatarios) enfileirar.run(empresaId,r.id,r.hash,d.telefone,agora);
+            if(grupos.length) enfileirarGrupos.run(empresaId,r.id,r.hash,JSON.stringify(grupos),agora);
+          }
           db.prepare('UPDATE noticias_registros SET aguarda_data=0 WHERE empresa_id=? AND id=?').run(empresaId,r.id);
         }
       }
@@ -312,7 +319,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const a = item.a;
         // Fontes TOTVS podem misturar linhas de produto. Só registrar como
         // Protheus quando a própria publicação trouxer essa identificação.
-        if (/totvs\s+protheus/i.test(fonte.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`)) {
+        if (!fonte.rede_social && /totvs\s+protheus/i.test(fonte.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${a.titulo} ${a.url}`)) {
           if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }
@@ -329,19 +336,22 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const linksJson = JSON.stringify(a.links);
         const hash = crypto.createHash('sha256').update(JSON.stringify([a.titulo, a.conteudo, a.links, a.limitado])).digest('hex');
         const [u1, u2, u3] = variantesUrl(a.url);
-        if (!anterior && existeDuplicada.get(empresaId, u1, u2, u3, fonte.sistema, a.titulo, a.conteudo)) {
+        if (!anterior && existeDuplicada.get(empresaId, u1, u2, u3, fonte.sistema, fonte.rede_social, fonte.rede_social, a.titulo, a.conteudo)) {
           if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
           continue;
         }
-        const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm).changes;
+        const assunto = a.assunto || 'tecnico';
+        const alterado = salvar.run(empresaId, fonte.id, a.url, a.titulo, a.conteudo, linksJson, hash, agora, agora, a.limitado ? 1 : 0, a.publicadaEm, assunto).changes;
         if(a.publicadaDataHora && a.publicadaEm===a.publicadaDataHora.slice(0,10)) db.prepare('UPDATE noticias_registros SET publicada_data_hora=? WHERE empresa_id=? AND fonte_id=? AND url=? AND publicada_em=?').run(a.publicadaDataHora,empresaId,fonte.id,a.url,a.publicadaEm);
         total += alterado;
         if (alterado) {
           const registro = localizar.get(empresaId, fonte.id, a.url);
           if(avaliacao==='sem_data') { semDataAguardando++; db.prepare('UPDATE noticias_registros SET aguarda_data=1 WHERE empresa_id=? AND id=?').run(empresaId,registro.id); }
           else { db.prepare('UPDATE noticias_registros SET aguarda_data=0 WHERE empresa_id=? AND id=?').run(empresaId,registro.id); require('./noticias-agendas-service').enfileirar(db, empresaId, registro.id, hash, agora);
-            for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
-            if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora); }
+            if (registro.assunto === 'tecnico') {
+              for (const d of destinatarios) enfileirar.run(empresaId, registro.id, hash, d.telefone, agora);
+              if (grupos.length) enfileirarGrupos.run(empresaId, registro.id, hash, JSON.stringify(grupos), agora);
+            } }
         }
         if (item.filaId) atualizarFila.run(agora, null, empresaId, fonte.id, item.filaId);
       }

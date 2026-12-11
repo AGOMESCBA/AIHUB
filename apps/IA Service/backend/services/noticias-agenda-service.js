@@ -6,6 +6,13 @@ const iatalk = require('./iatalk-envio-service');
 const horarios = require('./noticias-horarios');
 const crypto = require('crypto');
 
+const { formatarPublicacao } = require('./noticias-data-publicacao');
+
+function textoLegado(item) {
+  const data = formatarPublicacao(item.publicada_em, item.publicada_data_hora);
+  return ['📰 *Notícia de sistema*', item.titulo, data && `Publicado em ${data}`, item.url].filter(Boolean).join('\n');
+}
+
 function obter(empresaId) {
   const row = database.getDB().prepare('SELECT * FROM noticias_agenda WHERE empresa_id=?').get(empresaId);
   return row ? { ativa: !!row.ativa, intervaloMinutos: row.intervalo_minutos, proximaEm: row.proxima_em, destinatarios: JSON.parse(row.destinatarios_json), grupos: JSON.parse(row.grupos_json), talkModelo: row.talk_modelo === 'msg_iaservice_noticia', talkGrupos: JSON.parse(row.talk_grupos_json), tipo: row.schedule_tipo, horario: JSON.parse(row.schedule_json), timezone: row.timezone }
@@ -41,7 +48,7 @@ function salvar(empresaId, dados) {
 async function enviarPendentes(empresaId, { enviar = iatalk.enviarParaPessoas, enviarModelo = iatalk.enviarNoticiaModelo } = {}) {
   const db = database.getDB();
   recuperarPessoasOrfas(empresaId);
-  const pendentes = db.prepare(`SELECT e.registro_id, e.hash, e.telefone, r.titulo, r.url, r.hash AS hash_atual, f.sistema
+  const pendentes = db.prepare(`SELECT e.registro_id, e.hash, e.telefone, r.titulo, r.url, r.publicada_em, r.publicada_data_hora, r.assunto, r.hash AS hash_atual, f.sistema
     FROM noticias_envios e JOIN noticias_registros r ON r.id=e.registro_id AND r.empresa_id=e.empresa_id JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
     WHERE e.empresa_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100`).all(empresaId);
   const claim = db.prepare("UPDATE noticias_envios SET situacao='enviando', atualizado_em=? WHERE empresa_id=? AND registro_id=? AND hash=? AND telefone=? AND situacao='pendente'");
@@ -52,14 +59,14 @@ async function enviarPendentes(empresaId, { enviar = iatalk.enviarParaPessoas, e
     if (!config.ativa) break;
     if (!claim.run(new Date().toISOString(), empresaId, p.registro_id, p.hash, p.telefone).changes) continue;
     const pessoa = config.destinatarios.find(d => d.telefone === p.telefone);
-    if (!pessoa || p.hash !== p.hash_atual) {
+    if (!pessoa || p.hash !== p.hash_atual || p.assunto !== 'tecnico') {
       update.run('cancelado', null, 'Destinatário removido ou notícia substituída.', new Date().toISOString(), empresaId, p.registro_id, p.hash, p.telefone);
       continue;
     }
     try {
-      const texto = `📰 *Notícia de sistema*\n${p.titulo}\n${p.url}`;
+      const texto = textoLegado(p);
       const d = config.talkModelo
-        ? await enviarModelo(empresaId, { tipo: 'telefone', numero: `+${p.telefone}` }, { id: p.registro_id, titulo: p.titulo, sistema: p.sistema, url: p.url }, `noticia-${p.registro_id}-${p.hash}-${p.telefone}`.slice(0, 128))
+        ? await enviarModelo(empresaId, { tipo: 'telefone', numero: `+${p.telefone}` }, { id: p.registro_id, titulo: p.titulo, sistema: p.sistema, url: p.url, publicadaEm: p.publicada_em, publicadaDataHora: p.publicada_data_hora }, `noticia-${p.registro_id}-${p.hash}-${p.telefone}`.slice(0, 128))
         : (await enviar(empresaId, [pessoa], texto, { chaveBase: `noticia-${p.registro_id}-${p.hash}`, origem: 'iaservice-noticias' })).destinatarios?.[0];
       if (!d?.mensagemId) {
         const erro = d?.erro || 'Mensagem recusada.';
@@ -119,7 +126,7 @@ async function enviarGrupo(empresaId, grupos, texto, referencia) {
 async function enviarGruposPendentes(empresaId, { enviar = enviarGrupo } = {}) {
   const db = database.getDB();
   recuperarGruposOrfaos(empresaId);
-  const itens = db.prepare(`SELECT e.registro_id, e.hash, e.grupos_json, r.titulo, r.url, r.hash AS hash_atual
+  const itens = db.prepare(`SELECT e.registro_id, e.hash, e.grupos_json, r.titulo, r.url, r.publicada_em, r.publicada_data_hora, r.assunto, r.hash AS hash_atual
     FROM noticias_envios_grupos e JOIN noticias_registros r ON r.id=e.registro_id AND r.empresa_id=e.empresa_id
     WHERE e.empresa_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100`).all(empresaId);
   const claim = db.prepare("UPDATE noticias_envios_grupos SET situacao='enviando', atualizado_em=? WHERE empresa_id=? AND registro_id=? AND hash=? AND situacao='pendente'");
@@ -129,7 +136,7 @@ async function enviarGruposPendentes(empresaId, { enviar = enviarGrupo } = {}) {
     const config = obter(empresaId);
     if (!config.ativa) break;
     if (!claim.run(new Date().toISOString(), empresaId, item.registro_id, item.hash).changes) continue;
-    if (item.hash !== item.hash_atual) {
+    if (item.hash !== item.hash_atual || item.assunto !== 'tecnico') {
       atualizar.run('cancelado', 'Notícia substituída antes do envio.', new Date().toISOString(), empresaId, item.registro_id, item.hash);
       continue;
     }
@@ -139,7 +146,7 @@ async function enviarGruposPendentes(empresaId, { enviar = enviarGrupo } = {}) {
         atualizar.run('cancelado', 'Grupos removidos da configuração.', new Date().toISOString(), empresaId, item.registro_id, item.hash);
         continue;
       }
-      const resultado = await enviar(empresaId, grupos, `📰 *Notícia de sistema*\n${item.titulo}\n${item.url}`, `notícia #${item.registro_id}`);
+      const resultado = await enviar(empresaId, grupos, textoLegado(item), `notícia #${item.registro_id}`);
       const situacao = !resultado.enviados ? 'erro' : resultado.falhas?.length ? 'aviso' : 'enviado';
       atualizar.run(situacao, JSON.stringify(resultado), new Date().toISOString(), empresaId, item.registro_id, item.hash);
       if (situacao !== 'enviado') erros.push(`Envio aos grupos da notícia ${item.registro_id} incompleto.`);
@@ -162,7 +169,7 @@ function recuperarGruposTalkOrfaos(empresaId) {
 }
 async function enviarGruposTalkPendentes(empresaId, { enviar = iatalk.enviarNoticiaModelo } = {}) {
   const db = database.getDB(); recuperarGruposTalkOrfaos(empresaId);
-  const itens = db.prepare(`SELECT e.registro_id, e.hash, e.grupo_codigo, r.titulo, r.url, r.hash AS hash_atual, f.sistema
+  const itens = db.prepare(`SELECT e.registro_id, e.hash, e.grupo_codigo, r.titulo, r.url, r.publicada_em, r.publicada_data_hora, r.assunto, r.hash AS hash_atual, f.sistema
     FROM noticias_envios_talk_grupos e JOIN noticias_registros r ON r.id=e.registro_id AND r.empresa_id=e.empresa_id
     JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
     WHERE e.empresa_id=? AND e.situacao='pendente' ORDER BY e.registro_id LIMIT 100`).all(empresaId);
@@ -173,12 +180,12 @@ async function enviarGruposTalkPendentes(empresaId, { enviar = iatalk.enviarNoti
     const config = obter(empresaId); if (!config.ativa) break;
     const chave = [empresaId, item.registro_id, item.hash, item.grupo_codigo];
     if (!claim.run(new Date().toISOString(), ...chave).changes) continue;
-    if (!config.talkModelo || !config.talkGrupos.includes(item.grupo_codigo) || item.hash !== item.hash_atual) {
+    if (!config.talkModelo || !config.talkGrupos.includes(item.grupo_codigo) || item.hash !== item.hash_atual || item.assunto !== 'tecnico') {
       atualizar.run('cancelado', null, 'Grupo ou modelo removido, ou notícia alterada.', new Date().toISOString(), ...chave); continue;
     }
     try {
       const sufixo = crypto.createHash('sha256').update(item.grupo_codigo).digest('hex').slice(0, 16);
-      const resultado = await enviar(empresaId, { tipo: 'grupo', codigo: item.grupo_codigo }, { id: item.registro_id, titulo: item.titulo, sistema: item.sistema, url: item.url }, `noticia-grupo-${item.registro_id}-${item.hash}-${sufixo}`.slice(0, 128));
+      const resultado = await enviar(empresaId, { tipo: 'grupo', codigo: item.grupo_codigo }, { id: item.registro_id, titulo: item.titulo, sistema: item.sistema, url: item.url, publicadaEm: item.publicada_em, publicadaDataHora: item.publicada_data_hora }, `noticia-grupo-${item.registro_id}-${item.hash}-${sufixo}`.slice(0, 128));
       if (!resultado?.mensagemId) throw new Error('IA Talk não confirmou o resultado; confira antes de reenviar.');
       atualizar.run('aceita', resultado.mensagemId, null, new Date().toISOString(), ...chave);
     } catch (err) {

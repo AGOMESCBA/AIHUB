@@ -44,6 +44,15 @@ function abrirDBSemMigrar(dbPathOverride) {
   return _db;
 }
 
+// Worker da busca de relacionados (busca-relacionados-worker.js): conexão
+// própria, somente leitura, no mesmo arquivo do processo principal (WAL).
+function abrirDBSomenteLeitura(dbPath) {
+  if (_db) return _db;
+  _db = new Database(dbPath || DB_PATH, { readonly: true, fileMustExist: true });
+  _db.pragma('busy_timeout = 5000');
+  return _db;
+}
+
 /** Versões do código ainda não aplicadas no banco aberto. */
 function migracoesPendentes() {
   const db = getDB();
@@ -92,4 +101,4 @@ function fecharDB() {
   }
 }
 
-module.exports = { inicializarDB, abrirDBSemMigrar, migracoesPendentes, getDB, fecharDB };
+module.exports = { inicializarDB, abrirDBSemMigrar, abrirDBSomenteLeitura, migracoesPendentes, getDB, fecharDB };

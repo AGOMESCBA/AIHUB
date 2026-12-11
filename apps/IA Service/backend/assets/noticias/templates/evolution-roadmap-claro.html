@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  html { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --fs-titulo: 46px;
+    --fs-bloco: 23px;
+    --pad-body: 54px 64px 48px;
+    --gap-main: 18px;
+    --pad-col: 28px;
+  }
+  body.densidade-media {
+    --fs-titulo: 38px;
+    --fs-bloco: 20px;
+    --gap-main: 13px;
+    --pad-col: 20px;
+  }
+  body.densidade-alta {
+    --fs-titulo: 33px;
+    --fs-bloco: 18px;
+    --pad-body: 42px 58px 38px;
+    --gap-main: 10px;
+    --pad-col: 16px;
+  }
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: #ffffff;
+    color: #0f172a;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--pad-body);
+    position: relative;
+  }
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 18px;
+    border-bottom: 1.5px solid #e2e8f0;
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    padding: 10px 20px;
+    border-radius: 12px;
+  }
+  .brand-pill img {
+    height: 28px; width: auto; max-width: 170px; object-fit: contain; display: block;
+    filter: brightness(0) saturate(100%) invert(14%) sepia(42%) saturate(2600%) hue-rotate(212deg) brightness(92%) contrast(96%);
+  }
+  .brand-pill.softexpert img { filter: none; }
+  .brand-sep { width: 1.5px; height: 22px; background: #cbd5e1; }
+  .brand-pill span { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #1b2856; }
+  .date-badge { font-size: 19px; font-weight: 700; color: #64748b; }
+  .content {
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-main);
+    padding: 10px 0;
+  }
+  .cat-tag {
+    align-self: flex-start;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #1d4ed8;
+    background: #eff6ff;
+    padding: 7px 16px;
+    border-radius: 999px;
+    border: 1.5px solid #bfdbfe;
+  }
+  h1 {
+    font-size: var(--fs-titulo);
+    line-height: 1.13;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #0f172a;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .roadmap-track {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 28px;
+    border-radius: 16px;
+    background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%);
+  }
+  .rm-node {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 3px solid #ffffff;
+    background: transparent;
+    color: #ffffff;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 800;
+    flex: 0 0 auto;
+  }
+  .rm-line {
+    flex: 1;
+    height: 3px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.88);
+  }
+  .rm-node.fim {
+    background: #ffffff;
+    color: #1d4ed8;
+  }
+  .rm-grid {
+    display: grid;
+    grid-template-columns: 1fr 1px 1fr;
+    gap: 0;
+    background: #f8fafc;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 20px;
+    overflow: hidden;
+  }
+  .rm-grid.so-bloco1 {
+    grid-template-columns: 1fr;
+  }
+  .rm-divider { background: #cbd5e1; }
+  .rm-col { padding: var(--pad-col); }
+  .rm-col.segundo { background: #eff6ff; }
+  .rm-col strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #1d4ed8;
+    margin-bottom: 10px;
+  }
+  .rm-col.segundo strong { color: #1b2856; }
+  .rm-col p {
+    font-size: var(--fs-bloco);
+    line-height: 1.44;
+    color: #1e293b;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .source-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 18px;
+    color: #64748b;
+  }
+  .source-row strong { color: #0f172a; }
+  .footer {
+    background: #1b2856;
+    color: #ffffff;
+    border-radius: 18px;
+    padding: 20px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .footer-txt span {
+    display: block;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: #93c5fd;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .footer-txt strong { font-size: 23px; color: #ffffff; font-weight: 800; display: block; line-height: 1.25; }
+  .footer-logo img { height: 70px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body class="{{classeDensidade}} {{classeSistema}}">
+  <header class="top-bar">
+    <div class="brand-pill {{classeSistema}}">
+      {{logoSistema}}
+      <div class="brand-sep"></div>
+      <span>{{sistemaSubtitulo}}</span>
+    </div>
+    <div class="date-badge">{{data}}</div>
+  </header>
+  <main class="content">
+    <div class="cat-tag">{{categoria}}</div>
+    <h1>{{titulo}}</h1>
+    <div class="roadmap-track" aria-hidden="true">
+      <div class="rm-node">1</div>
+      <div class="rm-line"></div>
+      <div class="rm-node fim">✓</div>
+    </div>
+    <div class="rm-grid {{classeGrid}}">
+      <div class="rm-col">
+        <strong>{{bloco1Titulo}}</strong>
+        <p>{{bloco1Texto}}</p>
+      </div>
+      <div class="rm-divider {{classeBloco2}}"></div>
+      <div class="rm-col segundo {{classeBloco2}}">
+        <strong>{{bloco2Titulo}}</strong>
+        <p>{{bloco2Texto}}</p>
+      </div>
+    </div>
+    <div class="source-row">
+      <span>Fonte oficial: <strong>{{fonte}}</strong></span>
+      <span>Link completo na legenda ↗</span>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-txt">
+      <span>{{rodapeTitulo}}</span>
+      <strong>{{rodapeTexto}}</strong>
+    </div>
+    <div class="footer-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

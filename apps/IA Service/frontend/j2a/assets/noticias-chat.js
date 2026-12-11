@@ -11,7 +11,7 @@
       const card=el('article',null,'news-card'); card.append(el('h3',n.titulo || 'Sem título'));
       const pub = chaveData(n.publicada_em);
       const col = chaveData((n.criado_em || '').slice(0, 10));
-      const data = pub ? pub.split('-').reverse().join('/') : (col ? `Coletada em ${col.split('-').reverse().join('/')} (sem data na fonte)` : 'Data não informada');
+      const data = pub ? (n.publicacaoFormatada || pub.split('-').reverse().join('/')) : (col ? `Coletada em ${col.split('-').reverse().join('/')} (sem data na fonte)` : 'Data não informada');
       card.append(el('div',`Fonte: ${n.fonte || 'Fonte oficial'} · ${data}`,'news-meta'));
       const detalhes=el('details'), resumo=el('summary','Conteúdo e documentos'); detalhes.append(resumo,el('p',n.conteudo || 'Conteúdo não disponível.','news-body'));
       if(n.conteudo_limitado) detalhes.append(el('p','Conteúdo ou links limitados. Consulte a publicação original.','news-warning'));

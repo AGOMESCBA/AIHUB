@@ -152,9 +152,9 @@ async function filtrarCandidatos(empresaId, candidatos, sistema, { classificarIA
         if (PROPAGANDA.test(textoOriginal) || PROPAGANDA.test(`${titulo} ${conteudo}`)) continue;
         if (pareceEstrangeiro(textoOriginal)) continue;
         if (exigirProtheus && !/protheus/i.test(`${textoOriginal} ${titulo} ${conteudo}`)) continue;
-        const data = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
-          ? av.data
-          : (orig.publicadaEm || extrairData(`${orig.titulo} ${orig.trecho}`));
+        const dataSugerida = typeof av.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(av.data) && !Number.isNaN(Date.parse(`${av.data}T00:00:00Z`))
+          ? av.data : null;
+        const data = orig.publicadaEm || dataSugerida || extrairData(`${orig.titulo} ${orig.trecho}`);
         selecionados.push({
           url: orig.url,
           titulo,
@@ -203,4 +203,31 @@ async function coletar(empresaId, fonte, { pesquisar, classificarIA } = {}) {
   return filtrarCandidatos(empresaId, candidatos, fonte.sistema, { classificarIA });
 }
 
-module.exports = { ehUrlInstagram, extrairPerfil, consultasParaPerfil, filtrarCandidatos, coletar };
+async function classificarPublicacoes(empresaId, candidatos, fonte, opcoes) {
+  const elegiveis = candidatos.filter(item => {
+    const url = new URL(item.url);
+    const redeCorreta = fonte.rede_social === 'instagram'
+      ? ehUrlInstagram(item.url) && /\/(?:p|reel|tv)\/[\w-]+/i.test(url.pathname)
+      : /^(?:[a-z0-9-]+\.)?linkedin\.com$/i.test(url.hostname) && /^\/(?:posts\/|feed\/update\/|pulse\/)/i.test(url.pathname);
+    const texto = `${item.titulo} ${item.trecho}`;
+    return redeCorreta && !pareceEstrangeiro(texto) && (!/protheus/i.test(fonte.sistema) || /protheus/i.test(texto));
+  });
+  const tecnicas = await filtrarCandidatos(empresaId, elegiveis, fonte.sistema, opcoes);
+  const porUrl = new Map(tecnicas.artigos.map(item => [item.url, item]));
+  const artigos = elegiveis.map(item => {
+    const tecnico = porUrl.get(item.url);
+    const texto = `${item.titulo} ${item.trecho}`;
+    const campanha = PROPAGANDA.test(texto) || /\b(?:campanha|case|evento|patroc[ií]nio|conheça nossas solu[çc][õo]es)\b/i.test(texto);
+    const detalheTecnico = /(?:\b(?:vers[ãa]o|release)\s+\d|\bpatch\b|\b(?:boletim|nota)\s+t[eé]cnic[oa]|\b(?:fim|encerramento) (?:do|de) suporte\b|\bcorre[çc][ãa]o (?:de falha|de erro|de vulnerabilidade)|\bCVE-\d{4}-\d+)/i.test(texto);
+    const assunto = campanha ? (detalheTecnico ? 'revisao' : 'marketing') : (tecnico ? 'tecnico' : 'revisao');
+    if (assunto === 'tecnico') return { ...tecnico, assunto, publicadaEm: item.publicadaEm || tecnico.publicadaEm, publicadaDataHora: item.publicadaDataHora || null };
+    return {
+      url: item.url, assunto, titulo: item.titulo || 'Publicação', conteudo: item.trecho || item.titulo || '',
+      links: item.links?.length ? item.links : [{ titulo: 'Publicação original', url: item.url }],
+      limitado: false, publicadaEm: item.publicadaEm || null, publicadaDataHora: item.publicadaDataHora || null
+    };
+  });
+  return { artigos, avisos: tecnicas.avisos };
+}
+
+module.exports = { ehUrlInstagram, extrairPerfil, consultasParaPerfil, filtrarCandidatos, classificarPublicacoes, coletar };

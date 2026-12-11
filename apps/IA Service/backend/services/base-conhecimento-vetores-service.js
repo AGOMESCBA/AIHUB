@@ -31,15 +31,63 @@ function _vetorBuffer(vetor, dimensoes) {
   return b;
 }
 
-function _similaridade(a, b, dimensoes) {
-  if (!Buffer.isBuffer(b) || b.length !== dimensoes * 4 || a.length !== dimensoes) return null;
-  let produto = 0, normaA = 0, normaB = 0;
+const _LITTLE_ENDIAN = require('os').endianness() === 'LE';
+
+// Norma da consulta calculada uma vez por busca (mesma ordem de soma de antes).
+function _normaQuadrada(a, dimensoes) {
+  let norma = 0;
   for (let i = 0; i < dimensoes; i++) {
-    const x = a[i], y = b.readFloatLE(i * 4);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    produto += x * y; normaA += x * x; normaB += y * y;
+    const x = a[i];
+    if (!Number.isFinite(x)) return null;
+    norma += x * x;
+  }
+  return norma;
+}
+
+// Lê o blob como Float32Array, sem readFloatLE por posição: mesmo valor, bem
+// mais rápido. Blob desalinhado é copiado uma vez; máquina big-endian usa o
+// caminho antigo. O resultado é idêntico ao cálculo anterior.
+function _floats(b, dimensoes) {
+  if (!_LITTLE_ENDIAN) return { length: dimensoes, ler: i => b.readFloatLE(i * 4) };
+  const f = b.byteOffset % 4 === 0
+    ? new Float32Array(b.buffer, b.byteOffset, dimensoes)
+    : new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + dimensoes * 4));
+  return { length: dimensoes, f };
+}
+
+function _similaridade(a, b, dimensoes, normaA = _normaQuadrada(a, dimensoes)) {
+  if (!Buffer.isBuffer(b) || b.length !== dimensoes * 4 || a.length !== dimensoes || normaA === null) return null;
+  const v = _floats(b, dimensoes);
+  let produto = 0, normaB = 0;
+  for (let i = 0; i < dimensoes; i++) {
+    const y = v.f ? v.f[i] : v.ler(i);
+    if (!Number.isFinite(y)) return null;
+    produto += a[i] * y; normaB += y * y;
   }
   return normaA && normaB ? produto / Math.sqrt(normaA * normaB) : null;
+}
+
+// Parte síncrona e pesada da busca: percorre o índice e compara. Pode rodar
+// no processo principal ou no worker de busca (busca-relacionados-service).
+function compararComIndice(empresaId, chamadoId, consulta, { clienteId = null, modelo = MODELO, dimensoes = DIMENSOES, limite = 15 } = {}) {
+  const params = [Number(empresaId), modelo, dimensoes, chamadoId, ...(clienteId ? [clienteId] : [])];
+  const rows = getDB().prepare(`SELECT e.chamado_id, e.vetor ${_filtroIndice(clienteId)}`).iterate(...params);
+  const normaA = _normaQuadrada(consulta, dimensoes);
+  const resultados = [];
+  for (const row of rows) {
+    if (clienteId && !chamados.identidadeConfirmadaPa(empresaId, row.chamado_id)) continue;
+    const score = _similaridade(consulta, row.vetor, dimensoes, normaA);
+    if (score !== null) resultados.push({ chamadoId: row.chamado_id, similaridade: score });
+  }
+  return {
+    resultados: resultados.sort((a, b) => b.similaridade - a.similaridade || a.chamadoId.localeCompare(b.chamadoId)).slice(0, Math.max(1, Math.min(Number(limite) || 15, 50))),
+    total: resultados.length,
+  };
+}
+
+function _filtroIndice(clienteId) {
+  return `FROM chamados_embeddings e JOIN chamados c ON c.id = e.chamado_id AND c.empresa_id = e.empresa_id
+    WHERE e.empresa_id = ? AND e.modelo = ? AND e.dimensoes = ? AND c.id != ? ${clienteId ? 'AND c.cliente_id = ?' : ''}`;
 }
 
 function _embeddingOpenAI(texto, chave, { modelo = MODELO, timeoutMs = 15000 } = {}) {
@@ -90,22 +138,13 @@ async function buscar(empresaId, chamadoId, { escopo = 'empresa', limite = 15, t
   const clienteId = escopo === 'cliente_pa' && chamados.identidadeConfirmadaPa(empresaId, chamadoId) ? atual.chamado.clienteId : null;
   if (escopo === 'cliente_pa' && !clienteId) return retorno([], 'identidade_nao_confirmada');
   const params = [Number(empresaId), modelo, dimensoes, chamadoId, ...(clienteId ? [clienteId] : [])];
-  const filtro = `FROM chamados_embeddings e JOIN chamados c ON c.id = e.chamado_id AND c.empresa_id = e.empresa_id
-    WHERE e.empresa_id = ? AND e.modelo = ? AND e.dimensoes = ? AND c.id != ? ${clienteId ? 'AND c.cliente_id = ?' : ''}`;
-  if (!db.prepare(`SELECT 1 ${filtro} LIMIT 1`).get(...params)) return retorno([], 'indice_sem_vetores_elegiveis');
+  if (!db.prepare(`SELECT 1 ${_filtroIndice(clienteId)} LIMIT 1`).get(...params)) return retorno([], 'indice_sem_vetores_elegiveis');
   const { keys } = resolverConfig(empresaId);
   const consulta = await embedder(redigirTexto([textoContexto, atual.texto].filter(Boolean).join('\n')).slice(0, 12000), keys.openai, { modelo });
   _vetorBuffer(consulta, dimensoes);
-  return observabilidade.medir('comparacaoVetorial', () => {
-    const rows = db.prepare(`SELECT e.chamado_id, e.vetor ${filtro}`).iterate(...params);
-    const resultados = [];
-    for (const row of rows) {
-      if (clienteId && !chamados.identidadeConfirmadaPa(empresaId, row.chamado_id)) continue;
-      const score = _similaridade(consulta, row.vetor, dimensoes);
-      if (score !== null) resultados.push({ chamadoId: row.chamado_id, similaridade: score });
-    }
-    return retorno(resultados.sort((a, b) => b.similaridade - a.similaridade || a.chamadoId.localeCompare(b.chamadoId)).slice(0, Math.max(1, Math.min(Number(limite) || 15, 50))), resultados.length ? 'disponivel' : 'sem_candidatos_validos');
-  });
+  const { resultados, total } = await observabilidade.medir('comparacaoVetorial', () => require('./busca-relacionados-service')
+    .executar('vetorial', [empresaId, chamadoId, consulta, { clienteId, modelo, dimensoes, limite }]));
+  return retorno(resultados, total ? 'disponivel' : 'sem_candidatos_validos');
 }
 
 async function indexarLote(empresaId, { apos = '', limite = 5, ...opts } = {}) {
@@ -147,4 +186,4 @@ function iniciarIndexacao() {
   primeiro.unref?.();
 }
 
-module.exports = { indexarChamado, indexarLote, iniciarIndexacao, buscar, MODELO, DIMENSOES, _similaridade };
+module.exports = { indexarChamado, indexarLote, iniciarIndexacao, buscar, compararComIndice, MODELO, DIMENSOES, _similaridade };

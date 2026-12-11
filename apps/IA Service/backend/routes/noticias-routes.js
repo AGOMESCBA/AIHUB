@@ -1,4 +1,5 @@
 const fontes = require('../repositories/noticias-fontes-repository');
+const buscaFontes = require('../services/noticias-busca-fontes-service');
 const { formatarPublicacao } = require('../services/noticias-data-publicacao');
 const { requireRotinaSvc } = require('../services/rotina-permissao');
 const database = require('../database');
@@ -11,7 +12,7 @@ module.exports = function registrarNoticias(app) {
   const acessoAgenda = requireRotinaSvc('svc-noticias-agendamento');
   const acessoColetas = requireRotinaSvc(['svc-noticias', 'svc-noticias-agendamento']);
   const admin = (req, res, next) => req.session?.role === 'admin' ? next() : res.status(403).json({ error: 'Somente administradores podem configurar fontes.' });
-  const chaveFonte = valor => { try { const u=new URL(valor); if(u.protocol!=='https:'||u.username||u.password||u.port)return null; u.hash=''; u.pathname=u.pathname.replace(/\/+$/, '') || '/'; return u.href; } catch (_) { return null; } };
+  const { chaveFonte } = buscaFontes;
   const tratar = (res, erro) => {
     if ([400, 404, 409].includes(erro.status)) return res.status(erro.status).json({ error: erro.message });
     if (/obrigatóri|inválid|deve usar|Já existe/i.test(erro.message)) return res.status(400).json({ error: erro.message });
@@ -21,12 +22,15 @@ module.exports = function registrarNoticias(app) {
   app.get(base, acesso, (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(fontes.listar(req.svcEmpresaId)); } catch (err) { tratar(res, err); }
   });
+  app.get(base + '/sistemas', acesso, (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store').json(fontes.catalogoSistemas(req.svcEmpresaId).listar());
+    } catch (err) { tratar(res, err); }
+  });
   app.post(base + '/buscar', acesso, admin, async (req, res) => {
     try {
-      const sistema = String(req.body?.sistema || '').trim();
-      if (!['TOTVS Protheus', 'SoftExpert Suite'].includes(sistema)) return res.status(400).json({error:'Selecione um sistema válido.'});
-      const buscaFontes = require('../services/noticias-busca-fontes-service');
-      const itens = await buscaFontes.buscar(req.svcEmpresaId, sistema, fontes.listar(req.svcEmpresaId));
+      const sistema = fontes.catalogoSistemas(req.svcEmpresaId).normalizar(buscaFontes.validarSistema(req.body?.sistema));
+      const itens = await buscaFontes.buscar(req.svcEmpresaId, sistema, fontes.listar(req.svcEmpresaId), { siteFornecedor: req.body?.siteFornecedor });
       res.json({fontes:itens});
     } catch(err) {
       if ([502, 503].includes(err.status)) return res.status(err.status).json({ error: err.message });
@@ -35,11 +39,11 @@ module.exports = function registrarNoticias(app) {
   });
   app.post(base + '/adicionar-encontradas', acesso, admin, (req,res) => {
     try {
-      const sistema=req.body?.sistema, itens=req.body?.fontes;
-      if(!['TOTVS Protheus','SoftExpert Suite'].includes(sistema)||!Array.isArray(itens)||!itens.length||itens.length>10) return res.status(400).json({error:'Seleção de fontes inválida.'});
+      const sistema=buscaFontes.validarSistema(req.body?.sistema), itens=req.body?.fontes;
+      if(!Array.isArray(itens)||!itens.length||itens.length>10) return res.status(400).json({error:'Selecione de uma a dez fontes.'});
       const resultado=database.getDB().transaction(()=>{
         const existentes=new Set(fontes.listar(req.svcEmpresaId).map(f=>chaveFonte(f.url)).filter(Boolean)); let incluidos=0, repetidos=0;
-        for(const item of itens){const url=chaveFonte(item.url);if(!url)throw Object.assign(new Error('URL inválida.'),{status:400});if(existentes.has(url)){repetidos++;continue;}fontes.criar(req.svcEmpresaId,{sistema,nome:item.nome,url,observacao:item.descricao||'',ativa:false,enviarSemData:false});existentes.add(url);incluidos++;}
+        for(const item of itens){const url=chaveFonte(item?.url);if(!url)throw Object.assign(new Error('URL inválida.'),{status:400});if(existentes.has(url)){repetidos++;continue;}fontes.criar(req.svcEmpresaId,{sistema,nome:item.nome,url,observacao:item.descricao||'',ativa:false,enviarSemData:false});existentes.add(url);incluidos++;}
         return {incluidos,repetidos};
       }).immediate(); res.json(resultado);
     } catch(err) {tratar(res,err);}
@@ -52,7 +56,8 @@ module.exports = function registrarNoticias(app) {
       const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.publicada_data_hora, r.assunto, f.rede_social, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
-      res.json(rows.map(({ links_json, ...r }) => ({ ...r, publicacaoFormatada: formatarPublicacao(r.publicada_em, r.publicada_data_hora), links: JSON.parse(links_json) })));
+      const { normalizar } = fontes.catalogoSistemas(req.svcEmpresaId);
+      res.json(rows.map(({ links_json, ...r }) => ({ ...r, sistema: normalizar(r.sistema), publicacaoFormatada: formatarPublicacao(r.publicada_em, r.publicada_data_hora), links: JSON.parse(links_json) })));
     } catch (err) { tratar(res, err); }
   });
   app.put('/api/ia-service/noticias/registros/:id/assunto', acesso, (req, res) => {
@@ -98,7 +103,10 @@ module.exports = function registrarNoticias(app) {
         if(db.prepare("SELECT 1 FROM noticias_agenda_execucao_entregas WHERE empresa_id=? AND situacao='enviando' LIMIT 1").get(empresa)) throw Object.assign(new Error('Aguarde o teste ou envio em andamento antes de limpar.'),{status:409});
         const filtros=['r.empresa_id=?'];
         const params=[empresa];
-        if(sistemas.length) { filtros.push(`f.sistema IN (${sistemas.map(()=>'?').join(',')})`); params.push(...sistemas); }
+        if (sistemas.length) {
+          filtros.push('f.sistema IN (SELECT value FROM json_each(?))');
+          params.push(JSON.stringify(fontes.catalogoSistemas(empresa).originais(sistemas)));
+        }
         if(!todas) { filtros.push('r.publicada_em BETWEEN ? AND ?'); params.push(inicio,fim); }
         const registros=db.prepare(`SELECT r.id,r.fonte_id,r.url FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id WHERE ${filtros.join(' AND ')}`).all(...params);
         const fila=db.prepare('UPDATE noticias_fila SET verificado_em=NULL,ultimo_erro=NULL WHERE empresa_id=? AND fonte_id=? AND url=?');
@@ -128,8 +136,8 @@ module.exports = function registrarNoticias(app) {
         const filtros = ['r.empresa_id=?', 'r.ativa=1'];
         const params = [empresa];
         if (sistemas.length) {
-          filtros.push(`f.sistema IN (${sistemas.map(() => '?').join(',')})`);
-          params.push(...sistemas);
+          filtros.push('f.sistema IN (SELECT value FROM json_each(?))');
+          params.push(JSON.stringify(fontes.catalogoSistemas(empresa).originais(sistemas)));
         }
         if (!todas) {
           const conds = [];
@@ -503,13 +511,16 @@ module.exports = function registrarNoticias(app) {
     try {
       const m = req.body || {};
       const sistema = m.sistema === 'SoftExpert Suite' ? 'SoftExpert Suite' : 'TOTVS Protheus';
+      const estilo = String(m.estilo || 'editorial');
       const png = await postService.renderizarImagemPng({
         sistema,
         tema: m.temaBase === 'escuro' ? 'escuro' : 'claro',
+        estilo,
+        perfilPost: m.perfilPost || 'boletim',
         titulo: sistema === 'SoftExpert Suite'
           ? 'SoftExpert Suite 2.2.3: novidades de Gamificação'
           : 'Atualização obrigatória de artefatos a partir de 07/12/2026',
-        resumo: 'Exemplo visual de como o conteúdo da notícia será exibido automaticamente dentro deste modelo.',
+        resumo: 'Exemplo visual do bloco 01: o que mudou na atualização e qual o contexto técnico.\n\nExemplo do bloco 02: na prática, o que sua equipe precisa verificar ou ajustar no ambiente.',
         dataLabel: new Date().toISOString().slice(0, 10),
         fonteNome: sistema === 'SoftExpert Suite' ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS',
         modelo: m,
@@ -532,9 +543,13 @@ module.exports = function registrarNoticias(app) {
       const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
+      const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const png = await postService.renderizarImagemPng({
         sistema: reg.sistema,
         tema,
+        estilo,
+        perfilPost,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,
@@ -602,10 +617,59 @@ module.exports = function registrarNoticias(app) {
     } catch (err) { tratarSocial(res, err, 'Não foi possível registrar a publicação manual.'); }
   });
 
+  app.post('/api/ia-service/noticias/registros/avulso', acesso, (req, res) => {
+    try {
+      const db = database.getDB();
+      const sistema = /softexpert/i.test(String(req.body?.sistema || '')) ? 'SoftExpert Suite' : 'TOTVS Protheus';
+      const titulo = String(req.body?.titulo || '').trim().slice(0, 300);
+      const conteudo = String(req.body?.conteudo || '').trim().slice(0, 100000);
+      const urlRaw = String(req.body?.url || '').trim();
+      if (!titulo) return res.status(400).json({ error: 'Informe o título da notícia avulsa.' });
+      if (urlRaw && !/^https:\/\/[^\s]+$/i.test(urlRaw)) {
+        return res.status(400).json({ error: 'O link oficial deve começar com https://' });
+      }
+      const agora = new Date().toISOString();
+      const hoje = agora.slice(0, 10);
+      const urlFonte = sistema === 'SoftExpert Suite'
+        ? 'https://avulso.iahub.local/softexpert'
+        : 'https://avulso.iahub.local/protheus';
+
+      let fonte = db.prepare('SELECT id FROM noticias_fontes WHERE empresa_id = ? AND url = ?').get(req.svcEmpresaId, urlFonte);
+      if (!fonte) {
+        const infoF = db.prepare(`
+          INSERT INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
+          VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)
+        `).run(req.svcEmpresaId, sistema, 'Publicação Avulsa (Marketing)', urlFonte, 'Fonte interna para notícias avulsas.', agora, agora);
+        fonte = { id: infoF.lastInsertRowid };
+      }
+
+      const urlRegistro = urlRaw || `${urlFonte}/${crypto.randomBytes(8).toString('hex')}`;
+      const hash = crypto.createHash('sha256').update(`${sistema}|${titulo}|${agora}`).digest('hex');
+      const infoReg = db.prepare(`
+        INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, publicada_em, ativa, criado_em, atualizado_em)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      `).run(
+        req.svcEmpresaId,
+        fonte.id,
+        urlRegistro,
+        titulo,
+        conteudo || titulo,
+        urlRaw ? JSON.stringify([{ titulo: 'Publicação oficial', url: urlRaw }]) : '[]',
+        hash,
+        hoje,
+        agora,
+        agora
+      );
+
+      const registro = obterRegistroNoticia(req.svcEmpresaId, infoReg.lastInsertRowid);
+      res.status(201).json({ registro });
+    } catch (err) { tratarSocial(res, err, 'Não foi possível criar a notícia avulsa.'); }
+  });
+
   app.post('/api/ia-service/noticias/registros/:id/preparar-post', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
-      const dados = await postService.prepararPostComIA(req.svcEmpresaId, reg);
+      const dados = await postService.prepararPostComIA(req.svcEmpresaId, reg, req.body?.perfilPost || 'boletim');
       res.json(dados);
     } catch (err) { tratarSocial(res, err, 'Não foi possível preparar o resumo da notícia.'); }
   });
@@ -613,7 +677,7 @@ module.exports = function registrarNoticias(app) {
   app.post('/api/ia-service/noticias/registros/:id/resumir-card', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
-      const resumoCard = await postService.gerarResumoCardComIA(req.svcEmpresaId, reg);
+      const resumoCard = await postService.gerarResumoCardComIA(req.svcEmpresaId, reg, req.body?.perfilPost || 'boletim');
       res.json({ resumoCard });
     } catch (err) { tratarSocial(res, err, 'Não foi possível resumir com IA.'); }
   });
@@ -639,9 +703,13 @@ module.exports = function registrarNoticias(app) {
       const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
       const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
       const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
+      const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
       const bufferPng = await postService.renderizarImagemPng({
         sistema: reg.sistema,
         tema,
+        estilo,
+        perfilPost,
         titulo,
         resumo,
         dataLabel: reg.publicada_em,

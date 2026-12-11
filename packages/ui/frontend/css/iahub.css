@@ -679,6 +679,10 @@ a { text-decoration: none; color: inherit; }
   scrollbar-color: var(--border) transparent;
 }
 
+/* Sobretítulo do cabeçalho ("CONFIGURAÇÃO", "CADASTROS"...). Base comum: telas que
+   não definirem o seu ficam iguais às demais. */
+.page-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-lo); font-weight: 600; margin-bottom: 3px; }
+
 /* Duas faixas das listagens. A cor de destaque acompanha o sistema e o tema. */
 .listagem-cabecalho.listagem-cabecalho {
   display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between;

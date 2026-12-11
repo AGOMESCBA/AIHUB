@@ -7,6 +7,8 @@ function validar(dados) {
   const sistema = String(dados.sistema || '').trim();
   const nome = String(dados.nome || '').trim();
   const observacao = String(dados.observacao || '').trim();
+  const rede = dados.rede_social ?? '';
+  if (!['', 'linkedin', 'instagram'].includes(rede)) throw new Error('Rede social inválida.');
   let url;
   try { url = new URL(String(dados.url || '').trim()); } catch (_) { throw new Error('URL inválida.'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error('A URL deve usar HTTPS, sem credenciais ou porta.');
@@ -14,11 +16,11 @@ function validar(dados) {
     throw new Error('Nome e sistema são obrigatórios e devem respeitar os limites de tamanho.');
   }
   url.hash = '';
-  return { sistema, nome, url: url.href, observacao };
+  return { sistema, nome, url: url.href, observacao, rede };
 }
 
 function listar(empresaId) {
-  return getDB().prepare('SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em FROM noticias_fontes WHERE empresa_id = ? ORDER BY sistema, nome').all(empresaId);
+  return getDB().prepare('SELECT id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em, rede_social FROM noticias_fontes WHERE empresa_id = ? ORDER BY sistema, nome').all(empresaId);
 }
 
 function criar(empresaId, dados) {
@@ -26,7 +28,7 @@ function criar(empresaId, dados) {
   const agora = new Date().toISOString();
   try {
     if(dados.enviarSemData!==undefined && typeof dados.enviarSemData!=='boolean') throw new Error('Opção de notícias sem data inválida.');
-    const r = getDB().prepare('INSERT INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(empresaId, fonte.sistema, fonte.nome, fonte.url, fonte.observacao, dados.ativa === true ? 1 : 0, dados.enviarSemData === true ? 1 : 0, agora, agora);
+    const r = getDB().prepare('INSERT INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em, rede_social) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(empresaId, fonte.sistema, fonte.nome, fonte.url, fonte.observacao, dados.ativa === true ? 1 : 0, dados.enviarSemData === true ? 1 : 0, agora, agora, fonte.rede);
     return listar(empresaId).find(f => f.id === Number(r.lastInsertRowid));
   } catch (err) {
     if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new Error('Já existe uma fonte com esta URL nesta empresa.');
@@ -41,7 +43,7 @@ function importarExemplos(empresaId) {
     for (const exemplo of exemplos) {
       const f = validar(exemplo);
       const agora = new Date().toISOString();
-      incluidos += db.prepare('INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?)').run(empresaId, f.sistema, f.nome, f.url, f.observacao, agora, agora).changes;
+      incluidos += db.prepare('INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, criado_em, atualizado_em, rede_social) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(empresaId, f.sistema, f.nome, f.url, f.observacao, agora, agora, f.rede).changes;
     }
     let noticiasIncluidas = 0;
     for (const noticia of noticiasExemplo) {
@@ -63,12 +65,12 @@ function atualizar(empresaId, id, dados) {
   try {
     const db = getDB();
     return db.transaction(() => {
-      const anterior = db.prepare('SELECT url,enviar_sem_data FROM noticias_fontes WHERE empresa_id=? AND id=?').get(empresaId, id);
+      const anterior = db.prepare('SELECT url,enviar_sem_data,rede_social FROM noticias_fontes WHERE empresa_id=? AND id=?').get(empresaId, id);
       if (!anterior) return null;
       if (db.prepare('SELECT 1 FROM noticias_travas WHERE empresa_id=? AND fonte_id=? AND expira_em>?').get(empresaId, id, new Date().toISOString())) {
         throw Object.assign(new Error('Não é possível editar a fonte durante uma coleta.'), { status: 409 });
       }
-      db.prepare('UPDATE noticias_fontes SET sistema = ?, nome = ?, url = ?, observacao = ?, ativa = ?, enviar_sem_data = ?, atualizado_em = ? WHERE empresa_id = ? AND id = ?').run(fonte.sistema, fonte.nome, fonte.url, fonte.observacao, dados.ativa ? 1 : 0, dados.enviarSemData===undefined?anterior.enviar_sem_data:(dados.enviarSemData?1:0), new Date().toISOString(), empresaId, id);
+      db.prepare('UPDATE noticias_fontes SET sistema = ?, nome = ?, url = ?, observacao = ?, ativa = ?, enviar_sem_data = ?, atualizado_em = ?, rede_social = ? WHERE empresa_id = ? AND id = ?').run(fonte.sistema, fonte.nome, fonte.url, fonte.observacao, dados.ativa ? 1 : 0, dados.enviarSemData===undefined?anterior.enviar_sem_data:(dados.enviarSemData?1:0), new Date().toISOString(), dados.rede_social === undefined ? anterior.rede_social : fonte.rede, empresaId, id);
       if (anterior.url !== fonte.url) db.prepare('DELETE FROM noticias_fila WHERE empresa_id=? AND fonte_id=?').run(empresaId, id);
       return listar(empresaId).find(f => f.id === Number(id));
     })();

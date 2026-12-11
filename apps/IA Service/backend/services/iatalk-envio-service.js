@@ -87,20 +87,20 @@ async function listarListasDestinatarios(empresaId) {
   return (await _chamar(token, '/listas-destinatarios')).itens || [];
 }
 
+const { formatarPublicacao } = require('./noticias-data-publicacao');
+
 function _variaveisNoticia(noticia, variaveisModelo = null) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(noticia.publicadaEm || '').trim());
-  const data = m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+  const data = formatarPublicacao(noticia.publicadaEm, noticia.publicadaDataHora);
   const fonte = String(noticia.fonteNome || '').trim().slice(0, 120);
   const titulo = (noticia.resumo ? `${noticia.titulo} — ${noticia.resumo}` : noticia.titulo).slice(0, 500);
   const aceita = Array.isArray(variaveisModelo) ? new Set(variaveisModelo) : null;
-  if (aceita && (aceita.has('fonte') || aceita.has('data'))) {
-    const out = { sistema: String(noticia.sistema || '').trim().slice(0, 120), titulo, url: noticia.url };
-    if (aceita.has('fonte')) out.fonte = fonte;
-    if (aceita.has('data')) out.data = data;
-    return out;
-  }
-  const sistema = [noticia.sistema, fonte ? `Fonte: ${fonte}` : '', data ? `Publicado em ${data}` : ''].filter(Boolean).join(' · ').slice(0, 180);
-  return { sistema, titulo, url: noticia.url };
+  const usaFonte = aceita?.has('fonte');
+  const usaData = aceita?.has('data');
+  const publicacao = data && !usaData ? ` · Publicado em ${data}` : '';
+  const limite = usaFonte || usaData ? 120 : 180;
+  const descricao = [noticia.sistema, !usaFonte && fonte ? `Fonte: ${fonte}` : ''].filter(Boolean).join(' · ');
+  const sistema = descricao.slice(0, limite - publicacao.length) + (descricao ? publicacao : publicacao.slice(3));
+  return { sistema, titulo, url: noticia.url, ...(usaFonte ? { fonte } : {}), ...(usaData ? { data } : {}) };
 }
 
 async function _variaveisDoModelo(empresaId, modeloCodigo) {

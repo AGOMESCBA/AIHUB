@@ -1394,12 +1394,12 @@ async function processarTurno(empresaId, atendimentoId, { texto, usuarioId, cons
         const expansao = chamado && (!escopoPrimeiroAtendimento || identidadePaConfirmada)
           ? await observabilidade.medir('expansao', () => baseConhecimentoAvaliacao.expandirBusca(empresaId, chamado, { textoContexto: contextoBusca }))
           : { termos: [], estado: 'nao_executada' };
-        relacionados = chamado ? observabilidade.medir('buscaTextual', () => chamadoRepo.listarChamadosRelacionados(empresaId, chamado.id, {
+        relacionados = chamado ? await observabilidade.medir('buscaTextual', () => require('./busca-relacionados-service').executar('textual', [empresaId, chamado.id, {
           limite: 15,
           escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa',
           textoContexto: contextoBusca,
           termosExpandidos: expansao.termos,
-        })) : [];
+        }])) : [];
         const hibrida = chamado ? await observabilidade.medir('buscaHibrida', () => baseConhecimentoHibrida.combinar(empresaId, chamado.id, relacionados, { escopo: escopoPrimeiroAtendimento ? 'cliente_pa' : 'empresa', textoContexto: contextoBusca })) : { candidatos: relacionados, estadoVetorial: 'nao_executada' };
         relacionados = hibrida.candidatos;
         if (chamado && relacionados.length) {

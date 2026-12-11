@@ -64,7 +64,7 @@ Arquivos do IA Talk envolvidos na alteração:
 ## Decisões
 
 * 25/11/2026 — Fase 1 só WhatsApp Web; Meta preparada. Endereço `/app/ia-talk/`. Sem login por senha.
-  Código de login pelo canal vinculado à empresa, e-mail cadastrado como reserva. Só o J2iA será
+  Código de login pelo canal vinculado à empresa, e-mail cadastrado como reserva. Só a Jaade IA será
   avaliado como "chat de suporte" (Fase 2).
 * 25/11/2026 — Nomes de contrato em pt-BR (estados, erros). Ordenação: `ordenar` + `ordem`
   (`direcao` é o sentido da mensagem).

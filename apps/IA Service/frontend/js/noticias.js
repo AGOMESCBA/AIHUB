@@ -56,8 +56,10 @@
     const pModelos = document.getElementById('painel-aba-modelos');
     const pPublicar = document.getElementById('painel-publicar-redes');
     const pEditorModelo = document.getElementById('painel-editor-modelo');
+    const pAvulsa = document.getElementById('painel-noticia-avulsa');
     if (pPublicar) pPublicar.hidden = true;
     if (pEditorModelo) pEditorModelo.hidden = true;
+    if (pAvulsa) pAvulsa.hidden = true;
     const tabsBar = document.querySelector('.noticias-tabs');
     if (tabsBar) tabsBar.hidden = false;
     if (pNoticias) pNoticias.hidden = nome !== 'noticias';
@@ -156,6 +158,15 @@
     filtroSistema.replaceChildren(new Option('Todos os sistemas', ''), ...sistemas.map(s => new Option(s, s)));
     filtroSistema.value = sistemas.includes(escolhido) ? escolhido : '';
   }
+  async function carregarSistemasDasFontes() {
+    const sistemas = await api(base + '/sistemas');
+    document.getElementById('sistemas-fonte')?.replaceChildren(...sistemas.map(nome => new Option(nome, nome)));
+    return sistemas;
+  }
+  function abrirEditorFonte() {
+    editor.showModal();
+    carregarSistemasDasFontes().catch(() => {}); // O cadastro manual aceita o nome quando a lista estiver indisponível.
+  }
   function atualizarBotaoGruposFontes() {
     const botao=document.getElementById('alternar-grupos-fontes');if(!botao)return;
     const grupos=[...lista.querySelectorAll('.grupo-fontes')],abertos=grupos.length>0&&grupos.every(g=>g.open);
@@ -179,7 +190,7 @@
           for (const nome of ['sistema', 'nome', 'url', 'observacao']) form.elements[nome].value = f[nome] || '';
           form.elements.ativa.checked = Boolean(f.ativa);
           form.elements.enviarSemData.checked = Boolean(f.enviar_sem_data);
-          editor.showModal();
+          abrirEditorFonte();
         });
         const coletar = texto('button', 'Coletar agora', 'btn'); coletar.type = 'button'; coletar.title = 'Buscar publicações relacionadas nesta fonte';
         coletar.addEventListener('click', async () => {
@@ -243,7 +254,9 @@
       const termo = (filtroTexto?.value || '').trim().toLocaleLowerCase('pt-BR');
       const dataIni = filtroDataInicio?.value || '', dataFim = filtroDataFim?.value || '';
       const registros = registrosCarregados.filter(r => {
-        if (/totvs\s+protheus/i.test(r.sistema) && !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${r.titulo} ${r.url}`)) return false;
+        if (/totvs\s+protheus/i.test(r.sistema) &&
+            !/protheus|\/display\/(?:public\/)?PROT(?:\/|\?)/i.test(`${r.titulo} ${r.url}`) &&
+            !/\bprotheus\b/i.test(r.conteudo || '')) return false;
         if (filtroSistema?.value && r.sistema !== filtroSistema.value) return false;
         if (filtroSituacao?.value !== 'todas' && (filtroSituacao?.value === 'inativas' ? r.ativa !== 0 : r.ativa === 0)) return false;
         if (filtroIdade?.value && filtroIdade.value !== 'todas' && filtroIdade.value !== idadeNoticia(r)) return false;
@@ -393,7 +406,7 @@
     try { const r = await api('/api/ia-service/noticias/envios/sincronizar', { method: 'POST' }); mensagem.textContent = `${r.consultadas} mensagem(ns) consultada(s); ${r.indisponiveis || 0} sem situação disponível.`; await carregarAgenda(); }
     catch (e) { mensagem.textContent = e.message; }
   };
-  document.getElementById('nova').onclick = () => { editando = null; form.reset(); editor.showModal(); };
+  document.getElementById('nova').onclick = () => { editando = null; form.reset(); abrirEditorFonte(); };
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
     const sistemasDisponiveis = [...new Set([...fontesCarregadas, ...registrosCarregados].map(item => item.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha os sistemas e todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><div class="desativar-bloco"><strong>1. Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="desativar-bloco"><strong>2. Período</strong><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas" style="margin:10px 0 0"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div></div><p class="estado" data-erro role="alert" style="color:var(--error,#dc2626);font-weight:600"></p><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>';
@@ -573,17 +586,111 @@
   });
   document.getElementById('cancelar').onclick = () => editor.close();
   const buscaFontes=document.getElementById('busca-fontes'), formBusca=document.getElementById('form-busca-fontes'), resultadosBusca=document.getElementById('busca-fontes-resultados'), estadoBusca=document.getElementById('busca-fontes-estado'), adicionarFontes=document.getElementById('adicionar-fontes');
-  let encontradas=[], sistemaPesquisado='';
-  document.getElementById('buscar-fontes')?.addEventListener('click',()=>buscaFontes.showModal());
+  const OUTRO_SISTEMA = ' ';
+  function atualizarCampoOutroSistema() {
+    const campo = formBusca.elements.nomeSistema;
+    const outro = formBusca.elements.sistema.value === OUTRO_SISTEMA;
+    campo.closest('label').hidden = !outro;
+    campo.disabled = !outro;
+    campo.required = outro;
+  }
+  let encontradas=[], sistemaPesquisado='', revisaoBusca=0, aberturaBusca=0;
+  document.getElementById('buscar-fontes')?.addEventListener('click', async () => {
+    const abertura = ++aberturaBusca;
+    const seletor = formBusca.elements.sistema;
+    const eraOutro = seletor.value === OUTRO_SISTEMA;
+    const escolhido = eraOutro ? formBusca.elements.nomeSistema.value.trim() : seletor.value || filtroSistema?.value || '';
+    const botao = formBusca.querySelector('[type=submit]');
+    revisaoBusca++;
+    encontradas = [];
+    resultadosBusca.replaceChildren();
+    seletor.replaceChildren(new Option('Selecione o sistema', ''));
+    atualizarCampoOutroSistema();
+    seletor.disabled = botao.disabled = adicionarFontes.disabled = true;
+    estadoBusca.textContent = 'Carregando sistemas…';
+    buscaFontes.showModal();
+    try {
+      const sistemas = await carregarSistemasDasFontes();
+      if (abertura !== aberturaBusca) return;
+      seletor.append(...sistemas.map(nome => new Option(nome, nome)), new Option('Outro sistema', OUTRO_SISTEMA));
+      if (sistemas.includes(escolhido)) seletor.value = escolhido;
+      else if (eraOutro) seletor.value = OUTRO_SISTEMA;
+      atualizarCampoOutroSistema();
+      seletor.disabled = botao.disabled = false;
+      estadoBusca.textContent = '';
+    } catch (err) {
+      if (abertura !== aberturaBusca) return;
+      seletor.append(new Option('Outro sistema', OUTRO_SISTEMA));
+      seletor.disabled = botao.disabled = false;
+      estadoBusca.textContent = 'A lista não pôde ser carregada. Use “Outro sistema” ou reabra a busca.';
+    }
+  });
   document.getElementById('expandir-busca-fontes')?.addEventListener('click',e=>{const ativo=buscaFontes.classList.toggle('modal-cheia');e.currentTarget.textContent=ativo?'⤢ Restaurar':'⛶ Tela cheia';e.currentTarget.setAttribute('aria-pressed',String(ativo));});
   document.getElementById('fechar-busca-fontes')?.addEventListener('click',()=>{buscaFontes.classList.remove('modal-cheia');const b=document.getElementById('expandir-busca-fontes');if(b){b.textContent='⛶ Tela cheia';b.setAttribute('aria-pressed','false');}buscaFontes.close();});
-  formBusca?.addEventListener('submit',async e=>{
-    e.preventDefault(); const botao=e.submitter; botao.disabled=true; adicionarFontes.disabled=true; resultadosBusca.replaceChildren(); estadoBusca.textContent='Buscando fontes…'; sistemaPesquisado=formBusca.elements.sistema.value;
-    try { const r=await api(base+'/buscar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sistema:sistemaPesquisado})}); encontradas=r.fontes; estadoBusca.textContent=encontradas.length?`${encontradas.length} fonte(s) encontrada(s). Selecione as que deseja adicionar.`:'Nenhuma fonte nova encontrada.';
-      for(const [i,f] of encontradas.entries()){const linha=texto('div','','fonte-encontrada'), check=document.createElement('input'), conteudo=document.createElement('div'), titulo=texto('strong',f.nome), link=document.createElement('a');check.type='checkbox';check.value=String(i);check.setAttribute('aria-label',`Selecionar ${f.nome}`);check.onchange=()=>{adicionarFontes.disabled=!resultadosBusca.querySelector('input:checked');};link.href=f.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=f.url;conteudo.append(titulo,document.createElement('br'),link);if(f.descricao)conteudo.append(texto('p',f.descricao));linha.append(check,conteudo);resultadosBusca.append(linha);}
-    }catch(err){estadoBusca.textContent=err.message;}finally{botao.disabled=false;}
+  formBusca?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const botao = formBusca.querySelector('[type=submit]');
+    if (botao.disabled) return;
+    const selecionado = formBusca.elements.sistema.value;
+    const sistema = (selecionado === OUTRO_SISTEMA ? formBusca.elements.nomeSistema.value : selecionado).trim();
+    if (!sistema) {
+      estadoBusca.textContent = 'Informe o nome do sistema.';
+      return;
+    }
+    const siteFornecedor = formBusca.elements.siteFornecedor.value.trim();
+    const revisao = ++revisaoBusca;
+    const abertura = aberturaBusca;
+    botao.disabled = adicionarFontes.disabled = true;
+    resultadosBusca.replaceChildren();
+    estadoBusca.textContent = 'Buscando fontes…';
+    try {
+      const r = await api(base+'/buscar', {
+        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ sistema, siteFornecedor })
+      });
+      if (revisao !== revisaoBusca) return;
+      sistemaPesquisado = sistema;
+      encontradas = r.fontes;
+      const orientacao = encontradas.length
+        ? `${encontradas.length} fonte(s) encontrada(s). Selecione até 10 para adicionar.`
+        : 'Nenhuma fonte técnica nova encontrada. Confira o nome do sistema e o site do fornecedor.';
+      estadoBusca.textContent = orientacao;
+      for (const [i, f] of encontradas.entries()) {
+        const endereco = enderecoSeguro(f.url);
+        if (!endereco) continue;
+        const linha = texto('div', '', 'fonte-encontrada'), check = document.createElement('input');
+        const conteudo = document.createElement('div'), link = texto('a', endereco);
+        check.type = 'checkbox';
+        check.value = String(i);
+        check.setAttribute('aria-label', `Selecionar ${f.nome}`);
+        check.onchange = () => {
+          const total = resultadosBusca.querySelectorAll('input:checked').length;
+          adicionarFontes.disabled = !total || total > 10;
+          estadoBusca.textContent = total > 10 ? 'Selecione até 10 fontes por vez.' : orientacao;
+        };
+        link.href = endereco;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        conteudo.append(texto('strong', f.nome), document.createElement('br'), link);
+        if (f.noSiteInformado) conteudo.append(texto('p', 'No domínio do fornecedor informado.'));
+        if (f.descricao) conteudo.append(texto('p', f.descricao));
+        linha.append(check, conteudo);
+        resultadosBusca.append(linha);
+      }
+    } catch (err) {
+      if (revisao === revisaoBusca) estadoBusca.textContent = err.message;
+    } finally {
+      if (abertura === aberturaBusca) botao.disabled = formBusca.elements.sistema.disabled;
+    }
   });
-  formBusca?.elements.sistema.addEventListener('change',()=>{encontradas=[];resultadosBusca.replaceChildren();adicionarFontes.disabled=true;estadoBusca.textContent='';});
+  formBusca?.addEventListener('input', e => {
+    if (!['sistema', 'nomeSistema', 'siteFornecedor'].includes(e.target.name)) return;
+    if (e.target.name === 'sistema') atualizarCampoOutroSistema();
+    revisaoBusca++;
+    encontradas = [];
+    resultadosBusca.replaceChildren();
+    adicionarFontes.disabled = true;
+    if (!formBusca.elements.sistema.disabled) estadoBusca.textContent = '';
+  });
   adicionarFontes?.addEventListener('click',async()=>{const selecionadas=[...resultadosBusca.querySelectorAll('input:checked')].map(c=>encontradas[Number(c.value)]);if(!selecionadas.length)return;adicionarFontes.disabled=true;try{const r=await api(base+'/adicionar-encontradas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sistema:sistemaPesquisado,fontes:selecionadas})});buscaFontes.close();await carregar();ativarAbaNoticias('fontes');mensagem.textContent=`${r.incluidos} fonte(s) adicionada(s) desligada(s).${r.repetidos?` ${r.repetidos} já cadastrada(s).`:''}`;}catch(err){estadoBusca.textContent=err.message;adicionarFontes.disabled=false;}});
   document.getElementById('exemplos').onclick = async () => {
     try { const r = await api(base + '/exemplos', { method: 'POST' }); mensagem.textContent = `${r.incluidos} fonte(s) padrão e ${r.noticiasIncluidas} registro(s) importados.`; await carregar(); await carregarRegistros(); }

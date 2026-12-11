@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<style>
+  html { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --fs-titulo: 45px;
+    --fs-bloco: 23.5px;
+    --pad-body: 46px 64px 48px;
+    --gap-main: 18px;
+    --pad-bloco: 24px 30px;
+  }
+  body.densidade-media {
+    --fs-titulo: 37px;
+    --fs-bloco: 20.5px;
+    --gap-main: 13px;
+    --pad-bloco: 18px 24px;
+  }
+  body.densidade-alta {
+    --fs-titulo: 32px;
+    --fs-bloco: 18.5px;
+    --pad-body: 38px 56px 38px;
+    --gap-main: 10px;
+    --pad-bloco: 14px 20px;
+  }
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: radial-gradient(circle at 86% 18%, rgba(214, 31, 38, 0.22), transparent 42%), linear-gradient(160deg, #09122c 0%, #14224d 60%, #0d1738 100%);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--pad-body);
+    position: relative;
+  }
+  .top-red-stripe {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 14px;
+    background: #d61f26;
+  }
+  .rings-decor {
+    position: absolute;
+    top: 70px;
+    right: -30px;
+    width: 300px;
+    height: 300px;
+    opacity: 0.16;
+    pointer-events: none;
+  }
+  .top-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 10px;
+    padding-bottom: 18px;
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.14);
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.2);
+    padding: 10px 20px;
+    border-radius: 12px;
+  }
+  .brand-pill.softexpert { background: #ffffff; border-color: #dbeafe; }
+  .brand-pill img { height: 28px; width: auto; max-width: 170px; object-fit: contain; display: block; }
+  .brand-sep { width: 1.5px; height: 22px; background: rgba(255,255,255,0.28); }
+  .brand-pill.softexpert .brand-sep { background: #cbd5e1; }
+  .brand-pill span { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #ffffff; }
+  .brand-pill.softexpert span { color: #1d4ed8; }
+  .date-badge { font-size: 19px; font-weight: 700; color: #cbd5e1; }
+  .content {
+    position: relative;
+    z-index: 2;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-main);
+    padding: 10px 0;
+  }
+  .red-pill {
+    align-self: flex-start;
+    background: #d61f26;
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    padding: 8px 18px;
+    border-radius: 8px;
+  }
+  h1 {
+    font-size: var(--fs-titulo);
+    line-height: 1.13;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #ffffff;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .ra-cards { display: flex; flex-direction: column; gap: 14px; }
+  .ra-card-1 {
+    background: rgba(30, 58, 138, 0.48);
+    border: 1.5px solid rgba(147, 197, 253, 0.28);
+    border-left: 8px solid #d61f26;
+    border-radius: 18px;
+    padding: var(--pad-bloco);
+  }
+  .ra-card-1 strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #fca5a5;
+    margin-bottom: 8px;
+  }
+  .ra-card-1 p, .ra-card-2 p {
+    font-size: var(--fs-bloco);
+    line-height: 1.42;
+    color: #f1f5f9;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .ra-card-2 {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    padding: var(--pad-bloco);
+  }
+  .ra-card-2 strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #93c5fd;
+    margin-bottom: 8px;
+  }
+  .source-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 18px;
+    color: #94a3b8;
+  }
+  .source-row strong { color: #ffffff; }
+  .footer {
+    position: relative;
+    z-index: 2;
+    background: #b91c1c;
+    color: #ffffff;
+    border-radius: 18px;
+    padding: 20px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    box-shadow: 0 12px 30px rgba(185, 28, 28, 0.35);
+  }
+  .footer-txt span {
+    display: block;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: #fecaca;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .footer-txt strong { font-size: 23px; color: #ffffff; font-weight: 800; display: block; line-height: 1.25; }
+  .footer-logo {
+    background: #1b2856;
+    padding: 8px 16px;
+    border-radius: 12px;
+  }
+  .footer-logo img { height: 64px; width: auto; max-width: 160px; object-fit: contain; display: block; }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body class="{{classeDensidade}} {{classeSistema}}">
+  <div class="top-red-stripe"></div>
+  <svg class="rings-decor" viewBox="0 0 200 200" fill="none">
+    <circle cx="100" cy="100" r="88" stroke="#d61f26" stroke-width="4"/>
+    <circle cx="100" cy="100" r="62" stroke="#d61f26" stroke-width="4"/>
+    <path d="M100 58v52m0 22h.01" stroke="#d61f26" stroke-width="12" stroke-linecap="round"/>
+  </svg>
+  <header class="top-bar">
+    <div class="brand-pill {{classeSistema}}">
+      {{logoSistema}}
+      <div class="brand-sep"></div>
+      <span>{{sistemaSubtitulo}}</span>
+    </div>
+    <div class="date-badge">{{data}}</div>
+  </header>
+  <main class="content">
+    <div class="red-pill">{{categoria}}</div>
+    <h1>{{titulo}}</h1>
+    <div class="ra-cards">
+      <div class="ra-card-1">
+        <strong>{{bloco1Titulo}}</strong>
+        <p>{{bloco1Texto}}</p>
+      </div>
+      <div class="ra-card-2 {{classeBloco2}}">
+        <strong>{{bloco2Titulo}}</strong>
+        <p>{{bloco2Texto}}</p>
+      </div>
+    </div>
+    <div class="source-row">
+      <span>Fonte oficial: <strong>{{fonte}}</strong></span>
+      <span>Link completo na legenda ↗</span>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-txt">
+      <span>{{rodapeTitulo}}</span>
+      <strong>{{rodapeTexto}}</strong>
+    </div>
+    <div class="footer-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>
