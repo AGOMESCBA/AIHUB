@@ -13,6 +13,13 @@
     s.onload = liberar; s.onerror = liberar;
     document.head.appendChild(s);
   }
+  // Botões "Atualizar" giram o ícone enquanto a tela busca os dados (componente único).
+  if (!window.IAHubBotaoAtualizar && !document.querySelector('script[data-botao-atualizar]')) {
+    const s = document.createElement('script');
+    s.src = '/js/botao-atualizar.js?v=20261211';
+    s.dataset.botaoAtualizar = '1';
+    document.head.appendChild(s);
+  }
 
   // Radar SEMPRE abre pela tela de login externo por WhatsApp (2026-09,
   // decisão explícita do usuário) — mesmo para quem já está logado no

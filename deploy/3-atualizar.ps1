@@ -227,8 +227,14 @@ function Stop-IaHubServices {
     foreach ($service in $services) {
         if ($service.Status -eq "Running" -or $service.Status -eq "StartPending") {
             Stop-ServiceIfRunning -Service $service
+        } elseif ($service.StartType -eq "Automatic") {
+            # Parado mas configurado para iniciar sozinho = ficou parado por uma
+            # atualizacao anterior que falhou no meio. Sobe junto no fim, senao
+            # so o servico principal voltaria (caso real do pacote 20261211_1547).
+            Write-Host "      $($service.Name) ja estava parado (inicio automatico): sera iniciado no fim." -ForegroundColor Yellow
+            $script:STOPPED_SERVICES += $service.Name
         } else {
-            Write-Host "      $($service.Name) ja estava parado." -ForegroundColor Gray
+            Write-Host "      $($service.Name) ja estava parado (inicio $($service.StartType)): continua parado." -ForegroundColor Gray
         }
     }
 }
@@ -479,6 +485,18 @@ $script:BackupBdsTempDir = Join-Path $BACKUP_ROOT ("_tmp-bds-{0}" -f (Get-Date -
 Backup-IaTalk
 
 # ── 1. Parar o servico ────────────────────────────────────────
+# Se qualquer passo falhar com servicos parados, diz claramente o que ficou fora do ar
+# e como religar (rodar de novo este script religa todos os de inicio automatico).
+trap {
+    if ($script:STOPPED_SERVICES.Count -gt 0) {
+        $parados = ($script:STOPPED_SERVICES | Select-Object -Unique) -join ', '
+        Write-Host ""
+        Write-Host "ATENCAO: a atualizacao parou com servicos FORA DO AR: $parados" -ForegroundColor Red
+        Write-Host "  Corrija o erro acima e rode de novo este script (ele religa todos)." -ForegroundColor Yellow
+        Write-Host "  Para so religar sem atualizar: nssm start <nome> (um por servico)." -ForegroundColor Yellow
+    }
+    break
+}
 Stop-IaHubServices
 Backup-IaLicita
 Backup-IaService
@@ -493,7 +511,17 @@ if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
         }
         Write-Host "      Backups dos bancos compactados: $bdsZip" -ForegroundColor Green
     }
-    Remove-Item -LiteralPath $script:BackupBdsTempDir -Recurse -Force
+    # A pasta temporaria tem perfis do Chromium (sessoes do IA Talk) e o antivirus
+    # pode segurar arquivos recem-copiados: apagar nao pode derrubar a atualizacao,
+    # pois o backup em ZIP ja foi conferido acima e os servicos estao parados.
+    try {
+        Remove-Item -LiteralPath $script:BackupBdsTempDir -Recurse -Force -ErrorAction Stop
+    } catch {
+        cmd /c rd /s /q "$script:BackupBdsTempDir" 2>$null
+        if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
+            Write-Host "      AVISO: nao foi possivel apagar $script:BackupBdsTempDir (o backup em ZIP ja foi feito). Apague essa pasta depois." -ForegroundColor Yellow
+        }
+    }
 }
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
