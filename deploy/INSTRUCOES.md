@@ -326,5 +326,6 @@ O atualizador não altera `AppEnvironmentExtra` dos serviços IAHub e IAHub-Jobs
   3. conferir que o banco continua lá depois de extrair;
   4. conferir a saúde e a versão no fim;
   5. documentar numa seção deste guia, como as do IA Talk e do IA Licita.
+- **O pacote é o último commit:** o `0-gerar-pacote.ps1` extrai o commit atual (HEAD) com `git archive` e empacota só isso. Alterações não commitadas, de qualquer pessoa ou agente, ficam fora e são listadas como aviso; o commit empacotado aparece no início e no fim da saída. **Nunca use `git stash`, `git checkout`/`restore` ou cópia limpa para preparar o pacote**: o script não precisa disso e um `git stash pop` sem stash novo reaplica um stash antigo (incidente de 11/12/2026, que trouxe de volta arquivos de 30/09). Para algo ir à produção: commit, depois o script.
 - **Dados nunca vão no pacote:** `data/`, `.env`, bancos, sessões e logs ficam no servidor. Testes (`tests/`) também não vão.
 - **Exceção existente:** `deploy\ia-talk\` é só o kit de **primeira instalação** do IA Talk em servidor de homologação. Ele não substitui o pacote único nas atualizações.

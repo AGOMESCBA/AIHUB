@@ -67,32 +67,73 @@ function Test-DeployFile {
     !$skip
 }
 
-Write-Host "Coletando arquivos versionados..." -ForegroundColor Yellow
-
-$gitDir = Join-Path $PROJECT_ROOT ".git"
+# ------------------------------------------------------------
+# O pacote sai SEMPRE do ultimo commit (HEAD), nunca da pasta de trabalho.
+# Alteracoes nao commitadas (de qualquer agente ou pessoa) nao entram e nao
+# sao tocadas: NAO use git stash, checkout ou copia limpa antes deste script.
+# ------------------------------------------------------------
 $git = Get-Command git -ErrorAction SilentlyContinue
-
-if ($git -and (Test-Path $gitDir)) {
-    $trackedPaths = & git -C $PROJECT_ROOT ls-files --cached --others --exclude-standard
-    if ($LASTEXITCODE -ne 0) {
-        throw "Nao foi possivel listar arquivos do projeto com git ls-files."
-    }
-
-    $files = $trackedPaths | ForEach-Object {
-        $path = Join-Path $PROJECT_ROOT $_
-        if (Test-Path -LiteralPath $path -PathType Leaf) {
-            Get-Item -LiteralPath $path
-        }
-    } | Where-Object { Test-DeployFile $_ }
-} else {
-    Write-Host "  Git nao encontrado; usando varredura por pastas." -ForegroundColor Yellow
-    $files = Get-ChildItem -Path $PROJECT_ROOT -Recurse -File | Where-Object { Test-DeployFile $_ }
+if (!$git -or !(Test-Path (Join-Path $PROJECT_ROOT ".git"))) {
+    Write-Host "ERRO: git nao encontrado. O pacote precisa ser gerado a partir de um commit." -ForegroundColor Red
+    exit 1
+}
+$tarExe = Join-Path $env:SystemRoot "System32\tar.exe"
+if (!(Test-Path $tarExe)) {
+    Write-Host "ERRO: $tarExe nao encontrado (necessario para extrair o commit)." -ForegroundColor Red
+    exit 1
 }
 
-Write-Host "  $($files.Count) arquivos coletados." -ForegroundColor Gray
+$commitFull = (& git -C $PROJECT_ROOT rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or !$commitFull) { throw "Nao foi possivel ler o commit atual (HEAD)." }
+$commitInfo = (& git -C $PROJECT_ROOT log -1 --format="%h %ad %s" --date=format:"%d/%m/%Y %H:%M" HEAD) -join ""
+$branch     = (& git -C $PROJECT_ROOT rev-parse --abbrev-ref HEAD) -join ""
+
+Write-Host "Commit:  $commitInfo" -ForegroundColor Cyan
+Write-Host "Branch:  $branch"
+
+$noRemoto = & git -C $PROJECT_ROOT branch -r --contains $commitFull 2>$null
+if (!$noRemoto) {
+    Write-Host "  AVISO: este commit ainda nao esta no GitHub (falta push)." -ForegroundColor Yellow
+}
+
+$pendentes = @(& git -C $PROJECT_ROOT status --porcelain --untracked-files=all | Where-Object { $_ -and $_ -notmatch '^\?\? tmp/' })
+if ($pendentes.Count -gt 0) {
+    Write-Host ""
+    Write-Host "  AVISO: $($pendentes.Count) alteracao(oes) NAO commitada(s) ficam FORA do pacote:" -ForegroundColor Yellow
+    $pendentes | Select-Object -First 25 | ForEach-Object { Write-Host "    $_" -ForegroundColor Gray }
+    if ($pendentes.Count -gt 25) { Write-Host "    ... e mais $($pendentes.Count - 25)" -ForegroundColor Gray }
+    Write-Host "  Se alguma delas precisa ir para producao, faca o commit e gere o pacote de novo." -ForegroundColor Yellow
+}
+Write-Host ""
+
+Write-Host "Extraindo arquivos do commit..." -ForegroundColor Yellow
+
+$EXPORT_ROOT = Join-Path ([IO.Path]::GetTempPath()) "iahub-pacote-$TIMESTAMP-$PID"
+$exportTar   = "$EXPORT_ROOT.tar"
+if (Test-Path $EXPORT_ROOT) { Remove-Item $EXPORT_ROOT -Recurse -Force }
+New-Item -ItemType Directory -Path $EXPORT_ROOT | Out-Null
+
+try {
+    & git -C $PROJECT_ROOT archive --format=tar --output="$exportTar" $commitFull
+    if ($LASTEXITCODE -ne 0) { throw "git archive falhou." }
+    & $tarExe -xf "$exportTar" -C "$EXPORT_ROOT"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao extrair o commit com tar." }
+} catch {
+    Remove-Item $EXPORT_ROOT -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $exportTar -Force -ErrorAction SilentlyContinue
+    throw
+}
+Remove-Item $exportTar -Force -ErrorAction SilentlyContinue
+
+# Daqui em diante os arquivos vem da copia extraida do commit.
+$PROJECT_ROOT = (Resolve-Path $EXPORT_ROOT).Path
+
+$files = Get-ChildItem -Path $PROJECT_ROOT -Recurse -File | Where-Object { Test-DeployFile $_ }
+
+Write-Host "  $($files.Count) arquivos coletados do commit $($commitFull.Substring(0,8))." -ForegroundColor Gray
 
 if (!(Test-Path "$PROJECT_ROOT\.env.example")) {
-    Write-Host "  AVISO: .env.example nao encontrado no projeto!" -ForegroundColor Yellow
+    Write-Host "  AVISO: .env.example nao encontrado no commit!" -ForegroundColor Yellow
 }
 
 Write-Host ""
@@ -128,6 +169,8 @@ foreach ($file in $files) {
 }
 
 $zip.Dispose()
+
+Remove-Item $EXPORT_ROOT -Recurse -Force -ErrorAction SilentlyContinue
 
 function Test-ZipEntryUnsafe {
     param(
@@ -198,6 +241,7 @@ Write-Host "  Pacote criado com sucesso!" -ForegroundColor Green
 Write-Host "============================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "Arquivo: $OUTPUT_PATH  ($sizeMB MB)" -ForegroundColor Cyan
+Write-Host "Commit:  $commitInfo" -ForegroundColor Cyan
 Write-Host "Validacao: pacote sem dados, banco, .env, uploads ou sessoes." -ForegroundColor Green
 Write-Host ""
 Write-Host "Proximos passos:" -ForegroundColor Yellow

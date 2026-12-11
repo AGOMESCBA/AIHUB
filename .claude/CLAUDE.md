@@ -274,6 +274,7 @@ Velocidade < Segurança
 - App novo com serviço próprio: `N-instalar-servico-<app>.ps1` (uma vez por servidor) + ligar no `3-atualizar.ps1` (parar/subir junto, backup do banco antes de extrair, conferir o banco depois, saúde/versão no fim), como IA Talk e IA Licita.
 - Documentar o app em `deploy/INSTRUCOES.md` ("Regra única de publicação").
 - Commit, push, pacote e publicação só com pedido explícito na mensagem atual.
+- O pacote sai do **último commit (HEAD)**, nunca da pasta de trabalho: o que não estiver commitado fica fora e o script avisa. **Nunca usar `git stash`, `git checkout`/`restore` nem cópia limpa para preparar o pacote** — um `stash pop` sem stash novo reaplica um stash antigo (incidente 11/12/2026: 7 arquivos voltaram a 30/09). Para mandar algo a produção: commit → rodar o script.
 
 ---
 
