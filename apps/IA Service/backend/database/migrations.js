@@ -1994,6 +1994,31 @@ const MIGRATIONS = [
     descricao: 'Horário de publicação informado pela fonte da notícia.',
     sql: `ALTER TABLE noticias_registros ADD COLUMN publicada_data_hora TEXT;`,
   },
+  {
+    version: 102,
+    descricao: 'Classifica publicações de redes sociais e filtra os agendamentos por assunto.',
+    sql: `ALTER TABLE noticias_fontes ADD COLUMN rede_social TEXT NOT NULL DEFAULT '' CHECK (rede_social IN ('', 'linkedin', 'instagram'));
+      ALTER TABLE noticias_registros ADD COLUMN assunto TEXT NOT NULL DEFAULT 'tecnico' CHECK (assunto IN ('tecnico', 'marketing', 'revisao'));
+      ALTER TABLE noticias_registros ADD COLUMN assunto_revisado INTEGER NOT NULL DEFAULT 0 CHECK (assunto_revisado IN (0, 1));
+      ALTER TABLE noticias_agendas ADD COLUMN assunto TEXT NOT NULL DEFAULT 'tecnico' CHECK (assunto IN ('tecnico', 'marketing'));
+      UPDATE noticias_fontes SET rede_social = 'linkedin' WHERE url IN ('https://rss.app/feeds/MTITCoZl1ogSujl3.xml', 'https://rss.app/feeds/PSApWvJMIZZsd5V6.xml');
+      UPDATE noticias_fontes SET rede_social = 'instagram' WHERE url IN ('https://rss.app/feeds/J3IqSicTdRIEf2FC.xml', 'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml');`,
+  },
+  {
+    version: 103,
+    descricao: 'Cria tabela de rascunhos sociais por noticia na Central de Noticias.',
+    sql: `CREATE TABLE IF NOT EXISTS noticias_rascunhos_sociais (
+        empresa_id INTEGER NOT NULL,
+        registro_id INTEGER NOT NULL,
+        tema TEXT NOT NULL DEFAULT 'claro',
+        modelo_id INTEGER,
+        titulo TEXT NOT NULL DEFAULT '',
+        resumo TEXT NOT NULL DEFAULT '',
+        legenda TEXT NOT NULL DEFAULT '',
+        atualizado_em TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, registro_id)
+      );`,
+  },
 ];
 
 module.exports = MIGRATIONS;

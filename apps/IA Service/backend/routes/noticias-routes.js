@@ -1,4 +1,5 @@
 const fontes = require('../repositories/noticias-fontes-repository');
+const { formatarPublicacao } = require('../services/noticias-data-publicacao');
 const { requireRotinaSvc } = require('../services/rotina-permissao');
 const database = require('../database');
 const coleta = require('../services/noticias-coleta-service');
@@ -48,10 +49,32 @@ module.exports = function registrarNoticias(app) {
   app.get('/api/ia-service/noticias/registros', acesso, (req, res) => {
     try {
       const offset = Math.max(0, Math.min(1000000, Number.parseInt(req.query?.offset, 10) || 0));
-      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.publicada_data_hora, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
+      const rows = database.getDB().prepare(`SELECT r.id, r.fonte_id, r.url, r.titulo, r.conteudo, r.links_json, r.conteudo_limitado, r.ativa, r.publicada_em, r.publicada_data_hora, r.assunto, f.rede_social, r.aguarda_data, r.criado_em, r.atualizado_em, f.nome AS fonte, f.url AS fonte_url, f.sistema
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
-      res.json(rows.map(({ links_json, ...r }) => ({ ...r, links: JSON.parse(links_json) })));
+      res.json(rows.map(({ links_json, ...r }) => ({ ...r, publicacaoFormatada: formatarPublicacao(r.publicada_em, r.publicada_data_hora), links: JSON.parse(links_json) })));
+    } catch (err) { tratar(res, err); }
+  });
+  app.put('/api/ia-service/noticias/registros/:id/assunto', acesso, (req, res) => {
+    const id = Number(req.params.id), assunto = req.body?.assunto, empresa = req.svcEmpresaId;
+    if (!Number.isSafeInteger(id) || id < 1 || !['tecnico', 'marketing'].includes(assunto)) return res.status(400).json({ error: 'Notícia ou assunto inválido.' });
+    try {
+      const db = database.getDB();
+      const alterado = db.transaction(() => {
+        const noticia = db.prepare(`SELECT r.hash,r.publicada_em,f.enviar_sem_data
+          FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id
+          WHERE r.empresa_id=? AND r.id=? AND r.ativa=1 AND r.assunto='revisao' AND f.rede_social<>''`).get(empresa, id);
+        if (!noticia) return false;
+        const agora = new Date().toISOString();
+        db.prepare('UPDATE noticias_registros SET assunto=?,assunto_revisado=1,atualizado_em=? WHERE empresa_id=? AND id=?').run(assunto, agora, empresa, id);
+        const politica = require('../services/noticias-politica');
+        if (politica.avaliar(noticia.publicada_em, politica.obter(empresa).periodoDias, !!noticia.enviar_sem_data) === 'permitida') {
+          agendas.enfileirar(db, empresa, id, noticia.hash, agora);
+        }
+        return true;
+      }).immediate();
+      if (!alterado) return res.status(404).json({ error: 'Notícia ativa aguardando revisão não encontrada.' });
+      res.json({ assunto });
     } catch (err) { tratar(res, err); }
   });
   app.put('/api/ia-service/noticias/registros/:id/situacao', acesso, (req, res) => {
@@ -228,7 +251,7 @@ module.exports = function registrarNoticias(app) {
     } catch(err) { tratar(res,err); }
   });
   app.get('/api/ia-service/noticias/agendas/:id/noticias-teste', acessoAgenda, (req,res) => {
-    try { const agenda=agendas.obter(req.svcEmpresaId,Number(req.params.id)), selecao=agenda.fontesIds===null?null:JSON.stringify(agenda.fontesIds); const rows=database.getDB().prepare('SELECT r.id,r.fonte_id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 AND (? IS NULL OR r.fonte_id IN (SELECT value FROM json_each(?))) ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId,selecao,selecao); res.json(rows); } catch(err) { tratar(res,err); }
+    try { const agenda=agendas.obter(req.svcEmpresaId,Number(req.params.id)), selecao=agenda.fontesIds===null?null:JSON.stringify(agenda.fontesIds); const rows=database.getDB().prepare('SELECT r.id,r.fonte_id,r.titulo,f.sistema FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.ativa=1 AND r.assunto=? AND (? IS NULL OR r.fonte_id IN (SELECT value FROM json_each(?))) ORDER BY r.id DESC LIMIT 200').all(req.svcEmpresaId,agenda.assunto,selecao,selecao); res.json(rows); } catch(err) { tratar(res,err); }
   });
   app.post('/api/ia-service/noticias/agendas/:id/testar-noticia', acessoAgenda, async (req,res) => {
     try { const id=Number(req.params.id), noticia=Number(req.body?.registroId); if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(noticia)||noticia<1) return res.status(400).json({error:'Agendamento ou notícia inválida.'}); res.json(await agendas.testarNoticia(req.svcEmpresaId,id,noticia)); } catch(err) { tratar(res,err); }
@@ -527,6 +550,56 @@ module.exports = function registrarNoticias(app) {
         imagemDataUri: `data:image/png;base64,${png.toString('base64')}`,
       });
     } catch (err) { tratarSocial(res, err, 'Não foi possível gerar a arte da notícia.'); }
+  });
+
+  app.get('/api/ia-service/noticias/registros/:id/rascunho', acesso, (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      res.set('Cache-Control', 'no-store').json({
+        rascunho: redesRepo.obterRascunho(req.svcEmpresaId, reg.id),
+      });
+    } catch (err) { tratarSocial(res, err, 'Não foi possível carregar o rascunho.'); }
+  });
+
+  app.put('/api/ia-service/noticias/registros/:id/rascunho', acesso, (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const rascunho = redesRepo.salvarRascunho(req.svcEmpresaId, reg.id, req.body || {});
+      res.json({ rascunho });
+    } catch (err) { tratarSocial(res, err, 'Não foi possível salvar o rascunho.'); }
+  });
+
+  app.post('/api/ia-service/noticias/registros/:id/publicar-manual', acesso, (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const tema = req.body?.tema === 'escuro' ? 'escuro' : 'claro';
+      const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
+      const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
+      const legenda = String(req.body?.legenda ?? '').trim();
+      redesRepo.salvarRascunho(req.svcEmpresaId, reg.id, {
+        tema,
+        modeloId: req.body?.modeloId || null,
+        titulo,
+        resumo,
+        legenda,
+      });
+      const usuarioNome = req.session?.nome || req.session?.username || 'Marketing';
+      const redeLabel = String(req.body?.rede || 'manual').trim() || 'manual';
+      redesRepo.registrarPublicacao(req.svcEmpresaId, {
+        registroId: reg.id,
+        sistema: reg.sistema,
+        titulo,
+        tema,
+        rede: redeLabel,
+        situacao: 'publicado',
+        usuarioNome,
+      });
+      res.json({
+        ok: true,
+        publicadasPorRegistro: redesRepo.mapearRedesPorRegistro(req.svcEmpresaId),
+        historico: redesRepo.listarPublicacoes(req.svcEmpresaId, 50),
+      });
+    } catch (err) { tratarSocial(res, err, 'Não foi possível registrar a publicação manual.'); }
   });
 
   app.post('/api/ia-service/noticias/registros/:id/preparar-post', acesso, async (req, res) => {

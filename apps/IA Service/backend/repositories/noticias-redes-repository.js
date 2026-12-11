@@ -170,6 +170,38 @@ function mapearRedesPorRegistro(empresaId) {
   return mapa;
 }
 
+function obterRascunho(empresaId, registroId) {
+  const db = database.getDB();
+  return db.prepare(`
+    SELECT registro_id, tema, modelo_id, titulo, resumo, legenda, atualizado_em
+    FROM noticias_rascunhos_sociais
+    WHERE empresa_id = ? AND registro_id = ?
+  `).get(empresaId, Number(registroId)) || null;
+}
+
+function salvarRascunho(empresaId, registroId, dados) {
+  const db = database.getDB();
+  const agora = new Date().toISOString();
+  const tema = dados?.tema === 'escuro' ? 'escuro' : 'claro';
+  const modeloId = dados?.modeloId ? Number(dados.modeloId) : null;
+  const titulo = String(dados?.titulo || '').slice(0, 300);
+  const resumo = String(dados?.resumo || '').slice(0, 1000);
+  const legenda = String(dados?.legenda || '').slice(0, 5000);
+  db.prepare(`
+    INSERT INTO noticias_rascunhos_sociais (
+      empresa_id, registro_id, tema, modelo_id, titulo, resumo, legenda, atualizado_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(empresa_id, registro_id) DO UPDATE SET
+      tema = excluded.tema,
+      modelo_id = excluded.modelo_id,
+      titulo = excluded.titulo,
+      resumo = excluded.resumo,
+      legenda = excluded.legenda,
+      atualizado_em = excluded.atualizado_em
+  `).run(empresaId, Number(registroId), tema, modeloId, titulo, resumo, legenda, agora);
+  return obterRascunho(empresaId, registroId);
+}
+
 module.exports = {
   obterConfigBruta,
   obterConfigPublica,
@@ -179,4 +211,6 @@ module.exports = {
   registrarPublicacao,
   listarPublicacoes,
   mapearRedesPorRegistro,
+  obterRascunho,
+  salvarRascunho,
 };

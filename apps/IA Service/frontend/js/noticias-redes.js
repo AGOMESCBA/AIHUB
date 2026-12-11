@@ -29,6 +29,7 @@
   const infoInstagram = document.getElementById('pub-info-instagram');
   const btnEnviarTopo = document.getElementById('pub-enviar-topo');
   const btnEnviarRodape = document.getElementById('pub-enviar-rodape');
+  const btnMarcarPublicada = document.getElementById('pub-marcar-publicada');
 
   const igPill = document.getElementById('ig-status-pill');
   const liPill = document.getElementById('li-status-pill');
@@ -124,7 +125,7 @@
     if (!Array.isArray(lista) || !lista.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = 'estado';
       td.textContent = 'Nenhuma publicação registrada até o momento.';
       tr.append(td);
@@ -133,12 +134,13 @@
     }
     for (const item of lista) {
       const tr = document.createElement('tr');
+      const redeLabel = item.rede === 'instagram' ? 'Instagram' : (item.rede === 'linkedin' ? 'LinkedIn' : 'Manual');
       const celulas = [
         formatarDataHora(item.criado_em),
         item.sistema || '—',
         item.titulo || '—',
         item.tema === 'escuro' ? 'Escuro' : 'Claro',
-        item.rede === 'instagram' ? 'Instagram' : 'LinkedIn',
+        redeLabel,
         item.usuario_nome || '—',
       ];
       for (const valor of celulas) {
@@ -161,7 +163,24 @@
         a.style.marginLeft = '6px';
         tdSit.append(a);
       }
-      tr.append(tdSit);
+      const tdAcoes = document.createElement('td');
+      const btnReabrir = document.createElement('button');
+      btnReabrir.type = 'button';
+      btnReabrir.className = 'btn';
+      btnReabrir.style.padding = '4px 10px';
+      btnReabrir.style.fontSize = '12px';
+      btnReabrir.textContent = 'Abrir';
+      btnReabrir.addEventListener('click', () => {
+        abrirPublicacaoRedes({
+          id: item.registro_id,
+          sistema: item.sistema,
+          titulo: item.titulo,
+          conteudo: '',
+          url: '',
+        });
+      });
+      tdAcoes.append(btnReabrir);
+      tr.append(tdSit, tdAcoes);
       histCorpo.append(tr);
     }
   }
@@ -214,10 +233,64 @@
     ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function definirStatusPublicacao(texto, ehErro = false) {
+  function definirStatusPublicacao(texto, tipo = 'normal') {
     if (!pubStatus) return;
-    pubStatus.className = ehErro ? 'estado pub-status-erro' : 'estado';
+    if (tipo === true || tipo === 'erro') pubStatus.className = 'estado pub-status-erro';
+    else if (tipo === 'ok') pubStatus.className = 'estado pub-status-ok';
+    else pubStatus.className = 'estado';
     pubStatus.textContent = texto;
+  }
+
+  async function executarComAnimacaoBotao(btn, fn, { carregando = 'Processando...', sucesso = '✔ Concluído!' } = {}) {
+    if (!btn || btn.disabled) return;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.replaceChildren();
+    const spin = document.createElement('span');
+    spin.className = 'pub-spinner-sm';
+    btn.append(spin, carregando);
+    try {
+      const res = await fn();
+      btn.disabled = false;
+      btn.classList.add('pub-btn-copiado');
+      btn.textContent = sucesso;
+      setTimeout(() => {
+        btn.classList.remove('pub-btn-copiado');
+        btn.textContent = original;
+      }, 2000);
+      return res;
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = original;
+      throw err;
+    }
+  }
+
+  let timerRascunho = null;
+  async function salvarRascunhoAgora(silencioso = true) {
+    if (!registroAtual) return;
+    try {
+      await api(`/api/ia-service/noticias/registros/${registroAtual.id}/rascunho`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tema: temaAtual,
+          modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
+          titulo: pubTitulo.value,
+          resumo: pubResumo.value,
+          legenda: pubLegenda.value,
+        }),
+      });
+      if (!silencioso && !pubStatus.dataset.ocupado) {
+        definirStatusPublicacao('💾 Rascunho salvo automaticamente.', 'ok');
+      }
+    } catch (_) {}
+  }
+
+  function agendarSalvamentoRascunho() {
+    if (!registroAtual) return;
+    if (timerRascunho) clearTimeout(timerRascunho);
+    timerRascunho = setTimeout(() => { salvarRascunhoAgora(false); }, 700);
   }
 
   async function gerarPreviaArte({ manterLegenda = false } = {}) {
@@ -255,6 +328,7 @@
       }
       delete pubStatus.dataset.ocupado;
       atualizarStatusContasNaTela();
+      salvarRascunhoAgora(true);
     } catch (err) {
       if (pubLoading) pubLoading.hidden = true;
       if (pubImg) pubImg.hidden = true;
@@ -315,9 +389,27 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     try {
-      const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, { method: 'POST' });
-      if (prep.resumoCard) pubResumo.value = prep.resumoCard;
-      if (prep.legenda) pubLegenda.value = prep.legenda;
+      let carregouRascunho = false;
+      try {
+        const rascResp = await api(`/api/ia-service/noticias/registros/${registro.id}/rascunho`);
+        const rasc = rascResp?.rascunho;
+        if (rasc && (rasc.resumo || rasc.legenda)) {
+          temaAtual = rasc.tema === 'escuro' ? 'escuro' : 'claro';
+          atualizarBotoesTema();
+          if (selModeloCustom && rasc.modelo_id) selModeloCustom.value = String(rasc.modelo_id);
+          if (rasc.titulo) pubTitulo.value = rasc.titulo;
+          if (rasc.resumo) pubResumo.value = rasc.resumo;
+          if (rasc.legenda) pubLegenda.value = rasc.legenda;
+          carregouRascunho = true;
+        }
+      } catch (_) {}
+
+      if (!carregouRascunho) {
+        const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, { method: 'POST' });
+        if (prep.resumoCard) pubResumo.value = prep.resumoCard;
+        if (prep.legenda) pubLegenda.value = prep.legenda;
+        await salvarRascunhoAgora(true);
+      }
     } catch (_) {
       pubResumo.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 360);
     }
@@ -334,44 +426,48 @@
     if (typeof window.ativarAbaNoticias === 'function') window.ativarAbaNoticias('noticias');
   }
 
-  async function publicarAgora() {
+  async function publicarAgora(ev) {
     if (!registroAtual) return;
     const redes = [];
     if (chkLinkedin?.checked && !chkLinkedin.disabled) redes.push('linkedin');
     if (chkInstagram?.checked && !chkInstagram.disabled) redes.push('instagram');
     if (!redes.length) {
-      pubStatus.textContent = 'Selecione ao menos uma rede conectada para publicar.';
+      definirStatusPublicacao('Selecione ao menos uma rede conectada para publicar.', true);
       return;
     }
 
+    const btnClicado = ev?.currentTarget || btnEnviarRodape;
     pubStatus.dataset.ocupado = '1';
-    pubStatus.textContent = 'Publicando nas redes selecionadas...';
-    if (btnEnviarTopo) btnEnviarTopo.disabled = true;
-    if (btnEnviarRodape) btnEnviarRodape.disabled = true;
+    definirStatusPublicacao('Publicando nas redes selecionadas...');
+    if (btnEnviarTopo && btnEnviarTopo !== btnClicado) btnEnviarTopo.disabled = true;
+    if (btnEnviarRodape && btnEnviarRodape !== btnClicado) btnEnviarRodape.disabled = true;
 
     try {
-      const resp = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/publicar-redes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tema: temaAtual,
-          modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
-          titulo: pubTitulo.value,
-          resumo: pubResumo.value,
-          legenda: pubLegenda.value,
-          redes,
-        }),
-      });
-      window._noticiasPublicadasMapa = resp.publicadasPorRegistro || window._noticiasPublicadasMapa;
-      renderizarHistoricoRedes(resp.historico);
-      if (typeof window.redesenharNoticiasCards === 'function') window.redesenharNoticiasCards();
+      await executarComAnimacaoBotao(btnClicado, async () => {
+        const resp = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/publicar-redes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tema: temaAtual,
+            modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
+            titulo: pubTitulo.value,
+            resumo: pubResumo.value,
+            legenda: pubLegenda.value,
+            redes,
+          }),
+        });
+        window._noticiasPublicadasMapa = resp.publicadasPorRegistro || window._noticiasPublicadasMapa;
+        renderizarHistoricoRedes(resp.historico);
+        if (typeof window.redesenharNoticiasCards === 'function') window.redesenharNoticiasCards();
 
-      const resumoEnvio = (resp.resultados || []).map(r =>
-        r.ok ? `${r.rede}: publicado` : `${r.rede}: erro (${r.error})`
-      ).join(' | ');
-      pubStatus.textContent = resumoEnvio || 'Processamento concluído.';
+        const resumoEnvio = (resp.resultados || []).map(r =>
+          r.ok ? `${r.rede}: publicado` : `${r.rede}: erro (${r.error})`
+        ).join(' | ');
+        const houveErro = (resp.resultados || []).some(r => !r.ok);
+        definirStatusPublicacao(resumoEnvio || 'Processamento concluído.', houveErro ? true : 'ok');
+      }, { carregando: 'Publicando...', sucesso: '✔ Publicado!' });
     } catch (err) {
-      pubStatus.textContent = err.message;
+      definirStatusPublicacao(err.message, true);
     } finally {
       delete pubStatus.dataset.ocupado;
       atualizarStatusContasNaTela();
@@ -462,17 +558,55 @@
       }
     }
     if (copiou) {
-      definirStatusPublicacao('Texto da legenda copiado para a área de transferência.');
+      definirStatusPublicacao('✔ Texto da legenda copiado para a área de transferência.', 'ok');
       const btn = ev?.currentTarget;
       if (btn) {
         const original = btn.textContent;
+        btn.classList.add('pub-btn-copiado');
         btn.textContent = '✔ Copiado!';
-        setTimeout(() => { btn.textContent = original; }, 2000);
+        setTimeout(() => {
+          btn.classList.remove('pub-btn-copiado');
+          btn.textContent = original;
+        }, 2000);
       }
     } else {
       definirStatusPublicacao('Não foi possível copiar automaticamente; selecione o texto e pressione Ctrl+C.', true);
     }
   }
+
+  pubTitulo?.addEventListener('input', agendarSalvamentoRascunho);
+  pubResumo?.addEventListener('input', agendarSalvamentoRascunho);
+  pubLegenda?.addEventListener('input', agendarSalvamentoRascunho);
+
+  btnMarcarPublicada?.addEventListener('click', async () => {
+    if (!registroAtual || btnMarcarPublicada.disabled) return;
+    pubStatus.dataset.ocupado = '1';
+    definirStatusPublicacao('Registrando publicação no histórico...');
+    try {
+      await executarComAnimacaoBotao(btnMarcarPublicada, async () => {
+        const resp = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/publicar-manual`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tema: temaAtual,
+            modeloId: selModeloCustom?.value ? Number(selModeloCustom.value) : null,
+            titulo: pubTitulo.value,
+            resumo: pubResumo.value,
+            legenda: pubLegenda.value,
+            rede: 'manual',
+          }),
+        });
+        window._noticiasPublicadasMapa = resp.publicadasPorRegistro || window._noticiasPublicadasMapa;
+        renderizarHistoricoRedes(resp.historico);
+        if (typeof window.redesenharNoticiasCards === 'function') window.redesenharNoticiasCards();
+        definirStatusPublicacao('✔ Publicação registrada no histórico e salva com sucesso.', 'ok');
+      }, { carregando: 'Registrando...', sucesso: '✔ Registrada!' });
+    } catch (err) {
+      definirStatusPublicacao(err.message || 'Erro ao registrar publicação.', true);
+    } finally {
+      delete pubStatus.dataset.ocupado;
+    }
+  });
 
   document.getElementById('pub-copiar-legenda')?.addEventListener('click', copiarLegendaHandler);
   document.querySelectorAll('.pub-copiar-legenda').forEach(btn => btn.addEventListener('click', copiarLegendaHandler));
@@ -515,7 +649,8 @@
         body: JSON.stringify({ legenda: pubLegenda.value }),
       });
       pubLegenda.value = r.legenda;
-      definirStatusPublicacao('Legenda atualizada pela IA.');
+      definirStatusPublicacao('✔ Legenda atualizada pela IA.', 'ok');
+      salvarRascunhoAgora(true);
     } catch (err) {
       definirStatusPublicacao(err.message || 'Não foi possível reescrever com IA.', true);
     } finally {
@@ -530,30 +665,35 @@
 
   formIg?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const btn = formIg.querySelector('button[type="submit"]');
     try {
-      const r = await api('/api/ia-service/noticias/redes/instagram', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          instagramBusinessId: formIg.instagramBusinessId.value,
-          instagramAccessToken: formIg.instagramAccessToken.value,
-          urlPublicaBase: formIg.urlPublicaBase.value,
-        }),
-      });
-      configRedesAtual = r.config;
-      preencherFormularioRedes(r.config);
-      if (mensagem) mensagem.textContent = 'Configuração do Instagram salva.';
+      await executarComAnimacaoBotao(btn, async () => {
+        const r = await api('/api/ia-service/noticias/redes/instagram', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instagramBusinessId: formIg.instagramBusinessId.value,
+            instagramAccessToken: formIg.instagramAccessToken.value,
+            urlPublicaBase: formIg.urlPublicaBase.value,
+          }),
+        });
+        configRedesAtual = r.config;
+        preencherFormularioRedes(r.config);
+        if (mensagem) mensagem.textContent = 'Configuração do Instagram salva.';
+      }, { carregando: 'Salvando...', sucesso: '✔ Salvo!' });
     } catch (err) {
       if (mensagem) mensagem.textContent = err.message;
     }
   });
 
-  document.getElementById('btn-testar-instagram')?.addEventListener('click', async () => {
+  document.getElementById('btn-testar-instagram')?.addEventListener('click', async (ev) => {
     try {
-      const r = await api('/api/ia-service/noticias/redes/instagram/testar', { method: 'POST' });
-      configRedesAtual = r.config;
-      preencherFormularioRedes(r.config);
-      if (mensagem) mensagem.textContent = `Instagram conectado com sucesso: @${r.username || r.name || r.id}`;
+      await executarComAnimacaoBotao(ev.currentTarget, async () => {
+        const r = await api('/api/ia-service/noticias/redes/instagram/testar', { method: 'POST' });
+        configRedesAtual = r.config;
+        preencherFormularioRedes(r.config);
+        if (mensagem) mensagem.textContent = `Instagram conectado com sucesso: @${r.username || r.name || r.id}`;
+      }, { carregando: 'Testando...', sucesso: '✔ Conectado!' });
     } catch (err) {
       if (mensagem) mensagem.textContent = err.message;
     }
@@ -561,30 +701,35 @@
 
   formLi?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const btn = formLi.querySelector('button[type="submit"]');
     try {
-      const r = await api('/api/ia-service/noticias/redes/linkedin', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          linkedinClientId: formLi.linkedinClientId.value,
-          linkedinClientSecret: formLi.linkedinClientSecret.value,
-          linkedinOrganizationUrn: formLi.linkedinOrganizationUrn.value,
-          linkedinNomePagina: formLi.linkedinNomePagina.value,
-        }),
-      });
-      configRedesAtual = r.config;
-      preencherFormularioRedes(r.config);
-      if (mensagem) mensagem.textContent = 'Configuração do LinkedIn salva.';
+      await executarComAnimacaoBotao(btn, async () => {
+        const r = await api('/api/ia-service/noticias/redes/linkedin', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            linkedinClientId: formLi.linkedinClientId.value,
+            linkedinClientSecret: formLi.linkedinClientSecret.value,
+            linkedinOrganizationUrn: formLi.linkedinOrganizationUrn.value,
+            linkedinNomePagina: formLi.linkedinNomePagina.value,
+          }),
+        });
+        configRedesAtual = r.config;
+        preencherFormularioRedes(r.config);
+        if (mensagem) mensagem.textContent = 'Configuração do LinkedIn salva.';
+      }, { carregando: 'Salvando...', sucesso: '✔ Salvo!' });
     } catch (err) {
       if (mensagem) mensagem.textContent = err.message;
     }
   });
 
-  document.getElementById('btn-autorizar-linkedin')?.addEventListener('click', async () => {
+  document.getElementById('btn-autorizar-linkedin')?.addEventListener('click', async (ev) => {
     try {
-      const r = await api('/api/ia-service/noticias/redes/linkedin/autorizar');
-      const popup = window.open(r.authUrl, 'linkedin_oauth', 'width=620,height=720,noopener=no');
-      if (!popup) (window.top || window).location.href = r.authUrl;
+      await executarComAnimacaoBotao(ev.currentTarget, async () => {
+        const r = await api('/api/ia-service/noticias/redes/linkedin/autorizar');
+        const popup = window.open(r.authUrl, 'linkedin_oauth', 'width=620,height=720,noopener=no');
+        if (!popup) (window.top || window).location.href = r.authUrl;
+      }, { carregando: 'Abrindo...', sucesso: '✔ Aberto!' });
     } catch (err) {
       if (mensagem) mensagem.textContent = err.message;
     }
@@ -597,7 +742,9 @@
     if (mensagem) mensagem.textContent = ev.data.erro || 'LinkedIn autorizado com sucesso!';
   });
 
-  document.getElementById('btn-atualizar-historico-redes')?.addEventListener('click', carregarRedesSociais);
+  document.getElementById('btn-atualizar-historico-redes')?.addEventListener('click', (ev) => {
+    executarComAnimacaoBotao(ev.currentTarget, carregarRedesSociais, { carregando: 'Atualizando...', sucesso: '✔ Atualizado!' }).catch(() => {});
+  });
 
   window.abrirPublicacaoRedes = abrirPublicacaoRedes;
   window.carregarRedesSociais = carregarRedesSociais;
