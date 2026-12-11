@@ -45,7 +45,9 @@
   document.getElementById('abrir-ajuda-whatsapp')?.addEventListener('click', () => document.getElementById('ajuda-whatsapp').showModal());
   document.getElementById('fechar-ajuda-whatsapp')?.addEventListener('click', () => document.getElementById('ajuda-whatsapp').close());
   function ativarAbaNoticias(nome) {
-    document.querySelectorAll('.noticias-tab').forEach(b => {
+    // Só as abas (data-aba): Atualizar/Limpar/Publicar avulsa também usam o visual
+    // de aba na barra, mas não podem trocar de aba nem esconder a lista.
+    document.querySelectorAll('.noticias-tab[data-aba]').forEach(b => {
       const ativo = b.dataset.aba === nome;
       b.classList.toggle('ativo', ativo);
       b.setAttribute('aria-selected', String(ativo));
@@ -71,7 +73,7 @@
   }
   window.ativarAbaNoticias = ativarAbaNoticias;
   window.redesenharNoticiasCards = desenharRegistros;
-  document.querySelectorAll('.noticias-tab').forEach(b => b.addEventListener('click', () => ativarAbaNoticias(b.dataset.aba)));
+  document.querySelectorAll('.noticias-tab[data-aba]').forEach(b => b.addEventListener('click', () => ativarAbaNoticias(b.dataset.aba)));
   document.querySelectorAll('.lista-noticias').forEach(secao => {
     const botaoGrade = secao.querySelector('[data-tela-cheia-grade]');
     if (botaoGrade && window.IaServiceGrade) {
