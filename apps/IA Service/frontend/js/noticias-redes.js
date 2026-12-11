@@ -19,6 +19,7 @@
   const pubLegenda = document.getElementById('pub-input-legenda');
   const pubLinkRef = document.getElementById('pub-link-ref');
   const pubStatus = document.getElementById('pub-status-msg');
+  const btnResumirIa = document.getElementById('pub-resumir-ia');
   const btnReescreverIa = document.getElementById('pub-reescrever-ia');
   const btnAtualizarArte = document.getElementById('pub-atualizar-arte');
   const btnBaixarPng = document.getElementById('pub-baixar-png');
@@ -283,7 +284,7 @@
     await preencherSelectModelos(registro.sistema);
 
     pubTitulo.value = registro.titulo || '';
-    pubResumo.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+    pubResumo.value = '';
     pubLegenda.value = montarLegendaLocal(registro);
     if (pubLinkRef) {
       pubLinkRef.replaceChildren();
@@ -300,13 +301,32 @@
     }
     pubImg.removeAttribute('src');
     pubImg.hidden = true;
+    if (pubLoading) {
+      pubLoading.hidden = false;
+      const txtLoading = pubLoading.querySelector('span:last-child');
+      if (txtLoading) txtLoading.textContent = 'Analisando conteúdo com IA e gerando arte...';
+    }
+    if (btnBaixarPng) btnBaixarPng.disabled = true;
 
     if (!configRedesAtual) await carregarRedesSociais();
     if (chkLinkedin) chkLinkedin.checked = !chkLinkedin.disabled;
     if (chkInstagram) chkInstagram.checked = !chkInstagram.disabled;
 
-    await gerarPreviaArte({ manterLegenda: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    try {
+      const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, { method: 'POST' });
+      if (prep.resumoCard) pubResumo.value = prep.resumoCard;
+      if (prep.legenda) pubLegenda.value = prep.legenda;
+    } catch (_) {
+      pubResumo.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 360);
+    }
+
+    if (pubLoading) {
+      const txtLoading = pubLoading.querySelector('span:last-child');
+      if (txtLoading) txtLoading.textContent = 'Gerando arte da notícia...';
+    }
+    await gerarPreviaArte({ manterLegenda: true });
   }
 
   function fecharPublicacaoRedes() {
@@ -422,12 +442,60 @@
     }
   });
 
-  document.getElementById('pub-copiar-legenda')?.addEventListener('click', async () => {
+  async function copiarLegendaHandler(ev) {
+    const texto = pubLegenda.value || '';
+    if (!texto.trim()) {
+      definirStatusPublicacao('Não há texto na legenda para copiar.', true);
+      return;
+    }
+    let copiou = false;
     try {
-      await navigator.clipboard.writeText(pubLegenda.value || '');
-      pubStatus.textContent = 'Legenda copiada para a área de transferência.';
+      await navigator.clipboard.writeText(texto);
+      copiou = true;
     } catch (_) {
-      pubStatus.textContent = 'Não foi possível copiar automaticamente; selecione o texto e copie.';
+      try {
+        pubLegenda.focus();
+        pubLegenda.select();
+        copiou = document.execCommand('copy');
+      } catch (__) {
+        copiou = false;
+      }
+    }
+    if (copiou) {
+      definirStatusPublicacao('Texto da legenda copiado para a área de transferência.');
+      const btn = ev?.currentTarget;
+      if (btn) {
+        const original = btn.textContent;
+        btn.textContent = '✔ Copiado!';
+        setTimeout(() => { btn.textContent = original; }, 2000);
+      }
+    } else {
+      definirStatusPublicacao('Não foi possível copiar automaticamente; selecione o texto e pressione Ctrl+C.', true);
+    }
+  }
+
+  document.getElementById('pub-copiar-legenda')?.addEventListener('click', copiarLegendaHandler);
+  document.querySelectorAll('.pub-copiar-legenda').forEach(btn => btn.addEventListener('click', copiarLegendaHandler));
+
+  btnResumirIa?.addEventListener('click', async () => {
+    if (!registroAtual || btnResumirIa.disabled) return;
+    btnResumirIa.disabled = true;
+    btnResumirIa.replaceChildren();
+    const spin = document.createElement('span');
+    spin.className = 'pub-spinner-sm';
+    btnResumirIa.append(spin, 'Gerando resumo...');
+    pubStatus.dataset.ocupado = '1';
+    definirStatusPublicacao('Analisando notícia com IA...');
+    try {
+      const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/resumir-card`, { method: 'POST' });
+      pubResumo.value = r.resumoCard;
+      await gerarPreviaArte({ manterLegenda: true });
+    } catch (err) {
+      definirStatusPublicacao(err.message || 'Não foi possível gerar o resumo com IA.', true);
+    } finally {
+      delete pubStatus.dataset.ocupado;
+      btnResumirIa.disabled = false;
+      btnResumirIa.textContent = '✨ Gerar resumo com IA';
     }
   });
 

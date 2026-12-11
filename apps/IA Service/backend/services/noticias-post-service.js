@@ -44,8 +44,12 @@ function normalizarSistema(sistema) {
   return /softexpert/i.test(String(sistema || '')) ? 'SoftExpert Suite' : 'TOTVS Protheus';
 }
 
-function resumirTexto(texto, limite = 260) {
-  const limpo = String(texto || '').replace(/\s+/g, ' ').trim();
+function resumirTexto(texto, limite = 320) {
+  const limpo = String(texto || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   if (limpo.length <= limite) return limpo;
   const corte = limpo.slice(0, limite);
   const ultimoEspaco = corte.lastIndexOf(' ');
@@ -59,11 +63,12 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
   const ehEscuro = temaEfetivo === 'escuro';
 
   const tituloSafe = escaparHtml(String(titulo || '').trim().slice(0, 180) || 'Atualização técnica');
-  const resumoSafe = escaparHtml(resumirTexto(resumo, 280) || 'Confira os detalhes técnicos desta atualização no link oficial.');
+  const resumoSafe = escaparHtml(resumirTexto(resumo, 480) || 'Confira os detalhes técnicos desta atualização no link oficial.');
   const dataSafe = escaparHtml(formatarDataBr(dataLabel));
   const fonteSafe = escaparHtml(String(fonteNome || (ehSoftExpert ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS')).slice(0, 80));
 
-  const fontSizeTitulo = tituloSafe.length > 95 ? 46 : tituloSafe.length > 65 ? 52 : 60;
+  const fontSizeTitulo = tituloSafe.length > 95 ? 44 : tituloSafe.length > 65 ? 50 : 58;
+  const fontSizeResumo = resumoSafe.length > 260 ? 25 : resumoSafe.length > 180 ? 27 : 30;
   const j2aUri = modelo?.logoEmpresaDataUri || (ehEscuro ? logos.j2aEscuro : logos.j2aClaro);
   const marcaSistemaUri = modelo?.logoSistemaDataUri || (ehSoftExpert ? logos.softexpert : logos.totvs);
   const subtituloSistema = ehSoftExpert ? 'Suite' : 'Protheus';
@@ -104,12 +109,10 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
       : `<div style="position:absolute;inset:0;background-image:linear-gradient(rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px),linear-gradient(90deg,rgba(${ehEscuro ? '56,189,248,0.06' : '14,165,233,0.05'}) 1px,transparent 1px);background-size:54px 54px;pointer-events:none"></div>`);
 
   const footerStyle = ehEscuro
-    ? 'padding-top:34px;border-top:1px solid rgba(255,255,255,0.16);'
+    ? 'background:#1b2856;border:1.5px solid rgba(255,255,255,0.14);border-radius:22px;padding:22px 32px;box-shadow:0 12px 32px rgba(0,0,0,0.22);'
     : 'background:#ffffff;border:1.5px solid #e2e8f0;border-radius:22px;padding:24px 34px;box-shadow:0 10px 28px rgba(15,23,42,0.04);';
 
-  const logoBoxStyle = ehEscuro
-    ? 'background:#1b2856;padding:12px 22px;border-radius:16px;border:1px solid rgba(255,255,255,0.14);'
-    : '';
+  const logoBoxStyle = '';
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -121,7 +124,7 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
     background: ${bgBody}; color: ${corTexto};
     position: relative; overflow: hidden;
     display: flex; flex-direction: column; justify-content: space-between;
-    padding: 72px 76px 60px;
+    padding: 58px 68px 52px;
   }
   .top-stripe {
     position: absolute; top: 0; left: 0; right: 0; height: 14px;
@@ -134,7 +137,7 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
     padding: 13px 24px; border-radius: 14px;
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
   }
-  .badge-sistema img { height: ${ehSoftExpert ? 34 : 30}px; width: auto; display: block; }
+  .badge-sistema img { height: ${ehSoftExpert ? 34 : 30}px; width: auto; display: block; image-rendering: -webkit-optimize-contrast; }
   .badge-sep { width: 1.5px; height: 26px; background: ${badgeSepColor}; }
   .badge-sistema span {
     font-size: 22px; font-weight: 800; letter-spacing: 0.06em;
@@ -147,23 +150,29 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
     border: 1.5px solid ${ehEscuro ? 'rgba(255,255,255,0.16)' : '#e2e8f0'};
     padding: 12px 24px; border-radius: 12px;
   }
-  .content { position: relative; z-index: 2; margin: auto 0; padding: 28px 0; }
+  .content { position: relative; z-index: 2; margin: auto 0; padding: 14px 0; }
   .kicker {
-    font-size: 22px; font-weight: 800; text-transform: uppercase;
-    letter-spacing: 0.1em; color: ${corKicker}; margin-bottom: 20px;
+    font-size: 21px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.1em; color: ${corKicker}; margin-bottom: 16px;
   }
   h1 {
-    font-size: ${fontSizeTitulo}px; line-height: 1.16; font-weight: 800;
-    letter-spacing: -0.02em; color: ${corTexto}; margin-bottom: 36px;
+    font-size: ${fontSizeTitulo}px; line-height: 1.15; font-weight: 800;
+    letter-spacing: -0.02em; color: ${corTexto}; margin-bottom: 28px;
     overflow-wrap: break-word;
   }
   .card-resumo {
+    position: relative; overflow: hidden;
     background: ${bgCard}; border: 1.5px solid ${bordaCard};
-    border-left: 9px solid ${corBordaCard}; border-radius: 22px;
-    padding: 40px 42px;
-    box-shadow: ${ehEscuro ? 'none' : '0 20px 45px rgba(15, 23, 42, 0.06)'};
+    border-radius: 22px;
+    padding: 36px 40px 36px 46px; min-height: 240px;
+    display: flex; align-items: center;
+    box-shadow: ${ehEscuro ? '0 14px 36px rgba(0, 0, 0, 0.22)' : '0 20px 45px rgba(15, 23, 42, 0.06)'};
   }
-  .card-resumo p { font-size: 31px; line-height: 1.52; color: ${corResumo}; font-weight: 400; overflow-wrap: break-word; }
+  .card-resumo::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 9px;
+    background: ${corBordaCard};
+  }
+  .card-resumo p { font-size: ${fontSizeResumo}px; line-height: 1.48; color: ${corResumo}; font-weight: 400; overflow-wrap: break-word; white-space: pre-wrap; width: 100%; }
   .meta-fonte { margin-top: 28px; font-size: 22px; color: ${corMeta}; font-weight: 500; }
   .meta-fonte strong { color: ${corMetaForte}; font-weight: 700; }
   .footer { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; ${footerStyle} }
@@ -171,7 +180,7 @@ function montarHtmlCard({ sistema, tema, titulo, resumo, dataLabel, fonteNome, m
   .footer-cta span { font-size: 19px; color: ${corMeta}; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
   .footer-cta strong { font-size: 26px; color: ${corTexto}; font-weight: 800; }
   .logo-box { ${logoBoxStyle} }
-  .logo-box img { height: 78px; width: auto; display: block; }
+  .logo-box img { height: 78px; width: auto; display: block; image-rendering: -webkit-optimize-contrast; }
 </style></head>
 <body>
   <div class="top-stripe"></div>
@@ -233,7 +242,7 @@ async function renderizarImagemPng(opcoes) {
   const browser = await abrirNavegador();
   try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 1080, height: 1350, deviceScaleFactor: 1 });
+    await page.setViewport({ width: 1080, height: 1350, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'load' });
     return await page.screenshot({ type: 'png' });
   } finally {
@@ -316,6 +325,122 @@ async function reescreverLegendaComIA(empresaId, registro, legendaAtual) {
   return texto;
 }
 
+function extrairJsonObjeto(texto) {
+  const m = /\{[\s\S]*\}/.exec(String(texto || ''));
+  if (!m) return null;
+  try { return JSON.parse(m[0]); } catch (_) { return null; }
+}
+
+function limparConteudoBruto(conteudo, titulo) {
+  let s = String(conteudo || '').replace(/\r\n?/g, '\n').trim();
+  // Remove prefixo típico de menu/breadcrumb da Central de Atendimento TOTVS
+  if (/Cloud E-learning|Central de Atendimento TOTVS/i.test(s.slice(0, 350))) {
+    const idxTitulo = titulo ? s.indexOf(String(titulo).slice(0, 40)) : -1;
+    if (idxTitulo > 0 && idxTitulo < 600) {
+      s = s.slice(idxTitulo).trim();
+    } else {
+      const semNav = s.replace(/^[\s\S]{0,450}?(?:Fluig|Logix|Datasul|CMNET|Central do Cliente)[^\n.]*[.\n]?/i, '').trim();
+      if (semNav.length > 60) s = semNav;
+    }
+  }
+  return s;
+}
+
+async function prepararPostComIA(empresaId, registro) {
+  const sistema = normalizarSistema(registro?.sistema);
+  const titulo = String(registro?.titulo || '').trim();
+  const link = String(registro?.url || '').trim();
+  const conteudoLimpo = limparConteudoBruto(registro?.conteudo || '', titulo);
+
+  const { keys, cfg } = aiConfig.resolverKeysEOrdem(empresaId);
+  if (!Object.values(keys).some(Boolean)) {
+    return {
+      usouIA: false,
+      resumoCard: resumirTexto(conteudoLimpo || titulo, 360),
+      legenda: gerarLegendaPadrao({ ...registro, conteudo: conteudoLimpo || titulo }),
+    };
+  }
+
+  const systemPrompt = [
+    'Você é especialista em comunicação técnica B2B da J2A Consultoria.',
+    `Analise o documento técnico abaixo sobre ${sistema} e retorne APENAS um objeto JSON válido com duas chaves:`,
+    '{"resumoCard":"...","legenda":"..."}',
+    '',
+    'Regras para "resumoCard" (vai aparecer dentro da imagem do post):',
+    '- Ignore completamente menus de site, breadcrumbs, listas de produtos (ex.: Cloud E-learning, Fluig, CMNET, Datasul, Logix) ou cabeçalhos de navegação.',
+    '- Explique de forma objetiva, clara e instrutiva do que se trata o documento/atualização e qual o impacto prático para quem usa o sistema.',
+    '- Máximo de 380 caracteres (2 a 3 frases curtas; pode usar \\n\\n para separar em 2 parágrafos curtos se ajudar na leitura).',
+    '',
+    'Regras para "legenda" (texto que acompanha o post no LinkedIn e Instagram):',
+    '- Dê ênfase à J2A Consultoria como parceira que mantém os clientes atualizados e oferece apoio técnico.',
+    '- Seja objetivo e instrutivo (máximo 160 palavras).',
+    link ? `- Inclua exatamente este link oficial antes das hashtags: ${link}` : '',
+    '- Termine com 4 a 5 hashtags relevantes (#J2AConsultoria obrigatória).',
+  ].filter(Boolean).join('\n');
+
+  const userPrompt = JSON.stringify({
+    sistema,
+    titulo,
+    data: formatarDataBr(registro?.publicada_em),
+    conteudo: String(registro?.conteudo || '').slice(0, 4500),
+  });
+
+  try {
+    const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
+      maxTokens: 900,
+      temperature: 0.3,
+      timeoutMs: 25000,
+      totalTimeoutMs: 35000,
+      maxProviderRounds: 1,
+    });
+    const parsed = extrairJsonObjeto(resposta?.texto || resposta);
+    if (parsed?.resumoCard && parsed?.legenda) {
+      return {
+        usouIA: true,
+        resumoCard: resumirTexto(String(parsed.resumoCard), 480),
+        legenda: String(parsed.legenda).trim(),
+      };
+    }
+  } catch (err) {
+    console.warn('[IA Service] Falha ao preparar post com IA, usando fallback:', err.message);
+  }
+
+  return {
+    usouIA: false,
+    resumoCard: resumirTexto(conteudoLimpo || titulo, 360),
+    legenda: gerarLegendaPadrao({ ...registro, conteudo: conteudoLimpo || titulo }),
+  };
+}
+
+async function gerarResumoCardComIA(empresaId, registro) {
+  const { keys, cfg } = aiConfig.resolverKeysEOrdem(empresaId);
+  if (!Object.values(keys).some(Boolean)) {
+    throw Object.assign(new Error('Nenhum provedor de IA configurado para esta empresa.'), { status: 400 });
+  }
+  const sistema = normalizarSistema(registro?.sistema);
+  const systemPrompt = [
+    `Você é especialista em comunicação técnica B2B da J2A Consultoria para ${sistema}.`,
+    'Leia o documento técnico e escreva APENAS um resumo objetivo e instrutivo (máximo 380 caracteres, 2 a 3 frases) explicando do que se trata a publicação e seu impacto prático.',
+    'Ignore completamente menus de navegação, breadcrumbs ou listas de produtos do cabeçalho do site.',
+    'Retorne APENAS o texto do resumo, sem aspas ou explicações.',
+  ].join('\n');
+  const userPrompt = JSON.stringify({
+    sistema,
+    titulo: registro?.titulo || '',
+    conteudo: String(registro?.conteudo || '').slice(0, 4500),
+  });
+  const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
+    maxTokens: 450,
+    temperature: 0.3,
+    timeoutMs: 25000,
+    totalTimeoutMs: 35000,
+    maxProviderRounds: 1,
+  });
+  const texto = resumirTexto(String(resposta?.texto || resposta || '').trim(), 480);
+  if (!texto) throw Object.assign(new Error('A IA não retornou um resumo válido.'), { status: 502 });
+  return texto;
+}
+
 module.exports = {
   normalizarSistema,
   resumirTexto,
@@ -323,4 +448,6 @@ module.exports = {
   renderizarImagemPng,
   gerarLegendaPadrao,
   reescreverLegendaComIA,
+  prepararPostComIA,
+  gerarResumoCardComIA,
 };

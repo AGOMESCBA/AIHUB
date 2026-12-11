@@ -529,6 +529,22 @@ module.exports = function registrarNoticias(app) {
     } catch (err) { tratarSocial(res, err, 'Não foi possível gerar a arte da notícia.'); }
   });
 
+  app.post('/api/ia-service/noticias/registros/:id/preparar-post', acesso, async (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const dados = await postService.prepararPostComIA(req.svcEmpresaId, reg);
+      res.json(dados);
+    } catch (err) { tratarSocial(res, err, 'Não foi possível preparar o resumo da notícia.'); }
+  });
+
+  app.post('/api/ia-service/noticias/registros/:id/resumir-card', acesso, async (req, res) => {
+    try {
+      const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
+      const resumoCard = await postService.gerarResumoCardComIA(req.svcEmpresaId, reg);
+      res.json({ resumoCard });
+    } catch (err) { tratarSocial(res, err, 'Não foi possível resumir com IA.'); }
+  });
+
   app.post('/api/ia-service/noticias/registros/:id/reescrever-legenda', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);

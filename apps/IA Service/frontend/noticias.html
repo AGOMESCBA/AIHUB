@@ -197,9 +197,9 @@
           <div class="pub-form-col">
             <label>Título no card</label>
             <input id="pub-input-titulo" maxlength="180">
-            <label>Resumo no card</label>
-            <textarea id="pub-input-resumo" rows="3" maxlength="320"></textarea>
-            <label><span>Legenda da publicação</span><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></label>
+            <label><span>Resumo no card</span><button type="button" class="btn" id="pub-resumir-ia" style="padding:4px 10px;font-size:12px">✨ Gerar resumo com IA</button></label>
+            <textarea id="pub-input-resumo" rows="5" maxlength="500"></textarea>
+            <label><span>Legenda da publicação</span><span class="acoes"><button type="button" class="btn pub-copiar-legenda" style="padding:4px 10px;font-size:12px">📋 Copiar texto</button><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></span></label>
             <textarea id="pub-input-legenda" rows="8"></textarea>
             <div id="pub-link-ref" class="pub-link-ref"></div>
             <div class="pub-destinos">
@@ -210,6 +210,7 @@
               <span class="estado" id="pub-status-msg"></span>
               <div class="acoes">
                 <button type="button" class="btn" id="pub-cancelar">← Cancelar</button>
+                <button type="button" class="btn pub-copiar-legenda">📋 Copiar texto</button>
                 <button type="button" class="btn btn-primary" id="pub-enviar-rodape">🚀 Publicar agora</button>
               </div>
             </div>
