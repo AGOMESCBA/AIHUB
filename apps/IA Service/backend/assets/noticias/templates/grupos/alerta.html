@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>J2A · Alerta & Prazo</title>
+<style>
+  html, body { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    --fonte: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    --mono: 'Consolas', 'Courier New', monospace;
+    --margem: 60px;
+    --raio: 20px;
+    --raio-p: 12px;
+    font-family: var(--fonte);
+    background: var(--bg);
+    color: var(--texto);
+    display: flex;
+    flex-direction: column;
+    padding: 52px var(--margem) 56px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* ---------- temas: só variáveis ---------- */
+  body.tema-claro {
+    --bg: #F4F6F9; --superficie: #FFFFFF; --superficie-2: #EEF1F5;
+    --texto: #0F172A; --texto-sec: #475569; --borda: #DCE2EA;
+    --rodape-bg: #FFFFFF; --logo-fundo: #FFFFFF;
+    --cor-grupo: #DC2626; --cor-grupo-texto: #B91C1C; --cor-grupo-suave: #FDEEEE;
+    --cor-grupo-borda: #F6C4C4; --sobre-grupo: #FFFFFF; --cor-grupo-preenchido: #DC2626;
+  }
+  body.tema-escuro {
+    --bg: #0B1120; --superficie: #141C2F; --superficie-2: #1B253B;
+    --texto: #F1F5F9; --texto-sec: #A9B4C8; --borda: #28334B;
+    --rodape-bg: #141C2F; --logo-fundo: transparent;
+    --cor-grupo: #F87171; --cor-grupo-texto: #F87171; --cor-grupo-suave: rgba(248, 113, 113, 0.12);
+    --cor-grupo-borda: rgba(248, 113, 113, 0.40); --sobre-grupo: #0B1120; --cor-grupo-preenchido: #F87171;
+  }
+  .oculto { display: none !important; }
+
+  /* ---------- moldura: topo ---------- */
+  .topo {
+    flex: 0 0 auto; height: 64px;
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  }
+  .pilula-sistema {
+    display: inline-flex; align-items: center; gap: 14px;
+    height: 58px; padding: 0 24px; border-radius: 999px;
+    background: var(--superficie); border: 1.5px solid var(--borda);
+  }
+  .pilula-sistema img { height: 30px; width: auto; max-width: 180px; object-fit: contain; display: block; }
+  body.tema-claro .pilula-sistema img { filter: brightness(0); }
+  body.tema-escuro .pilula-sistema img { filter: brightness(0) invert(1); }
+  body.softexpert .pilula-sistema img { filter: none; }
+  body.tema-escuro.softexpert .pilula-sistema { background: #FFFFFF; border-color: #FFFFFF; }
+  .pilula-sistema .sep { width: 1.5px; height: 26px; background: var(--borda); }
+  .pilula-sistema .sub { font-size: 18px; font-weight: 700; letter-spacing: 0.12em; color: var(--texto-sec); }
+  body.tema-escuro.softexpert .pilula-sistema .sep { background: #CBD5E1; }
+  body.tema-escuro.softexpert .pilula-sistema .sub { color: #334155; }
+  body.institucional .pilula-sistema { display: none; }
+  .data {
+    margin-left: auto; font-family: var(--mono); font-size: 21px; font-weight: 700;
+    color: var(--texto-sec); letter-spacing: 0.02em; white-space: nowrap;
+  }
+
+  /* ---------- miolo ---------- */
+  .miolo {
+    flex: 1 1 auto; min-height: 0; overflow-x: visible; overflow-y: clip;
+    display: flex; flex-direction: column; justify-content: safe center;
+    gap: 0; padding: 22px 0 20px;
+  }
+  /* espaçadores: absorvem a sobra até um teto e encolhem quando falta espaço */
+  .esp { flex: 1 1 var(--gap); min-height: calc(var(--gap) * 0.45); max-height: calc(var(--gap) * 2.4); }
+  /* elemento-herói do grupo: absorve a sobra que os espaçadores não usam */
+  .heroi { flex-grow: 1; }
+  .borda { flex: 1 1 0; min-height: 0; }
+  .grupo-titulo { display: flex; flex-direction: column; gap: 14px; }
+  body.densidade-alta .txt { line-height: 1.36; }
+  .categoria {
+    font-size: var(--fs-cat); line-height: 1.3; font-weight: 700; letter-spacing: 0.04em;
+    color: var(--cor-grupo-texto); overflow-wrap: break-word;
+  }
+  .titulo {
+    font-size: var(--fs-titulo); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em;
+    color: var(--texto); overflow-wrap: break-word;
+  }
+  .rotulo {
+    display: block; font-size: var(--fs-rotulo); line-height: 1.3; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-grupo-texto);
+    margin-bottom: 8px; overflow-wrap: break-word;
+  }
+  .txt {
+    font-size: var(--fs-bloco); line-height: 1.42; color: var(--texto);
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+
+  /* ---------- moldura: fonte e rodapé ---------- */
+  .linha-fonte {
+    flex: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline; gap: 28px;
+    padding: 18px 0 22px; border-top: 1.5px solid var(--borda);
+    font-size: 20px; line-height: 1.3; color: var(--texto-sec);
+  }
+  .linha-fonte .fonte { min-width: 0; overflow-wrap: break-word; }
+  .linha-fonte strong { color: var(--texto); font-weight: 700; }
+  .linha-fonte .link { flex: 0 0 auto; white-space: nowrap; }
+  .rodape {
+    flex: 0 0 132px; height: 132px; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: space-between; gap: 28px;
+    padding: 0 18px 0 40px; border-radius: var(--raio);
+    background: var(--rodape-bg); border: 1.5px solid var(--borda);
+  }
+  .rodape::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: var(--cor-grupo); }
+  .rodape-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .rodape-titulo { font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: 0.03em; color: var(--cor-grupo-texto); overflow-wrap: break-word; }
+  .rodape-texto { font-size: 24px; line-height: 1.25; font-weight: 700; color: var(--texto); overflow-wrap: break-word; }
+  .rodape-logo {
+    flex: 0 0 auto; width: 116px; height: 104px; border-radius: 14px;
+    background: var(--logo-fundo); display: grid; place-items: center;
+  }
+  .rodape-logo img { max-height: 96px; max-width: 108px; width: auto; height: auto; display: block; }
+
+  body { --fs-titulo: 58px; --fs-cat: 32px; --fs-rotulo: 19px; --fs-bloco: 28px; --gap: 32px; --pad: 26px 30px; --fs-prazo: 106px; }
+  body.densidade-media { --fs-titulo: 46px; --fs-cat: 27px; --fs-rotulo: 18px; --fs-bloco: 23px; --gap: 22px; --pad: 22px 26px; --fs-prazo: 86px; }
+  body.densidade-alta { --fs-titulo: 36px; --fs-cat: 22px; --fs-rotulo: 17px; --fs-bloco: 19px; --gap: 14px; --pad: 14px 20px; --fs-prazo: 60px; }
+
+  /* ================= Alerta & Prazo: miolo do grupo ================= */
+  .alerta-cat { display: flex; align-items: flex-start; gap: 12px; color: var(--cor-grupo-texto); }
+  .alerta-cat svg { flex: 0 0 auto; margin-top: 0; }
+  body.g-alerta { box-shadow: inset 0 0 0 14px var(--cor-grupo); }
+  .bloco-prazo { background: var(--cor-grupo-preenchido) !important; color: var(--sobre-grupo); }
+  .bloco-prazo .prazo-rotulo, .bloco-prazo .prazo-data { color: var(--sobre-grupo); }
+  .bloco-prazo .prazo-ico { background: var(--sobre-grupo); color: var(--cor-grupo-preenchido); }
+  .bloco-prazo {
+    display: flex; align-items: center; gap: 0;
+    border: 3px solid var(--cor-grupo); background: var(--cor-grupo-suave);
+    border-radius: var(--raio); padding: calc(var(--gap) * 0.85) 36px calc(var(--gap) * 0.95);
+  }
+  .prazo-ico {
+    flex: 0 0 auto; width: 48px; height: 48px; border-radius: 12px;
+    background: var(--cor-grupo-preenchido); color: var(--sobre-grupo); display: grid; place-items: center;
+  }
+  body.densidade-alta .prazo-ico { width: 40px; height: 40px; }
+  body.densidade-alta .prazo-data { margin-top: 6px; }
+  .prazo-info { min-width: 0; display: flex; flex-direction: column; }
+  .prazo-rotulo { display: flex; align-items: center; gap: 14px; font-size: 21px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cor-grupo-texto); }
+  .prazo-data {
+    font-size: var(--fs-prazo); line-height: 0.98; font-weight: 800; letter-spacing: -0.03em;
+    color: var(--texto); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: 10px;
+  }
+  .linha-alerta { display: grid; grid-template-columns: 52px 1fr; gap: 0 18px; align-items: start; padding: 0 6px; }
+  .linha-alerta > div { min-width: 0; }
+  .linha-ico { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--cor-grupo); color: var(--cor-grupo-texto); }
+  .linha-alerta.acao {
+    background: var(--superficie); border: 1.5px solid var(--borda); border-left: 8px solid var(--cor-grupo);
+    border-radius: var(--raio-p); padding: var(--pad);
+  }
+  .linha-alerta.acao .linha-ico { background: var(--cor-grupo-preenchido); border-color: var(--cor-grupo-preenchido); color: var(--sobre-grupo); }
+
+</style>
+</head>
+<body class="g-alerta {{classeTema}} {{classeDensidade}} {{classeSistema}}">
+  <header class="topo">
+    <div class="pilula-sistema">{{logoSistema}}<span class="sep"></span><span class="sub">{{sistemaSubtitulo}}</span></div>
+    <div class="data">{{data}}</div>
+  </header>
+  <main class="miolo">
+    <i class="borda"></i>
+    <div class="grupo-titulo"><div class="alerta-cat"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.4v.1"/></svg><span class="categoria">{{categoria}}</span></div>
+    <h1 class="titulo">{{titulo}}</h1></div>
+    <i class="esp {{classeDestaque}}"></i>
+    <div class="bloco-prazo heroi {{classeDestaque}}"><div class="prazo-info"><span class="prazo-rotulo"><span class="prazo-ico"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>{{destaqueRotulo}}</span><span class="prazo-data">{{destaque}}</span></div></div>
+    <i class="esp"></i>
+    <section class="linha-alerta"><span class="linha-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12l1-8z"/></svg></span><div><span class="rotulo">{{bloco1Titulo}}</span><p class="txt">{{bloco1Texto}}</p></div></section>
+    <i class="esp {{classeBloco2}}"></i>
+    <section class="linha-alerta acao {{classeBloco2}}"><span class="linha-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div><span class="rotulo">{{bloco2Titulo}}</span><p class="txt">{{bloco2Texto}}</p></div></section>
+    <i class="borda"></i>
+  </main>
+    <div class="linha-fonte"><span class="fonte">{{fonteRotulo}} <strong>{{fonte}}</strong></span><span class="link">{{linkTexto}}</span></div>
+  <footer class="rodape">
+    <div class="rodape-txt"><span class="rodape-titulo">{{rodapeTitulo}}</span><strong class="rodape-texto">{{rodapeTexto}}</strong></div>
+    <div class="rodape-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

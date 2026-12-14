@@ -14,6 +14,24 @@
   const fileEmpresa = document.getElementById('mod-file-empresa');
   const fileSistema = document.getElementById('mod-file-sistema');
   const fileFundo = document.getElementById('mod-file-fundo');
+  const selGrupo = document.getElementById('mod-grupo');
+  let gruposCarregados = null;
+
+  // Lista dos 7 grupos vem do servidor (mesma fonte usada pela tela de publicação).
+  async function carregarGrupos() {
+    if (gruposCarregados) return gruposCarregados;
+    const data = await api('/api/ia-service/noticias/grupos-arte');
+    gruposCarregados = data.grupos || [];
+    if (selGrupo) {
+      selGrupo.replaceChildren(...gruposCarregados.map(g => {
+        const opt = document.createElement('option');
+        opt.value = g.chave;
+        opt.textContent = g.nome;
+        return opt;
+      }));
+    }
+    return gruposCarregados;
+  }
 
   let modelos = [];
   let editandoId = null;
@@ -47,8 +65,7 @@
       nome: form.nome.value.trim(),
       sistema: form.sistema.value,
       temaBase: form.temaBase.value,
-      estilo: form.estilo?.value || 'editorial',
-      perfilPost: form.perfilPost?.value || 'boletim',
+      grupo: form.grupo?.value || 'boletim',
       corFundo: form.corFundo.value.trim(),
       corDestaque: form.corDestaque.value.trim(),
       corTexto: form.corTexto.value.trim(),
@@ -78,7 +95,8 @@
     }
   }
 
-  function abrirEditor(modelo = null) {
+  async function abrirEditor(modelo = null) {
+    try { await carregarGrupos(); } catch (err) { if (statusMsg) statusMsg.textContent = err.message; }
     editandoId = modelo?.id || null;
     if (tabsBar) tabsBar.hidden = true;
     if (pModelos) pModelos.hidden = true;
@@ -88,8 +106,7 @@
     form.nome.value = modelo?.nome || '';
     form.sistema.value = modelo?.sistema || 'Ambos';
     form.temaBase.value = modelo?.temaBase || 'claro';
-    if (form.estilo) form.estilo.value = modelo?.estilo || 'editorial';
-    if (form.perfilPost) form.perfilPost.value = modelo?.perfilPost || 'boletim';
+    if (form.grupo) form.grupo.value = modelo?.grupo || 'boletim';
     form.corFundo.value = modelo?.corFundo || '';
     form.corDestaque.value = modelo?.corDestaque || '';
     form.corTexto.value = modelo?.corTexto || '';
@@ -119,7 +136,7 @@
     if (!modelos.length) {
       const vazio = document.createElement('p');
       vazio.className = 'estado';
-      vazio.textContent = 'Nenhum modelo personalizado criado ainda. Clique em "+ Novo modelo de arte" para criar variações com novas logos, cores ou imagem de fundo.';
+      vazio.textContent = 'Nenhum modelo personalizado criado ainda. Clique em "+ Novo modelo de arte" para criar variações com outras logos, chamada, rodapé ou cor de destaque.';
       listaEl.append(vazio);
       return;
     }
@@ -132,13 +149,10 @@
       const badgeSis = document.createElement('span');
       badgeSis.className = 'etiqueta';
       badgeSis.textContent = m.sistema;
-      const badgeTema = document.createElement('span');
-      badgeTema.className = 'etiqueta-fonte';
-      badgeTema.textContent = m.temaBase === 'escuro' ? 'Tema Escuro' : 'Tema Claro';
       const badgeAtivo = document.createElement('span');
       badgeAtivo.className = `redes-pill ${m.ativo ? 'ok' : ''}`;
       badgeAtivo.textContent = m.ativo ? 'Ativo' : 'Inativo';
-      cab.append(badgeSis, badgeTema, badgeAtivo);
+      cab.append(badgeSis, badgeAtivo);
 
       const h2 = document.createElement('h2');
       h2.textContent = m.nome;
@@ -146,11 +160,12 @@
       const info = document.createElement('p');
       info.className = 'estado';
       info.textContent = [
-        m.kicker ? `Kicker: ${m.kicker}` : '',
-        m.imagemFundoDataUri ? 'Fundo personalizado' : '',
+        `Grupo: ${(gruposCarregados || []).find(g => g.chave === m.grupo)?.nome || m.grupo || '—'}`,
+        m.kicker ? `Chamada: ${m.kicker}` : '',
+        m.corDestaque ? `Cor: ${m.corDestaque}` : '',
         m.logoEmpresaDataUri ? 'Logo empresa custom' : '',
         m.logoSistemaDataUri ? 'Logo sistema custom' : '',
-      ].filter(Boolean).join(' · ') || 'Personalização de cores/textos sobre o layout padrão.';
+      ].filter(Boolean).join(' · ');
 
       const acoes = document.createElement('div');
       acoes.className = 'acoes';
@@ -190,6 +205,7 @@
 
   async function carregarModelosArte() {
     try {
+      await carregarGrupos().catch(() => {});
       const data = await api('/api/ia-service/noticias/modelos-arte');
       modelos = data.modelos || [];
       renderizarLista();

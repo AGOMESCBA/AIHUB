@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>J2A · Migração de Versão</title>
+<style>
+  html, body { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    --fonte: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    --mono: 'Consolas', 'Courier New', monospace;
+    --margem: 60px;
+    --raio: 20px;
+    --raio-p: 12px;
+    font-family: var(--fonte);
+    background: var(--bg);
+    color: var(--texto);
+    display: flex;
+    flex-direction: column;
+    padding: 52px var(--margem) 56px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* ---------- temas: só variáveis ---------- */
+  body.tema-claro {
+    --bg: #F4F6F9; --superficie: #FFFFFF; --superficie-2: #EEF1F5;
+    --texto: #0F172A; --texto-sec: #475569; --borda: #DCE2EA;
+    --rodape-bg: #FFFFFF; --logo-fundo: #FFFFFF;
+    --cor-grupo: #4F46E5; --cor-grupo-texto: #4338CA; --cor-grupo-suave: #EEEDFD;
+    --cor-grupo-borda: #CBC8F8; --sobre-grupo: #FFFFFF; --cor-grupo-preenchido: #4F46E5;
+  }
+  body.tema-escuro {
+    --bg: #0B1120; --superficie: #141C2F; --superficie-2: #1B253B;
+    --texto: #F1F5F9; --texto-sec: #A9B4C8; --borda: #28334B;
+    --rodape-bg: #141C2F; --logo-fundo: transparent;
+    --cor-grupo: #818CF8; --cor-grupo-texto: #818CF8; --cor-grupo-suave: rgba(129, 140, 248, 0.12);
+    --cor-grupo-borda: rgba(129, 140, 248, 0.40); --sobre-grupo: #0B1120; --cor-grupo-preenchido: #818CF8;
+  }
+  .oculto { display: none !important; }
+
+  /* ---------- moldura: topo ---------- */
+  .topo {
+    flex: 0 0 auto; height: 64px;
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  }
+  .pilula-sistema {
+    display: inline-flex; align-items: center; gap: 14px;
+    height: 58px; padding: 0 24px; border-radius: 999px;
+    background: var(--superficie); border: 1.5px solid var(--borda);
+  }
+  .pilula-sistema img { height: 30px; width: auto; max-width: 180px; object-fit: contain; display: block; }
+  body.tema-claro .pilula-sistema img { filter: brightness(0); }
+  body.tema-escuro .pilula-sistema img { filter: brightness(0) invert(1); }
+  body.softexpert .pilula-sistema img { filter: none; }
+  body.tema-escuro.softexpert .pilula-sistema { background: #FFFFFF; border-color: #FFFFFF; }
+  .pilula-sistema .sep { width: 1.5px; height: 26px; background: var(--borda); }
+  .pilula-sistema .sub { font-size: 18px; font-weight: 700; letter-spacing: 0.12em; color: var(--texto-sec); }
+  body.tema-escuro.softexpert .pilula-sistema .sep { background: #CBD5E1; }
+  body.tema-escuro.softexpert .pilula-sistema .sub { color: #334155; }
+  body.institucional .pilula-sistema { display: none; }
+  .data {
+    margin-left: auto; font-family: var(--mono); font-size: 21px; font-weight: 700;
+    color: var(--texto-sec); letter-spacing: 0.02em; white-space: nowrap;
+  }
+
+  /* ---------- miolo ---------- */
+  .miolo {
+    flex: 1 1 auto; min-height: 0; overflow-x: visible; overflow-y: clip;
+    display: flex; flex-direction: column; justify-content: safe center;
+    gap: 0; padding: 22px 0 20px;
+  }
+  /* espaçadores: absorvem a sobra até um teto e encolhem quando falta espaço */
+  .esp { flex: 1 1 var(--gap); min-height: calc(var(--gap) * 0.45); max-height: calc(var(--gap) * 2.4); }
+  /* elemento-herói do grupo: absorve a sobra que os espaçadores não usam */
+  .heroi { flex-grow: 1; }
+  .borda { flex: 1 1 0; min-height: 0; }
+  .grupo-titulo { display: flex; flex-direction: column; gap: 14px; }
+  body.densidade-alta .txt { line-height: 1.36; }
+  .categoria {
+    font-size: var(--fs-cat); line-height: 1.3; font-weight: 700; letter-spacing: 0.04em;
+    color: var(--cor-grupo-texto); overflow-wrap: break-word;
+  }
+  .titulo {
+    font-size: var(--fs-titulo); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em;
+    color: var(--texto); overflow-wrap: break-word;
+  }
+  .rotulo {
+    display: block; font-size: var(--fs-rotulo); line-height: 1.3; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-grupo-texto);
+    margin-bottom: 8px; overflow-wrap: break-word;
+  }
+  .txt {
+    font-size: var(--fs-bloco); line-height: 1.42; color: var(--texto);
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+
+  /* ---------- moldura: fonte e rodapé ---------- */
+  .linha-fonte {
+    flex: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline; gap: 28px;
+    padding: 18px 0 22px; border-top: 1.5px solid var(--borda);
+    font-size: 20px; line-height: 1.3; color: var(--texto-sec);
+  }
+  .linha-fonte .fonte { min-width: 0; overflow-wrap: break-word; }
+  .linha-fonte strong { color: var(--texto); font-weight: 700; }
+  .linha-fonte .link { flex: 0 0 auto; white-space: nowrap; }
+  .rodape {
+    flex: 0 0 132px; height: 132px; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: space-between; gap: 28px;
+    padding: 0 18px 0 40px; border-radius: var(--raio);
+    background: var(--rodape-bg); border: 1.5px solid var(--borda);
+  }
+  .rodape::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: var(--cor-grupo); }
+  .rodape-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .rodape-titulo { font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: 0.03em; color: var(--cor-grupo-texto); overflow-wrap: break-word; }
+  .rodape-texto { font-size: 24px; line-height: 1.25; font-weight: 700; color: var(--texto); overflow-wrap: break-word; }
+  .rodape-logo {
+    flex: 0 0 auto; width: 116px; height: 104px; border-radius: 14px;
+    background: var(--logo-fundo); display: grid; place-items: center;
+  }
+  .rodape-logo img { max-height: 96px; max-width: 108px; width: auto; height: auto; display: block; }
+
+  body { --fs-titulo: 60px; --fs-cat: 32px; --fs-rotulo: 19px; --fs-bloco: 28px; --gap: 34px; --pad: 30px 30px; --fs-versao: 70px; }
+  body.densidade-media { --fs-titulo: 48px; --fs-cat: 27px; --fs-rotulo: 18px; --fs-bloco: 23px; --gap: 24px; --pad: 24px 24px; --fs-versao: 56px; }
+  body.densidade-alta { --fs-titulo: 38px; --fs-cat: 22px; --fs-rotulo: 17px; --fs-bloco: 19px; --gap: 14px; --pad: 16px 18px; --fs-versao: 44px; }
+
+  /* ================= Migração de Versão: miolo do grupo ================= */
+  .faixa-versao {
+    margin: 0 calc(var(--margem) * -1);
+    padding: calc(var(--gap) * 0.9) var(--margem);
+    background: var(--cor-grupo-preenchido); color: var(--sobre-grupo);
+    display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  }
+  .faixa-rotulo { font-size: 19px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
+  .faixa-valor {
+    font-family: var(--mono); font-size: var(--fs-versao); line-height: 1.12; font-weight: 700;
+    letter-spacing: -0.01em; overflow-wrap: anywhere;
+  }
+  .colunas { display: grid; grid-template-columns: 1fr 52px 1fr; gap: 0 14px; align-items: center; }
+  .colunas > .col { align-self: stretch; }
+  .seta-col { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--cor-grupo-preenchido); color: var(--sobre-grupo); }
+  body.densidade-alta .colunas { grid-template-columns: 1fr 36px 1fr; gap: 0 8px; }
+  body.densidade-alta .seta-col { width: 36px; height: 36px; }
+  body.densidade-alta .seta-col svg { width: 20px; height: 20px; }
+  .colunas.so-bloco1 .seta-col { display: none; }
+  .colunas.so-bloco1 { grid-template-columns: 1fr; }
+  .col {
+    min-width: 0; background: var(--superficie); border: 1.5px solid var(--borda);
+    border-radius: var(--raio); padding: var(--pad);
+    border-top: 6px solid var(--cor-grupo-borda);
+  }
+  .col.col2 { border-top-color: var(--cor-grupo); }
+  .col-cab { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--cor-grupo-texto); }
+  .col-cab .rotulo { margin-bottom: 0; }
+
+</style>
+</head>
+<body class="g-migracao {{classeTema}} {{classeDensidade}} {{classeSistema}}">
+  <header class="topo">
+    <div class="pilula-sistema">{{logoSistema}}<span class="sep"></span><span class="sub">{{sistemaSubtitulo}}</span></div>
+    <div class="data">{{data}}</div>
+  </header>
+  <main class="miolo">
+    <i class="borda"></i>
+    <div class="grupo-titulo"><span class="categoria">{{categoria}}</span>
+    <h1 class="titulo">{{titulo}}</h1></div>
+    <i class="esp {{classeDestaque}}"></i>
+    <div class="faixa-versao heroi {{classeDestaque}}"><span class="faixa-rotulo">{{destaqueRotulo}}</span><span class="faixa-valor">{{destaque}}</span></div>
+    <i class="esp"></i>
+    <div class="colunas {{classeGrid}}">
+      <section class="col"><div class="col-cab"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.8h8l4 4V21.2H6z"/><path d="M14 2.8v4h4M9 12h6M9 16h6"/></svg><span class="rotulo">{{bloco1Titulo}}</span></div><p class="txt">{{bloco1Texto}}</p></section>
+      <span class="seta-col {{classeBloco2}}"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <section class="col col2 {{classeBloco2}}"><div class="col-cab"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="rotulo">{{bloco2Titulo}}</span></div><p class="txt">{{bloco2Texto}}</p></section>
+    </div>
+    <i class="borda"></i>
+  </main>
+    <div class="linha-fonte"><span class="fonte">{{fonteRotulo}} <strong>{{fonte}}</strong></span><span class="link">{{linkTexto}}</span></div>
+  <footer class="rodape">
+    <div class="rodape-txt"><span class="rodape-titulo">{{rodapeTitulo}}</span><strong class="rodape-texto">{{rodapeTexto}}</strong></div>
+    <div class="rodape-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

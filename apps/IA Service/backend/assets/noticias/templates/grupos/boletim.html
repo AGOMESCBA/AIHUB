@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>J2A · Boletim Técnico</title>
+<style>
+  html, body { width: 1080px; height: 1350px; overflow: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    --fonte: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    --mono: 'Consolas', 'Courier New', monospace;
+    --margem: 60px;
+    --raio: 20px;
+    --raio-p: 12px;
+    font-family: var(--fonte);
+    background: var(--bg);
+    color: var(--texto);
+    display: flex;
+    flex-direction: column;
+    padding: 52px var(--margem) 56px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* ---------- temas: só variáveis ---------- */
+  body.tema-claro {
+    --bg: #F4F6F9; --superficie: #FFFFFF; --superficie-2: #EEF1F5;
+    --texto: #0F172A; --texto-sec: #475569; --borda: #DCE2EA;
+    --rodape-bg: #FFFFFF; --logo-fundo: #FFFFFF;
+    --cor-grupo: #0E7490; --cor-grupo-texto: #0E7490; --cor-grupo-suave: #E6F3F6;
+    --cor-grupo-borda: #B6DBE4; --sobre-grupo: #FFFFFF; --cor-grupo-preenchido: #0E7490;
+  }
+  body.tema-escuro {
+    --bg: #0B1120; --superficie: #141C2F; --superficie-2: #1B253B;
+    --texto: #F1F5F9; --texto-sec: #A9B4C8; --borda: #28334B;
+    --rodape-bg: #141C2F; --logo-fundo: transparent;
+    --cor-grupo: #22D3EE; --cor-grupo-texto: #22D3EE; --cor-grupo-suave: rgba(34, 211, 238, 0.12);
+    --cor-grupo-borda: rgba(34, 211, 238, 0.40); --sobre-grupo: #0B1120; --cor-grupo-preenchido: #22D3EE;
+  }
+  .oculto { display: none !important; }
+
+  /* ---------- moldura: topo ---------- */
+  .topo {
+    flex: 0 0 auto; height: 64px;
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  }
+  .pilula-sistema {
+    display: inline-flex; align-items: center; gap: 14px;
+    height: 58px; padding: 0 24px; border-radius: 999px;
+    background: var(--superficie); border: 1.5px solid var(--borda);
+  }
+  .pilula-sistema img { height: 30px; width: auto; max-width: 180px; object-fit: contain; display: block; }
+  body.tema-claro .pilula-sistema img { filter: brightness(0); }
+  body.tema-escuro .pilula-sistema img { filter: brightness(0) invert(1); }
+  body.softexpert .pilula-sistema img { filter: none; }
+  body.tema-escuro.softexpert .pilula-sistema { background: #FFFFFF; border-color: #FFFFFF; }
+  .pilula-sistema .sep { width: 1.5px; height: 26px; background: var(--borda); }
+  .pilula-sistema .sub { font-size: 18px; font-weight: 700; letter-spacing: 0.12em; color: var(--texto-sec); }
+  body.tema-escuro.softexpert .pilula-sistema .sep { background: #CBD5E1; }
+  body.tema-escuro.softexpert .pilula-sistema .sub { color: #334155; }
+  body.institucional .pilula-sistema { display: none; }
+  .data {
+    margin-left: auto; font-family: var(--mono); font-size: 21px; font-weight: 700;
+    color: var(--texto-sec); letter-spacing: 0.02em; white-space: nowrap;
+  }
+
+  /* ---------- miolo ---------- */
+  .miolo {
+    flex: 1 1 auto; min-height: 0; overflow-x: visible; overflow-y: clip;
+    display: flex; flex-direction: column; justify-content: safe center;
+    gap: 0; padding: 22px 0 20px;
+  }
+  /* espaçadores: absorvem a sobra até um teto e encolhem quando falta espaço */
+  .esp { flex: 1 1 var(--gap); min-height: calc(var(--gap) * 0.45); max-height: calc(var(--gap) * 2.4); }
+  /* elemento-herói do grupo: absorve a sobra que os espaçadores não usam */
+  .heroi { flex-grow: 1; }
+  .borda { flex: 1 1 0; min-height: 0; }
+  .grupo-titulo { display: flex; flex-direction: column; gap: 14px; }
+  body.densidade-alta .txt { line-height: 1.36; }
+  .categoria {
+    font-size: var(--fs-cat); line-height: 1.3; font-weight: 700; letter-spacing: 0.04em;
+    color: var(--cor-grupo-texto); overflow-wrap: break-word;
+  }
+  .titulo {
+    font-size: var(--fs-titulo); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em;
+    color: var(--texto); overflow-wrap: break-word;
+  }
+  .rotulo {
+    display: block; font-size: var(--fs-rotulo); line-height: 1.3; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-grupo-texto);
+    margin-bottom: 8px; overflow-wrap: break-word;
+  }
+  .txt {
+    font-size: var(--fs-bloco); line-height: 1.42; color: var(--texto);
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+
+  /* ---------- moldura: fonte e rodapé ---------- */
+  .linha-fonte {
+    flex: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline; gap: 28px;
+    padding: 18px 0 22px; border-top: 1.5px solid var(--borda);
+    font-size: 20px; line-height: 1.3; color: var(--texto-sec);
+  }
+  .linha-fonte .fonte { min-width: 0; overflow-wrap: break-word; }
+  .linha-fonte strong { color: var(--texto); font-weight: 700; }
+  .linha-fonte .link { flex: 0 0 auto; white-space: nowrap; }
+  .rodape {
+    flex: 0 0 132px; height: 132px; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: space-between; gap: 28px;
+    padding: 0 18px 0 40px; border-radius: var(--raio);
+    background: var(--rodape-bg); border: 1.5px solid var(--borda);
+  }
+  .rodape::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: var(--cor-grupo); }
+  .rodape-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .rodape-titulo { font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: 0.03em; color: var(--cor-grupo-texto); overflow-wrap: break-word; }
+  .rodape-texto { font-size: 24px; line-height: 1.25; font-weight: 700; color: var(--texto); overflow-wrap: break-word; }
+  .rodape-logo {
+    flex: 0 0 auto; width: 116px; height: 104px; border-radius: 14px;
+    background: var(--logo-fundo); display: grid; place-items: center;
+  }
+  .rodape-logo img { max-height: 96px; max-width: 108px; width: auto; height: auto; display: block; }
+
+  body { --fs-titulo: 56px; --fs-cat: 32px; --fs-rotulo: 19px; --fs-bloco: 29px; --gap: 34px; --pad-doc: 44px 46px; --fs-ref: 34px; }
+  body.densidade-media { --fs-titulo: 44px; --fs-cat: 27px; --fs-rotulo: 18px; --fs-bloco: 23px; --gap: 24px; --pad-doc: 34px 38px; --fs-ref: 28px; }
+  body.densidade-alta { --fs-titulo: 34px; --fs-cat: 22px; --fs-rotulo: 17px; --fs-bloco: 19px; --gap: 16px; --pad-doc: 26px 30px; --fs-ref: 24px; }
+
+  /* ================= Boletim Técnico: miolo do grupo ================= */
+  .g-boletim .miolo { padding: 28px 0 26px; }
+  .documento {
+    flex: 1 1 auto; min-height: 0;
+    background: var(--superficie); border: 1.5px solid var(--borda); border-radius: var(--raio-p);
+    border-top: 8px solid var(--cor-grupo);
+    padding: var(--pad-doc); display: flex; flex-direction: column; gap: 0;
+  }
+  body.tema-claro.g-boletim { --bg: #EAEEF3; }
+  body.tema-escuro.g-boletim { --bg: #070B14; }
+  .documento { box-shadow: 0 2px 0 var(--borda); border-left: 6px solid var(--cor-grupo); }
+  .doc-cab {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap;
+    padding-bottom: calc(var(--gap) * 0.7); border-bottom: 3px double var(--borda);
+  }
+  .doc-cab .categoria { flex: 1 1 340px; min-width: 0; color: var(--texto); display: flex; gap: 12px; align-items: flex-start; }
+  .doc-cab .categoria svg { flex: 0 0 auto; color: var(--cor-grupo-texto); margin-top: 1px; }
+  .doc-ref { flex: 0 1 auto; text-align: right; min-width: 0; }
+  .doc-ref-rotulo { display: block; font-size: 16px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--texto-sec); }
+  .doc-ref-valor { display: block; font-family: var(--mono); font-size: var(--fs-ref); font-weight: 700; color: var(--cor-grupo-texto); overflow-wrap: anywhere; }
+  .doc-campo { display: block; font-size: 16px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--texto-sec); margin-bottom: 6px; }
+  .g-boletim .titulo { font-weight: 700; letter-spacing: -0.015em; line-height: 1.14; }
+  .doc-secao {
+    display: grid; grid-template-columns: 52px 1fr; gap: 0 12px;
+    padding-top: calc(var(--gap) * 0.85); border-top: 1.5px solid var(--borda);
+  }
+  .doc-num { font-family: var(--mono); font-size: 24px; font-weight: 700; color: var(--cor-grupo-texto); line-height: 1.2; }
+  .doc-secao > div { min-width: 0; }
+  .doc-secao .rotulo { color: var(--texto); letter-spacing: 0.06em; }
+
+</style>
+</head>
+<body class="g-boletim {{classeTema}} {{classeDensidade}} {{classeSistema}}">
+  <header class="topo">
+    <div class="pilula-sistema">{{logoSistema}}<span class="sep"></span><span class="sub">{{sistemaSubtitulo}}</span></div>
+    <div class="data">{{data}}</div>
+  </header>
+  <main class="miolo">
+    <i class="borda"></i>
+    <article class="documento">
+      <div class="doc-cab">
+        <span class="categoria"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.8h8l4 4V21.2H6z"/><path d="M14 2.8v4h4M9 12h6M9 16h6"/></svg><span>{{categoria}}</span></span>
+        <span class="doc-ref {{classeDestaque}}"><span class="doc-ref-rotulo">{{destaqueRotulo}}</span><span class="doc-ref-valor">{{destaque}}</span></span>
+      </div>
+      <i class="esp"></i>
+      <div><span class="doc-campo">{{assuntoRotulo}}</span><h1 class="titulo">{{titulo}}</h1></div>
+      <i class="esp"></i>
+      <section class="doc-secao"><span class="doc-num">1.</span><div><span class="rotulo">{{bloco1Titulo}}</span><p class="txt">{{bloco1Texto}}</p></div></section>
+      <i class="esp {{classeBloco2}}"></i>
+      <section class="doc-secao {{classeBloco2}}"><span class="doc-num">2.</span><div><span class="rotulo">{{bloco2Titulo}}</span><p class="txt">{{bloco2Texto}}</p></div></section>
+    </article>
+    <i class="borda"></i>
+  </main>
+    <div class="linha-fonte"><span class="fonte">{{fonteRotulo}} <strong>{{fonte}}</strong></span><span class="link">{{linkTexto}}</span></div>
+  <footer class="rodape">
+    <div class="rodape-txt"><span class="rodape-titulo">{{rodapeTitulo}}</span><strong class="rodape-texto">{{rodapeTexto}}</strong></div>
+    <div class="rodape-logo">{{logoEmpresa}}</div>
+  </footer>
+</body>
+</html>

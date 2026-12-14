@@ -2025,6 +2025,11 @@ const MIGRATIONS = [
     sql: `ALTER TABLE noticias_modelos_arte ADD COLUMN estilo TEXT NOT NULL DEFAULT 'editorial';
       ALTER TABLE noticias_modelos_arte ADD COLUMN perfil_post TEXT NOT NULL DEFAULT 'boletim';`,
   },
+  {
+    version: 105,
+    descricao: 'Adiciona conteudo_arte (JSON com grupo e todos os textos editáveis da arte) em noticias_rascunhos_sociais.',
+    sql: `ALTER TABLE noticias_rascunhos_sociais ADD COLUMN conteudo_arte TEXT;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

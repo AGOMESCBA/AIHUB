@@ -1,6 +1,7 @@
 'use strict';
 
 const database = require('../database');
+const { normalizarConteudoArte } = require('../services/noticias-arte-grupos');
 
 function mascararSegredo(valor) {
   const s = String(valor || '').trim();
@@ -172,11 +173,18 @@ function mapearRedesPorRegistro(empresaId) {
 
 function obterRascunho(empresaId, registroId) {
   const db = database.getDB();
-  return db.prepare(`
-    SELECT registro_id, tema, modelo_id, titulo, resumo, legenda, atualizado_em
+  const row = db.prepare(`
+    SELECT registro_id, tema, modelo_id, titulo, resumo, legenda, conteudo_arte, atualizado_em
     FROM noticias_rascunhos_sociais
     WHERE empresa_id = ? AND registro_id = ?
-  `).get(empresaId, Number(registroId)) || null;
+  `).get(empresaId, Number(registroId));
+  if (!row) return null;
+  let conteudoArte = null;
+  if (row.conteudo_arte) {
+    try { conteudoArte = normalizarConteudoArte(JSON.parse(row.conteudo_arte)); } catch (_) { conteudoArte = null; }
+  }
+  const { conteudo_arte: _bruto, ...resto } = row;
+  return { ...resto, conteudoArte };
 }
 
 function salvarRascunho(empresaId, registroId, dados) {
@@ -187,18 +195,22 @@ function salvarRascunho(empresaId, registroId, dados) {
   const titulo = String(dados?.titulo || '').slice(0, 300);
   const resumo = String(dados?.resumo || '').slice(0, 1000);
   const legenda = String(dados?.legenda || '').slice(0, 5000);
+  // Conteúdo da arte: se não vier na chamada, mantém o que já estava salvo.
+  const conteudo = normalizarConteudoArte(dados?.conteudoArte);
+  const conteudoJson = conteudo ? JSON.stringify(conteudo) : null;
   db.prepare(`
     INSERT INTO noticias_rascunhos_sociais (
-      empresa_id, registro_id, tema, modelo_id, titulo, resumo, legenda, atualizado_em
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      empresa_id, registro_id, tema, modelo_id, titulo, resumo, legenda, conteudo_arte, atualizado_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(empresa_id, registro_id) DO UPDATE SET
       tema = excluded.tema,
       modelo_id = excluded.modelo_id,
       titulo = excluded.titulo,
       resumo = excluded.resumo,
       legenda = excluded.legenda,
+      conteudo_arte = COALESCE(excluded.conteudo_arte, noticias_rascunhos_sociais.conteudo_arte),
       atualizado_em = excluded.atualizado_em
-  `).run(empresaId, Number(registroId), tema, modeloId, titulo, resumo, legenda, agora);
+  `).run(empresaId, Number(registroId), tema, modeloId, titulo, resumo, legenda, conteudoJson, agora);
   return obterRascunho(empresaId, registroId);
 }
 

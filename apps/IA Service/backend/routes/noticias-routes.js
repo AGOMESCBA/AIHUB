@@ -396,6 +396,40 @@ module.exports = function registrarNoticias(app) {
   const socialService = require('../services/noticias-social-service');
   const redesRepo = require('../repositories/noticias-redes-repository');
   const modelosArteRepo = require('../repositories/noticias-modelos-repository');
+  const arteGrupos = require('../services/noticias-arte-grupos');
+
+  // Opções da arte por grupo, usadas igualmente na prévia e na publicação.
+  // O tema é sempre a escolha do usuário; o modelo personalizado só fornece logos, textos padrão e cor de destaque.
+  function opcoesArteDaRequisicao(req, reg, modelo) {
+    const corpo = req.body || {};
+    const conteudo = arteGrupos.normalizarConteudoArte(corpo.conteudoArte) || {};
+    // Campos antigos da tela (chamada, rodapé) continuam aceitos quando o conteúdo não os traz.
+    for (const campo of ['chamada', 'rodapeTitulo', 'rodapeTexto', 'titulo']) {
+      if (conteudo[campo] === undefined && corpo[campo] !== undefined && String(corpo[campo]).trim()) {
+        conteudo[campo] = String(corpo[campo]).trim().slice(0, arteGrupos.LIMITES_CONTEUDO[campo]);
+      }
+    }
+    const grupo = arteGrupos.normalizarGrupo(corpo.conteudoArte?.grupo || corpo.grupo || modelo?.grupo || corpo.perfilPost || corpo.estilo);
+    return {
+      grupo,
+      tema: corpo.tema === 'escuro' ? 'escuro' : 'claro',
+      sistema: reg.sistema,
+      conteudo,
+      titulo: String(corpo.titulo ?? reg.titulo ?? '').trim(),
+      resumo: String(corpo.resumo ?? reg.conteudo ?? '').trim(),
+      dataLabel: reg.publicada_em,
+      fonteNome: reg.fonte_nome,
+      modelo,
+    };
+  }
+
+  app.get('/api/ia-service/noticias/grupos-arte', acesso, (req, res) => {
+    res.set('Cache-Control', 'no-store').json({
+      grupos: arteGrupos.listarGruposPublicos(),
+      textosComuns: arteGrupos.TEXTOS_COMUNS,
+      limites: arteGrupos.LIMITES_CONTEUDO,
+    });
+  });
   const statesOauthLinkedin = new Map();
 
   function obterRegistroNoticia(empresaId, id) {
@@ -524,12 +558,10 @@ module.exports = function registrarNoticias(app) {
     try {
       const m = req.body || {};
       const sistema = m.sistema === 'SoftExpert Suite' ? 'SoftExpert Suite' : 'TOTVS Protheus';
-      const estilo = String(m.estilo || 'editorial');
       const png = await postService.renderizarImagemPng({
         sistema,
         tema: m.temaBase === 'escuro' ? 'escuro' : 'claro',
-        estilo,
-        perfilPost: m.perfilPost || 'boletim',
+        grupo: arteGrupos.normalizarGrupo(m.grupo || m.perfilPost || m.estilo),
         titulo: sistema === 'SoftExpert Suite'
           ? 'SoftExpert Suite 2.2.3: novidades de Gamificação'
           : 'Atualização obrigatória de artefatos a partir de 07/12/2026',
@@ -553,33 +585,14 @@ module.exports = function registrarNoticias(app) {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
       const modeloId = req.body?.modeloId ? Number(req.body.modeloId) : null;
       const modelo = modeloId ? modelosArteRepo.obterPorId(req.svcEmpresaId, modeloId) : null;
-      const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
-      const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
-      const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
-      const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
-      const rodapeTitulo = String(req.body?.rodapeTitulo ?? '').trim().slice(0, 80);
-      const rodapeTexto = String(req.body?.rodapeTexto ?? '').trim().slice(0, 120);
-      const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
-      const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
-      const png = await postService.renderizarImagemPng({
-        sistema: reg.sistema,
-        tema,
-        estilo,
-        perfilPost,
-        chamada,
-        rodapeTitulo,
-        rodapeTexto,
-        titulo,
-        resumo,
-        dataLabel: reg.publicada_em,
-        fonteNome: reg.fonte_nome,
-        modelo,
-      });
+      const opcoes = opcoesArteDaRequisicao(req, reg, modelo);
+      const png = await postService.renderizarImagemPng(opcoes);
       res.json({
         sistema: postService.normalizarSistema(reg.sistema),
-        tema,
-        titulo,
-        resumo: postService.resumirTexto(resumo, 280),
+        tema: opcoes.tema,
+        grupo: opcoes.grupo,
+        titulo: opcoes.titulo,
+        resumo: postService.resumirTexto(opcoes.resumo, 280),
         legendaPadrao: postService.gerarLegendaPadrao(reg),
         imagemDataUri: `data:image/png;base64,${png.toString('base64')}`,
       });
@@ -616,6 +629,7 @@ module.exports = function registrarNoticias(app) {
         titulo,
         resumo,
         legenda,
+        conteudoArte: req.body?.conteudoArte,
       });
       const usuarioNome = req.session?.nome || req.session?.username || 'Marketing';
       const redeLabel = String(req.body?.rede || 'manual').trim() || 'manual';
@@ -688,7 +702,7 @@ module.exports = function registrarNoticias(app) {
   app.post('/api/ia-service/noticias/registros/:id/preparar-post', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
-      const dados = await postService.prepararPostComIA(req.svcEmpresaId, reg, req.body?.perfilPost || 'boletim');
+      const dados = await postService.prepararPostComIA(req.svcEmpresaId, reg, req.body?.grupo || req.body?.perfilPost || 'boletim');
       res.json(dados);
     } catch (err) { tratarSocial(res, err, 'Não foi possível preparar o resumo da notícia.'); }
   });
@@ -696,8 +710,8 @@ module.exports = function registrarNoticias(app) {
   app.post('/api/ia-service/noticias/registros/:id/resumir-card', acesso, async (req, res) => {
     try {
       const reg = obterRegistroNoticia(req.svcEmpresaId, req.params.id);
-      const resumoCard = await postService.gerarResumoCardComIA(req.svcEmpresaId, reg, req.body?.perfilPost || 'boletim');
-      res.json({ resumoCard });
+      const blocos = await postService.gerarResumoCardComIA(req.svcEmpresaId, reg, req.body?.grupo || req.body?.perfilPost || 'boletim');
+      res.json(blocos);
     } catch (err) { tratarSocial(res, err, 'Não foi possível resumir com IA.'); }
   });
 
@@ -719,28 +733,10 @@ module.exports = function registrarNoticias(app) {
 
       const modeloId = req.body?.modeloId ? Number(req.body.modeloId) : null;
       const modelo = modeloId ? modelosArteRepo.obterPorId(req.svcEmpresaId, modeloId) : null;
-      const tema = modelo ? modelo.temaBase : (req.body?.tema === 'escuro' ? 'escuro' : 'claro');
-      const titulo = String(req.body?.titulo ?? reg.titulo ?? '').trim();
-      const resumo = String(req.body?.resumo ?? reg.conteudo ?? '').trim();
-      const chamada = String(req.body?.chamada ?? '').trim().slice(0, 180);
-      const rodapeTitulo = String(req.body?.rodapeTitulo ?? '').trim().slice(0, 80);
-      const rodapeTexto = String(req.body?.rodapeTexto ?? '').trim().slice(0, 120);
-      const estilo = String(modelo?.estilo || req.body?.estilo || 'editorial');
-      const perfilPost = modelo?.perfilPost || String(req.body?.perfilPost || 'boletim');
-      const bufferPng = await postService.renderizarImagemPng({
-        sistema: reg.sistema,
-        tema,
-        estilo,
-        perfilPost,
-        chamada,
-        rodapeTitulo,
-        rodapeTexto,
-        titulo,
-        resumo,
-        dataLabel: reg.publicada_em,
-        fonteNome: reg.fonte_nome,
-        modelo,
-      });
+      const opcoes = opcoesArteDaRequisicao(req, reg, modelo);
+      const { tema } = opcoes;
+      const titulo = opcoes.conteudo.titulo || opcoes.titulo;
+      const bufferPng = await postService.renderizarImagemPng(opcoes);
 
       const usuarioNome = req.session?.nome || req.session?.username || 'Marketing';
       const urlFallback = resolverUrlBase(req);

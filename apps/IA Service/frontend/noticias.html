@@ -195,20 +195,11 @@
               <button type="button" class="pub-tema-btn" data-tema="escuro">🌙 Tema Escuro</button>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <span style="font-size:12px;font-weight:700;color:var(--text-md)">Layout / Modelo visual</span>
-              <button type="button" class="btn" id="pub-btn-guia-layouts" style="padding:2px 8px;font-size:11.5px" title="Entender quando usar cada layout e categoria">? Guia dos layouts</button>
+              <span style="font-size:12px;font-weight:700;color:var(--text-md)">Grupo da publicação</span>
+              <button type="button" class="btn" id="pub-btn-guia-layouts" style="padding:2px 8px;font-size:11.5px" title="Entender quando usar cada grupo">? Guia dos grupos</button>
             </div>
-            <select id="pub-estilo-visual" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px">
-              <option value="editorial">Boletim Editorial (01/02) — Padrão versátil</option>
-              <option value="editorial-evolution">Lista Executiva — Novidades e Migração (2 blocos)</option>
-              <option value="evolution-roadmap">Roadmap em Cards — Evolução de Versão (2 colunas)</option>
-              <option value="compliance-alert">Alerta Crítico (Vermelho) — Prazos e Atenção</option>
-              <option value="insight-spotlight">Bento Curiosidade &amp; Dúvida — Destaque em 2 blocos</option>
-              <option value="classico">Cartão Simples — Recado rápido (1 bloco)</option>
-            </select>
-            <small id="pub-estilo-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:3px"></small>
-            <label style="font-size:12px;font-weight:700;color:var(--text-md)">Categoria do post<select id="pub-perfil-post" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="boletim">Boletim Técnico / Legal</option><option value="curiosidade">Curiosidades &amp; Dúvidas</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
-            <small id="pub-perfil-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:-4px"></small>
+            <select id="pub-grupo" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"></select>
+            <small id="pub-grupo-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:3px"></small>
             <label style="font-size:12px;font-weight:700;color:var(--text-md)">Ou modelo personalizado<select id="pub-modelo-custom" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="">Usar layout padrão</option></select></label>
             <div id="pub-preview-loading" class="pub-preview-loading" hidden><span class="pub-spinner"></span><span>Gerando arte da notícia...</span></div>
             <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
@@ -218,12 +209,34 @@
             </div>
           </div>
           <div class="pub-form-col">
-            <label>Chamada no cabeçalho da imagem <small style="font-weight:400;color:var(--text-md)">(opcional — se vazio, usa a categoria/modelo)</small></label>
-            <textarea id="pub-input-chamada" rows="2" maxlength="180" placeholder="Ex.: Curiosidade sobre a contabilização de NDF e NCC"></textarea>
-            <label>Título no card</label>
+            <p class="estado" style="margin:0 0 4px">Todos os textos da arte podem ser alterados. <strong>Campo vazio usa o padrão do grupo</strong> (mostrado em cinza). Só o Bloco 2 e o Destaque, se vazios, somem da arte.</p>
+            <label>Chamada (selo no topo da arte)</label>
+            <textarea id="pub-input-chamada" rows="2" maxlength="180"></textarea>
+            <label>Título na arte</label>
             <input id="pub-input-titulo" maxlength="180">
-            <label><span>Resumo no card</span><button type="button" class="btn" id="pub-resumir-ia" style="padding:4px 10px;font-size:12px">✨ Gerar resumo com IA</button></label>
-            <textarea id="pub-input-resumo" rows="5" maxlength="500"></textarea>
+            <div class="redes-grid" id="pub-area-destaque" style="margin-bottom:0">
+              <label style="display:block;font-size:12.5px">Rótulo do destaque<input id="pub-input-destaque-rotulo" maxlength="30" style="width:100%"></label>
+              <label style="display:block;font-size:12.5px">Destaque <small style="font-weight:400;color:var(--text-md)">(vazio = sem destaque)</small><input id="pub-input-destaque" maxlength="40" style="width:100%"></label>
+            </div>
+            <label><span>Textos da arte</span><button type="button" class="btn" id="pub-resumir-ia" style="padding:4px 10px;font-size:12px">✨ Gerar textos com IA</button></label>
+            <label style="display:block;font-size:12.5px">Bloco 1: rótulo<input id="pub-input-bloco1-titulo" maxlength="60" style="width:100%"></label>
+            <textarea id="pub-input-bloco1" rows="4" maxlength="480" aria-label="Bloco 1: texto"></textarea>
+            <label style="display:block;font-size:12.5px">Bloco 2: rótulo<input id="pub-input-bloco2-titulo" maxlength="60" style="width:100%"></label>
+            <textarea id="pub-input-bloco2" rows="3" maxlength="480" aria-label="Bloco 2: texto" placeholder="Vazio = a arte mostra só o bloco 1"></textarea>
+            <small id="pub-dica-blocos" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:-4px"></small>
+            <details id="pub-avancado" style="border:1px solid var(--border);border-radius:8px;padding:8px 12px">
+              <summary style="cursor:pointer;font-weight:700;font-size:12.5px">Avançado: fonte, data e textos fixos</summary>
+              <div class="redes-grid" style="margin:10px 0 0">
+                <label style="display:block;font-size:12.5px">Fonte<input id="pub-input-fonte" maxlength="80" style="width:100%"></label>
+                <label style="display:block;font-size:12.5px">Data<input id="pub-input-data" maxlength="24" style="width:100%"></label>
+                <label style="display:block;font-size:12.5px">Texto antes da fonte<input id="pub-input-fonte-rotulo" maxlength="40" style="width:100%"></label>
+                <label style="display:block;font-size:12.5px">Texto do link<input id="pub-input-link-texto" maxlength="60" style="width:100%"></label>
+                <label style="display:block;font-size:12.5px" id="pub-campo-selo">Selo (Atualização)<input id="pub-input-selo" maxlength="20" style="width:100%"></label>
+                <label style="display:block;font-size:12.5px" id="pub-campo-assunto">Rótulo do título (Boletim)<input id="pub-input-assunto-rotulo" maxlength="30" style="width:100%"></label>
+              </div>
+              <label style="justify-content:flex-start;gap:8px;margin-top:10px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="pub-chk-mostrar-sistema" style="width:auto;margin:0"> Mostrar a marca do sistema (TOTVS/SoftExpert) no topo</label>
+              <button type="button" class="btn" id="pub-restaurar-padroes" style="margin-top:10px;padding:4px 10px;font-size:12px">↺ Restaurar padrões do grupo</button>
+            </details>
             <label><span>Legenda da publicação</span><span class="acoes"><button type="button" class="btn pub-copiar-legenda" style="padding:4px 10px;font-size:12px">📋 Copiar texto</button><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></span></label>
             <textarea id="pub-input-legenda" rows="8"></textarea>
             <div class="redes-grid" style="margin-bottom:0">
@@ -274,7 +287,7 @@
         <div class="lista-barra" style="margin-top:0">
           <div>
             <h2>Modelos de Arte (Personalização Opcional)</h2>
-            <p class="estado" style="margin:4px 0 0">Os layouts padrão (Editorial v2 e Clássico, em Claro e Escuro, para Boletim, Migração, Marketing e Alerta Urgente) já vêm prontos. Use esta aba apenas se quiser criar variações próprias.</p>
+            <p class="estado" style="margin:4px 0 0">Os 7 grupos (Notícia, Atualização, Migração de Versão, Boletim Técnico, Alerta &amp; Prazo, Curiosidade Técnica e Informativo) já vêm prontos, em Claro e Escuro. Use esta aba só para variações próprias.</p>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-primary" id="btn-novo-modelo">+ Novo modelo de arte</button>
@@ -283,16 +296,14 @@
         <details class="filtros-recolhiveis" open style="margin-bottom:16px">
           <summary>📖 Passo a passo: como criar e usar um novo modelo de arte</summary>
           <div style="padding:14px 18px;font-size:13px;line-height:1.6;color:var(--text-md)">
-            <p style="margin:0 0 10px"><strong>1. Você precisa criar um modelo para publicar?</strong><br>Não. Os 4 estilos padrão (<em>Boletim Técnico</em> = Blocos 01/02, <em>Migração</em> = Timeline, <em>Marketing</em> = Split Lateral e <em>Alerta Urgente</em> = Banner de Alerta, todos nas versões Claro e Escuro) já funcionam automaticamente sem configurar nada aqui.</p>
-            <p style="margin:0 0 10px"><strong>2. Como criar um modelo novo (ex.: campanha especial ou visual próprio):</strong><br>Clique em <strong>+ Novo modelo de arte</strong> e preencha:<br>
-            • <strong>Nome do modelo:</strong> nome fácil de identificar na hora de postar (ex.: <em>"Campanha Reforma Tributária"</em>).<br>
-            • <strong>Sistema:</strong> escolha se aparece apenas para <em>TOTVS Protheus</em>, apenas para <em>SoftExpert Suite</em> ou para <em>Ambos</em>.<br>
-            • <strong>Tema base (Claro / Escuro):</strong> define se as caixas de texto e contrastes seguem fundo claro ou escuro.<br>
-            • <strong>Estilo do layout &amp; Categoria:</strong> escolha entre <em>Editorial v2</em> (cada categoria tem um desenho exclusivo) ou <em>Clássico</em>.<br>
-            • <strong>Cores (opcional):</strong> informe em hexadecimal (ex.: <code>#0f172a</code>). Se deixar em branco, o sistema usa as cores padrão.<br>
-            • <strong>Logos e Imagem de Fundo (opcional):</strong> envie uma logo em PNG transparente ou uma imagem de fundo <code>1080×1350</code>. Se não enviar, o sistema mantém as logos padrão da J2A, TOTVS e SoftExpert.<br>
-            • <strong>Textos fixos:</strong> personalize a etiqueta superior (<em>kicker</em>) e a chamada do rodapé.</p>
-            <p style="margin:0"><strong>3. Onde usar o modelo criado?</strong><br>Vá na aba <strong>📰 Notícias</strong> → clique em <strong>📣 Publicar nas redes</strong> → no seletor <strong>Ou modelo personalizado</strong>, escolha o modelo que você criou. A arte se ajusta automaticamente ao tamanho do título e do resumo.</p>
+            <p style="margin:0 0 10px"><strong>1. Você precisa criar um modelo para publicar?</strong><br>Não. Na publicação você escolhe o grupo, o tema Claro ou Escuro e pode alterar todos os textos da arte.</p>
+            <p style="margin:0 0 10px"><strong>2. Para que serve um modelo:</strong> guardar uma variação que se repete (ex.: <em>"Campanha Reforma Tributária"</em>). Preencha:<br>
+            • <strong>Nome do modelo</strong> e <strong>Sistema</strong> (Protheus, SoftExpert ou Ambos).<br>
+            • <strong>Grupo padrão:</strong> grupo já selecionado ao escolher o modelo (pode ser trocado na publicação).<br>
+            • <strong>Chamada padrão, título e chamada do rodapé:</strong> textos usados quando o campo da publicação ficar vazio.<br>
+            • <strong>Cor de destaque (opcional):</strong> substitui a cor do grupo, em hexadecimal (ex.: <code>#0f172a</code>).<br>
+            • <strong>Logos (opcional):</strong> PNG transparente para substituir as logos J2A, TOTVS ou SoftExpert.</p>
+            <p style="margin:0"><strong>3. Onde usar o modelo criado?</strong><br>Vá na aba <strong>📰 Notícias</strong> → clique em <strong>📣 Publicar nas redes</strong> → no seletor <strong>Ou modelo personalizado</strong>, escolha o modelo que você criou. A arte se ajusta automaticamente ao tamanho dos textos.</p>
           </div>
         </details>
         <div id="lista-modelos-arte" class="cartoes"></div>
@@ -321,26 +332,25 @@
               <label style="display:block">Sistema<select name="sistema" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="Ambos">Ambos (Protheus e SoftExpert)</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert Suite</option></select></label>
             </div>
             <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Tema base<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
-              <label style="display:block">Estilo do layout<select name="estilo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="editorial">Boletim Editorial (01/02 — Padrão)</option><option value="editorial-evolution">Lista Executiva (Migração — Claro)</option><option value="digital-forward">Lista Executiva (Migração — Escuro)</option><option value="evolution-roadmap">Roadmap em Cards (Migração — Claro)</option><option value="digital-workspace">Roadmap em Cards (Migração — Escuro)</option><option value="compliance-alert">Alerta Crítico Vermelho (Claro)</option><option value="red-alert-premium">Alerta Crítico Vermelho (Escuro)</option><option value="insight-spotlight">Bento Curiosidade &amp; Dúvida (Claro)</option><option value="insight-spotlight-dark">Bento Curiosidade &amp; Dúvida (Escuro)</option><option value="classico">Cartão Simples (1 bloco)</option></select></label>
+              <label style="display:block">Grupo padrão<select name="grupo" id="mod-grupo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"></select></label>
+              <label style="display:block">Tema da prévia<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
             </div>
             <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Categoria do post<select name="perfilPost" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="boletim">Boletim Técnico / Legal</option><option value="curiosidade">Curiosidades &amp; Dúvidas</option><option value="migracao">Atualização / Migração</option><option value="marketing">Marketing &amp; Produto</option><option value="urgente">Comunicado Importante / Prazo</option></select></label>
-              <label style="display:block">Etiqueta superior (kicker)<input name="kicker" maxlength="80" placeholder="Opcional (padrão da categoria)"></label>
+              <label style="display:block">Chamada padrão<input name="kicker" maxlength="80" placeholder="Opcional (vazio = chamada do grupo)"></label>
+              <label style="display:block">Cor de destaque <small style="font-weight:400;color:var(--text-md)">(substitui a cor do grupo)</small><input name="corDestaque" placeholder="#0284c7" maxlength="7"></label>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
-              <label style="display:block">Cor de fundo (opcional)<input name="corFundo" placeholder="#f8fafc" maxlength="7"></label>
-              <label style="display:block">Cor de destaque<input name="corDestaque" placeholder="#0284c7" maxlength="7"></label>
-              <label style="display:block">Cor do texto<input name="corTexto" placeholder="#0f172a" maxlength="7"></label>
+            <p class="estado" style="margin:0">Na publicação, quem escolhe o grupo e o tema (claro/escuro) é o usuário; o modelo fornece logos, chamada, rodapé e cor de destaque. Cor de fundo, cor do texto e imagem de fundo não são usadas nos layouts por grupo.</p>
+            <div hidden>
+              <input name="corFundo" maxlength="7">
+              <input name="corTexto" maxlength="7">
             </div>
             <div class="redes-grid" style="margin-bottom:0">
               <label style="display:block">Título do rodapé<input name="ctaTitulo" maxlength="80" placeholder="Ex.: Alerta Técnico J2A Consultoria"></label>
               <label style="display:block">Chamada do rodapé<input name="ctaTexto" maxlength="120" placeholder="Ex.: Precisa de apoio? Fale conosco"></label>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+            <div class="redes-grid" style="margin-bottom:0">
               <label style="display:block">Logo da empresa (substituir)<input type="file" id="mod-file-empresa" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-empresa" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão J2A</button></label>
               <label style="display:block">Logo do sistema (substituir)<input type="file" id="mod-file-sistema" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-sistema" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão TOTVS/SE</button></label>
-              <label style="display:block">Imagem de fundo (opcional)<input type="file" id="mod-file-fundo" accept="image/png,image/jpeg,image/webp"><button type="button" class="btn" id="mod-limpar-fundo" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Remover fundo</button></label>
             </div>
             <label style="justify-content:flex-start;gap:8px;padding:10px;background:var(--bg-base);border:1px solid var(--border);border-radius:8px;cursor:pointer"><input type="checkbox" name="ativo" checked style="width:auto;margin:0"> Modelo ativo para publicação</label>
             <div class="pub-rodape">

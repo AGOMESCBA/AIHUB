@@ -1,6 +1,7 @@
 'use strict';
 
 const database = require('../database');
+const { normalizarGrupo } = require('../services/noticias-arte-grupos');
 
 const SISTEMAS_VALIDOS = new Set(['TOTVS Protheus', 'SoftExpert Suite', 'Ambos']);
 const TEMAS_VALIDOS = new Set(['claro', 'escuro']);
@@ -10,7 +11,6 @@ const ESTILOS_VALIDOS = new Set([
   'digital-workspace', 'compliance-alert', 'red-alert-premium',
   'insight-spotlight', 'insight-spotlight-dark',
 ]);
-const PERFIS_VALIDOS = new Set(['boletim', 'migracao', 'marketing', 'urgente', 'curiosidade']);
 const MAX_DATA_URI_LEN = 2 * 1024 * 1024; // ~2MB
 
 function validarCorHex(valor) {
@@ -40,7 +40,8 @@ function normalizarEntrada(dados) {
   const sistema = SISTEMAS_VALIDOS.has(dados?.sistema) ? dados.sistema : 'Ambos';
   const temaBase = TEMAS_VALIDOS.has(dados?.temaBase) ? dados.temaBase : 'claro';
   const estilo = ESTILOS_VALIDOS.has(dados?.estilo) ? dados.estilo : 'editorial';
-  const perfilPost = PERFIS_VALIDOS.has(dados?.perfilPost) ? dados.perfilPost : 'boletim';
+  // A coluna perfil_post guarda o grupo da arte (chaves antigas são convertidas).
+  const perfilPost = normalizarGrupo(dados?.grupo || dados?.perfilPost);
   return {
     nome,
     sistema,
@@ -60,6 +61,15 @@ function normalizarEntrada(dados) {
   };
 }
 
+// Modelos antigos: o perfil 'boletim' era o padrão da coluna; se o estilo visual escolhido
+// indica outro grupo (ex.: alerta vermelho), o estilo prevalece.
+function grupoDoModelo(row) {
+  const perfil = String(row.perfil_post || '').trim();
+  const pelaEstilo = normalizarGrupo(row.estilo, '');
+  if ((!perfil || perfil === 'boletim') && pelaEstilo) return pelaEstilo;
+  return normalizarGrupo(perfil || 'boletim');
+}
+
 function mapearLinha(row) {
   if (!row) return null;
   return {
@@ -69,6 +79,7 @@ function mapearLinha(row) {
     temaBase: row.tema_base,
     estilo: row.estilo || 'editorial',
     perfilPost: row.perfil_post || 'boletim',
+    grupo: grupoDoModelo(row),
     corFundo: row.cor_fundo || '',
     corDestaque: row.cor_destaque || '',
     corTexto: row.cor_texto || '',
