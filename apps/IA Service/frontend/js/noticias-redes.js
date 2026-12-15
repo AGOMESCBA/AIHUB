@@ -835,9 +835,12 @@
   });
 
   async function copiarLegendaHandler(ev) {
+    // Guardar o botão ANTES do await: depois dele ev.currentTarget já é null.
+    const btn = ev?.currentTarget || null;
     const texto = pubLegenda.value || '';
     if (!texto.trim()) {
       definirStatusPublicacao('Não há texto na legenda para copiar.', true);
+      estadoBotaoAcao(btn, 'erro', 'Legenda vazia');
       return;
     }
     let copiou = false;
@@ -855,18 +858,10 @@
     }
     if (copiou) {
       definirStatusPublicacao('✔ Texto da legenda copiado para a área de transferência.', 'ok');
-      const btn = ev?.currentTarget;
-      if (btn) {
-        const original = btn.textContent;
-        btn.classList.add('pub-btn-copiado');
-        btn.textContent = '✔ Copiado!';
-        setTimeout(() => {
-          btn.classList.remove('pub-btn-copiado');
-          btn.textContent = original;
-        }, 2000);
-      }
+      estadoBotaoAcao(btn, 'ok', 'Copiado!');
     } else {
       definirStatusPublicacao('Não foi possível copiar automaticamente; selecione o texto e pressione Ctrl+C.', true);
+      estadoBotaoAcao(btn, 'erro', 'Não copiou');
     }
   }
 

@@ -77,6 +77,11 @@
     .pub-acao.ok .pub-acao-ico{stroke-dasharray:24;stroke-dashoffset:24;animation:pubDesenhar .35s .05s ease-out forwards;transform:none}
     .pub-preview-acoes .pub-acao.erro,.pub-preview-acoes .pub-acao.erro:hover{background:#dc2626;border-color:#dc2626;color:#fff;filter:none;animation:pubTremer .4s ease-in-out}
     .pub-acao.erro .pub-acao-ico{transform:none}
+    .btn.pub-copiar-legenda.ok,.btn.pub-copiar-legenda.ok:hover,#pub-copiar-legenda.ok,#pub-copiar-legenda.ok:hover{background:#16a34a;border-color:#16a34a;color:#fff;animation:pubPulsoOk .6s ease-out}
+    .btn.pub-copiar-legenda.erro,.btn.pub-copiar-legenda.erro:hover,#pub-copiar-legenda.erro,#pub-copiar-legenda.erro:hover{background:#dc2626;border-color:#dc2626;color:#fff;animation:pubTremer .4s ease-in-out}
+    .pub-copiar-legenda .pub-acao-ico,#pub-copiar-legenda .pub-acao-ico{vertical-align:-3px}
+    .pub-copiar-legenda.ok .pub-acao-ico,#pub-copiar-legenda.ok .pub-acao-ico{stroke-dasharray:24;stroke-dashoffset:24;animation:pubDesenhar .35s .05s ease-out forwards}
+    .pub-copiar-legenda:active,#pub-copiar-legenda:active{transform:scale(.94)}
     .pub-preview-nova{animation:pubSurgir .45s ease-out}
     @keyframes pubGirar{to{transform:rotate(360deg)}}
     @keyframes pubDescer{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
@@ -84,7 +89,7 @@
     @keyframes pubPulsoOk{0%{box-shadow:0 0 0 0 rgba(22,163,74,.55)}100%{box-shadow:0 0 0 10px rgba(22,163,74,0)}}
     @keyframes pubTremer{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-4px)}40%,80%{transform:translateX(4px)}}
     @keyframes pubSurgir{from{opacity:.25;transform:scale(.985)}to{opacity:1;transform:none}}
-    @media (prefers-reduced-motion:reduce){.pub-acao,.pub-acao *,.pub-preview-nova{animation:none!important;transition:none!important}}
+    @media (prefers-reduced-motion:reduce){.pub-acao,.pub-acao *,.pub-copiar-legenda,.pub-copiar-legenda *,#pub-copiar-legenda,#pub-copiar-legenda *,.pub-preview-nova{animation:none!important;transition:none!important}}
     .pub-acao.primaria{background:var(--accent);border-color:var(--accent);color:#fff}
     .pub-acao.primaria:hover{filter:brightness(1.1);color:#fff}
     .pub-acao:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -219,7 +224,7 @@
           </div>
           <div class="acoes">
             <button type="button" class="btn" id="pub-voltar">← Voltar para notícias</button>
-            <button type="button" class="btn" id="pub-copiar-legenda">📋 Copiar legenda</button>
+            <button type="button" class="btn" id="pub-copiar-legenda" title="Copia o texto do campo Legenda da publicação">📋 Copiar texto da legenda</button>
             <button type="button" class="btn btn-primary" id="pub-enviar-topo">🚀 Publicar agora</button>
           </div>
         </div>
@@ -275,7 +280,7 @@
               <label style="justify-content:flex-start;gap:8px;margin-top:10px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="pub-chk-mostrar-sistema" style="width:auto;margin:0"> Mostrar a marca do sistema (TOTVS/SoftExpert) no topo</label>
               <button type="button" class="btn" id="pub-restaurar-padroes" style="margin-top:10px;padding:4px 10px;font-size:12px">↺ Restaurar padrões do grupo</button>
             </details>
-            <label><span>Legenda da publicação</span><span class="acoes"><button type="button" class="btn pub-copiar-legenda" style="padding:4px 10px;font-size:12px">📋 Copiar texto</button><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></span></label>
+            <label><span>Legenda da publicação</span><span class="acoes"><button type="button" class="btn pub-copiar-legenda" title="Copia o texto do campo Legenda da publicação" style="padding:4px 10px;font-size:12px">📋 Copiar texto da legenda</button><button type="button" class="btn" id="pub-reescrever-ia" style="padding:4px 10px;font-size:12px">✨ Reescrever com IA</button></span></label>
             <textarea id="pub-input-legenda" rows="8"></textarea>
             <div class="redes-grid" style="margin-bottom:0">
               <label style="display:block;font-size:12.5px">Título do rodapé <small style="font-weight:400;color:var(--text-md)">(opcional)</small><input id="pub-input-rodape-titulo" maxlength="80" placeholder="Padrão: J2A Consultoria" style="width:100%"></label>
@@ -290,7 +295,7 @@
               <span class="estado" id="pub-status-msg"></span>
               <div class="acoes">
                 <button type="button" class="btn" id="pub-cancelar">← Cancelar</button>
-                <button type="button" class="btn pub-copiar-legenda">📋 Copiar texto</button>
+                <button type="button" class="btn pub-copiar-legenda" title="Copia o texto do campo Legenda da publicação">📋 Copiar texto da legenda</button>
                 <button type="button" class="btn" id="pub-marcar-publicada">✔ Marcar como publicada</button>
                 <button type="button" class="btn btn-primary" id="pub-enviar-rodape">🚀 Publicar agora</button>
               </div>
@@ -429,5 +434,5 @@
     </form>
   </dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
-  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261211-7"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261211-1500"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
+  <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261215-1200"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261215-1200"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
 </body></html>
