@@ -788,7 +788,7 @@ async function renderizarImagemPng(opcoes) {
 function gerarLegendaPadrao(registro) {
   const ehSoftExpert = normalizarSistema(registro?.sistema) === 'SoftExpert Suite';
   const titulo = String(registro?.titulo || '').trim();
-  const resumo = resumirTexto(registro?.conteudo || titulo, 260);
+  const resumo = resumirTexto(limparConteudoBruto(registro?.conteudo, titulo) || titulo, 260);
   const link = String(registro?.url || '').trim();
   const data = registro?.publicada_em ? ` (${formatarDataBr(registro.publicada_em)})` : '';
 
@@ -844,7 +844,7 @@ async function reescreverLegendaComIA(empresaId, registro, legendaAtual) {
   const userPrompt = JSON.stringify({
     sistema,
     titulo: registro?.titulo || '',
-    conteudo: String(registro?.conteudo || '').slice(0, 1500),
+    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 1500),
     rascunhoAtual: String(legendaAtual || '').slice(0, 1500),
   });
 
@@ -867,18 +867,8 @@ function extrairJsonObjeto(texto) {
 }
 
 function limparConteudoBruto(conteudo, titulo) {
-  let s = String(conteudo || '').replace(/\r\n?/g, '\n').trim();
-  // Remove prefixo típico de menu/breadcrumb da Central de Atendimento TOTVS
-  if (/Cloud E-learning|Central de Atendimento TOTVS/i.test(s.slice(0, 350))) {
-    const idxTitulo = titulo ? s.indexOf(String(titulo).slice(0, 40)) : -1;
-    if (idxTitulo > 0 && idxTitulo < 600) {
-      s = s.slice(idxTitulo).trim();
-    } else {
-      const semNav = s.replace(/^[\s\S]{0,450}?(?:Fluig|Logix|Datasul|CMNET|Central do Cliente)[^\n.]*[.\n]?/i, '').trim();
-      if (semNav.length > 60) s = semNav;
-    }
-  }
-  return s;
+  // Remove menu/navegação da Central de Atendimento TOTVS e o "Tempo aproximado para leitura".
+  return require('./noticias-texto-artigo').limparTextoArtigo(conteudo, titulo);
 }
 
 async function prepararPostComIA(empresaId, registro, grupoChave = 'boletim') {
@@ -923,7 +913,7 @@ async function prepararPostComIA(empresaId, registro, grupoChave = 'boletim') {
     sistema,
     titulo,
     data: formatarDataBr(registro?.publicada_em),
-    conteudo: String(registro?.conteudo || '').slice(0, 4500),
+    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 4500),
   });
 
   try {
@@ -993,7 +983,7 @@ async function gerarResumoCardComIA(empresaId, registro, grupoChave = 'boletim')
   const userPrompt = JSON.stringify({
     sistema,
     titulo: registro?.titulo || '',
-    conteudo: String(registro?.conteudo || '').slice(0, 4500),
+    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 4500),
   });
   const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
     maxTokens: 500,

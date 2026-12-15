@@ -2,6 +2,7 @@ const fontes = require('../repositories/noticias-fontes-repository');
 const selecaoFontes = require('../services/noticias-agenda-fontes');
 const buscaFontes = require('../services/noticias-busca-fontes-service');
 const { formatarPublicacao } = require('../services/noticias-data-publicacao');
+const { resumoCartao } = require('../services/noticias-texto-artigo');
 const { requireRotinaSvc } = require('../services/rotina-permissao');
 const database = require('../database');
 const coleta = require('../services/noticias-coleta-service');
@@ -58,7 +59,7 @@ module.exports = function registrarNoticias(app) {
         FROM noticias_registros r JOIN noticias_fontes f ON f.id=r.fonte_id AND f.empresa_id=r.empresa_id
         WHERE r.empresa_id=? ORDER BY (r.publicada_em IS NULL OR r.publicada_em = '') ASC, r.publicada_em DESC, r.atualizado_em DESC, r.id DESC LIMIT 200 OFFSET ?`).all(req.svcEmpresaId, offset);
       const { normalizar } = fontes.catalogoSistemas(req.svcEmpresaId);
-      res.json(rows.map(({ links_json, ...r }) => ({ ...r, sistema: normalizar(r.sistema), publicacaoFormatada: formatarPublicacao(r.publicada_em, r.publicada_data_hora), links: JSON.parse(links_json) })));
+      res.json(rows.map(({ links_json, ...r }) => ({ ...r, sistema: normalizar(r.sistema), publicacaoFormatada: formatarPublicacao(r.publicada_em, r.publicada_data_hora), links: JSON.parse(links_json), resumoCartao: resumoCartao(r.conteudo, r.titulo) })));
     } catch (err) { tratar(res, err); }
   });
   app.put('/api/ia-service/noticias/registros/:id/assunto', acesso, (req, res) => {

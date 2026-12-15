@@ -187,6 +187,7 @@
       }
     }
     aplicarPadroesGrupo();
+    ajustarAlturaTextos();
   }
 
   function restaurarPadroesGrupo() {
@@ -207,6 +208,7 @@
     const partes = String(resumo || '').replace(/\r\n?/g, '\n').split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
     if (CAMPOS_ARTE.bloco1Texto) CAMPOS_ARTE.bloco1Texto.value = partes[0] || '';
     if (CAMPOS_ARTE.bloco2Texto) CAMPOS_ARTE.bloco2Texto.value = partes.slice(1).join('\n\n');
+    ajustarAlturaTextos();
   }
 
   function aplicarTextosDaIA(dados) {
@@ -219,6 +221,31 @@
       preencherBlocosPeloResumo(dados.resumoCard);
     }
     if (dados.destaque !== undefined && CAMPOS_ARTE.destaque) CAMPOS_ARTE.destaque.value = dados.destaque || '';
+    ajustarAlturaTextos();
+  }
+
+  // Caixas de texto da arte crescem com o conteúdo (sem barra de rolagem), em qualquer grupo.
+  const TEXTOS_AUTOAJUSTE = [CAMPOS_ARTE.chamada, CAMPOS_ARTE.bloco1Texto, CAMPOS_ARTE.bloco2Texto].filter(Boolean);
+  function ajustarAlturaTextos() {
+    requestAnimationFrame(() => {
+      for (const el of TEXTOS_AUTOAJUSTE) {
+        if (!el.offsetParent) continue; // painel fechado: ajusta ao abrir/focar
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight + 2}px`;
+      }
+    });
+  }
+  TEXTOS_AUTOAJUSTE.forEach(el => {
+    el.style.overflowY = 'hidden';
+    el.addEventListener('input', ajustarAlturaTextos);
+    el.addEventListener('focus', ajustarAlturaTextos);
+  });
+  window.addEventListener('resize', ajustarAlturaTextos);
+  if ('IntersectionObserver' in window) {
+    const aoAparecer = new IntersectionObserver(entradas => {
+      if (entradas.some(e => e.isIntersecting)) ajustarAlturaTextos();
+    });
+    TEXTOS_AUTOAJUSTE.forEach(el => aoAparecer.observe(el));
   }
 
   function atualizarBotoesTema() {
@@ -460,20 +487,40 @@
     timerRascunho = setTimeout(() => { salvarRascunhoAgora(false); }, 700);
   }
 
+  // Retorno visual nos botões da barra da prévia: carregando (ícone gira), ok (verde + ✓) e erro (vermelho + tremida).
+  const ICONE_OK = '<svg class="pub-acao-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICONE_ERRO = '<svg class="pub-acao-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>';
+  function estadoBotaoAcao(btn, estado, texto) {
+    if (!btn) return;
+    if (!btn.dataset.original) btn.dataset.original = btn.innerHTML;
+    clearTimeout(btn._voltar);
+    btn.classList.remove('carregando', 'ok', 'erro');
+    void btn.offsetWidth; // reinicia animações
+    if (estado === 'carregando') {
+      btn.disabled = true;
+      const icone = btn.dataset.original.match(/<svg[\s\S]*?<\/svg>/)?.[0] || '';
+      btn.innerHTML = `${icone} ${texto}`;
+      btn.classList.add('carregando');
+      return;
+    }
+    btn.disabled = false;
+    btn.innerHTML = `${estado === 'ok' ? ICONE_OK : ICONE_ERRO} ${texto}`;
+    btn.classList.add(estado);
+    btn._voltar = setTimeout(() => {
+      btn.classList.remove('ok', 'erro');
+      btn.innerHTML = btn.dataset.original;
+    }, estado === 'ok' ? 1800 : 2600);
+  }
+
   async function gerarPreviaArte({ manterLegenda = false } = {}) {
     if (!registroAtual) return;
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Gerando prévia da arte...');
     if (pubLoading) pubLoading.hidden = false;
     if (pubImg) pubImg.hidden = true;
-    if (btnAtualizarArte) {
-      btnAtualizarArte.disabled = true;
-      btnAtualizarArte.replaceChildren();
-      const spin = document.createElement('span');
-      spin.className = 'pub-spinner-sm';
-      btnAtualizarArte.append(spin, 'Atualizando...');
-    }
+    estadoBotaoAcao(btnAtualizarArte, 'carregando', 'Atualizando...');
     if (btnBaixarPng) btnBaixarPng.disabled = true;
+    let deuCerto = false;
     try {
       const data = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/arte`, {
         method: 'POST',
@@ -498,17 +545,20 @@
       delete pubStatus.dataset.ocupado;
       atualizarStatusContasNaTela();
       salvarRascunhoAgora(true);
+      deuCerto = true;
     } catch (err) {
       if (pubLoading) pubLoading.hidden = true;
       if (pubImg) pubImg.hidden = true;
       delete pubStatus.dataset.ocupado;
       definirStatusPublicacao(err.message || 'Erro ao gerar a arte.', true);
     } finally {
-      if (btnAtualizarArte) {
-        btnAtualizarArte.disabled = false;
-        btnAtualizarArte.textContent = '↻ Atualizar arte';
-      }
+      estadoBotaoAcao(btnAtualizarArte, deuCerto ? 'ok' : 'erro', deuCerto ? 'Arte atualizada' : 'Falhou');
       if (btnBaixarPng) btnBaixarPng.disabled = !imagemDataUriAtual;
+      if (deuCerto && pubImg) {
+        pubImg.classList.remove('pub-preview-nova');
+        void pubImg.offsetWidth; // reinicia a animação
+        pubImg.classList.add('pub-preview-nova');
+      }
     }
   }
 
@@ -760,9 +810,11 @@
 
   btnBaixarPng?.addEventListener('click', async () => {
     if (!imagemDataUriAtual || !registroAtual) {
-      definirStatusPublicacao('A arte ainda não foi gerada. Clique em "Atualizar arte".', true);
+      definirStatusPublicacao('A arte ainda não foi gerada. Clique em "Atualizar".', true);
+      estadoBotaoAcao(btnBaixarPng, 'erro', 'Gere a arte antes');
       return;
     }
+    estadoBotaoAcao(btnBaixarPng, 'carregando', 'Baixando...');
     try {
       const resp = await fetch(imagemDataUriAtual);
       const blob = await resp.blob();
@@ -775,8 +827,10 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
       definirStatusPublicacao('Download da imagem PNG iniciado.');
+      estadoBotaoAcao(btnBaixarPng, 'ok', 'Baixado');
     } catch (_) {
       definirStatusPublicacao('Não foi possível baixar a imagem PNG.', true);
+      estadoBotaoAcao(btnBaixarPng, 'erro', 'Falhou');
     }
   });
 

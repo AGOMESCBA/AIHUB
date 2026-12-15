@@ -336,7 +336,7 @@
         if (!quantidadeLinks) documentos.append(texto('p', 'Nenhum documento ou link adicional encontrado. Consulte a publicação original.', 'estado'));
         else documentos.append(texto('p', 'Os links abrem os documentos na fonte original.', 'estado'));
         detalhes.append(documentos);
-        const link = texto('a', 'Abrir publicação original'); const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        const link = document.createElement('a'); link.className = 'link-original'; link.append(texto('span', 'Abrir publicação original')); link.title = 'Abre a notícia no site da fonte, em nova aba'; const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
         let data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
         const hora=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(r.publicada_data_hora||'');
         if(hora && hora[1]===r.publicada_em) {const fuso=hora[3]?.toUpperCase()==='Z'?'UTC':hora[3]?`UTC${hora[3]}`:'fuso não informado';data+=`, ${hora[2]} (${fuso})`;}
@@ -364,7 +364,8 @@
         if (Array.isArray(redesPub) && redesPub.length) {
           faixa.append(texto('span', `Publicado: ${redesPub.join(', ')}`, 'badge-publicado'));
         }
-        const trecho=String(r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';
+        // resumoCartao vem do servidor já sem o menu/navegação da página de origem.
+        const trecho=String(r.resumoCartao||r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';
         card.append(faixa, texto('h2', r.titulo), texto('p',resumo,'noticia-resumo'), metadados);
         if(r.aguarda_data) card.append(texto('p','Sem data: aguardando autorização da fonte para envio.','estado'));
         if (r.conteudo_limitado) card.append(texto('p', 'Conteúdo ou links foram limitados. Consulte a fonte original.', 'estado'));
