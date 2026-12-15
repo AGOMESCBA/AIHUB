@@ -24,6 +24,7 @@
 #jade-email .aviso.erro:not(:empty){border-color:var(--error);color:var(--error)}
 #jade-email .testes{margin-top:16px}
 #jade-email .radar-senha{position:relative;margin-top:6px}
+#jade-email #aviso-senha:not(:empty){display:block;padding:4px 8px}
 #jade-email #senha{padding-right:42px}
 #jade-email #senha::-ms-reveal{display:none}
 #jade-email #ver-senha{position:absolute;right:1px;top:1px;bottom:1px;width:38px;display:grid;place-items:center;color:var(--text-md);background:transparent;border:0;cursor:pointer}

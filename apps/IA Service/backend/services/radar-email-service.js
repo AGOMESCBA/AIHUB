@@ -4,6 +4,7 @@ const { getDB } = require('../database');
 const { encryptSecret, decryptSecret } = require('./crypto-envelope');
 const { ImapFlow } = require('imapflow');
 const nodemailer = require('nodemailer');
+const dns = require('node:dns').promises;
 const { autoridadesConfiaveis } = require('./softexpert-soap-client');
 
 function erro(mensagem) {
@@ -88,6 +89,22 @@ function imap(c) {
     connectionTimeout: 6000, greetingTimeout: 5000, socketTimeout: 8000 };
 }
 
+async function resolverSmtp(host) {
+  // Usa o resolvedor do sistema, inclusive no Windows. Nenhum envio começa se o DNS expirar.
+  let prazo;
+  try {
+    const destino = await Promise.race([
+      dns.lookup(host, { family: 4 }),
+      new Promise((_, reject) => {
+        prazo = setTimeout(() => reject(new Error('DNS')), 4000);
+      })
+    ]);
+    return destino.address;
+  } catch {
+    erro('Falha de DNS no servidor da Jaade. Confira se ele resolve ' + host + ' em IPv4. Nenhum e-mail foi enviado.');
+  } finally { clearTimeout(prazo); }
+}
+
 async function testar(c, enviar) {
   if (!enviar) {
     const cliente = new ImapFlow(imap(c));
@@ -98,14 +115,28 @@ async function testar(c, enviar) {
       return { mensagem: 'Conexão IMAP e acesso à pasta confirmados.' };
     } finally { cliente.close(); }
   }
-  const smtp = nodemailer.createTransport({ host: c.smtp, port: c.portaSmtp, secure: c.tls,
-    requireTLS: true, family: 4, tls: { rejectUnauthorized: true, ca: autoridadesConfiaveis() }, auth: { user: c.email, pass: c.senha },
-    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
+  const ip = await resolverSmtp(c.smtp);
+  const smtp = nodemailer.createTransport({ host: ip, port: c.portaSmtp, secure: c.tls,
+    requireTLS: true, servername: c.smtp, tls: { servername: c.smtp, rejectUnauthorized: true, ca: autoridadesConfiaveis() },
+    auth: { user: c.email, pass: c.senha }, connectionTimeout: 6000, greetingTimeout: 5000, socketTimeout: 10000 });
   try {
     const r = await smtp.sendMail({ from: c.email, to: c.email, subject: 'IA Service | Teste do Radar de Erros',
       text: 'Teste de envio da Jaade. Esta mensagem não requer resposta e não gera chamado.' });
     if (!r.accepted?.length) erro('O servidor não aceitou o destinatário.');
     return { mensagem: 'Envio aceito pelo servidor para ' + c.email + '.', id: r.messageId };
+  } catch (e) {
+    if (e.radar) throw e;
+    if (/CERT|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|certificate/i.test(e.code + ' ' + e.message))
+      erro('Falha na conexão segura com o SMTP. Confira o certificado, a porta e o modo TLS.');
+    if (e.code === 'EAUTH' || e.responseCode === 535)
+      erro('O SMTP recusou a autenticação. Confira a conta e a senha de aplicativo.');
+    if (e.command === 'CONN' || ['ECONNREFUSED','ENETUNREACH','EHOSTUNREACH'].includes(e.code))
+      erro('Sem conexão SMTP com ' + c.smtp + ':' + c.portaSmtp + '. Verifique a saída nessa porta no servidor da Jaade.');
+    if (e.code === 'ETIMEOUT' || e.code === 'ETIMEDOUT' || e.code === 'ECONNRESET')
+      erro('O SMTP não confirmou o envio. Confira a caixa de entrada antes de repetir o teste.');
+    if (Number.isInteger(e.responseCode))
+      erro('O servidor SMTP recusou o teste (código ' + e.responseCode + ').');
+    throw e;
   } finally { smtp.close(); }
 }
 

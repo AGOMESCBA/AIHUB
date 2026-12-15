@@ -35,6 +35,24 @@ module.exports = function registrar(app) {
       .filter(f => f.sistemaOrigem === 'softexpert').map(f => ({ id: f.id, nome: f.nome })));
   });
   rota('get', '/config', (e, f, req) => contas.obter(e, f, req.query.recruit === '1'));
+  rota('post', '/visualizar-senha', (e, f, req, res) => {
+    const usuarioId = Number(req.session.user_id);
+    const sistemas = require('../../../../modules/sistemas/database');
+    if (!usuarioId || !sistemas.hasUserSystem(usuarioId, e, 'recrutamento')) {
+      return res.status(403).json({ error: 'É necessário acesso ao IA Recruit nesta empresa para visualizar a senha.' });
+    }
+    const { origem, versao, email, imap, smtp } = req.body;
+    const atual = contas.ler(e, f);
+    const conta = origem === 'recruit' ? contas.recruit(e) : origem === 'salva' ? atual : null;
+    if (!conta?.senha || (atual?.versao || 0) !== versao ||
+        conta.email !== email || conta.imap !== imap || conta.smtp !== smtp) {
+      return res.status(409).json({ error: 'A conta ou o servidor mudou. Recarregue a configuração antes de visualizar a senha.' });
+    }
+    require('../services/presenca-service').registrarAuditoria({
+      empresaId: e, usuarioId, acao: 'radar_email_visualizar_senha', alvo: f, detalhe: { origem }
+    });
+    return { senha: conta.senha };
+  });
   rota('put', '/config', (e, f, req) => contas.alterar(e, f, req.body));
   rota('delete', '/config', (e, f, req) => contas.alterar(e, f, req.body, true));
   rota('post', '/teste', (e, f, req) => contas.testar(contas.preparar(e, f, req.body), req.body.enviar === true));

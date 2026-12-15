@@ -17,10 +17,14 @@
   }
   async function api(caminho, method = 'GET', body) {
     const r = await fetch(url(caminho), { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const operacao = caminho === '/teste' ? (body.enviar ? 'Teste SMTP' : 'Teste IMAP')
+    const operacao = caminho === '/visualizar-senha' ? 'Consulta da senha'
+      : caminho === '/teste' ? (body.enviar ? 'Teste SMTP' : 'Teste IMAP')
       : caminho.startsWith('/config') ? ({ GET:'Consulta da conta', PUT:'Salvamento da conta', DELETE:'Exclusão da conta' })[method]
       : caminho === '/ler' ? 'Leitura da caixa' : 'Consulta de e-mails';
     let dados;
+    if (r.status === 504 && caminho === '/teste' && body.enviar) {
+      throw new Error('Teste SMTP sem confirmação (HTTP 504). O tempo de resposta expirou. Confira a caixa de entrada antes de repetir o envio.');
+    }
     try { dados = await r.json(); }
     catch {
       const motivo = r.status === 401 || r.redirected ? 'Verifique sua sessão e entre novamente se necessário.'
@@ -68,7 +72,7 @@
       $('portaImap').value = '143';
       $('portaSmtp').value = '587';
     }
-    $('senha').placeholder = c.temSenha ? 'Mantida se ficar em branco' : 'Senha de aplicativo';
+    $('senha').placeholder = c.temSenha ? (c.origem === 'recruit' ? '••••••••  IA Recruit' : '••••••••  Senha salva') : 'Senha de aplicativo';
     $('senha').required = !c.temSenha;
     $('excluir').hidden = !c.versao;
     $('titulo').textContent = c.versao ? 'Editar configuração de e-mail' : 'Nova configuração de e-mail';
@@ -79,6 +83,7 @@
   }
   function dados() {
     const d = Object.fromEntries(campos.map(k => [k, $(k).value]));
+    if ($('senha').readOnly) d.senha = '';
     return { ...d, tls: d.portaSmtp === '465', origem: config.origem, versao: config.versao };
   }
   function data(v) { return v ? new Date(v).toLocaleString('pt-BR') : '—'; }
@@ -171,8 +176,9 @@
   }
 
   function abrir(vista) {
+    const mudouEmpresa = empresa !== window._iahubEmpresa?.id;
     empresa = window._iahubEmpresa?.id;
-    if (fonteAtual !== $('fonte').value) {
+    if (mudouEmpresa || fonteAtual !== $('fonte').value) {
       fonteAtual = $('fonte').value;
       config = null;
       carregou = false;
@@ -234,7 +240,17 @@
       aviso('Configuração excluída.');
     });
   };
+  let ocultarSenha, consultaSenha = 0;
   function visibilidadeSenha(visivel) {
+    clearTimeout(ocultarSenha);
+    if (!visivel) {
+      consultaSenha++;
+      $('aviso-senha').textContent = '';
+      if ($('senha').readOnly) {
+        $('senha').value = '';
+        $('senha').readOnly = false;
+      }
+    }
     $('senha').type = visivel ? 'text' : 'password';
     const rotulo = visivel ? 'Ocultar senha' : 'Mostrar senha';
     $('ver-senha').title = rotulo;
@@ -242,13 +258,38 @@
   }
   $('ver-senha').onclick = () => {
     const senha = $('senha');
-    if (!senha.value && config?.temSenha) {
-      aviso('A senha salva permanece protegida. O olho mostra apenas a senha digitada neste campo.');
-      senha.focus();
+    if (senha.type === 'password' && !senha.value && config?.temSenha) {
+      executar(async () => {
+        const consulta = ++consultaSenha;
+        const avisoSenha = $('aviso-senha');
+        avisoSenha.classList.remove('erro');
+        avisoSenha.textContent = 'Consultando senha…';
+        const { origem, versao, email, imap, smtp } = dados();
+        try {
+          const r = await api('/visualizar-senha', 'POST', { origem, versao, email, imap, smtp });
+          if (consulta !== consultaSenha || document.hidden || empresa !== window._iahubEmpresa?.id) return;
+          if (!r.senha) throw new Error('Senha indisponível.');
+          senha.readOnly = true;
+          senha.value = r.senha;
+          visibilidadeSenha(true);
+          avisoSenha.textContent = 'Visível por 15 segundos. Oculte para editar.';
+          ocultarSenha = setTimeout(() => visibilidadeSenha(false), 15000);
+        } catch (e) {
+          if (consulta !== consultaSenha) return;
+          avisoSenha.classList.add('erro');
+          avisoSenha.textContent = e.message;
+        }
+      });
       return;
     }
     visibilidadeSenha(senha.type === 'password');
   };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) visibilidadeSenha(false); });
+  window.addEventListener('pagehide', () => visibilidadeSenha(false));
+  document.querySelector('.jade-abas').addEventListener('click', () => visibilidadeSenha(false));
+  $('editor').addEventListener('input', e => {
+    if (['email','imap','smtp'].includes(e.target.id)) visibilidadeSenha(false);
+  });
   function limparTestes() {
     for (const id of ['testar','enviar']) $('resultado-' + id).textContent = '';
   }
