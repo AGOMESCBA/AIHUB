@@ -1,0 +1,239 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id === 'fonte' ? 'jade-fonte' : id);
+  const trocar = vista => document.querySelector('.jade-abas [data-vista="' + vista + '"]').click();
+  let fonteAtual, carregou = false, selecionado;
+  const helper = window.IaServiceGrade;
+  const base = '/api/ia-service/base-historica/radar-email';
+  let grade, fecharGrade, config, empresa, total = 0;
+  const campos = ['email','senha','imap','portaImap','pasta','smtp','portaSmtp'];
+  const situacoes = { identificacao_pendente: 'Identificação pendente', duplicado: 'Duplicado', ignorado: 'Ignorado' };
+  const motivos = { texto_inline: 'Texto no corpo da mensagem', limite_de_bytes: 'Limite de tamanho excedido',
+    excesso_de_anexos: 'Mais de cinco anexos', log_invalido_ou_excessivo: 'Arquivo inválido ou acima do limite',
+    sem_thread_error: 'Sem cabeçalho THREAD ERROR' };
+  function url(caminho) {
+    const fonte = caminho ? '/' + encodeURIComponent(fonteAtual) : '';
+    return base + fonte + caminho + (caminho.includes('?') ? '&' : '?') + 'empresa_id=' + encodeURIComponent(empresa);
+  }
+  async function api(caminho, method = 'GET', body) {
+    const r = await fetch(url(caminho), { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const dados = await r.json();
+    if (!r.ok) throw new Error(dados.error || 'Falha ao consultar o Radar.');
+    return dados;
+  }
+  function aviso(texto, erro = false) {
+    const el = $($('editor').hidden ? 'status' : 'feedback');
+    el.classList.toggle('erro', erro);
+    el.textContent = texto;
+  }
+  let ocupado = false;
+  async function executar(fn) {
+    if (ocupado) return;
+    ocupado = true;
+    const botoes = [...document.querySelectorAll('#jade-email .acoes button,#editor button,#editor input,#editor select,.jade-abas button,#jade-fonte')];
+    botoes.forEach(b => b.disabled = true);
+    aviso('');
+    try { await fn(); } catch (e) { aviso(e.message, true); }
+    finally {
+      ocupado = false;
+      botoes.forEach(b => b.disabled = false);
+      $('integrar-se').disabled = !selecionado;
+      for (const id of ['ler','configurar','btn-atualizar']) $(id).disabled = !$('fonte').value;
+    }
+  }
+  function mostrar(id) {
+    fecharGrade?.();
+    for (const tela of ['lista','editor','detalhes']) $(tela).hidden = tela !== id;
+    if (id === 'lista') grade?.redraw(true);
+  }
+  function preencher(c) {
+    config = c;
+    const padrao = { pasta: 'INBOX', portaImap: 993, portaSmtp: 465 };
+    for (const k of campos) $(k).value = c[k] ?? padrao[k] ?? '';
+    const locaweb = c.origem === 'recruit' && c.imap === 'email-ssl.com.br' && c.smtp === c.imap;
+    if (locaweb) {
+      $('portaImap').value = '143';
+      $('portaSmtp').value = '587';
+    }
+    $('senha').placeholder = c.temSenha ? 'Mantida se ficar em branco' : 'Senha de aplicativo';
+    $('senha').required = !c.temSenha;
+    $('excluir').hidden = !c.versao;
+    $('titulo').textContent = c.versao ? 'Editar configuração de e-mail' : 'Nova configuração de e-mail';
+    $('sub').textContent = $('fonte').selectedOptions[0].textContent;
+    $('origem').textContent = c.origem === 'recruit' ? 'Dados sugeridos pelo IA Recruit desta empresa. Confira e salve para usar na Jaade.'
+      : 'Ao trocar conta ou servidor, informe novamente a senha.';
+    if (locaweb) $('origem').textContent += ' Para este servidor sugerimos STARTTLS obrigatório nas portas 143 e 587.';
+  }
+  function dados() {
+    const d = Object.fromEntries(campos.map(k => [k, $(k).value]));
+    return { ...d, tls: d.portaSmtp === '465', origem: config.origem, versao: config.versao };
+  }
+  function data(v) { return v ? new Date(v).toLocaleString('pt-BR') : '—'; }
+  async function carregar() {
+    selecionado = null;
+    $('integrar-se').disabled = true;
+    const linhas = [];
+    let lote;
+    do {
+      lote = await api('/emails' + (linhas.length ? '?antes=' + linhas.at(-1).id : ''));
+      linhas.push(...lote);
+    } while (lote.length === 500);
+    total = linhas.length;
+    await grade.replaceData(linhas.map(r => ({ ...r, situacao: situacoes[r.situacao] || r.situacao,
+      data: data(r.recebido_em || r.processado_em), motivo: motivos[r.motivo] || r.motivo || '—' })));
+    carregou = true;
+    contar();
+  }
+  function contar() {
+    const n = grade.getDataCount('active');
+    $('contagem').textContent = (n === total ? total : n + ' de ' + total) + (total === 1 ? ' e-mail' : ' e-mails');
+  }
+  function elemento(tag, texto) {
+    const el = document.createElement(tag);
+    el.textContent = texto;
+    return el;
+  }
+  async function abrirDetalhes(r) {
+    const itens = await api('/emails/' + r.id);
+    $('assunto').textContent = r.assunto || 'E-mail ' + r.id;
+    $('remetente').textContent = [r.remetente, r.data, r.situacao, r.motivo].join(' · ');
+    const el = $('conteudo');
+    el.replaceChildren();
+    if (!itens.length) el.append(elemento('p', 'Nenhum anexo armazenado nesta mensagem.'));
+    let anterior;
+    for (const i of itens) {
+      const a = document.createElement('article');
+      if (anterior !== i.id) {
+        const link = elemento('a', 'Baixar original · ' + i.nome);
+        link.href = url('/anexos/' + i.id);
+        a.append(link);
+        anterior = i.id;
+      }
+      a.append(elemento('h3', i.mensagem), elemento('p', [i.ambiente, i.ocorrido_em_local, 'Thread ' + i.thread].join(' · ')));
+      const pilha = JSON.parse(i.pilha_json).map(p => p.funcao + ' (' + p.fonte + ') · linha ' + (p.linha ?? '—'));
+      const meta = Object.entries(JSON.parse(i.metadados_json)).map(([k,v]) => k + ' = ' + v);
+      a.append(elemento('pre', [...pilha, '', ...meta].join('\n')));
+      el.append(a);
+    }
+    mostrar('detalhes');
+  }
+  function iniciar() {
+
+    const colunas = [['data','Recebido em',175],['remetente','Remetente',205],['assunto','Assunto',220],
+      ['ambientes','Ambientes',155],['anexos','Anexos',95],['erros','Erros',85],['situacao','Situação',190],['motivo','Observação',175]];
+    fecharGrade = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : 'max(320px, calc(100dvh - 174px))'));
+    grade = new Tabulator('#grade', {
+      selectableRows: 1, selectableRowsPersistence: false,
+      layout: 'fitColumns', height: 'max(320px, calc(100dvh - 174px))', placeholder: 'Nenhum e-mail encontrado.',
+      groupHeader: (v, n) => elemento('span', (v === '' || v == null ? 'Sem valor' : v) + ' · ' + n).outerHTML,
+      columns: [...colunas.map(([field,title,minWidth]) => ({
+        field,title,minWidth,headerFilter:'input',headerFilterPlaceholder:'Filtrar…',
+        formatter: field === 'situacao' ? cell => { const s = elemento('span',cell.getValue()); s.className = 'badge'; return s; } : 'plaintext',
+        sorter: field === 'data' ? (a,b,ra,rb) => {
+          const hora = row => Date.parse(row.getData().recebido_em || row.getData().processado_em);
+          return hora(ra) - hora(rb);
+        } : ['anexos','erros'].includes(field) ? 'number' : 'string',
+        titleFormatter: () => { const el = elemento('span',title); helper.campoArrastavel(el,field); return el; }
+      })), { title:'Ações', width:80, frozen:true, headerSort:false, cssClass:'td-acoes',
+        formatter: cell => {
+          const r = cell.getRow().getData();
+          const b = helper.botaoAcao({ icone:'fila', dica:'Ver detalhes do e-mail ' + r.id });
+          b.onclick = evento => { evento.stopPropagation(); executar(() => abrirDetalhes(r)); };
+          return b;
+        } }]
+    });
+    grade.on('rowSelectionChanged', registros => {
+      selecionado = registros[0];
+      $('integrar-se').disabled = ocupado || !selecionado;
+    });
+    grade.on('dataFiltered', () => {
+      grade.deselectRow();
+      queueMicrotask(contar);
+    });
+    grade.on('tableBuilt', () => {
+      helper.painel({ grade:$('cartao'), barra:$('barra'), campos:colunas.map(c => c.slice(0,2)),
+        aplicar: campos => grade.setGroupBy(campos.length ? campos : false) });
+      executar(carregar);
+    });
+  }
+
+  function abrir(vista) {
+    empresa = window._iahubEmpresa?.id;
+    if (fonteAtual !== $('fonte').value) {
+      fonteAtual = $('fonte').value;
+      config = null;
+      carregou = false;
+      selecionado = null;
+      $('editor').reset();
+      $('conteudo').replaceChildren();
+      grade?.clearData();
+      $('integrar-se').disabled = true;
+      aviso('');
+    }
+    $('nome-fonte-radar').textContent = $('fonte').selectedOptions[0]?.textContent || '';
+    if (!empresa || !fonteAtual) {
+      mostrar('lista');
+      aviso('Selecione uma fonte SoftExpert em Agendamento.', true);
+      for (const id of ['ler','configurar','btn-atualizar','integrar-se']) $(id).disabled = true;
+      return;
+    }
+    if (vista === 'email') {
+      if (config) { mostrar('editor'); return; }
+      mostrar('lista');
+      executar(async () => {
+        const c = await api('/config');
+        mostrar('editor');
+        aviso('');
+        preencher(c);
+      });
+    } else {
+      mostrar('lista');
+      if (!grade) iniciar();
+      else if (!carregou) executar(carregar);
+    }
+  }
+  window.radarJaade = { abrir };
+  $('integrar-se').onclick = () => {
+    if (selecionado) aviso('E-mail nº ' + selecionado.id + ' · ' + (selecionado.assunto || 'Sem assunto') +
+      ' — Integração em desenvolvimento. Nenhum dado foi enviado ao SoftExpert.');
+  };
+  $('btn-atualizar').onclick = () => executar(carregar);
+  $('configurar').onclick = () => trocar('email');
+  $('importar').onclick = () => executar(async () => preencher(await api('/config?recruit=1')));
+  $('fechar').onclick = () => mostrar('lista');
+  function voltar() {
+    config = null;
+    $('editor').reset();
+    trocar('radar');
+  }
+  $('voltar').onclick = voltar;
+  $('editor').onsubmit = e => {
+    e.preventDefault();
+    executar(async () => {
+      preencher(await api('/config','PUT',dados()));
+      aviso('Configuração salva. O agendamento permanece como estava.');
+    });
+  };
+  $('excluir').onclick = () => {
+    if (confirm('Excluir a configuração salva desta fonte? Os e-mails e anexos serão preservados.')) executar(async () => {
+      await api('/config','DELETE',{ versao:config.versao });
+      preencher(await api('/config'));
+      aviso('Configuração excluída.');
+    });
+  };
+  for (const id of ['testar','enviar']) $(id).onclick = () => {
+    if (!$('editor').reportValidity()) return;
+    executar(async () => {
+      aviso('Testando conexão…');
+      aviso((await api('/teste','POST',{ ...dados(), enviar:id === 'enviar' })).mensagem);
+    });
+  };
+  $('ler').onclick = () => executar(async () => {
+    aviso('Consultando a pasta…');
+    const r = await api('/ler','POST',{});
+    await carregar();
+    aviso('Leitura concluída · ' + r.emails + ' e-mail(s), ' + r.anexos + ' anexo(s), ' + r.ocorrencias + ' ocorrência(s).' +
+      (r.pendente ? ' Há mais mensagens para consultar.' : ''));
+  });
+
+})();

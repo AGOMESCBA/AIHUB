@@ -51,7 +51,7 @@ function _diaLocal(d = new Date()) {
 
 function _config(row, empresaId, fonteId) {
   if (!row) {
-    return { empresaId: Number(empresaId), fonteId, ...PADRAO, ultimoCicloEm: null, ultimoCicloResumo: null, atualizadoEm: null,
+    return { empresaId: Number(empresaId), fonteId, ...PADRAO, coletarLogs: false, ultimoCicloEm: null, ultimoCicloResumo: null, atualizadoEm: null,
       leiturasHoje: { total: 0, semChamados: 0 }, leiturasAcumuladas: { desde: null, total: 0, semChamados: 0 } };
   }
   const hoje = row.leituras_dia === _diaLocal();
@@ -60,6 +60,7 @@ function _config(row, empresaId, fonteId) {
   return {
     empresaId: row.empresa_id, fonteId: row.fonte_id, ativo: row.ativo === 1, modo: row.modo,
     devolucaoAtiva: row.devolucao_ativa === 1, referenciaAtiva: row.referencia_ativa === 1, avisoArquivosAtivo: row.aviso_arquivos_ativo === 1,
+    coletarLogs: row.coletar_logs === 1,
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
     processamentosSimultaneos: row.processamentos_simultaneos ?? PADRAO.processamentosSimultaneos,
     usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), servicosResponder: servicosResponder.listaServicos(row.servicos_responder), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
@@ -113,10 +114,10 @@ function salvarConfig(empresaId, fonteId, dados) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
   getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
-      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder, coletar_logs)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
-      referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo,
+      referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo, coletar_logs = excluded.coletar_logs,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
       processamentos_simultaneos = excluded.processamentos_simultaneos, usuario_softexpert = excluded.usuario_softexpert,
       somente_chamados = excluded.somente_chamados, grupos_aviso_falha = excluded.grupos_aviso_falha,
@@ -129,7 +130,8 @@ function salvarConfig(empresaId, fonteId, dados) {
       novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null, new Date().toISOString(),
       novo.canalAviso, novo.destinatariosAvisoFalha.length ? JSON.stringify(novo.destinatariosAvisoFalha) : null,
       novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null,
-      novo.servicosResponder.length ? JSON.stringify(novo.servicosResponder) : null);
+      novo.servicosResponder.length ? JSON.stringify(novo.servicosResponder) : null,
+      (dados.coletarLogs === undefined ? atual.coletarLogs : dados.coletarLogs === true) ? 1 : 0);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos

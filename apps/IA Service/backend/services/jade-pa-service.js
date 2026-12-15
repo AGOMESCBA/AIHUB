@@ -1306,6 +1306,19 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
     resumo.erros.push(err.message);
     console.error(`[IA Service] Jaade PA: ciclo da empresa ${empresaId} falhou:`, err.message);
   } finally {
+    // Após o PA, ainda sob a trava do ciclo. A leitura avulsa não toca na caixa.
+    if (origem === 'agendado') {
+      try {
+        const cfg = repo.getConfig(empresaId, fonteId);
+        if (cfg.ativo && cfg.coletarLogs && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
+          const radar = require('./radar-log-service');
+          resumo.radar = await radar.coletar(radar.configuracao(empresaId, fonteId), _verificarPosse);
+        }
+      } catch {
+        // Nunca expor respostas do IMAP, dados dos clientes ou credenciais nos avisos.
+        resumo.radar = { falha: true };
+      }
+    }
     resumo.fim = new Date().toISOString();
     resumo.duracaoMs = Date.parse(resumo.fim) - Date.parse(resumo.inicio);
     // Leitura mais longa que o intervalo: a próxima já está atrasada (aviso na tela).
@@ -1460,6 +1473,10 @@ const SERVICOS_DESDE = '2025-01-01';
 async function salvarConfig(empresaId, fonteId, dados = {}) {
   _fonteSoftExpert(empresaId, fonteId);
   const atual = repo.getConfig(empresaId, fonteId);
+  if (dados.coletarLogs === true && !atual.coletarLogs) {
+    try { require('./radar-log-service').configuracao(empresaId, fonteId); }
+    catch (err) { throw _erro(400, err.message); }
+  }
   const modo = dados.modo ?? atual.modo;
   const usuario = dados.usuarioSoftexpert === undefined ? atual.usuarioSoftexpert : (String(dados.usuarioSoftexpert ?? '').trim() || null);
   // Publicar só com o usuário da Jaade ativo no SoftExpert e autorizado no contrato de escrita.

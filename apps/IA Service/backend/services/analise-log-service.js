@@ -312,4 +312,4 @@ async function analisarBuffer(empresaId, buffer, nome, dependencias = {}, grupoI
   return relatorio;
 }
 
-module.exports = { localizarErros, analisarBuffer, buscarNoLog, ehNomeLog, MAX_BYTES };
+module.exports = { localizarErros, analisarBuffer, buscarNoLog, decodificar, ehNomeLog, MAX_BYTES };

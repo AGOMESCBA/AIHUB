@@ -1,0 +1,34 @@
+IA Service • Coleta de Error.log pela Jaade
+Primeira etapa — operação e homologação
+
+A coleta inicia desligada. No IA Service, o administrador abre Jaade IA – Atendimento Inteligente, seleciona a fonte em Agendamento e abre Configuração de e-mail. Na ausência de cadastro, o formulário sugere a conta do Processo Seletivo do IA Recruit da mesma empresa. A sugestão só se torna configuração do Radar ao salvar. O Recruit permanece inalterado. A senha fica cifrada com SVC_DATA_CRYPTO_KEY, que precisa ser a mesma no site e no IAHub-Jobs. Nunca enviar credenciais pelo chat.
+
+Prefira uma pasta exclusiva com regra de entrega para os logs. Testar IMAP usa 993 com TLS ou 143 com STARTTLS obrigatório e verifica a pasta sem gravar o ponto de leitura. Enviar teste usa SMTP 465 com TLS ou 587 com STARTTLS, sempre para a própria conta. Se a validação do certificado falhar, confira a cadeia de confiança no ambiente de execução antes de retestar. Para editar ou excluir uma conta salva, desligue a coleta na Jaade. A exclusão mantém os anexos, o histórico e o ponto de leitura.
+
+Na aba Radar de Erros, selecione um registro para habilitar Integrar com o SoftExpert. Esta prévia só identifica o e-mail selecionado. A marcação de abertura automática em Agendamento vale apenas como demonstração na tela. Nenhum dos dois controles grava uma regra ou movimenta o SoftExpert.
+
+Na grade, Ler agora usa a conta salva sem iniciar atendimento. A primeira coleta fixa o início em UIDNEXT. Ações abre os detalhes com o arquivo original. Use Atualizar para consultar os dados locais sem abrir a caixa. Mensagens sem anexo candidato não têm seus metadados armazenados.
+
+Alternativa de servidor somente quando não existe configuração salva para a fonte
+SVC_LOG_IMAP_EMPRESA_ID   ID da empresa IAHub responsável pela caixa
+SVC_LOG_IMAP_FONTE_ID     ID exato da fonte SoftExpert selecionada na Jaade
+SVC_LOG_IMAP_HOST         Servidor IMAP com TLS implícito e certificado válido
+SVC_LOG_IMAP_USUARIO      Conta de leitura da caixa
+SVC_LOG_IMAP_SENHA        Segredo da conta ou senha de aplicativo compatível com IMAP
+
+Parâmetros opcionais da alternativa de servidor
+SVC_LOG_IMAP_PORTA        Padrão 993
+SVC_LOG_IMAP_PASTA        Padrão INBOX
+SVC_LOG_IMAP_UID_INICIAL  Primeiro UID a considerar, inclusive. Lido na criação do controle da caixa. Sem valor, a primeira conexão fixa UIDNEXT e ignora o acervo anterior. Em homologação, usar 1 somente se a pasta inteira for de teste.
+
+Validação
+1. Em banco isolado, conferir as migrações 106 e 107, o backup e a configuração inicial desligada. Manter os bloqueios locais do projeto. Não testar com contas de clientes sem autorização.
+2. Na Jaade, em Ritmo, selecionar Coletar Error.log por e-mail → Salvar ocorrências e anexos. Salvar e usar o agendamento existente. A simulação de PA também grava a coleta se habilitada. Executar agora não consulta IMAP.
+3. Após uma primeira conexão bem-sucedida, enviar para a caixa de homologação uma mensagem de teste com um anexo .log ou .log.txt contendo THREAD ERROR. Conferir os totais da última leitura. Repetir o ciclo sem novo e-mail e conferir ausência de nova gravação. A pasta é aberta somente para leitura.
+4. Conferir radar_log_caixas (posição de leitura), radar_log_emails (empresa, fonte, remetente informado, UID e situação), radar_log_anexos (bytes em original e SHA-256) e radar_log_ocorrencias (data local sem conversão de fuso, ambiente, thread, mensagem, pilha e metadados). Para consultar um anexo ou ocorrência sempre vincular ao e-mail e filtrar empresa_id e fonte_id. O remetente não comprova identidade. A identificação comercial permanece pendente.
+5. Em falha, verificar credenciais, acesso à pasta, vínculo, UIDVALIDITY e espaço em disco. Mudança de UIDVALIDITY ou proprietário interrompe a coleta até reconciliação. Não apagar o controle para forçar releitura. Desativar apenas a opção de coleta para interromper os próximos ciclos sem parar o PA.
+
+Limites iniciais
+Até 25 posições UID por ciclo, cinco anexos candidatos e 5 MiB de logs decodificados por mensagem. Até 200 cabeçalhos por arquivo, 100 mil linhas e 16.384 caracteres por linha. O prazo de coleta fecha a conexão após 20 segundos. O ciclo da Jaade termina após a coleta. Conferir o motivo de rejeição em radar_log_emails. Texto inline, compactados e logs sem cabeçalho Protheus ficam fora da importação. A caixa preserva a mensagem para revisão.
+
+Não há associação automática a cliente, análise por IA, abertura de PA ou expurgo nesta etapa. Originais podem conter informações sensíveis. Restringir acesso ao banco e backups, dimensionar espaço e definir retenção antes da ativação em produção. Reentregas com mesmo Message-ID, remetente, parte e SHA-256 são reconhecidas. Mensagens distintas com arquivos acumulados podem repetir ocorrências. Esta etapa foi projetada para o anexo do momento do erro.

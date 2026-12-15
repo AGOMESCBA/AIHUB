@@ -2030,6 +2030,45 @@ const MIGRATIONS = [
     descricao: 'Adiciona conteudo_arte (JSON com grupo e todos os textos editáveis da arte) em noticias_rascunhos_sociais.',
     sql: `ALTER TABLE noticias_rascunhos_sociais ADD COLUMN conteudo_arte TEXT;`,
   },
+  {
+    version: 106,
+    descricao: 'Jaade: coleta opcional de anexos de Error.log por IMAP.',
+    sql: `ALTER TABLE jade_pa_config ADD COLUMN coletar_logs INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE radar_log_caixas (
+        caixa TEXT PRIMARY KEY, empresa_id INTEGER NOT NULL, fonte_id TEXT NOT NULL,
+        validade TEXT NOT NULL, ultimo_uid INTEGER NOT NULL, atualizado_em TEXT NOT NULL
+      );
+      CREATE TABLE radar_log_emails (
+        id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, fonte_id TEXT NOT NULL,
+        caixa TEXT NOT NULL REFERENCES radar_log_caixas(caixa), validade TEXT NOT NULL, uid INTEGER NOT NULL,
+        remetente TEXT, message_id TEXT, recebido_em TEXT, processado_em TEXT NOT NULL,
+        situacao TEXT NOT NULL, motivo TEXT, UNIQUE(caixa, validade, uid)
+      );
+      CREATE INDEX radar_emails_escopo ON radar_log_emails(empresa_id, fonte_id, id);
+      CREATE INDEX radar_emails_reentrega ON radar_log_emails(caixa, message_id, remetente);
+      CREATE TABLE radar_log_anexos (
+        id INTEGER PRIMARY KEY, email_id INTEGER NOT NULL REFERENCES radar_log_emails(id),
+        parte TEXT NOT NULL, nome TEXT NOT NULL, sha256 TEXT NOT NULL, original BLOB NOT NULL,
+        UNIQUE(email_id, parte)
+      );
+      CREATE TABLE radar_log_ocorrencias (
+        id INTEGER PRIMARY KEY, anexo_id INTEGER NOT NULL REFERENCES radar_log_anexos(id),
+        linha INTEGER NOT NULL, ocorrido_em_local TEXT, ambiente TEXT, thread TEXT,
+        mensagem TEXT NOT NULL, assinatura TEXT NOT NULL, pilha_json TEXT NOT NULL,
+        metadados_json TEXT NOT NULL, UNIQUE(anexo_id, linha)
+      );
+      CREATE INDEX radar_ocorrencias_assinatura ON radar_log_ocorrencias(assinatura);`,
+  },
+  {
+    version: 107,
+    descricao: 'Radar de Erros: conta de e-mail protegida por empresa e fonte da Jaade.',
+    sql: `CREATE TABLE radar_email_config (
+      empresa_id INTEGER NOT NULL, fonte_id TEXT NOT NULL REFERENCES fontes_historicas(id) ON DELETE CASCADE,
+      dados TEXT NOT NULL, segredo TEXT NOT NULL, versao INTEGER NOT NULL,
+      PRIMARY KEY (empresa_id, fonte_id)
+    );
+    ALTER TABLE radar_log_emails ADD COLUMN assunto TEXT;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

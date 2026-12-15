@@ -1,0 +1,80 @@
+IA SERVICE  |  RADAR DE ERROS PROTHEUS
+Prompt de desenvolvimento para revisão • 15/12/2026
+Versão inicial condicionada à validação dos contratos externos
+
+01  Objetivo e limites
+
+Desenvolva no IA Service o Radar de Erros Protheus. Receba os erros enviados pelo MV_LOGMAIL em uma caixa central, identifique o cliente e o ambiente lógico, registre cada ocorrência e agrupe reincidências. Permita criar o chamado original no SoftExpert em PA, de forma manual ou automática por ambiente. A Jaade deve encaminhar o chamado proativo ao N1 sem solicitar evidências ao cliente. Comprove o resultado na origem.
+
+Preserve o PA convencional, o chat, a análise avulsa, o histórico e o IA Recruit. Não criar outro agendamento, contas por cliente ou dependência de um cadastro prévio de Slaves. Coleta por Agente Local, instalação no Protheus e correlação entre clientes ficam fora desta entrega.
+
+02  Antes de codificar
+
+Leia AGENTS.md, docs/codex/ia-command.md, .claude/DESIGN.md e docs/padrao-telas-listagem.md. Confirme o estado do código, schemas, permissões, rotas de index.js e testes. Apresente impacto, contratos, modelo de dados, riscos e plano de retorno. Obtenha as aprovações exigidas para persistência e segurança. Este documento não autoriza migração, acesso real, publicação, commit, pacote ou alteração de produção.
+
+Pontos de partida no repositório
+• apps/IA Recruit/backend/processo-seletivo/email-imap.js usa ImapFlow. Estudar conexão e anexos sem importar regras, credenciais ou estado de currículos.
+• Em apps/IA Service/backend, conferir jobs/jade-pa-job.js, repositories/jade-pa-repository.js e services/jade-pa-service.js. Verificar ciclo agendado, avulso, trava e alternância entre IAHub-Jobs e site.
+• Em services/analise-log-parser.js e analise-log-service.js, revisar normalização, assinatura, pilha, redação de dados e limites dos grupos exibidos. Registrar todas as ocorrências antes dos limites de apresentação.
+• Em services/softexpert-soap-client.js e jade-pa-service.js, distinguir o workflow auxiliar ITSM-02-I.A-P.A da abertura original. Preservar as restrições de operações existentes. Não inventar IDs, ações, atributos, consultas, destinatários ou estados.
+
+03  Identidade e configuração
+
+Configurar a caixa na empresa IAHub responsável e definir uma única fonte responsável pela coleta. Cadastrar por fonte o código do cliente no SoftExpert como texto, preservando zeros, nome, solicitante autorizado, remetentes e ambientes lógicos. Validar o código e o solicitante antes de permitir abertura. Separar o usuário citado no log, o remetente SMTP e o solicitante. Permitir N remetentes por cliente e remetente compartilhado entre ambientes ou clientes sem escolha automática pelo primeiro resultado.
+
+Conferir autenticação usando evidências confiáveis do provedor receptor, regras de origem aprovadas e dados disponíveis no log. Não confiar apenas em From, domínio, nome de servidor, porta, nome genérico PRODUCAO ou conteúdo da mensagem. Exigir vínculo único e coerente. Se houver dúvida, isolar a mensagem para operador autorizado da empresa responsável. Permitir vincular, conferir o alcance da regra e reprocessar sem disparar chamados retroativos. Registrar quem aprovou. Nunca expor pendências a outros clientes.
+
+Separar ambiente lógico de instância observada. Registrar, quando presentes, servidor, serviço, porta, RPO, build, LIB, release, data de fonte, empresa e filial, com evidência e data da observação. Preservar histórico de mudanças, aceitar campos ausentes e não deduzir RPO pelo servidor. Slave novo não implica cliente novo. Exibir apenas a topologia observada, sem inferir disponibilidade ou taxa de falha pelo número de logs.
+
+04  Coleta no ciclo da Jaade
+
+Adicionar opção desligada por padrão à configuração existente. Usar a mesma periodicidade e pausa da Jaade. Com a opção desligada, nenhum acesso à caixa e nenhuma mudança no PA. Não ampliar silenciosamente o efeito de “Executar agora” sobre a caixa ou envios. Expor ação explícita de teste sem escrita externa. Respeitar bloqueios locais de agendamento e TDN.
+
+Separar erros e tempos das etapas. Proteger o PA de fila extensa, indisponibilidade de IMAP ou IA, impor limites por lote, tempo e concorrência, persistir o restante para retomada. Uma falha do SoftExpert não deve impedir ingestão. Verificar erros antes da entrada do lote atual e garantir liberação das travas. Evitar duas leituras da mesma caixa por fontes, processos ou troca de executor. Informar que a pausa do agendamento comum também pausa a coleta.
+
+Usar IMAP com validação TLS e autenticação homologada. Definir marco inicial explícito. Não depender de mensagens não lidas. Controlar conta, pasta, UIDVALIDITY, UID e parte MIME, com validação secundária de Message-ID e conteúdo. Só avançar após gravação durável ou pendência recuperável. Tratar troca de UIDVALIDITY, mensagens fora de ordem e reinícios. Não apagar mensagens. Bloquear abertura automática do acervo anterior e limitar recuperação após indisponibilidade.
+
+Validar formatos a partir de amostras, tamanho, codificação, conteúdo e número de anexos. Isolar arquivos inválidos, binários, nomes inseguros e formatos não autorizados. Não executar conteúdo. Não aceitar compactados sem requisito e limites validados. Tratar e-mail e log como dados não confiáveis, inclusive em prompts de IA.
+
+05  Registro e análise
+
+Propor migração aditiva compatível com a versão anterior. Separar configurações, vínculos, mensagens, anexos, observações de instância, ocorrências, incidentes, análises, entregas e auditoria. Definir chaves únicas transacionais, índices e escopo obrigatório por empresa, fonte, cliente e ambiente onde aplicável. Testar concorrência, isolamento e retomada. Preservar o original sob acesso restrito, com proteção de segredos, retenção aprovada e descarte auditável. Redigir dados sensíveis antes da IA, relatórios, logs operacionais ou envio externo. Autorizar acesso no servidor, inclusive downloads.
+
+Distinguir reentrega da mensagem, repetição histórica em arquivo acumulado e ocorrência real nova. Comparar blocos com contexto temporal, thread e posição relativa quando disponíveis. Não eliminar eventos legítimos pela assinatura do problema. Se a sobreposição for inconclusiva, sinalizar para revisão. Um arquivo pode conter vários incidentes.
+
+Agrupar por escopo e assinatura técnica versionada de mensagem e pilha. Preservar instâncias afetadas, contagem, primeira e última ocorrência. Divergências entre fontes, RPOs ou versões pedem comparação e possível separação. Não fragmentar automaticamente por porta. Se houver incidente aberto, vincular a ocorrência sem duplicar PA. Se já encerrado, registrar reincidência e submeter à política aprovada. Não alterar um chamado externo por repetição sem regra homologada.
+
+Classificar a origem do código como Padrão ou Customização, com confiança, evidências e correção humana auditada. Usar Em análise como pendência. U_ e presença de ponto de entrada são indícios. Separar origem de hipótese causal, como infraestrutura ou divergência de RPO. Não atribuir culpa pela simples concentração de erros. Reutilizar análises válidas e reavaliar diferenças relevantes. Falha de IA não deve perder ocorrências.
+
+06  SoftExpert e N1
+
+Modos por ambiente: somente monitorar, abertura manual e automática habilitada explicitamente. Usar o mesmo serviço de abertura para botão e automação. Exigir permissão, origem confirmada, incidente elegível, ausência de PA vinculado ou envio incerto, solicitante e mapeamento válido. Oferecer prévia e vínculo a chamado existente do mesmo cliente. Aplicar teto de aberturas por ciclo e cliente, bloqueio geral e suspensão em rajadas.
+
+Usar a classificação oficial fornecida pelo responsável. Separá-la da análise técnica. Enviar título, resumo saneado, cliente, ambiente, rotina, evidências, contagem, período, orientação e correlação conforme contrato. Anexar material somente se permitido e homologado. Registrar identificador de origem proativa confiável, sem depender de título, texto do log ou decisão do modelo.
+
+Reservar a abertura antes da chamada externa. Impedir corrida entre clique, reprocessamento e automação. Persistir chave de correlação, número retornado e estado por etapa. Em timeout ou queda após envio, consultar a origem antes de repetir. Sem reconciliação segura, bloquear repetição e encaminhar para conferência. Se o PA já existe e o envio ao N1 falhou, retomar apenas o encaminhamento.
+
+Validar a correspondência entre PA e “Aguardar Retorno JAADE”. Hoje SQL_ELEGIVEIS exige atividade ativa, responsável ausente e nenhum posicionamento anterior. Confirmar em homologação que a abertura não torna o chamado inelegível e que não haverá corrida com a triagem normal. Não flexibilizar a seleção dos demais chamados. Identificar o proativo desde a criação, encaminhar por regra determinística e impedir devolução ao cliente. Confirmar no SoftExpert a fila N1 e registrar evidência. Não declarar sucesso apenas pela resposta SOAP. Conferir notificações disparadas pelo próprio workflow.
+
+07  Operação e observabilidade
+
+Criar Radar de Erros Protheus no IA Service conforme padrão de listagens. Exibir indicadores com período e escopo claros. Filtros por cliente, ambiente, rotina, classe, situação e chamado. Grade por incidente com contagem, última ocorrência e número do PA. Detalhar linha do tempo, instâncias, diagnóstico, evidências e auditoria. Oferecer vinculação, reprocessamento, correção, prévia, abertura e consulta conforme perfil. Configurar ambientes, caixa, regras e classificações sem mostrar segredos.
+
+Exibir no histórico da Jaade resultados separados do PA e do Radar, última consulta bem-sucedida, última mensagem válida, atraso, pendências, falhas, duplicatas, incidentes, aberturas e confirmações no N1. Diferenciar caixa vazia de erro de conexão. Ausência de e-mails não comprova saúde do Protheus. Alertar falhas persistentes e permitir suspender apenas os envios ou todo o Radar.
+
+08  Critérios mínimos de aceite e implantação
+
+Executar testes isolados com caixa, IA e SoftExpert simulados, banco descartável e amostras anonimizadas. Cobrir os cenários abaixo e apresentar evidências.
+• Recurso desligado mantém PA, chat, Recruit e agendamento existentes. Rodar regressões de Jaade, parser, segurança, histórico e contrato SOAP.
+• Dois clientes com dados técnicos coincidentes permanecem isolados em consultas, links, arquivos, regras, IA e entregas. Tentativa de acesso cruzado é negada.
+• Mensagem já lida é coletada. Reentrega, reinício, troca de executor e arquivo acumulado não duplicam ocorrências. Duas falhas reais idênticas continuam duas ocorrências.
+• Mesmo incidente em dois Slaves gera um PA e duas observações. Produção e homologação permanecem separadas. Origem ambígua ou arquivo inválido gera zero PAs.
+• Clique simultâneo com abertura automática gera no máximo um chamado. Timeout após criação exige reconciliação. Falha no N1 não recria PA. Chamado convencional continua com a triagem habitual.
+• Homologar envio sem clique no Protheus, formato real, código e classificação, criação original, etapa de entrada, reconhecimento pela Jaade, chegada ao N1 e notificações. Registrar evidências sem segredos.
+• Comparar duração do PA antes e depois sob carga, testar indisponibilidade, limites e recuperação sem disparos em massa.
+
+Implantar somente após autorização explícita. Preparar backup, ensaio de migração e retorno, pacote único do IAHub e conferência de saúde. Começar desligado, simular sem escrita externa, pilotar um ambiente e liberar automação por cliente após aceite. Para retorno, bloquear novas entregas, reconciliar as em curso, desligar o Radar e conferir o PA convencional. Preservar dados e auditoria. Não excluir chamados nem reverter dados automaticamente.
+
+09  Pendências que bloqueiam a ativação externa
+
+Registrar o contrato real de abertura, campos de cliente e solicitante, classificação, etapa e ação N1, identificação proativa, reconciliação, notificações e homologação. Validar amostras de e-mail e log, provedor, autenticação, remetentes compartilhados, formatos e política do piloto. Definir perfis, retenção, limites, reincidência após encerramento e corte inicial. Não preencher lacunas com dados fictícios em produção.

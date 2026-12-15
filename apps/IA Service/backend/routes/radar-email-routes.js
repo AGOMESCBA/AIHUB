@@ -1,0 +1,72 @@
+'use strict';
+
+const { getDB } = require('../database');
+const fontes = require('../repositories/agente-local-repository');
+const contas = require('../services/radar-email-service');
+const radar = require('../services/radar-log-service');
+const emCurso = new Set();
+
+module.exports = function registrar(app) {
+  const base = '/api/ia-service/base-historica/radar-email';
+  app.use(base, (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.session?.role !== 'admin') return res.status(403).json({ error: 'Acesso exclusivo de administradores.' });
+    if (req.method !== 'GET' && !req.is('application/json')) return res.sendStatus(415);
+    next();
+  });
+  function rota(metodo, caminho, executar) {
+    app[metodo](base + '/:fonte' + caminho, async (req, res) => {
+      try {
+        const empresa = req.svcEmpresaId, fonte = req.params.fonte;
+        const f = fontes.getFonte(empresa, fonte);
+        if (!f?.ativo || f.sistemaOrigem !== 'softexpert') return res.status(404).json({ error: 'Fonte indisponível.' });
+        const resultado = await executar(empresa, fonte, req, res);
+        if (!res.headersSent) res.json(resultado);
+      } catch (e) {
+        if (e.radar) return res.status(400).json({ error: e.message });
+        const tls = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|TLS|certificate/i.test(e.code + ' ' + e.message);
+        res.status(500).json({ error: tls ? 'Certificado TLS inválido ou não confiável. Confira o servidor e a cadeia de certificação.'
+          : 'Operação não concluída. Confira a configuração, as credenciais e o acesso à pasta.' });
+      }
+    });
+  }
+  app.get(base, (req, res) => {
+    res.json(fontes.listarFontes(req.svcEmpresaId, { ativo: true })
+      .filter(f => f.sistemaOrigem === 'softexpert').map(f => ({ id: f.id, nome: f.nome })));
+  });
+  rota('get', '/config', (e, f, req) => contas.obter(e, f, req.query.recruit === '1'));
+  rota('put', '/config', (e, f, req) => contas.alterar(e, f, req.body));
+  rota('delete', '/config', (e, f, req) => contas.alterar(e, f, req.body, true));
+  rota('post', '/teste', (e, f, req) => contas.testar(contas.preparar(e, f, req.body), req.body.enviar === true));
+  rota('post', '/ler', async (e, f, req, res) => {
+    if (!contas.ler(e, f) && (process.env.SVC_LOG_IMAP_EMPRESA_ID !== String(e) || process.env.SVC_LOG_IMAP_FONTE_ID !== f)) {
+      return res.status(400).json({ error: 'Abra Configurar e-mail e salve a conta antes da primeira leitura.' });
+    }
+    const cfg = radar.configuracao(e, f);
+    if (emCurso.has(cfg.caixa)) return res.status(409).json({ error: 'Leitura em andamento.' });
+    emCurso.add(cfg.caixa);
+    try {
+      const resultado = await radar.coletar(cfg, () => {});
+      return resultado;
+    } finally { emCurso.delete(cfg.caixa); }
+  });
+  rota('get', '/emails', (e, f, req) => {
+    const ate = Number(req.query.antes) || Number.MAX_SAFE_INTEGER;
+    return getDB().prepare(`SELECT m.id, m.remetente, m.assunto, m.recebido_em, m.processado_em, m.situacao, m.motivo,
+      count(DISTINCT a.id) anexos, count(o.id) erros, group_concat(DISTINCT o.ambiente) ambientes
+      FROM (SELECT * FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id<? ORDER BY id DESC LIMIT 500) m
+      LEFT JOIN radar_log_anexos a ON a.email_id=m.id LEFT JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
+      GROUP BY m.id ORDER BY m.id DESC`).all(e, f, ate);
+  });
+  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, o.ocorrido_em_local,
+    o.ambiente, o.thread, o.mensagem, o.pilha_json, o.metadados_json FROM radar_log_emails m
+    JOIN radar_log_anexos a ON a.email_id=m.id JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
+    WHERE m.empresa_id=? AND m.fonte_id=? AND m.id=? ORDER BY a.id, o.linha`).all(e, f, req.params.id));
+  rota('get', '/anexos/:id', (e, f, req, res) => {
+    const a = getDB().prepare(`SELECT a.original FROM radar_log_anexos a JOIN radar_log_emails m ON m.id=a.email_id
+      WHERE m.empresa_id=? AND m.fonte_id=? AND a.id=?`).get(e, f, req.params.id);
+    if (!a) return res.sendStatus(404);
+    res.set('X-Content-Type-Options', 'nosniff').attachment('error-' + Number(req.params.id) + '.log.txt')
+      .type('application/octet-stream').send(a.original);
+  });
+};

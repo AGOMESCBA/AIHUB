@@ -257,6 +257,23 @@ async function aguardarLeitura() {
 }
 const execs = () => jade.listarExecucoes(EMPRESA);
 
+test('Radar coleta só no ciclo agendado habilitado e falha de IMAP não afeta o PA', async t => {
+  const radar = require('../backend/services/radar-log-service');
+  t.mock.method(radar, 'configuracao', () => ({}));
+  const coleta = t.mock.method(radar, 'coletar', async () => { throw new Error('credencial de teste'); });
+  assert.equal((await ligar()).coletarLogs, false);
+  await jade.executarCiclo(EMPRESA, fonte.id);
+  await ligar({ coletarLogs: true });
+  await jade.executarAvulsa(EMPRESA, fonte.id);
+  assert.equal(coleta.mock.callCount(), 0);
+  const r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(coleta.mock.callCount(), 1);
+  assert.deepEqual(r.radar, { falha: true });
+  assert.deepEqual(r.erros, []);
+  assert.doesNotMatch(JSON.stringify(r), /credencial de teste/);
+  assert.equal(envios.length, 0);
+});
+
 test('configuração: padrão desligada; valida intervalo, lista e só publica com a Jaade autorizada', async () => {
   const cfg = jade.getConfig(EMPRESA, fonte.id);
   assert.equal(cfg.ativo, false);

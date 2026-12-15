@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Base Histórica - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
+  <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
+  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
   <style>
@@ -14,6 +16,27 @@
     .page-kicker { font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-lo);font-weight:700;margin-bottom:3px; }
     .head-row { display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px; }
     .head-title { font-size:20px;font-weight:800;color:var(--text-hi);line-height:1.2; }
+    .modo-jaade .jade-identidade { display:grid; grid-template-columns:42px minmax(0,1fr); column-gap:10px; min-width:0; max-width:100%; container-type:inline-size; width:min(100%,490px); }
+    .modo-jaade .head-title { font-size:clamp(14px, calc(5.4cqi - 3px), 20px); letter-spacing:-.025em; text-wrap:balance; }
+    @media(max-width:640px) {
+      .modo-jaade .topbar-title { display:none; }
+      .modo-jaade .jade-identidade { grid-template-columns:34px minmax(0,1fr); column-gap:6px; }
+      .modo-jaade .jade-identidade::before { max-width:34px; max-height:34px; }
+    }
+    .jade-abas { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; border-bottom:1px solid var(--border); }
+    .jade-abas[hidden], .jade-abas [hidden], #jade-email[hidden], #jade-previa-se[hidden] { display:none; }
+    .jade-abas button { font:inherit; font-size:13px; font-weight:600; border:0; border-bottom:2px solid transparent; padding:10px 12px; color:var(--text-md); background:none; cursor:pointer; }
+    .jade-abas button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
+    .modo-jaade #tab-jade-pa:not([data-vista="agenda"]) :is(#jade-parametros,#btn-jade-salvar,#btn-jade-job),
+    .modo-jaade #tab-jade-pa:not([data-vista="pa"]) :is(#jade-table-card,#btn-jade-executar,.jade-btn-limpar),
+    .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"]) .jade-barra,
+    .modo-jaade #jade-params-toggle { display:none; }
+    .modo-jaade #tab-jade-pa[data-vista="agenda"] #jade-parametros { display:block; }
+    .modo-jaade #tab-jade-pa { padding:0; border:none; }
+    .modo-jaade .jade-identidade::before {
+      content:""; grid-row:1 / span 2; align-self:center; width:42px; height:42px;
+      border-radius:50%; background:white url("/iaservice/assets/jaade-whats.png") center / contain no-repeat;
+    }
     .head-subtitle { font-size:13px;color:var(--text-md);margin-top:4px; }
 
     .tabs { display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--bg-card);padding:0 16px;border-radius:var(--radius) var(--radius) 0 0; }
@@ -381,7 +404,7 @@
     <div class="sidebar-nav"></div>
     <div class="sidebar-footer"></div>
   </nav>
-
+  <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebarDrawer()" aria-hidden="true"></div>
   <div class="main">
     <div class="topbar">
       <button class="topbar-menu-btn" onclick="toggleSidebar()" title="Menu">
@@ -392,7 +415,7 @@
 
     <div class="page-content">
       <div class="head-row listagem-cabecalho">
-        <div>
+        <div class="jade-identidade">
           <div class="page-kicker">Base de Conhecimento</div>
           <div class="listagem-titulo"><div class="head-title">Base Histórica</div><details class="listagem-ajuda" id="ajuda-base" data-guia="/iaservice/guia#base-conhecimento"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
             <h3>O que é esta tela</h3>
@@ -440,10 +463,57 @@
       <div class="tabs" role="tablist">
         <button class="tab-btn active" data-tab="tab-fontes" type="button">Fontes Históricas</button>
         <button class="tab-btn" data-tab="tab-importacoes" type="button">Importações</button>
-        <button class="tab-btn" data-tab="tab-jade-pa" type="button">Jaade · Primeiro Atendimento</button>
+        <button class="tab-btn" data-tab="tab-jade-pa" type="button">Primeiro Atendimento</button>
       </div>
 
-      <div id="tab-jade-pa" class="tab-panel">
+      <nav class="jade-abas" hidden aria-label="Áreas da Jaade">
+        <button type="button" data-vista="agenda">Agendamento</button>
+        <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
+        <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
+        <button type="button" data-vista="radar" hidden>Radar de Erros</button>
+      </nav>
+      <div id="tab-jade-pa" class="tab-panel" data-vista="pa">
+        <div id="jade-email" hidden>
+<section id="lista">
+<header class="listagem-cabecalho">
+<div class="titulo"><h1 class="page-title">E-mails de Error.log</h1><span class="orientacao" id="nome-fonte-radar"></span></div>
+<div class="acoes">
+<details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Confira a conta sugerida pelo IA Recruit, teste os servidores e salve. A senha é protegida e a configuração fica independente.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas importam novos anexos. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
+<button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
+<button class="btn btn-ghost" id="ler">Ler agora</button>
+<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail. Integração em desenvolvimento, sem envio.">Integrar com o SoftExpert · Prévia</button>
+<button class="btn btn-primary" id="configurar">Configurar e-mail</button>
+</div></header>
+<div class="aviso" id="status" role="status"></div>
+<section class="card" id="cartao" data-sem-tela-cheia>
+<div class="iasvc-grade-barra listagem-barra" id="barra"><span class="listagem-contagem" id="contagem" aria-live="polite"></span><button class="btn btn-ghost" id="expandir"></button></div>
+<div id="grade"></div>
+</section>
+</section>
+<form class="editor-shell" id="editor" hidden autocomplete="off">
+<div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="titulo">Configurar e-mail</strong><span id="sub"></span></div>
+<div class="editor-actions"><button type="button" class="btn btn-ghost" id="voltar">← Voltar à lista</button><button type="button" class="btn btn-ghost" id="excluir">Excluir configuração</button><button class="btn btn-primary" type="submit">Salvar</button></div></div>
+<div class="aviso" role="status" id="feedback"></div>
+<div class="editor-grid editor-grid-wide"><main class="editor-main">
+<section class="form-section"><div class="form-section-header"><div class="form-section-title">Conta de monitoramento</div></div>
+<div class="form-section-body"><div class="campos">
+<label>Endereço de e-mail<input class="form-control" id="email" required type="email" maxlength="254"></label>
+<label>Senha<input class="form-control" id="senha" type="password" autocomplete="new-password"></label>
+</div><div class="testes"><button class="btn btn-ghost" type="button" id="importar">Usar dados do IA Recruit</button></div></div></section>
+<section class="form-section"><div class="form-section-header"><div class="form-section-title">Recebimento por IMAP</div><div class="form-section-subtitle">Conexão segura com validação do certificado</div></div>
+<div class="form-section-body"><div class="campos">
+<label>Servidor IMAP<input class="form-control" id="imap" required></label><label>Porta e segurança<select class="form-control" id="portaImap"><option value="993">993 · TLS</option><option value="143">143 · STARTTLS</option></select></label><label>Pasta de leitura<input class="form-control" id="pasta" required></label>
+</div><div class="testes"><button class="btn btn-ghost" type="button" id="testar">Testar IMAP</button></div></div></section>
+<section class="form-section"><div class="form-section-header"><div class="form-section-title">Envio por SMTP</div></div>
+<div class="form-section-body"><div class="campos">
+<label>Servidor SMTP<input class="form-control" id="smtp" required></label>
+<label>Porta e segurança<select class="form-control" id="portaSmtp"><option value="465">465 · TLS</option><option value="587">587 · STARTTLS</option></select></label>
+</div><div class="testes"><button class="btn btn-ghost" id="enviar" type="button">Enviar teste para a própria conta</button></div></div></section>
+</main><aside class="editor-side"><section class="form-section"><div class="form-section-header"><div class="form-section-title">Como iniciar</div></div>
+<div class="form-section-body orientacao"><p id="origem"></p><p>Prefira uma pasta exclusiva para os logs. A primeira coleta marca o início da leitura e preserva as mensagens anteriores.</p><p>Use <b>Ler agora</b> para coletar sem executar o PA. Para automatizar, habilite a coleta em <b>Agendamento → Ritmo</b>.</p></div></section></aside></div>
+</form>
+<section class="editor-shell" id="detalhes" hidden><div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="assunto"></strong><span id="remetente"></span></div><button class="btn btn-ghost" id="fechar">← Voltar à lista</button></div><div id="conteudo" class="card"></div></section>
+        </div>
         <section class="jade-barra" aria-label="Controle da Jaade">
           <div class="jade-barra-esq">
             <button type="button" class="jade-params-seta" id="jade-params-toggle" onclick="alternarParametrosJade()" aria-expanded="true" aria-controls="jade-parametros" title="Ocultar parâmetros" aria-label="Ocultar parâmetros">
@@ -511,6 +581,15 @@
               <label>Intervalo entre leituras (minutos)</label>
               <input type="number" id="jade-intervalo" class="form-control" min="1" max="60" step="1">
               <div class="form-hint">De quanto em quanto tempo a Jaade procura chamados novos.</div>
+            </div>
+            <div class="form-field">
+              <label for="jade-coletar-logs">Coletar Error.log por e-mail</label>
+              <select id="jade-coletar-logs" class="form-control"><option value="0">Não coletar</option><option value="1">Salvar ocorrências e anexos</option></select>
+              <div class="form-hint">Usa a caixa IMAP configurada no servidor nos ciclos agendados, inclusive em simulação. Por padrão, começa após a primeira conexão. Não abre chamados.</div>
+            </div>
+            <div class="form-field" id="jade-previa-se" hidden>
+              <label><input type="checkbox" id="jade-automatico-se" aria-describedby="jade-automatico-ajuda"> Abrir chamados automaticamente no SoftExpert</label>
+              <div class="form-hint" id="jade-automatico-ajuda">Em desenvolvimento. A marcação serve apenas para visualizar a opção nesta sessão. Não é salva e não abre chamados.</div>
             </div>
             <div class="form-field">
               <label>Limite de chamados por dia</label>
@@ -792,6 +871,8 @@
 <script src="/js/auth.js"></script>
 <script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
+<script src="/app/ia-service/js/mobile-viewport.js"></script>
+<script src="/app/ia-service/js/radar-email.js"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -947,11 +1028,12 @@
   function aplicarModoDaTela() {
     const abaJade = document.querySelector('.tab-btn[data-tab="tab-jade-pa"]');
     if (!MODO_JAADE) { abaJade?.remove(); return; }
-    const titulo = 'Jaade · Primeiro Atendimento';
+    const titulo = 'Jaade IA – Atendimento Inteligente';
     document.title = `${titulo} - IA Service`;
     const topo = document.querySelector('.topbar-title');
     if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
     document.querySelector('.head-title').textContent = titulo;
+    document.querySelector('.jade-identidade .page-kicker').textContent = 'IA Service';
     document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "Aguardar Retorno JAADE", com leituras, lotes e auditoria.';
     // Ajuda: a gaveta pode já ter sido montada (ajuda-tela.js) ou não — ajusta os dois casos.
     document.body.classList.add('modo-jaade');
@@ -963,8 +1045,22 @@
       const guia = gaveta.querySelector('.ajuda-tela-guia'); if (guia) guia.href = '/iaservice/guia#jaade-pa';
     }
     document.querySelector('.tabs').style.display = 'none';
+    document.querySelector('.jade-abas').hidden = false;
     activateTab('tab-jade-pa');
   }
+
+  function abrirAreaJaade(vista) {
+    const painel = document.getElementById('tab-jade-pa');
+    const botao = document.querySelector(`.jade-abas button[data-vista="${vista}"]`);
+    if (!MODO_JAADE || !botao || botao.hidden || botao.disabled) return;
+    const email = vista === 'email' || vista === 'radar';
+    document.getElementById('jade-email').hidden = !email;
+    painel.dataset.vista = vista;
+    document.querySelectorAll('.jade-abas button').forEach(b => b.setAttribute('aria-pressed', String(b === botao)));
+    if (email) window.radarJaade.abrir(vista);
+    if (vista === 'pa') jadeTabulator?.redraw(true);
+  }
+  document.querySelectorAll('.jade-abas button').forEach(b => b.addEventListener('click', () => abrirAreaJaade(b.dataset.vista)));
 
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));
@@ -1029,6 +1125,7 @@
     if (!fontes.length) {
       lista.innerHTML = '<div class="empty-state">Nenhuma fonte cadastrada ainda.</div>';
       select.innerHTML = '<option value="">Nenhuma fonte disponível</option>';
+      if (MODO_JAADE) preencherFontesJade([]);
       return;
     }
     // data-* attributes em vez de serializar nome/connectionKey dentro do
@@ -1071,6 +1168,11 @@
       ? softexpert.map(f => `<option value="${f.id}">${escapeHtml(f.nome)}</option>`).join('')
       : '<option value="">Nenhuma fonte do SoftExpert</option>';
     if (atual && softexpert.some(f => f.id === atual)) sel.value = atual;
+    if (MODO_JAADE && window._iahubUser?.role === 'admin') {
+      for (const id of ['email','radar']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
+      document.getElementById('jade-previa-se').hidden = false;
+      if (location.hash === '#radar' && !jadePainel) abrirAreaJaade('radar');
+    }
     carregarJadePa();
   }
 
@@ -1099,6 +1201,7 @@
     document.getElementById('jade-referencia').value = config.referenciaAtiva ? '1' : '0';
     document.getElementById('jade-aviso-arquivos').value = config.avisoArquivosAtivo ? '1' : '0';
     document.getElementById('jade-intervalo').value = config.intervaloMinutos;
+    document.getElementById('jade-coletar-logs').value = config.coletarLogs ? '1' : '0';
     document.getElementById('jade-limite').value = config.limiteDiario;
     document.getElementById('jade-paralelo').value = config.processamentosSimultaneos;
     document.getElementById('jade-usuario').value = config.usuarioSoftexpert || '';
@@ -1253,7 +1356,7 @@
     rotulo.textContent = 'Atualizando…';
     const inicio = Date.now();
     try {
-      await carregarJadePa();
+      await carregarJadePa({ manterFormulario: document.getElementById('tab-jade-pa').dataset.vista === 'pa' });
     } finally {
       // Tempo mínimo para o retorno ser visível mesmo quando a resposta é instantânea.
       await new Promise(r => setTimeout(r, Math.max(0, 450 - (Date.now() - inicio))));
@@ -1265,6 +1368,11 @@
 
   async function carregarJadePa({ manterFormulario = false } = {}) {
     const fonteId = document.getElementById('jade-fonte').value;
+    const previa = document.getElementById('jade-automatico-se');
+    if (previa.dataset.fonte !== fonteId) {
+      previa.checked = false;
+      previa.dataset.fonte = fonteId;
+    }
     if (!fonteId) {
       if (jadeTabulator) { try { jadeTabulator.setData([]); } catch (_) {} }
       else { const el = document.getElementById('jade-tabulator'); if (el) el.innerHTML = '<div class="empty-state">Cadastre uma fonte do SoftExpert.</div>'; }
@@ -1342,6 +1450,11 @@
       itens.push(`<span>Última leitura <strong>${escapeHtml(formatarDataHora(config.ultimoCicloEm))}</strong></span>`);
       if (r) {
         itens.push(`<span><strong>${r.elegiveis ?? 0}</strong> elegível(is)</span>`);
+        if (r.radar) {
+          const c = r.radar;
+          itens.push(c.falha ? '<span class="warn">Falha na coleta de Error.log. Confira a caixa IMAP e o vínculo da fonte.</span>'
+            : `<span>Error.log · ${Number(c.emails)} e-mail(s), ${Number(c.anexos)} anexo(s), ${Number(c.ocorrencias)} ocorrência(s), ${Number(c.rejeitados)} com ressalva${c.pendente ? ' · coleta pendente' : ''}</span>`);
+        }
         itens.push(`<span><strong>${r.novos ?? 0}</strong> novo(s)</span>`);
         itens.push(`<span><strong>${(r.processados || []).length}</strong> analisado(s)</span>`);
         if (r.enviados) itens.push(`<span><strong>${r.enviados.length}</strong> enviado(s)</span>`);
@@ -1653,7 +1766,7 @@
     const resumos = {
       funcionamento: [texto('jade-modo'), val('jade-devolucao').value === '1' ? 'Marca IA-INFORMACAO se faltar informação' : 'Não publica pedidos de informação',
         val('jade-referencia').value === '1' ? 'Usa chamado de referência' : '', val('jade-aviso-arquivos').value === '1' ? 'Avisa arquivos não lidos' : ''],
-      ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
+      ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`, val('jade-coletar-logs').value === '1' ? 'Coleta de Error.log' : ''],
       integracao: [texto('jade-fonte'), `CDUSER ${val('jade-usuario').value || '—'}`, somente ? `Só: ${somente}` : 'Todos os chamados',
         jadeServicosMarcados.length ? `Direto IA-RESPONDIDO: ${jadeServicosMarcados.length} serviço(s)` : ''],
       avisos: val('jade-canal-aviso').value === 'iatalk'
@@ -2326,6 +2439,7 @@
           devolucaoAtiva: document.getElementById('jade-devolucao').value === '1',
           referenciaAtiva: document.getElementById('jade-referencia').value === '1',
           avisoArquivosAtivo: document.getElementById('jade-aviso-arquivos').value === '1',
+          coletarLogs: document.getElementById('jade-coletar-logs').value === '1',
           intervaloMinutos: Number(document.getElementById('jade-intervalo').value),
           limiteDiario: Number(document.getElementById('jade-limite').value),
           processamentosSimultaneos: Number(document.getElementById('jade-paralelo').value),

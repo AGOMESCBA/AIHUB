@@ -86,6 +86,7 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   require('./numeros-autorizados-routes').registrar(app);
   require('./analise-log-routes')(app, '/api/ia-service');
   require('./noticias-routes')(app);
+  require('./radar-email-routes')(app);
 
   // ── Atendimentos ────────────────────────────────────────────────────────
   app.post('/api/ia-service/atendimentos', (req, res) => {
@@ -779,11 +780,11 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.put('/api/ia-service/base-historica/fontes/:id/jade-pa', async (req, res) => {
     try {
       const {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       } = req.body || {};
       res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       }));
     } catch (err) {

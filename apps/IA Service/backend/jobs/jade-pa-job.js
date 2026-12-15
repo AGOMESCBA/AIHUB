@@ -97,8 +97,10 @@ module.exports = {
       enviados: (r.enviados || []).length,
       erros: r.erros || [],
     };
-    const trabalhou = resumo.novos || resumo.processados || resumo.enviados;
-    return { resultado: resumo.erros.length ? 'aviso' : trabalhou ? 'ok' : 'vazio', resumo };
+    if (r.radar) resumo.radar = r.radar;
+    const trabalhou = resumo.novos || resumo.processados || resumo.enviados || r.radar?.emails;
+    const aviso = resumo.erros.length || r.radar?.falha || r.radar?.rejeitados;
+    return { resultado: aviso ? 'aviso' : trabalhou ? 'ok' : 'vazio', resumo };
   },
 
   aoInterromper(instancia, { origem, motivo, execId, orfa }) {
