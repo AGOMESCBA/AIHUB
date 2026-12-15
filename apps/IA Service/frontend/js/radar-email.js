@@ -17,7 +17,17 @@
   }
   async function api(caminho, method = 'GET', body) {
     const r = await fetch(url(caminho), { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const dados = await r.json();
+    const operacao = caminho === '/teste' ? (body.enviar ? 'Teste SMTP' : 'Teste IMAP')
+      : caminho.startsWith('/config') ? ({ GET:'Consulta da conta', PUT:'Salvamento da conta', DELETE:'Exclusão da conta' })[method]
+      : caminho === '/ler' ? 'Leitura da caixa' : 'Consulta de e-mails';
+    let dados;
+    try { dados = await r.json(); }
+    catch {
+      const motivo = r.status === 401 || r.redirected ? 'Verifique sua sessão e entre novamente se necessário.'
+        : [502,503,504].includes(r.status) ? 'O serviço não respondeu a tempo ou está indisponível.'
+        : 'O servidor devolveu uma resposta inesperada.';
+      throw new Error(operacao + ' sem confirmação (HTTP ' + r.status + '). ' + motivo);
+    }
     if (!r.ok) throw new Error(dados.error || 'Falha ao consultar o Radar.');
     return dados;
   }
@@ -42,11 +52,14 @@
     }
   }
   function mostrar(id) {
+    visibilidadeSenha(false);
     fecharGrade?.();
     for (const tela of ['lista','editor','detalhes']) $(tela).hidden = tela !== id;
     if (id === 'lista') grade?.redraw(true);
   }
   function preencher(c) {
+    visibilidadeSenha(false);
+    limparTestes();
     config = c;
     const padrao = { pasta: 'INBOX', portaImap: 993, portaSmtp: 465 };
     for (const k of campos) $(k).value = c[k] ?? padrao[k] ?? '';
@@ -221,11 +234,46 @@
       aviso('Configuração excluída.');
     });
   };
+  function visibilidadeSenha(visivel) {
+    $('senha').type = visivel ? 'text' : 'password';
+    const rotulo = visivel ? 'Ocultar senha' : 'Mostrar senha';
+    $('ver-senha').title = rotulo;
+    $('ver-senha').setAttribute('aria-label', rotulo);
+  }
+  $('ver-senha').onclick = () => {
+    const senha = $('senha');
+    if (!senha.value && config?.temSenha) {
+      aviso('A senha salva permanece protegida. O olho mostra apenas a senha digitada neste campo.');
+      senha.focus();
+      return;
+    }
+    visibilidadeSenha(senha.type === 'password');
+  };
+  function limparTestes() {
+    for (const id of ['testar','enviar']) $('resultado-' + id).textContent = '';
+  }
+  $('editor').addEventListener('input', limparTestes);
   for (const id of ['testar','enviar']) $(id).onclick = () => {
     if (!$('editor').reportValidity()) return;
     executar(async () => {
-      aviso('Testando conexão…');
-      aviso((await api('/teste','POST',{ ...dados(), enviar:id === 'enviar' })).mensagem);
+      visibilidadeSenha(false);
+      const botao = $(id), resultado = $('resultado-' + id), enviar = id === 'enviar';
+      const original = botao.textContent;
+      botao.setAttribute('aria-busy', 'true');
+      botao.textContent = enviar ? 'Enviando teste…' : 'Testando IMAP…';
+      resultado.className = 'aviso';
+      resultado.textContent = enviar ? 'Aguardando confirmação do servidor SMTP…' : 'Verificando o acesso à pasta…';
+      try {
+        const resposta = await api('/teste','POST',{ ...dados(), enviar });
+        resultado.classList.add('sucesso');
+        resultado.textContent = resposta.mensagem;
+      } catch (e) {
+        resultado.classList.add('erro');
+        resultado.textContent = e instanceof TypeError ? 'Conexão interrompida. Não foi possível confirmar o teste.' : e.message;
+      } finally {
+        botao.removeAttribute('aria-busy');
+        botao.textContent = original;
+      }
     });
   };
   $('ler').onclick = () => executar(async () => {

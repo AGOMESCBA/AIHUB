@@ -23,6 +23,19 @@
 #jade-email .aviso:not(:empty){padding:10px;background:var(--bg-hover);border-left:3px solid var(--accent);margin:8px 0}
 #jade-email .aviso.erro:not(:empty){border-color:var(--error);color:var(--error)}
 #jade-email .testes{margin-top:16px}
+#jade-email .radar-senha{position:relative;margin-top:6px}
+#jade-email #senha{padding-right:42px}
+#jade-email #senha::-ms-reveal{display:none}
+#jade-email #ver-senha{position:absolute;right:1px;top:1px;bottom:1px;width:38px;display:grid;place-items:center;color:var(--text-md);background:transparent;border:0;cursor:pointer}
+#jade-email #ver-senha:hover{color:var(--accent)}
+#jade-email #senha[type=password]+button .risco{display:none}
+#jade-email .testes .aviso:empty{display:none}
+#jade-email .testes .aviso:not(:empty){flex:1 1 220px;margin:0}
+#jade-email .testes .aviso.sucesso:not(:empty){border-color:var(--success);color:var(--success-text,var(--text-hi))}
+#jade-email .testes button[aria-busy=true]{display:inline-flex;align-items:center;gap:8px;cursor:progress;opacity:1;color:var(--accent)}
+#jade-email .testes button[aria-busy=true]::before{content:"";width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:radar-girar .75s linear infinite}
+@keyframes radar-girar{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#jade-email .testes button[aria-busy=true]::before{animation:none}}
 #jade-email #excluir{color:var(--error)}
 #jade-email #conteudo article{padding:16px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;line-height:1.6}
 #jade-email #conteudo pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
