@@ -6,7 +6,7 @@
     'form.nome': ['Nome da fonte', 'Identifica o portal na lista.', 'Use um nome descritivo.', 'Central de Atendimento TOTVS'],
     'form.url': ['URL HTTPS', 'Endereço inicial consultado na coleta.', 'Informe o endereço HTTPS público da página oficial.', 'https://centraldeatendimento.totvs.com/'],
     'form.observacao': ['Observações', 'Registra informações úteis sobre a fonte.', 'Descreva o conteúdo ou limitações conhecidas.', 'Notas de atualização do RH.'],
-    'form.ativa': ['Fonte ativa', 'Inclui a fonte nas coletas agendadas.', 'Marque quando desejar incluí-la no agendamento.', 'Desmarcada, continua disponível para coleta manual.'],
+    'form.ativa': ['Fonte ligada', 'Inclui a fonte nas coletas agendadas e no botão Coletar Fontes.', 'Desmarque para pausar uma fonte sem perdê-la (ex.: feed aguardando renovação de plano).', 'Desligada, a fonte e as notícias já coletadas continuam cadastradas; o botão Coletar agora do cartão continua disponível para teste.'],
     'agenda.ativa': ['Agendamento ligado', 'Habilita a coleta agendada e os avisos pendentes.', 'Confira fontes, horários e destinatários antes de ligar.', 'Desligado impede o processamento agendado.'],
     'agenda.tipo': ['Recorrência', 'Define como os horários são calculados.', 'Escolha intervalo ou frequência diária, semanal ou mensal.', 'Semanal para dias específicos.'],
     'agenda.intervaloMinutos': ['Intervalo', 'Define o tempo entre execuções por intervalo.', 'Informe de 60 a 43200 minutos.', '1440 minutos correspondem a um dia.'],
@@ -245,9 +245,9 @@
           } catch (err) { mensagem.textContent = err.message; const resultado = document.getElementById('resultado-coleta'); if (resultado) resultado.textContent = `Não foi possível coletar ${f.nome}: ${err.message}`; }
           finally { coletar.disabled = false; await carregarRegistros(); }
         });
-        const alternarFonte=texto('button',f.ativa?'⏸ Desligar':'▶ Ligar','btn'); alternarFonte.type='button'; alternarFonte.title=(f.ativa?'Desligar ':'Ligar ')+f.nome+' para o agendamento'; alternarFonte.setAttribute('aria-label',alternarFonte.title);
-        alternarFonte.addEventListener('click',async()=>{ alternarFonte.disabled=true; try { await api(`${base}/${f.id}/situacao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:!f.ativa})}); await carregar(); mensagem.textContent=`Fonte “${f.nome}” ${f.ativa?'desligada':'ligada'} para o agendamento.`; } catch(err) { mensagem.textContent=err.message; alternarFonte.disabled=false; } });
-        const situacao=texto('span',f.ativa?'Ativa para agendamento':'Desligada para agendamento','fonte-status '+(f.ativa?'fonte-ativa':'fonte-desligada'));
+        const alternarFonte=texto('button',f.ativa?'⏸ Desligar':'▶ Ligar','btn'); alternarFonte.type='button'; alternarFonte.title=(f.ativa?'Desligar ':'Ligar ')+f.nome+(f.ativa?' (fica fora do agendamento e do Coletar Fontes)':' (volta ao agendamento e ao Coletar Fontes)'); alternarFonte.setAttribute('aria-label',alternarFonte.title);
+        alternarFonte.addEventListener('click',async()=>{ alternarFonte.disabled=true; try { await api(`${base}/${f.id}/situacao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:!f.ativa})}); await carregar(); mensagem.textContent=`Fonte “${f.nome}” ${f.ativa?'desligada: fica fora do agendamento e do Coletar Fontes':'ligada'}.`; } catch(err) { mensagem.textContent=err.message; alternarFonte.disabled=false; } });
+        const situacao=texto('span',f.ativa?'Ligada':'Desligada','fonte-status '+(f.ativa?'fonte-ativa':'fonte-desligada'));
         const permiteSemData = Boolean(f.enviar_sem_data ?? f.enviarSemData);
         const semDataStatus=texto('span',permiteSemData?'Envia sem data':'Não envia sem data','fonte-sem-data '+(permiteSemData?'fonte-ativa':'fonte-desligada'));
         const badges=document.createElement('div'); badges.className='fonte-badges'; badges.append(situacao,semDataStatus);
@@ -546,11 +546,12 @@
       }
     };
   }
-  async function executarColetaLote(botao, listaFontes, tituloPainel) {
+  async function executarColetaLote(botao, listaFontes, tituloPainel, desligadas = []) {
     botao.disabled = true;
     const resultado = painelResultado(tituloPainel);
     const progresso = criarProgressoColeta(resultado, listaFontes.length);
     const listaResultados = document.createElement('ul'); resultado.append(listaResultados);
+    if (desligadas.length) resultado.append(texto('p', `Fonte(s) desligada(s), não coletada(s): ${desligadas.map(f => f.nome).join(', ')}.`, 'estado'));
     let total = 0, avisos = 0;
     try {
       for (const [i, fonte] of listaFontes.entries()) {
@@ -609,13 +610,17 @@
       ev.preventDefault();
       const sel = lerSistemas();
       if (!sel.todos && !sel.sistemas.length) { erroEl.textContent = 'Selecione ao menos um sistema ou marque Todos os sistemas.'; return; }
-      const listaFontes = sel.todos ? [...fontesCarregadas] : fontesCarregadas.filter(f => sel.sistemas.includes(f.sistema));
-      if (!listaFontes.length) { erroEl.textContent = 'Nenhuma fonte encontrada para os sistemas selecionados.'; return; }
+      const doSistema = sel.todos ? [...fontesCarregadas] : fontesCarregadas.filter(f => sel.sistemas.includes(f.sistema));
+      if (!doSistema.length) { erroEl.textContent = 'Nenhuma fonte encontrada para os sistemas selecionados.'; return; }
+      // Fonte desligada fica fora da coleta em lote; "Coletar agora" no cartão continua disponível para teste.
+      const listaFontes = doSistema.filter(f => f.ativa);
+      const desligadas = doSistema.filter(f => !f.ativa);
+      if (!listaFontes.length) { erroEl.textContent = 'Todas as fontes selecionadas estão desligadas. Ligue a fonte ou use “Coletar agora” no cartão dela.'; return; }
       const bSubmit = ev.submitter; if (bSubmit) bSubmit.disabled = true;
       try {
         await salvarConfiguracao();
         dialog.close();
-        await executarColetaLote(botao, listaFontes, sel.todos ? 'Coleta de todas as fontes' : `Coleta: ${sel.sistemas.join(', ')}`);
+        await executarColetaLote(botao, listaFontes, sel.todos ? 'Coleta de todas as fontes' : `Coleta: ${sel.sistemas.join(', ')}`, desligadas);
       } catch (err) { erroEl.textContent = err.message; if (bSubmit) bSubmit.disabled = false; }
     };
     dialog.showModal();
@@ -746,7 +751,7 @@
     const botao=e.currentTarget, ligar=fontesCarregadas.some(f=>!f.ativa), quantidade=fontesCarregadas.filter(f=>Boolean(f.ativa)!==ligar).length;
     if(!quantidade || !window.confirm((ligar?'Ligar ':'Desligar ')+quantidade+' fonte(s) desta empresa para o agendamento? A alteração inclui fontes de todos os sistemas.')) return;
     botao.disabled=true;
-    try { const resultado=await api(base+'/situacao-em-lote',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:ligar})}); fontesCarregadas=resultado.fontes; atualizarSistemas(); desenharFontes(); mensagem.textContent=resultado.alteradas+' fonte(s) '+(ligar?'ligada(s)':'desligada(s)')+' para o agendamento.'; }
+    try { const resultado=await api(base+'/situacao-em-lote',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ativa:ligar})}); fontesCarregadas=resultado.fontes; atualizarSistemas(); desenharFontes(); mensagem.textContent=resultado.alteradas+' fonte(s) '+(ligar?'ligada(s)':'desligada(s)')+'.'; }
     catch(err) { mensagem.textContent=err.message; await carregar(); }
   });
   document.getElementById('atualizar-noticias')?.addEventListener('click', async e => { const botao=e.currentTarget; botao.disabled=true; mensagem.textContent='Atualizando not\u00edcias...'; try { if(await carregarRegistros()) mensagem.textContent='Not\u00edcias atualizadas. Essa a\u00e7\u00e3o consulta os registros existentes; use Coletar todos para buscar novas publica\u00e7\u00f5es.'; } finally { botao.disabled=false; } });

@@ -22,7 +22,7 @@
       const card=el('article',null,'news-card'); card.append(el('h3',f.nome || 'Fonte sem nome'));
       const badges=el('div',null,'news-badges');
       badges.append(
-        el('span',f.ativa ? 'Ativa para agendamento' : 'Desligada',`news-badge${f.ativa ? '' : ' inativa'}`),
+        el('span',f.ativa ? 'Ligada' : 'Desligada',`news-badge${f.ativa ? '' : ' inativa'}`),
         el('span',f.enviarSemData ? 'Envia sem data' : 'Não envia sem data',`news-badge${f.enviarSemData ? '' : ' inativa'}`)
       );
       card.append(badges);

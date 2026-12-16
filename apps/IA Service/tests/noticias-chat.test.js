@@ -109,7 +109,7 @@ test('chat separa aba de fontes somente leitura e isola por empresa', async () =
     assert.equal(await page.locator('.news-group').count(), 1);
     await page.locator('.news-group summary').first().click();
     assert.equal(await page.getByText('TOTVS Informa — Geral (RSS)').isVisible(), true);
-    assert.equal(await page.getByText('Ativa para agendamento').isVisible(), true);
+    assert.equal(await page.getByText('Ligada',{exact:true}).isVisible(), true);
     assert.equal(await page.locator('button:has-text("Excluir"), button:has-text("Editar")').count(), 0);
   } finally { await browser.close(); }
 });

@@ -1474,3 +1474,69 @@ test('rota de limpar noticias permite filtrar por sistema ou limpar todos', asyn
   assert.equal(r2.body.removidas, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM noticias_registros WHERE empresa_id=?').get(emp).n, 0);
 });
+
+test('feed do rss.app com período de teste expirado explica o HTTP 402', async () => {
+  const fonte = fontes.criar(2101, { sistema: 'SoftExpert Suite', nome: 'SoftExpert — LinkedIn', url: 'https://rss.app/feeds/teste.xml', ativa: true, rede_social: 'linkedin' });
+  await assert.rejects(
+    coleta.executar(2101, fonte.id, { buscar: async () => { throw new Error('HTTP 402'); } }),
+    err => err.explicada === true && /rss\.app recusou o feed/.test(err.message) && /desligue a fonte/.test(err.message)
+  );
+  assert.equal(db.prepare('SELECT situacao FROM noticias_coletas WHERE empresa_id=2101').get().situacao, 'erro');
+});
+
+test('link que redireciona para login sai da fila e não é tentado de novo', async () => {
+  const fonte = fontes.criar(2102, { sistema: 'SoftExpert Suite', nome: 'Documentação', url: 'https://documentation.softexpert.com/pt-br/' });
+  const artigoLogin = 'https://customercenter.softexpert.com/se/v1/knowledgebase/article/article.php?t=abc&language=pt-br';
+  const visitados = [];
+  const buscar = async url => {
+    visitados.push(url);
+    if (url === fonte.url) return { finalUrl: fonte.url, raw: '<h1>Índice</h1><article>' + 'Texto da documentação. '.repeat(10) + '<a href="' + artigoLogin.replace(/&/g, '&amp;') + '">Atualização da versão</a></article>' };
+    return { finalUrl: 'https://customercenter.softexpert.com/softexpert/login?url=knowledgebase', redirects: [{ statusCode: 302 }], raw: '<title>SoftExpert Suite</title>' };
+  };
+  const primeira = await coleta.executar(2102, fonte.id, { buscar });
+  assert.ok(primeira.erros.some(e => /exige login; o link não será tentado novamente/.test(e)));
+  assert.ok(!primeira.erros.some(e => /conteúdo insuficiente/.test(e)));
+  const fila = db.prepare('SELECT verificado_em, ultimo_erro FROM noticias_fila WHERE empresa_id=2102').get();
+  assert.ok(fila.verificado_em); assert.equal(fila.ultimo_erro, null);
+  visitados.length = 0;
+  const segunda = await coleta.executar(2102, fonte.id, { buscar });
+  assert.deepEqual(visitados, [fonte.url]);
+  assert.equal(segunda.erros.length, 0);
+});
+
+test('perfil do Instagram com rede social usa a API oficial e passa pela classificação', async () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const fonte = fontes.criar(2103, { sistema: 'SoftExpert Suite', nome: 'SoftExpert — Instagram', url: 'https://www.instagram.com/softexpert/', ativa: true, rede_social: 'instagram' });
+  let perfilConsultado = null;
+  const resultado = await coleta.executar(2103, fonte.id, {
+    buscar: async () => { throw new Error('não deve abrir a página do Instagram'); },
+    consultarInstagram: async (empresa, perfil) => {
+      perfilConsultado = perfil;
+      return [{ url: 'https://www.instagram.com/p/ABC123/', titulo: 'Nova versão 2.2 do SoftExpert', trecho: 'Nova versão 2.2 do SoftExpert com correções importantes para o módulo de documentos.', publicadaEm: hoje, publicadaDataHora: `${hoje}T10:00:00+0000`, links: [{ titulo: 'Publicação original', url: 'https://www.instagram.com/p/ABC123/' }] }];
+    },
+    classificarIA: async itens => itens.map(i => ({ url: i.url, relevante: true, titulo: i.titulo, resumo: i.trecho, data: hoje }))
+  });
+  assert.equal(perfilConsultado, 'softexpert');
+  assert.equal(resultado.total, 1);
+  assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=2103').get().url, 'https://www.instagram.com/p/ABC123/');
+});
+
+test('API oficial do Instagram exige configuração e normaliza as publicações', async () => {
+  const social = require('../backend/services/noticias-social-service');
+  const redesRepo = require('../backend/repositories/noticias-redes-repository');
+  const original = redesRepo.obterConfigBruta;
+  try {
+    redesRepo.obterConfigBruta = () => null;
+    await assert.rejects(social.listarPublicacoesInstagram(2104, 'softexpert', { requisitar: async () => { throw new Error('não deve chamar'); } }), /aba Redes Sociais/);
+    redesRepo.obterConfigBruta = () => ({ instagram_business_id: '178', instagram_access_token: 'tok' });
+    let chamada = '';
+    const itens = await social.listarPublicacoesInstagram(2104, 'softexpert', { requisitar: async url => { chamada = url; return { ok: true, json: async () => ({ business_discovery: { media: { data: [
+      { caption: 'Release 2.2\nDetalhes da versão', permalink: 'https://www.instagram.com/p/XYZ/?utm_source=ig', timestamp: '2026-12-15T12:00:00+0000' },
+      { caption: 'Link externo', permalink: 'https://evil.example/p/1', timestamp: '2026-12-15T12:00:00+0000' }
+    ] } } }) }; } });
+    assert.match(decodeURIComponent(chamada), /business_discovery\.username\(softexpert\)/);
+    assert.equal(itens.length, 1);
+    assert.deepEqual([itens[0].url, itens[0].titulo, itens[0].publicadaEm], ['https://www.instagram.com/p/XYZ/', 'Release 2.2', '2026-12-15']);
+    await assert.rejects(social.listarPublicacoesInstagram(2104, 'softexpert', { requisitar: async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'Invalid user' } }) }) }), /recusou a consulta de @softexpert: Invalid user/);
+  } finally { redesRepo.obterConfigBruta = original; }
+});

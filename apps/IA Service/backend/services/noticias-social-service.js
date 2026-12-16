@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const redesRepo = require('../repositories/noticias-redes-repository');
+const { extrairDataHora } = require('./noticias-data-publicacao');
 
 const MIDIAS_TEMPORARIAS = new Map();
 const TTL_MIDIA_MS = 10 * 60 * 1000;
@@ -43,6 +44,50 @@ async function testarInstagram(empresaId) {
     redesRepo.salvarConfigInstagram(empresaId, { instagramUsername: json.username });
   }
   return { ok: true, id: json.id, username: json.username || '', name: json.name || '' };
+}
+
+// Coleta de notícias pela API oficial da Meta (Business Discovery): lê as
+// publicações públicas de outra conta comercial/criador usando a conta e o
+// token já cadastrados na aba Redes Sociais. Só é usada por fontes com rede
+// social "instagram" cuja URL é o perfil (https://www.instagram.com/perfil/);
+// fontes de feed RSS continuam no caminho do feed.
+async function listarPublicacoesInstagram(empresaId, perfil, { requisitar = fetch, limite = 25 } = {}) {
+  const cfg = redesRepo.obterConfigBruta(empresaId);
+  const igId = cfg?.instagram_business_id;
+  const token = cfg?.instagram_access_token;
+  if (!igId || !token) {
+    throw new Error('Para coletar o Instagram pela API oficial, preencha e salve o ID da Conta Comercial e o Token de Acesso na aba Redes Sociais.');
+  }
+  if (!/^[a-z0-9._]{1,30}$/i.test(String(perfil || ''))) throw new Error('Perfil do Instagram inválido.');
+  const campos = `business_discovery.username(${perfil}){username,media.limit(${limite}){caption,permalink,timestamp}}`;
+  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}?fields=${encodeURIComponent(campos)}&access_token=${encodeURIComponent(token)}`;
+  let resp;
+  try { resp = await requisitar(url, { signal: AbortSignal.timeout(30000) }); }
+  catch (err) { throw new Error(`Não foi possível acessar a API do Instagram: ${err.name === 'TimeoutError' ? 'tempo esgotado' : 'falha de conexão'}.`); }
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || json.error) {
+    throw new Error(`A API do Instagram recusou a consulta de @${perfil}: ${String(json.error?.message || `HTTP ${resp.status}`).slice(0, 300)}`);
+  }
+  const midias = Array.isArray(json.business_discovery?.media?.data) ? json.business_discovery.media.data : [];
+  const saida = [];
+  for (const m of midias) {
+    let link;
+    try { link = new URL(String(m.permalink || '')); } catch (_) { continue; }
+    if (link.protocol !== 'https:' || !/^(?:www\.)?instagram\.com$/i.test(link.hostname)) continue;
+    link.search = ''; link.hash = '';
+    const legenda = String(m.caption || '').trim();
+    const titulo = (legenda.split(/\r?\n/).find(l => l.trim()) || 'Publicação no Instagram').trim().slice(0, 200);
+    const publicadaDataHora = extrairDataHora(m.timestamp);
+    saida.push({
+      url: link.href,
+      titulo,
+      trecho: legenda.slice(0, 5000),
+      publicadaEm: publicadaDataHora ? publicadaDataHora.slice(0, 10) : null,
+      publicadaDataHora,
+      links: [{ titulo: 'Publicação original', url: link.href }]
+    });
+  }
+  return saida;
 }
 
 async function publicarNoInstagram(empresaId, { bufferPng, legenda, urlPublicaFallback }) {
@@ -212,6 +257,7 @@ module.exports = {
   obterMidiaTemporaria,
   removerMidiaTemporaria,
   testarInstagram,
+  listarPublicacoesInstagram,
   publicarNoInstagram,
   gerarUrlAutorizacaoLinkedin,
   trocarCodigoLinkedin,

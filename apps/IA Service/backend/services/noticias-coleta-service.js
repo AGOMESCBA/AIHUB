@@ -7,6 +7,7 @@ const web = require('./safe-web-fetch-service');
 const politica = require('./noticias-politica');
 const instagram = require('./noticias-instagram-service');
 const feed = require('./noticias-feed-service');
+const social = require('./noticias-social-service');
 const { extrairDataHora } = require('./noticias-data-publicacao');
 const PROTHEUS_NO_TEXTO = /\b(?:no|do|ao|para(?:\s+o)?|linha|erp|sistema|ambiente)\s+(?:totvs\s+)?protheus\b|\bprotheus\s+(?:vers[ãa]o|\d{1,2}\.\d+|recebeu|passa\s+a|ter[áa])\b/i;
 const OUTRA_LINHA_TOTVS = /\b(?:datasul|fluig|logix|rm)\b/i;
@@ -78,6 +79,38 @@ async function lerPagina(url, buscar) {
       const itens = artigos.filter(a => a?.html_url && a?.title).map(a => `<li><a href="${esc(a.html_url)}">${esc(a.title)}</a></li>`).join('');
       return { ...resposta, finalUrl: url, indice: true, raw: `<h1>Central TOTVS</h1><article><ul>${itens}</ul></article>` };
     } catch (_) { throw erroOriginal; }
+  }
+}
+// Traduz recusas HTTP conhecidas em orientação ao usuário. Ex.: o rss.app
+// responde 402 "Trial expired" quando o período de teste/plano acaba.
+function explicarFalhaAcesso(err, url) {
+  const m = /^HTTP (\d{3})$/.exec(String(err?.message || ''));
+  if (!m) return err;
+  let host = '';
+  try { host = new URL(url).hostname; } catch (_) { /* mantém genérico */ }
+  const status = Number(m[1]);
+  let texto;
+  if (status === 402) {
+    texto = host === 'rss.app'
+      ? 'HTTP 402 — o rss.app recusou o feed porque o período de teste ou o plano da conta expirou. Renove o plano no rss.app ou desligue a fonte'
+      : `HTTP 402 — ${host || 'o provedor'} exige pagamento para liberar este conteúdo. Confira o plano contratado ou desligue a fonte`;
+  } else if (status === 401 || status === 403) {
+    texto = `HTTP ${status} — ${host || 'o site'} exige login ou bloqueou o acesso automático`;
+  } else {
+    return err;
+  }
+  return Object.assign(new Error(texto), { explicada: true });
+}
+// Página que redireciona para a tela de login (ex.: Customer Center da
+// SoftExpert) nunca trará conteúdo; não adianta tentar a cada coleta.
+function redirecionouParaLogin(pagina, urlPedida) {
+  const final = pagina?.finalUrl;
+  if (!final || (final === urlPedida && !pagina.redirects?.length)) return false;
+  try {
+    const u = new URL(final);
+    return /(?:^|\/)(?:login|logon|signin|sign-in|entrar)(?:\/|\.|$)/i.test(u.pathname) || /(?:^|[?&])loginRequested=1(?:&|$)/i.test(u.search);
+  } catch (_) {
+    return false;
   }
 }
 function hostPermitido(origem, destino) {
@@ -169,7 +202,7 @@ function artigo(html, url) {
   return { url, titulo: titulo.slice(0, 500), conteudo: conteudo.slice(0, 100000), links: todosLinks.slice(0, 100), limitado: conteudo.length > 100000 || todosLinks.length > 100, publicadaEm, publicadaDataHora, mencionaProtheus };
 }
 
-async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA } = {}) {
+async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA, consultarInstagram = social.listarPublicacoesInstagram } = {}) {
   const fonte = fontes.listar(empresaId).find(f => f.id === Number(fonteId));
   if (!fonte) throw Object.assign(new Error('Fonte não encontrada.'), { status: 404 });
   const db = database.getDB();
@@ -204,28 +237,37 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     let artigosProntos = null;
     let paginas = [];
     const falhasFila = [];
+    const ignoradasLogin = [];
+    const classificarItens = async candidatos => {
+      const dentroDoPeriodo = candidatos.filter(item => {
+        if (item.publicadaEm && politica.avaliar(item.publicadaEm, periodoDias, !!fonteAtual.enviar_sem_data, inicio) === 'antiga') {
+          antigasIgnoradas++;
+          return false;
+        }
+        return true;
+      });
+      const filtrados = fonte.rede_social
+        ? await instagram.classificarPublicacoes(empresaId, dentroDoPeriodo, fonte, { classificarIA })
+        : await instagram.filtrarCandidatos(empresaId, dentroDoPeriodo, fonte.sistema, { classificarIA });
+      artigosProntos = filtrados.artigos;
+      erros.push(...filtrados.avisos);
+    };
     if (!fonte.rede_social && instagram.ehUrlInstagram(fonte.url)) {
       const ig = await instagram.coletar(empresaId, fonte, { pesquisar, classificarIA });
       artigosProntos = ig.artigos;
       erros.push(...ig.avisos);
+    } else if (fonte.rede_social === 'instagram' && instagram.ehUrlInstagram(fonte.url)) {
+      // Perfil do Instagram (não feed): lê pela API oficial da Meta.
+      await classificarItens(await consultarInstagram(empresaId, instagram.extrairPerfil(fonte.url)));
     } else {
-      const origem = await lerPagina(fonte.url, buscar);
+      let origem;
+      try { origem = await lerPagina(fonte.url, buscar); }
+      catch (err) { throw explicarFalhaAcesso(err, fonte.url); }
       const base = origem.finalUrl || fonte.url;
       if (!origem.indice && feed.ehFeed(origem.raw)) {
-        const candidatosFeed = feed.extrairItens(origem.raw, base).filter(item => {
-          if (item.publicadaEm && politica.avaliar(item.publicadaEm, periodoDias, !!fonteAtual.enviar_sem_data, inicio) === 'antiga') {
-            antigasIgnoradas++;
-            return false;
-          }
-          return true;
-        });
-        const filtrados = fonte.rede_social
-          ? await instagram.classificarPublicacoes(empresaId, candidatosFeed, fonte, { classificarIA })
-          : await instagram.filtrarCandidatos(empresaId, candidatosFeed, fonte.sistema, { classificarIA });
-        artigosProntos = filtrados.artigos;
-        erros.push(...filtrados.avisos);
+        await classificarItens(feed.extrairItens(origem.raw, base));
       } else {
-        if (fonte.rede_social) throw new Error('A fonte da rede social deve fornecer um feed RSS, Atom ou JSON Feed válido.');
+        if (fonte.rede_social) throw new Error('A fonte da rede social deve fornecer um feed RSS, Atom ou JSON Feed válido. No Instagram, também é aceita a URL do perfil (ex.: https://www.instagram.com/softexpert/), lida pela API oficial.');
         const baseUrl = new URL(base);
         const host = baseUrl.hostname;
         const mSoftExpertVersao = host === 'documents.softexpert.com' && /\/(sesuite-\d+)\/news_\d+\/?$/i.exec(baseUrl.pathname);
@@ -259,8 +301,16 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         for (const candidato of candidatos) {
           if (bytesLote >= LIMITE_LOTE_BYTES) break;
           if (candidato.url === fonte.url) continue;
-          try { const pagina = await lerPagina(candidato.url, buscar); paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw); }
-          catch (err) { erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+          try {
+            const pagina = await lerPagina(candidato.url, buscar);
+            if (redirecionouParaLogin(pagina, candidato.url)) {
+              erros.push(`${candidato.url}: a página exige login; o link não será tentado novamente.`);
+              ignoradasLogin.push(candidato.id);
+              continue;
+            }
+            paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw);
+          }
+          catch (erroOriginal) { const err = explicarFalhaAcesso(erroOriginal, candidato.url); erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
         }
       }
     }
@@ -322,6 +372,8 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       }
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
       for (const filaId of descartadasFila) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
+      // Verificado e sem erro: sai da fila de novas tentativas.
+      for (const filaId of ignoradasLogin) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
       const itensParaProcessar = artigosProntos
         ? artigosProntos.map(a => ({ a, filaId: null, minimo: 20 }))
         : paginas.map(p => ({ a: artigo(p.raw, p.url), filaId: p.filaId, urlPagina: p.url, minimo: 100 }));

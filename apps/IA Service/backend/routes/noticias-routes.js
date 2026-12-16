@@ -166,7 +166,9 @@ module.exports = function registrarNoticias(app) {
       res.json(resultado);
     }
     catch (err) {
-      if (!err.status) return res.status(502).json({ error: `Não foi possível concluir a coleta: ${String(err.message || 'falha de acesso').slice(0, 300)}. Confira a disponibilidade e o acesso à fonte.` });
+      if (!err.status) return res.status(502).json({ error: err.explicada
+        ? `Não foi possível concluir a coleta: ${String(err.message).slice(0, 300)}.`
+        : `Não foi possível concluir a coleta: ${String(err.message || 'falha de acesso').slice(0, 300)}. Confira a disponibilidade e o acesso à fonte.` });
       tratar(res, err);
     }
   });
