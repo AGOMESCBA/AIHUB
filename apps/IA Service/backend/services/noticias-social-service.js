@@ -56,17 +56,17 @@ async function listarPublicacoesInstagram(empresaId, perfil, { requisitar = fetc
   const igId = cfg?.instagram_business_id;
   const token = cfg?.instagram_access_token;
   if (!igId || !token) {
-    throw new Error('Para coletar o Instagram pela API oficial, preencha e salve o ID da Conta Comercial e o Token de Acesso na aba Redes Sociais.');
+    throw Object.assign(new Error('Para coletar o Instagram pela API oficial, preencha e salve o ID da Conta Comercial e o Token de Acesso na aba Redes Sociais'), { explicada: true });
   }
   if (!/^[a-z0-9._]{1,30}$/i.test(String(perfil || ''))) throw new Error('Perfil do Instagram inválido.');
   const campos = `business_discovery.username(${perfil}){username,media.limit(${limite}){caption,permalink,timestamp}}`;
   const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}?fields=${encodeURIComponent(campos)}&access_token=${encodeURIComponent(token)}`;
   let resp;
   try { resp = await requisitar(url, { signal: AbortSignal.timeout(30000) }); }
-  catch (err) { throw new Error(`Não foi possível acessar a API do Instagram: ${err.name === 'TimeoutError' ? 'tempo esgotado' : 'falha de conexão'}.`); }
+  catch (err) { throw Object.assign(new Error(`Não foi possível acessar a API do Instagram: ${err.name === 'TimeoutError' ? 'tempo esgotado' : 'falha de conexão'}`), { explicada: true }); }
   const json = await resp.json().catch(() => ({}));
   if (!resp.ok || json.error) {
-    throw new Error(`A API do Instagram recusou a consulta de @${perfil}: ${String(json.error?.message || `HTTP ${resp.status}`).slice(0, 300)}`);
+    throw Object.assign(new Error(`A API do Instagram recusou a consulta de @${perfil}: ${String(json.error?.message || `HTTP ${resp.status}`).slice(0, 300).replace(/[.\s]+$/, '')}`), { explicada: true });
   }
   const midias = Array.isArray(json.business_discovery?.media?.data) ? json.business_discovery.media.data : [];
   const saida = [];

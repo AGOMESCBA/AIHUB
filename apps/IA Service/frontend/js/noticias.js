@@ -223,6 +223,9 @@
         editar.addEventListener('click', () => {
           editando = f;
           for (const nome of ['sistema', 'nome', 'url', 'observacao']) form.elements[nome].value = f[nome] || '';
+          // Sem isso o select abria em "Site ou feed técnico" e salvar apagava a rede social da fonte.
+          if (form.elements.rede_social) form.elements.rede_social.value = f.rede_social || '';
+          atualizarDicaTipoFonte();
           form.elements.ativa.checked = Boolean(f.ativa);
           form.elements.enviarSemData.checked = Boolean(f.enviar_sem_data);
           abrirEditorFonte();
@@ -442,7 +445,18 @@
     try { const r = await api('/api/ia-service/noticias/envios/sincronizar', { method: 'POST' }); mensagem.textContent = `${r.consultadas} mensagem(ns) consultada(s); ${r.indisponiveis || 0} sem situação disponível.`; await carregarAgenda(); }
     catch (e) { mensagem.textContent = e.message; }
   };
-  document.getElementById('nova').onclick = () => { editando = null; form.reset(); abrirEditorFonte(); };
+  // A dica abaixo de "Tipo de fonte" acompanha a opção escolhida.
+  const DICAS_TIPO_FONTE = {
+    '': 'Informe a página de novidades, a documentação ou o feed (RSS, Atom ou JSON Feed) do fornecedor.',
+    linkedin: 'Informe a URL do feed do perfil do LinkedIn (RSS, Atom ou JSON Feed), por exemplo gerado pelo rss.app.',
+    instagram: 'Informe a URL do perfil (ex.: https://www.instagram.com/softexpert/), lida pela API oficial com a conta da aba Redes Sociais, ou a URL de um feed RSS do perfil.'
+  };
+  function atualizarDicaTipoFonte() {
+    const dica = document.getElementById('dica-tipo-fonte');
+    if (dica && form.elements.rede_social) dica.textContent = DICAS_TIPO_FONTE[form.elements.rede_social.value] ?? DICAS_TIPO_FONTE[''];
+  }
+  form.elements.rede_social?.addEventListener('change', atualizarDicaTipoFonte);
+  document.getElementById('nova').onclick = () => { editando = null; form.reset(); atualizarDicaTipoFonte(); abrirEditorFonte(); };
   document.getElementById('limpar-noticias')?.addEventListener('click',()=>{
     const sistemasDisponiveis = [...new Set([...fontesCarregadas, ...registrosCarregados].map(item => item.sistema).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     const dialog=document.createElement('dialog'); dialog.className='limpeza-dialog'; dialog.innerHTML='<form method="dialog"><h2>Limpar notícias</h2><p>Escolha os sistemas e todas as notícias ou um período pela data de publicação. Notícias sem data só são incluídas na limpeza total. Os envios pendentes serão removidos; o histórico de execuções será preservado. A coleta futura poderá importar as notícias novamente.</p><div class="desativar-bloco"><strong>1. Sistemas</strong><label class="limpeza-todas"><input type="checkbox" name="todosSistemas" checked> <span>Todos os sistemas</span></label><div class="desativar-sistemas" data-sistemas></div></div><div class="desativar-bloco"><strong>2. Período</strong><label class="limpeza-todas"><input type="checkbox" name="todas"> <span>Limpar todas as notícias</span></label><div class="limpeza-datas" style="margin:10px 0 0"><label>Publicadas a partir de<input name="inicio" type="date"></label><label>Até<input name="fim" type="date"></label></div></div><p class="estado" data-erro role="alert" style="color:var(--error,#dc2626);font-weight:600"></p><div class="acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Limpar notícias</button></div></form>';

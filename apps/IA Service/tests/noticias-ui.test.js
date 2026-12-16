@@ -10,7 +10,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     const page = await browser.newPage();
     const frontend = path.join(__dirname, '../frontend');
     let agendaEnviada, execucaoSolicitada = 0, testeEnviado, filaRemovida, mensagemCancelada, limpezaHistorico, registrosExcluidos, fontesAdicionadas, periodoColeta=30, periodoChat=10, estadoAgenda=null, excluidaFonte=false; const agendasTeste = [];
-    const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true, buscaFontesEnviada; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false };
+    const consultas = []; let historicoTeste = [], falhaRegistros = false, executorAtivo = true, buscaFontesEnviada; const fonteTeste={ id: 10, sistema: 'SoftExpert Suite', nome: 'Fonte de teste', url: 'https://softexpert.com/', observacao: '', ativa: false, rede_social: 'instagram' };
     const noticia = { id: 1, sistema: 'TOTVS Protheus', fonte: 'Fonte', titulo: '<img src=x onerror=alert(1)> Protheus', conteudo: 'Conteúdo', url: 'javascript:alert(1)', links: [{ titulo: 'link inseguro', url: 'javascript:alert(1)' }], conteudo_limitado: 1, ativa: 1, publicada_em: '2000-01-01' };
     const outra = { id: 2, sistema: 'SoftExpert Suite', fonte: 'SoftExpert', titulo: 'Novidade SoftExpert', conteudo: 'Conteúdo', url: 'https://softexpert.com/', links: [{ titulo: 'Manual PDF', url: 'https://softexpert.com/manual.pdf' }], ativa: 1, publicada_em: '2099-01-01', publicada_data_hora:'2099-01-01T10:30:00-04:00' };
     await page.route('**/*', async route => {
@@ -110,12 +110,12 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     assert.equal(await page.locator('#fontes .cartao-fonte .noticia-icone').count(),1);
     assert.equal(await page.locator('#fontes .cartao-fonte .fonte-link').textContent(), fonteTeste.url);
     assert.match(await page.locator('#fontes .fonte-status').textContent(),/Desligada/);
-    await page.locator('#fontes').getByRole('button',{name:'Editar'}).click();
+    await page.locator('#fontes').getByRole('button',{name:'Editar'}).click(); assert.equal(await page.locator('[name=rede_social]').inputValue(),'instagram'); assert.match(await page.locator('#dica-tipo-fonte').textContent(),/URL do perfil/); await page.locator('[name=rede_social]').selectOption('linkedin'); assert.match(await page.locator('#dica-tipo-fonte').textContent(),/feed do perfil do LinkedIn/); await page.locator('[name=rede_social]').selectOption('instagram');
     assert.equal(await page.getByLabel('Permitir envio automático de notícias sem data').isChecked(),false);
     await page.getByLabel('Permitir envio automático de notícias sem data').check();
     await page.getByRole('button',{name:'Salvar fonte'}).click();
     await page.getByText('Fonte cadastrada.').waitFor();
-    assert.equal(fonteTeste.enviar_sem_data,1);
+    assert.equal(fonteTeste.enviar_sem_data,1); assert.equal(fonteTeste.rede_social,'instagram','editar não pode apagar a rede social da fonte');
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Ligar fontes'}).click();
     await page.getByRole('button',{name:'Desligar fontes'}).waitFor();
