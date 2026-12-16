@@ -2069,6 +2069,11 @@ const MIGRATIONS = [
     );
     ALTER TABLE radar_log_emails ADD COLUMN assunto TEXT;`,
   },
+  {
+    version: 108,
+    descricao: 'Radar de Erros: diagnóstico técnico opcional por ocorrência.',
+    sql: 'ALTER TABLE radar_log_ocorrencias ADD COLUMN diagnostico_json TEXT;',
+  },
 ];
 
 module.exports = MIGRATIONS;

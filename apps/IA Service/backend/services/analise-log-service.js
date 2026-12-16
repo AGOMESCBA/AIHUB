@@ -63,7 +63,7 @@ function erro(mensagem, status = 400) {
   return Object.assign(new Error(mensagem), { status });
 }
 
-function decodificar(buffer, nome) {
+function decodificar(buffer, nome, { omitirVariaveis = false, aoLerVariavel } = {}) {
   if (!ehNomeLog(nome)) throw erro('Selecione um arquivo com extensão .log ou .log.txt.');
   if (!Buffer.isBuffer(buffer) || !buffer.length) throw erro('O arquivo está vazio.');
   if (buffer.length > MAX_BYTES) throw erro('O arquivo excede o limite de 20 MB.', 413);
@@ -85,6 +85,26 @@ function decodificar(buffer, nome) {
   // Alguns logs do AppServer contêm backspace no meio de mensagens textuais.
   // Removê-lo evita rejeitar o arquivo e preserva as posições das linhas.
   texto = texto.replace(/\x08/g, '');
+  if (omitirVariaveis) {
+    // Dumps de variáveis do Protheus podem conter campos binários. Preserva a
+    // numeração das linhas e só pula o dump após um cabeçalho de erro válido.
+    let inicio = -1, ignorar = false;
+    const linhas = texto.split(/\r?\n/, 100001);
+    if (linhas.length > 100000) throw erro('Log fora dos limites da coleta.');
+    for (let i = 0; i < linhas.length; i++) {
+      if (/^\s*THREAD ERROR\s*\(\[?\d+/i.test(linhas[i])) {
+        inicio = i;
+        ignorar = false;
+      } else if (inicio >= 0 && /^\s*Variables in use\b/i.test(linhas[i])) {
+        ignorar = true;
+      }
+      if (ignorar) {
+        if (linhas[i].length <= 512) aoLerVariavel?.(inicio, linhas[i]);
+        linhas[i] = '';
+      }
+    }
+    texto = linhas.join('\n');
+  }
   if (/[\x00-\x07\x0b\x0e-\x1f]/.test(texto)) throw erro('O arquivo não contém um log textual legível.');
   if (!texto.trim()) throw erro('O arquivo está vazio.');
   return { texto: texto.replace(/^\uFEFF/, ''), encoding };
@@ -259,6 +279,25 @@ async function analisarBuffer(empresaId, buffer, nome, dependencias = {}, grupoI
   const selecionados = grupoId ? disponiveis.filter(g => g.id === grupoId) : selecionarGrupos(disponiveis, MAX_GRUPOS_IA);
   if (selecionados.length < relatorio.grupos.length) relatorio.avisos.push(`A análise inicial avalia até ${MAX_GRUPOS_IA} grupos, distribuídos entre os tipos de ocorrência. Use “Analisar este erro” para avaliar individualmente os demais grupos.`);
   if (relatorio.cobertura.ocorrenciasNaoRetidas) relatorio.avisos.push('O limite de grupos foi atingido. Há ocorrências adicionais contadas, mas não detalhadas.');
+  return diagnosticar(empresaId, relatorio, selecionados, dependencias);
+}
+
+// O Radar já separou as threads. Envia somente a falha selecionada e dados técnicos permitidos.
+async function analisarOcorrencia(empresaId, registro, dependencias = {}) {
+  const meta = JSON.parse(registro.metadados_json);
+  const pilha = JSON.parse(registro.pilha_json);
+  const titulo = redigirTexto(registro.mensagem).slice(0, 300);
+  const evidencia = ['build','appversion','platform','dbversion','dbapiversion','CRELEASERPO','totvs framework version']
+    .filter(k => meta[k]).map(k => ({linha: registro.linha, texto: k + ' = ' + redigirTexto(meta[k])}));
+  const grupo = { id:'erro-1', tipo:tipoOcorrencia(titulo), titulo, rotina:pilha[0]?.funcao || '',
+    quantidade:1, pilha, contextoAnterior:[], evidencia };
+  const relatorio = { grupos:[grupo], contextoArquivo:[], familias:[], avisos:[] };
+  await diagnosticar(empresaId, relatorio, [grupo], dependencias);
+  if (!grupo.analise) throw Object.assign(new Error(relatorio.ia.falha?.mensagem || 'A IA não retornou um diagnóstico válido.'), { radar:true });
+  return grupo.analise;
+}
+
+async function diagnosticar(empresaId, relatorio, selecionados, dependencias) {
   try {
     dependencias.onProgress?.('ia');
     const config = dependencias.config || require('./ai-config-service');
@@ -312,4 +351,4 @@ async function analisarBuffer(empresaId, buffer, nome, dependencias = {}, grupoI
   return relatorio;
 }
 
-module.exports = { localizarErros, analisarBuffer, buscarNoLog, decodificar, ehNomeLog, MAX_BYTES };
+module.exports = { localizarErros, analisarBuffer, analisarOcorrencia, buscarNoLog, decodificar, ehNomeLog, MAX_BYTES };

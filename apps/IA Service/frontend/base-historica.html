@@ -6,7 +6,7 @@
   <title>Base Histórica - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
-  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css">
+  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261216-1">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
   <style>
@@ -478,10 +478,10 @@
 <header class="listagem-cabecalho">
 <div class="titulo"><h1 class="page-title">E-mails de Error.log</h1><span class="orientacao" id="nome-fonte-radar"></span></div>
 <div class="acoes">
-<details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Confira a conta sugerida pelo IA Recruit, teste os servidores e salve. A senha é protegida e a configuração fica independente.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas importam novos anexos. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
+<details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas importam novos anexos. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
 <button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
 <button class="btn btn-ghost" id="ler">Ler agora</button>
-<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail. Integração em desenvolvimento, sem envio.">Integrar com o SoftExpert · Prévia</button>
+<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail. Integração em desenvolvimento, sem envio.">Integrar SE</button>
 <button class="btn btn-primary" id="configurar">Configurar e-mail</button>
 </div></header>
 <div class="aviso" id="status" role="status"></div>
@@ -503,7 +503,7 @@
 <button type="button" id="ver-senha" aria-controls="senha" aria-label="Mostrar senha" title="Mostrar senha">
 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M3 3L21 21"/></svg>
 </button></div><span id="aviso-senha" role="status" class="aviso"></span></div>
-</div><div class="testes"><button class="btn btn-ghost" type="button" id="importar">Usar dados do IA Recruit</button></div></div></section>
+</div></div></section>
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Recebimento por IMAP</div><div class="form-section-subtitle">Conexão segura com validação do certificado</div></div>
 <div class="form-section-body"><div class="campos">
 <label>Servidor IMAP<input class="form-control" id="imap" required></label><label>Porta e segurança<select class="form-control" id="portaImap"><option value="993">993 · TLS</option><option value="143">143 · STARTTLS</option></select></label><label>Pasta de leitura<input class="form-control" id="pasta" required></label>
@@ -876,7 +876,44 @@
 <script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
-<script src="/app/ia-service/js/radar-email.js"></script>
+<template id="radar-visualizador">
+  <div class="log-paineis">
+    <aside class="log-indice">
+      <div class="log-filtros">
+        <div class="log-faixa"><strong>Ocorrências</strong><span data-log="total" role="status"></span></div>
+        <input type="search" class="form-control" data-log="busca" placeholder="Buscar erro, rotina, thread…" aria-label="Pesquisar ocorrências">
+        <select class="form-control" data-log="arquivo" aria-label="Filtrar por anexo"><option value="">Todos os anexos</option></select>
+        <select class="form-control" data-log="ambiente" aria-label="Filtrar por ambiente"><option value="">Todos os ambientes</option></select>
+      </div>
+      <div class="log-lista" data-log="lista"></div>
+    </aside>
+    <div class="log-leitor" data-log="leitor">
+      <div class="log-faixa log-comandos">
+        <div class="log-nav">
+          <button type="button" class="btn btn-ghost" data-log="anterior" aria-label="Ocorrência anterior">←</button>
+          <span data-log="posicao"></span>
+          <button type="button" class="btn btn-ghost" data-log="proxima" aria-label="Próxima ocorrência">→</button>
+        </div>
+        <button class="btn btn-ghost" type="button" data-log="copiar">Copiar resumo</button>
+        <a class="btn btn-primary" data-log="baixar">Baixar original</a>
+      </div>
+      <div data-log="corpo" class="log-corpo">
+        <div class="log-contexto" data-log="contexto"></div>
+        <h3 data-log="erro"></h3>
+        <dl class="log-dados" data-log="dados"></dl>
+        <div class="log-abas" role="group" aria-label="Informações da ocorrência">
+          <button type="button" data-log="pilha">Pilha de chamadas</button>
+          <button type="button" data-log="meta">Ambiente</button>
+          <button type="button" data-log="trecho">Trecho do log</button>
+          <button type="button" data-log="ia">Diagnóstico por IA</button>
+        </div>
+        <div data-log="painel"></div>
+      </div>
+    </div>
+  </div>
+</template>
+<script src="/app/ia-service/js/radar-visualizador.js?v=20261216-1"></script>
+<script src="/app/ia-service/js/radar-email.js?v=20261215-4"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 

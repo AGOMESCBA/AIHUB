@@ -11,30 +11,14 @@ function erro(mensagem) {
   throw Object.assign(new Error(mensagem), { radar: true });
 }
 
-function recruit(empresaId) {
-  // Leitura por empresa, sem iniciar o serviço de currículos nem modificar a conta.
-  const c = require('../../../IA Recruit/backend/processo-seletivo/database').getEmailConfig(empresaId);
-  if (!c.email || !c.senha || !c.imap_secure) return null;
-  return { email: c.email, senha: c.senha, imap: c.imap_host, portaImap: Number(c.imap_port),
-    smtp: c.smtp_host, portaSmtp: Number(c.smtp_port), tls: !!c.smtp_secure, pasta: 'INBOX' };
-}
-
 function ler(empresa, fonte) {
   const row = getDB().prepare('SELECT * FROM radar_email_config WHERE empresa_id=? AND fonte_id=?').get(empresa, fonte);
   return row && { ...JSON.parse(row.dados), senha: decryptSecret(row.segredo), versao: row.versao };
 }
 
-function publica(c, origem) {
-  const { senha, ...campos } = c || {};
-  return { ...campos, temSenha: !!senha, origem };
-}
-
-function obter(empresa, fonte, importar = false) {
-  const atual = ler(empresa, fonte);
-  if (atual && !importar) return publica(atual, 'salva');
-  const modelo = recruit(empresa);
-  if (importar && !modelo) erro('Não há conta IMAP compatível no Processo Seletivo desta empresa.');
-  return { ...publica(modelo, modelo ? 'recruit' : 'nova'), versao: atual?.versao || 0 };
+function obter(empresa, fonte) {
+  const { senha, ...campos } = ler(empresa, fonte) || { versao: 0 };
+  return { ...campos, temSenha: !!senha };
 }
 
 function validar(d, anterior) {
@@ -60,7 +44,7 @@ function validar(d, anterior) {
 function preparar(empresa, fonte, d) {
   const atual = ler(empresa, fonte);
   if ((atual?.versao || 0) !== d.versao) erro('A configuração mudou. Atualize a tela antes de continuar.');
-  return validar(d, d.origem === 'recruit' ? recruit(empresa) : atual);
+  return validar(d, atual);
 }
 
 function alterar(empresa, fonte, d, excluir = false) {
@@ -140,4 +124,4 @@ async function testar(c, enviar) {
   } finally { smtp.close(); }
 }
 
-module.exports = { obter, ler, alterar, preparar, validar, testar, imap, recruit };
+module.exports = { obter, ler, alterar, preparar, validar, testar, imap };

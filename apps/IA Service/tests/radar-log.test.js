@@ -5,7 +5,7 @@ const { Readable } = require('node:stream');
 const { EventEmitter } = require('node:events');
 const Database = require('better-sqlite3');
 const migrations = require('../backend/database/migrations');
-const { coletar, configuracao } = require('../backend/services/radar-log-service');
+const { coletar, configuracao, reprocessar, extrair, trecho } = require('../backend/services/radar-log-service');
 
 const env = { SVC_LOG_IMAP_EMPRESA_ID: '1', SVC_LOG_IMAP_FONTE_ID: 'fonte',
   SVC_LOG_IMAP_HOST: 'imap.invalid', SVC_LOG_IMAP_USUARIO: 'teste', SVC_LOG_IMAP_SENHA: 'teste' };
@@ -57,6 +57,71 @@ class Caixa extends EventEmitter {
   close() { this.fechou = true; }
 }
 const ler = (db, client, opcoes = cfg) => coletar(opcoes, () => {}, db, client);
+
+test('diagnóstico da ocorrência usa apenas evidências técnicas e preserva a sessão local', async () => {
+  const { analisarOcorrencia } = require('../backend/services/analise-log-service');
+  let enviado;
+  const dados = { explicacao:'Explicação', causaProvavel:'Hipótese', solucoes:'Verificar', validacao:'Validar', informacoesFaltantes:'Versão' };
+  const resultado = await analisarOcorrencia(1, {
+    mensagem:'Falha de licença', linha:12, pilha_json:JSON.stringify([{funcao:'FINAL',fonte:'MSFINAL.PRW',linha:290}]),
+    metadados_json:JSON.stringify({ build:'24.3', CUSERNAME:'USUARIO_PRIVADO', CSERVERIP:'192.0.2.22' })
+  }, {
+    config:{ resolverKeysEOrdem:()=>({keys:[],cfg:{}}) },
+    client:{ chamarIA:async (keys,cfg,system,entrada)=>{
+      enviado = entrada;
+      return { texto:JSON.stringify({analises:[{id:'erro-1', ...dados}]}) };
+    }}
+  });
+  assert.deepEqual(resultado,dados);
+  assert.match(enviado,/MSFINAL.PRW/);
+  assert.match(enviado,/24\.3/);
+  assert.doesNotMatch(enviado,/USUARIO_PRIVADO|192\.0\.2\.22/);
+});
+
+test('metadados de sessão ficam na ocorrência correta e o trecho omite dumps e a próxima thread', () => {
+  const bytes = Buffer.from(bloco + '[service name: Protheus-A]\n* GIT Revision: abcdef1234\nVariables in use\n' +
+    '  Public 1: CUSERNAME(C) :operador\n  Local 2: CSERVERIP(C) :192.0.2.10\n  Local 3: NPORT(N) :1234\n' +
+    '  Local 4: CPASSWORD(C) :segredo-interno\n' + bloco.replace('123]', '987]'));
+  const [a,b] = extrair(bytes,'error.log');
+  assert.equal(a.meta.CUSERNAME,'operador');
+  assert.equal(a.meta.usuarioThread,'job');
+  assert.equal(a.meta.estacaoThread,'host');
+  assert.equal(a.meta.CSERVERIP,'192.0.2.10');
+  assert.equal(a.meta['service name'],'Protheus-A');
+  assert.equal(a.meta.revisao,'abcdef1234');
+  assert.equal(a.pilha[0].dataFonte,'09/12/2026 10:16:37');
+  assert.equal(a.meta.NPORT,undefined);
+  assert.equal(b.meta.CSERVERIP,undefined);
+  assert.equal(b.meta.CUSERNAME,undefined);
+  assert.doesNotMatch(JSON.stringify(a),/segredo-interno/);
+  assert.doesNotMatch(trecho(bytes,'error.log',1),/segredo-interno|Variables in use|987\]/);
+  assert.match(trecho(bytes,'error.log',b.linha),/987\]/);
+});
+
+test('recupera mensagem ignorada com dump binário sem duplicar nem mover o cursor', async t => {
+  const db = banco(t);
+  const bytes = Buffer.from(bloco + 'Variables in use\r\n  Local 1: \x01' + 'x'.repeat(127580) + '\r\n' + bloco);
+  assert.throws(() => extrair(Buffer.from(bloco + '\x01'), 'error.log'));
+  assert.throws(() => extrair(Buffer.from('MZ\n' + bloco + 'Variables in use\n\x01'), 'error.log'));
+  assert.equal(extrair(bytes,'error.log')[1].linha, bloco.split('\n').length + 2);
+  await ler(db, new Caixa([1,2], Buffer.from('MZ')), { ...cfg, uidInicial:1 });
+  const id = db.prepare('SELECT id FROM radar_log_emails WHERE uid=1').get().id;
+  const tentar = (client, opts=cfg) => reprocessar(opts,id,db,client);
+  await assert.rejects(tentar(new Caixa([1],bytes),{...cfg,empresaId:2}), /conta selecionada/);
+  await assert.rejects(tentar(new Caixa([1],bytes),{...cfg,fonteId:'outra'}), /conta selecionada/);
+  const outra = new Caixa([1],bytes);
+  outra.validade = 16n;
+  await assert.rejects(tentar(outra), /identificação da pasta/);
+  await assert.rejects(tentar(new Caixa([])), /não encontrada/);
+  await assert.rejects(tentar(new Caixa([1],Buffer.from('MZ'))), /Nenhum log/);
+  const rs = await Promise.allSettled([tentar(new Caixa([1],bytes)), tentar(new Caixa([1],bytes))]);
+  assert.equal(rs.filter(r => r.status === 'fulfilled').length,1);
+  assert.equal(db.prepare('SELECT ultimo_uid FROM radar_log_caixas').get().ultimo_uid,2);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_emails').get().n,2);
+  assert.equal(db.prepare('SELECT situacao FROM radar_log_emails WHERE id=?').get(id).situacao,'identificacao_pendente');
+  assert.deepEqual(db.prepare('SELECT original FROM radar_log_anexos WHERE email_id=?').get(id).original,bytes);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias').get().n,2);
+});
 
 test('IMAP exige vínculo explícito com empresa e fonte e usa TLS', () => {
   assert.throws(() => configuracao(2, 'fonte', env));

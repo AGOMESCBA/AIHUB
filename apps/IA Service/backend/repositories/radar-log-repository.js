@@ -34,6 +34,32 @@ function gravar(db, cfg, validade, anterior, uid, email) {
       (empresa_id, fonte_id, caixa, validade, uid, remetente, message_id, recebido_em, processado_em, situacao, motivo, assunto)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(empresaId, fonteId, caixa, validade, uid, remetente, messageId,
         recebido, agora, anexos.length ? 'identificacao_pendente' : 'ignorado', motivo, email.assunto || null).lastInsertRowid;
+    return anexar(db, caixa, id, email);
+  })();
+}
+
+function ignorado(db, cfg, id) {
+  return db.prepare(`SELECT m.* FROM radar_log_emails m JOIN radar_log_caixas c
+    ON c.caixa=m.caixa AND c.validade=m.validade AND c.empresa_id=m.empresa_id AND c.fonte_id=m.fonte_id
+    WHERE m.empresa_id=? AND m.fonte_id=? AND m.caixa=? AND m.id=? AND m.situacao='ignorado'
+    AND NOT EXISTS (SELECT 1 FROM radar_log_anexos WHERE email_id=m.id)`)
+    .get(cfg.empresaId, cfg.fonteId, cfg.caixa, id);
+}
+
+function recuperar(db, cfg, anterior, email) {
+  return db.transaction(() => {
+    const m = ignorado(db, cfg, anterior.id);
+    if (!m || m.validade !== anterior.validade || m.uid !== anterior.uid || m.message_id !== email.messageId ||
+        m.remetente !== email.remetente || !email.anexos.length) {
+      throw Object.assign(new Error('Mensagem indisponível ou já reprocessada. Atualize a lista.'), { radar:true });
+    }
+    db.prepare(`UPDATE radar_log_emails SET situacao='identificacao_pendente', motivo=?, processado_em=? WHERE id=?`)
+      .run(email.motivo, new Date().toISOString(), m.id);
+    return anexar(db, cfg.caixa, m.id, email);
+  }).immediate();
+}
+
+function anexar(db, caixa, id, { anexos, messageId, remetente }) {
     const inserir = db.prepare(`INSERT INTO radar_log_ocorrencias
       (anexo_id, linha, ocorrido_em_local, ambiente, thread, mensagem, assinatura, pilha_json, metadados_json)
       VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -53,7 +79,6 @@ function gravar(db, cfg, validade, anterior, uid, email) {
     }
     if (anexos.length && !salvos) db.prepare("UPDATE radar_log_emails SET situacao='duplicado' WHERE id=?").run(id);
     return { salvos, ocorrencias };
-  })();
 }
 
-module.exports = { abrirCaixa, gravar };
+module.exports = { abrirCaixa, gravar, ignorado, recuperar };

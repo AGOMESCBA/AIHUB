@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const banco = require('../backend/database');
 const fontes = require('../backend/repositories/agente-local-repository');
-const recruit = require('../../IA Recruit/backend/processo-seletivo/database');
 const nodemailer = require('nodemailer');
 const { configuracao } = require('../backend/services/radar-log-service');
 const contas = require('../backend/services/radar-email-service');
@@ -29,28 +28,26 @@ before(async () => {
 });
 after(() => { servidor?.close(); banco.fecharDB(); });
 
-test('controle administrativo, importação da própria empresa e CRUD protegido', async t => {
+test('controle administrativo, conta independente por empresa e fonte e CRUD protegido', async t => {
   const senha = 'segredo-sintetico';
-  t.mock.method(recruit,'getEmailConfig', e => {
-    assert.equal(e,1);
-    return { email:'teste@example.com', senha, imap_host:'imap.example.com', smtp_host:'smtp.example.com',
-      imap_port:993, smtp_port:465, smtp_secure:true, imap_secure:true };
-  });
   const root = url + '/' + fonte;
   const config = root + '/config';
   const op = (method, d) => ({ method, headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(d) });
   assert.equal((await fetch(config,{headers:{role:'usuario'}})).status,403);
   assert.equal((await fetch(config,{headers:{empresa:'2'}})).status,404);
   assert.deepEqual(await (await fetch(url)).json(), [{ id:fonte, nome:'SE' }]);
-  const modelo = await (await fetch(config)).json();
+  const vazia = { versao:0, temSenha:false };
+  assert.deepEqual(await (await fetch(config)).json(),vazia);
+  const modelo = { ...vazia, email:'teste@example.com', imap:'imap.example.com', smtp:'smtp.example.com',
+    portaImap:993, portaSmtp:465, tls:true, pasta:'INBOX' };
   const semConta = await fetch(root+'/ler', op('POST',{}));
   assert.equal(semConta.status,400);
   assert.match((await semConta.json()).error,/salve a conta/);
-  assert.equal(modelo.origem,'recruit');
+  assert.equal((await fetch(config,op('PUT',modelo))).status,400);
   const sistemas = require('../../../modules/sistemas/database');
   let permitido = false;
   t.mock.method(sistemas, 'hasUserSystem', (id, empresa, sistema) =>
-    permitido && id === 42 && empresa === 1 && sistema === 'recrutamento');
+    permitido && id === 42 && empresa === 1 && sistema === 'ia-service');
   const visualizar = (dados, headers = {}) => {
     const post = op('POST',dados);
     return fetch(root+'/visualizar-senha',{ ...post, headers:{ ...post.headers, ...headers } });
@@ -60,16 +57,19 @@ test('controle administrativo, importação da própria empresa e CRUD protegido
   assert.equal((await visualizar(modelo,{role:'usuario'})).status,403);
   assert.equal((await visualizar(modelo,{empresa:'2'})).status,404);
   assert.equal((await visualizar({...modelo,email:'outra@example.com'})).status,409);
-  const revelada = await visualizar(modelo);
+  assert.equal((await visualizar(modelo)).status,409);
+  const salvo = await (await fetch(config,op('PUT',{...modelo,senha}))).json();
+  assert.equal(salvo.temSenha,true);
+  assert.ok(!JSON.stringify(salvo).includes(senha));
+  assert.deepEqual(await (await fetch(config)).json(),salvo);
+  assert.equal((await visualizar({...salvo,email:'outra@example.com'})).status,409);
+  const revelada = await visualizar(salvo);
   assert.equal(revelada.headers.get('cache-control'),'no-store');
   assert.deepEqual(await revelada.json(),{senha});
   const log = db.prepare("SELECT * FROM svc_monitor_auditoria WHERE acao='radar_email_visualizar_senha'").all();
   assert.equal(log.length,1);
   assert.ok(!JSON.stringify(log).includes(senha));
-  assert.ok(!JSON.stringify(modelo).includes(senha));
-  assert.equal((await fetch(config,op('PUT',{...modelo, smtp:'outro.example.com'}))).status,400);
-  const salvo = await (await fetch(config,op('PUT',modelo))).json();
-  assert.equal(salvo.origem,'salva');
+  assert.equal((await fetch(config,op('PUT',{...salvo, smtp:'outro.example.com'}))).status,400);
   assert.equal((await visualizar(modelo)).status,409);
   assert.deepEqual(await (await visualizar(salvo)).json(),{senha});
   assert.equal(configuracao(1,fonte).opcoes.auth.pass,senha);
@@ -120,19 +120,47 @@ test('controle administrativo, importação da própria empresa e CRUD protegido
   assert.equal(editado.pasta,'Logs');
   assert.equal((await fetch(config,op('DELETE',editado))).status,200);
   assert.ok(!contas.ler(1,fonte));
+  assert.deepEqual(await (await fetch(config)).json(),vazia);
 });
 
-test('grade, detalhes e arquivos respeitam empresa e fonte', async () => {
+test('grade, detalhes, arquivos e diagnóstico respeitam empresa e fonte', async t => {
   db.prepare("INSERT INTO radar_log_caixas VALUES ('c',1,?,'1',1,'agora')").run(fonte);
   db.prepare("INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,processado_em,situacao) VALUES (1,1,?,'c','1',1,'agora','identificacao_pendente')").run(fonte);
-  db.prepare("INSERT INTO radar_log_anexos VALUES (1,1,'1','error.log','hash',?)").run(Buffer.from('teste'));
+  const original = 'THREAD ERROR ([123], job, host) 15/12/2026 14:48:25\nFalha';
+  db.prepare("INSERT INTO radar_log_anexos VALUES (1,1,'1','error.log','hash',?)").run(Buffer.from(original));
   db.exec("INSERT INTO radar_log_ocorrencias (anexo_id,linha,mensagem,assinatura,pilha_json,metadados_json) VALUES (1,1,'falha','hash','[]','{}')");
-  for (const path of ['/emails','/emails/1','/anexos/1']) {
+  const endpoint = url+'/'+fonte+'/ocorrencias/1/diagnostico';
+  const post = { method:'POST',headers:{'Content-Type':'application/json'},body:'{}' };
+  const motor = require('../backend/services/analise-log-service');
+  let concluir;
+  const analisar = t.mock.method(motor,'analisarOcorrencia', (empresa,item) => {
+    assert.equal(empresa,1);
+    assert.equal(item.mensagem,'falha');
+    return new Promise(resolve => { concluir=resolve; });
+  });
+  assert.equal((await (await fetch(endpoint)).json()).estado,'pendente');
+  assert.equal((await fetch(endpoint,{...post,headers:{...post.headers,role:'usuario'}})).status,403);
+  assert.equal((await fetch(url+'/'+outra+'/ocorrencias/1/diagnostico',{...post,headers:{...post.headers,empresa:'2'}})).status,400);
+  assert.equal(analisar.mock.callCount(),0);
+  for (const r of await Promise.all([fetch(endpoint,post),fetch(endpoint,post)])) {
+    assert.equal((await r.json()).estado,'analisando');
+  }
+  concluir({solucoes:'Teste sintético'});
+  const pronto = await (await fetch(endpoint)).json();
+  assert.equal(pronto.estado,'concluido');
+  assert.equal(pronto.analise.solucoes,'Teste sintético');
+  assert.deepEqual(await (await fetch(endpoint,post)).json(),pronto);
+  assert.equal(analisar.mock.callCount(),1);
+  assert.equal((await fetch(url+'/'+outra+'/ocorrencias/1/diagnostico',{headers:{empresa:'2'}})).status,400);
+  for (const path of ['/emails','/emails/1','/anexos/1','/ocorrencias/1/trecho']) {
     const r = await fetch(url+'/'+fonte+path);
     assert.equal(r.status,200);
     const cruzado = await fetch(url+'/'+outra+path,{headers:{empresa:'2'}});
-    if (path.includes('anexos')) {
-      assert.equal(await r.text(),'teste');
+    if (path.includes('trecho')) {
+      assert.equal((await r.json()).texto,original);
+      assert.equal(cruzado.status,404);
+    } else if (path.includes('anexos')) {
+      assert.equal(await r.text(),original);
       assert.equal(cruzado.status,404);
     } else {
       assert.equal((await r.json()).length,1);

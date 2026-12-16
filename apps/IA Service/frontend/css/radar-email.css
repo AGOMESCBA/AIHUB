@@ -41,4 +41,56 @@
 #jade-email #conteudo article{padding:16px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;line-height:1.6}
 #jade-email #conteudo pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 #jade-email #conteudo a{color:var(--accent-light)}
+#jade-email #detalhes .editor-actionbar{justify-content:space-between;overflow-wrap:anywhere}
+#jade-email #detalhes #fechar{flex-shrink:0}
+#jade-email #conteudo{padding:0;min-width:0;overflow:hidden}
+#jade-email #conteudo>p,#jade-email .log-lista p{margin:14px 18px}
+#jade-email .log-paineis{display:grid;grid-template-columns:clamp(275px,26%,395px) minmax(0,1fr);height:clamp(480px,calc(100dvh - 206px),950px);font-size:14px;color:var(--text-hi)}
+#jade-email :is(.log-indice,.log-leitor){display:flex;flex-direction:column;min-height:0;min-width:0}
+#jade-email .log-indice{border-right:1px solid var(--border);background:var(--bg-sidebar)}
+#jade-email .log-filtros{display:grid;gap:9px;padding:14px;border-bottom:1px solid var(--border)}
+#jade-email .log-filtros .form-control{width:100%;min-width:0;font-size:13px}
+#jade-email .log-faixa,#jade-email .log-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#jade-email .log-faixa{justify-content:space-between}
+#jade-email [data-log=total]{background:var(--accent-glow);color:var(--accent-light);border-radius:8px;padding:3px 9px;font-weight:700}
+#jade-email .log-lista{position:relative;overflow:auto;min-height:0}
+#jade-email .log-lista button{display:grid;width:100%;gap:5px;padding:13px 15px;text-align:left;border:0;border-left:3px solid transparent;border-bottom:1px solid var(--border);background:transparent;color:inherit;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+#jade-email .log-lista button:hover{background:var(--bg-hover)}
+#jade-email .log-lista button[aria-current=true]{background:var(--bg-active);border-left-color:var(--accent-light)}
+#jade-email .log-lista strong{font-size:13px;line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#jade-email .log-paineis small,#jade-email .log-contexto,#jade-email .log-nav{color:var(--text-md);font-size:12px;line-height:1.5}
+#jade-email .log-paineis small{display:block}
+#jade-email .log-comandos{justify-content:flex-end;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--bg-base)}
+#jade-email .log-nav{margin-right:auto;font-variant-numeric:tabular-nums}
+#jade-email .log-nav button{font-size:17px;padding:5px 10px}
+#jade-email #conteudo .log-comandos a{color:white;text-decoration:none}
+#jade-email .log-corpo{overflow:auto;padding:20px;overflow-wrap:anywhere}
+#jade-email .log-corpo h3{font-size:19px;line-height:1.4;margin:8px 0 18px;border-left:3px solid var(--error);padding-left:12px;white-space:pre-wrap}
+#jade-email .log-corpo h4{margin:22px 0 10px}
+#jade-email .log-resposta{white-space:pre-wrap;line-height:1.6;margin:6px 0 16px}
+#jade-email .log-dados{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:16px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px;margin:0}
+#jade-email .log-dados dt{color:var(--text-md);font-size:12px;margin-bottom:4px}
+#jade-email .log-dados dd{margin:0;font-weight:600;font-size:13px}
+#jade-email .log-dados .log-ausente{color:var(--text-lo);font-weight:400}
+#jade-email .log-abas{display:flex;gap:18px;border-bottom:1px solid var(--border);margin:12px 0;flex-wrap:wrap}
+#jade-email .log-abas button{background:none;color:var(--text-md);font:inherit;font-weight:600;cursor:pointer;padding:12px 0;border:0;border-bottom:2px solid transparent}
+#jade-email .log-abas button[aria-pressed=true]{color:var(--accent-light);border-color:currentColor}
+#jade-email .log-frame{display:grid;align-items:center;grid-template-columns:28px 1fr auto;gap:10px;padding:12px 4px;border-bottom:1px solid var(--border)}
+#jade-email .log-frame>span:first-child{color:var(--text-lo);font:12px monospace}
+#jade-email .log-frame strong{font:600 13px/1.6 Consolas,monospace}
+#jade-email .log-tipo{font-size:12px;color:var(--text-md);background:var(--bg-hover);padding:4px 8px;border-radius:6px}
+#jade-email #conteudo .log-corpo pre{padding:14px;background:var(--bg-base);border:1px solid var(--border);border-radius:8px;line-height:1.6}
+@media(max-width:1100px){#jade-email .log-dados{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  #jade-email .log-paineis{display:block;height:auto}
+  #jade-email .log-indice{border:0}
+  #jade-email .log-lista{max-height:180px}
+  #jade-email .log-corpo{overflow:visible;padding:12px}
+  #jade-email .log-comandos{padding:10px;justify-content:flex-start}
+  #jade-email .log-nav{width:100%;justify-content:space-between}
+  #jade-email .log-frame{grid-template-columns:22px 1fr}
+  #jade-email .log-tipo{grid-column:2;justify-self:start}
+  #jade-email .log-abas{gap:10px;font-size:12px}
+  #jade-email .log-dados{padding:10px;gap:12px}
+}
 @media(max-width:760px){#jade-email .campos{grid-template-columns:1fr}#jade-email .acoes,#jade-email .titulo{width:100%}}

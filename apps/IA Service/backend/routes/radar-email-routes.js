@@ -4,6 +4,7 @@ const { getDB } = require('../database');
 const fontes = require('../repositories/agente-local-repository');
 const contas = require('../services/radar-email-service');
 const radar = require('../services/radar-log-service');
+const diagnostico = require('../services/radar-diagnostico-service');
 const emCurso = new Set();
 
 module.exports = function registrar(app) {
@@ -34,29 +35,28 @@ module.exports = function registrar(app) {
     res.json(fontes.listarFontes(req.svcEmpresaId, { ativo: true })
       .filter(f => f.sistemaOrigem === 'softexpert').map(f => ({ id: f.id, nome: f.nome })));
   });
-  rota('get', '/config', (e, f, req) => contas.obter(e, f, req.query.recruit === '1'));
+  rota('get', '/config', (e, f) => contas.obter(e, f));
   rota('post', '/visualizar-senha', (e, f, req, res) => {
     const usuarioId = Number(req.session.user_id);
     const sistemas = require('../../../../modules/sistemas/database');
-    if (!usuarioId || !sistemas.hasUserSystem(usuarioId, e, 'recrutamento')) {
-      return res.status(403).json({ error: 'É necessário acesso ao IA Recruit nesta empresa para visualizar a senha.' });
+    if (!usuarioId || !sistemas.hasUserSystem(usuarioId, e, 'ia-service')) {
+      return res.status(403).json({ error: 'Sem acesso ao IA Service nesta empresa.' });
     }
-    const { origem, versao, email, imap, smtp } = req.body;
-    const atual = contas.ler(e, f);
-    const conta = origem === 'recruit' ? contas.recruit(e) : origem === 'salva' ? atual : null;
-    if (!conta?.senha || (atual?.versao || 0) !== versao ||
+    const { versao, email, imap, smtp } = req.body;
+    const conta = contas.ler(e, f);
+    if (!conta?.senha || conta.versao !== versao ||
         conta.email !== email || conta.imap !== imap || conta.smtp !== smtp) {
       return res.status(409).json({ error: 'A conta ou o servidor mudou. Recarregue a configuração antes de visualizar a senha.' });
     }
     require('../services/presenca-service').registrarAuditoria({
-      empresaId: e, usuarioId, acao: 'radar_email_visualizar_senha', alvo: f, detalhe: { origem }
+      empresaId: e, usuarioId, acao: 'radar_email_visualizar_senha', alvo: f
     });
     return { senha: conta.senha };
   });
   rota('put', '/config', (e, f, req) => contas.alterar(e, f, req.body));
   rota('delete', '/config', (e, f, req) => contas.alterar(e, f, req.body, true));
   rota('post', '/teste', (e, f, req) => contas.testar(contas.preparar(e, f, req.body), req.body.enviar === true));
-  rota('post', '/ler', async (e, f, req, res) => {
+  async function ler(e, f, req, res) {
     if (!contas.ler(e, f) && (process.env.SVC_LOG_IMAP_EMPRESA_ID !== String(e) || process.env.SVC_LOG_IMAP_FONTE_ID !== f)) {
       return res.status(400).json({ error: 'Abra Configurar e-mail e salve a conta antes da primeira leitura.' });
     }
@@ -64,10 +64,12 @@ module.exports = function registrar(app) {
     if (emCurso.has(cfg.caixa)) return res.status(409).json({ error: 'Leitura em andamento.' });
     emCurso.add(cfg.caixa);
     try {
-      const resultado = await radar.coletar(cfg, () => {});
+      const resultado = req.params.id ? await radar.reprocessar(cfg, req.params.id) : await radar.coletar(cfg, () => {});
       return resultado;
     } finally { emCurso.delete(cfg.caixa); }
-  });
+  }
+  rota('post', '/ler', ler);
+  rota('post', '/emails/:id/reprocessar', ler);
   rota('get', '/emails', (e, f, req) => {
     const ate = Number(req.query.antes) || Number.MAX_SAFE_INTEGER;
     return getDB().prepare(`SELECT m.id, m.remetente, m.assunto, m.recebido_em, m.processado_em, m.situacao, m.motivo,
@@ -76,10 +78,19 @@ module.exports = function registrar(app) {
       LEFT JOIN radar_log_anexos a ON a.email_id=m.id LEFT JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
       GROUP BY m.id ORDER BY m.id DESC`).all(e, f, ate);
   });
-  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, o.ocorrido_em_local,
+  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, o.id ocorrencia, o.linha, o.ocorrido_em_local,
     o.ambiente, o.thread, o.mensagem, o.pilha_json, o.metadados_json FROM radar_log_emails m
     JOIN radar_log_anexos a ON a.email_id=m.id JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
     WHERE m.empresa_id=? AND m.fonte_id=? AND m.id=? ORDER BY a.id, o.linha`).all(e, f, req.params.id));
+  rota('get', '/ocorrencias/:id/diagnostico', (e, f, req) => diagnostico.consultar(e, f, req.params.id));
+  rota('post', '/ocorrencias/:id/diagnostico', (e, f, req) => diagnostico.consultar(e, f, req.params.id, true));
+  rota('get', '/ocorrencias/:id/trecho', (e, f, req, res) => {
+    const a = getDB().prepare(`SELECT a.original, a.nome, o.linha FROM radar_log_ocorrencias o
+      JOIN radar_log_anexos a ON a.id=o.anexo_id JOIN radar_log_emails m ON m.id=a.email_id
+      WHERE m.empresa_id=? AND m.fonte_id=? AND o.id=?`).get(e, f, req.params.id);
+    if (!a) return res.status(404).json({error:'Ocorrência indisponível.'});
+    return { texto:radar.trecho(a.original, a.nome, a.linha) };
+  });
   rota('get', '/anexos/:id', (e, f, req, res) => {
     const a = getDB().prepare(`SELECT a.original FROM radar_log_anexos a JOIN radar_log_emails m ON m.id=a.email_id
       WHERE m.empresa_id=? AND m.fonte_id=? AND a.id=?`).get(e, f, req.params.id);

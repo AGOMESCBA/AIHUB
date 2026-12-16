@@ -67,24 +67,17 @@
     config = c;
     const padrao = { pasta: 'INBOX', portaImap: 993, portaSmtp: 465 };
     for (const k of campos) $(k).value = c[k] ?? padrao[k] ?? '';
-    const locaweb = c.origem === 'recruit' && c.imap === 'email-ssl.com.br' && c.smtp === c.imap;
-    if (locaweb) {
-      $('portaImap').value = '143';
-      $('portaSmtp').value = '587';
-    }
-    $('senha').placeholder = c.temSenha ? (c.origem === 'recruit' ? '••••••••  IA Recruit' : '••••••••  Senha salva') : 'Senha de aplicativo';
+    $('senha').placeholder = c.temSenha ? '••••••••  Senha salva' : 'Senha de aplicativo';
     $('senha').required = !c.temSenha;
     $('excluir').hidden = !c.versao;
     $('titulo').textContent = c.versao ? 'Editar configuração de e-mail' : 'Nova configuração de e-mail';
     $('sub').textContent = $('fonte').selectedOptions[0].textContent;
-    $('origem').textContent = c.origem === 'recruit' ? 'Dados sugeridos pelo IA Recruit desta empresa. Confira e salve para usar na Jaade.'
-      : 'Ao trocar conta ou servidor, informe novamente a senha.';
-    if (locaweb) $('origem').textContent += ' Para este servidor sugerimos STARTTLS obrigatório nas portas 143 e 587.';
+    $('origem').textContent = c.temSenha ? 'Ao trocar a conta ou o servidor, informe novamente a senha.' : 'Informe a conta de monitoramento, teste os servidores e salve a configuração.';
   }
   function dados() {
     const d = Object.fromEntries(campos.map(k => [k, $(k).value]));
     if ($('senha').readOnly) d.senha = '';
-    return { ...d, tls: d.portaSmtp === '465', origem: config.origem, versao: config.versao };
+    return { ...d, tls: d.portaSmtp === '465', versao: config.versao };
   }
   function data(v) { return v ? new Date(v).toLocaleString('pt-BR') : '—'; }
   async function carregar() {
@@ -114,25 +107,37 @@
   async function abrirDetalhes(r) {
     const itens = await api('/emails/' + r.id);
     $('assunto').textContent = r.assunto || 'E-mail ' + r.id;
-    $('remetente').textContent = [r.remetente, r.data, r.situacao, r.motivo].join(' · ');
+    $('remetente').textContent = [r.remetente, r.data, r.situacao, r.motivo !== '—' && r.motivo].filter(Boolean).join(' · ');
     const el = $('conteudo');
     el.replaceChildren();
-    if (!itens.length) el.append(elemento('p', 'Nenhum anexo armazenado nesta mensagem.'));
-    let anterior;
-    for (const i of itens) {
-      const a = document.createElement('article');
-      if (anterior !== i.id) {
-        const link = elemento('a', 'Baixar original · ' + i.nome);
-        link.href = url('/anexos/' + i.id);
-        a.append(link);
-        anterior = i.id;
-      }
-      a.append(elemento('h3', i.mensagem), elemento('p', [i.ambiente, i.ocorrido_em_local, 'Thread ' + i.thread].join(' · ')));
-      const pilha = JSON.parse(i.pilha_json).map(p => p.funcao + ' (' + p.fonte + ') · linha ' + (p.linha ?? '—'));
-      const meta = Object.entries(JSON.parse(i.metadados_json)).map(([k,v]) => k + ' = ' + v);
-      a.append(elemento('pre', [...pilha, '', ...meta].join('\n')));
-      el.append(a);
-    }
+    if (!itens.length && r.situacao === situacoes.ignorado) {
+      const painel = document.createElement('article');
+      const info = elemento('p', 'O anexo não foi armazenado. Você pode buscar esta mensagem novamente na pasta original.');
+      info.setAttribute('role','status');
+      const botao = elemento('button', 'Reprocessar e-mail');
+      botao.className = 'btn btn-primary';
+      botao.type = 'button';
+      botao.onclick = () => executar(async () => {
+        info.textContent = 'Buscando a mensagem e analisando os anexos…';
+        botao.disabled = $('fechar').disabled = true;
+        try {
+          const resultado = await api('/emails/' + r.id + '/reprocessar','POST',{});
+          await carregar();
+          const atualizado = grade.getData().find(item => item.id === r.id);
+          if (atualizado) await abrirDetalhes(atualizado);
+          else mostrar('lista');
+          if (resultado.salvos) el.prepend(elemento('p', 'Reprocessamento concluído. ' + resultado.ocorrencias + ' ocorrência(s).'));
+        } catch (e) {
+          info.textContent = e.message;
+        } finally {
+          botao.disabled = $('fechar').disabled = false;
+        }
+      });
+      painel.append(info, botao);
+      el.append(painel);
+    } else if (!itens.length) el.append(elemento('p', r.situacao === situacoes.duplicado
+      ? 'O log já foi armazenado em outra mensagem.' : 'Nenhum anexo armazenado nesta mensagem.'));
+    if (itens.length) window.visualizarLogJaade(el, itens, api, url);
     mostrar('detalhes');
   }
   function iniciar() {
@@ -218,7 +223,6 @@
   };
   $('btn-atualizar').onclick = () => executar(carregar);
   $('configurar').onclick = () => trocar('email');
-  $('importar').onclick = () => executar(async () => preencher(await api('/config?recruit=1')));
   $('fechar').onclick = () => mostrar('lista');
   function voltar() {
     config = null;
@@ -264,9 +268,9 @@
         const avisoSenha = $('aviso-senha');
         avisoSenha.classList.remove('erro');
         avisoSenha.textContent = 'Consultando senha…';
-        const { origem, versao, email, imap, smtp } = dados();
+        const { versao, email, imap, smtp } = dados();
         try {
-          const r = await api('/visualizar-senha', 'POST', { origem, versao, email, imap, smtp });
+          const r = await api('/visualizar-senha', 'POST', { versao, email, imap, smtp });
           if (consulta !== consultaSenha || document.hidden || empresa !== window._iahubEmpresa?.id) return;
           if (!r.senha) throw new Error('Senha indisponível.');
           senha.readOnly = true;
