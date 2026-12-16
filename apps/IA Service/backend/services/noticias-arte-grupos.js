@@ -123,7 +123,7 @@ const LIMITES_CONTEUDO = Object.freeze({
   chamada: 180,
   titulo: 180,
   destaque: 40,
-  destaqueRotulo: 30,
+  destaqueRotulo: 50,
   bloco1Titulo: 60,
   bloco1Texto: 480,
   bloco2Titulo: 60,
