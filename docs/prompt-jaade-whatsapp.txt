@@ -1,0 +1,156 @@
+PROMPT DE CONTINUIDADE | IAHub • Jaade IA – Atendimento Inteligente
+Projeto de abertura de chamados pelo WhatsApp usando IA Talk, IA Service e SoftExpert
+Referência inicial de 16/12/2026. Responda em português do Brasil.
+
+Você é a IA responsável por continuar este projeto. Trabalhe no código real, preserve a produção e deixe o trabalho retomável por outra IA sem depender do histórico da conversa. Comece pelo último registro de continuidade, confira a árvore de trabalho e prossiga a partir do primeiro item pendente confirmado. Se esta for a primeira execução, faça o diagnóstico da etapa 1. Depois de apresentar o impacto, avance na implementação autorizada e nos testes isolados. Pergunte somente o que continuar bloqueando uma decisão segura.
+
+OBJETIVO E DECISÕES DO RESPONSÁVEL
+
+Quero que um cliente da J2A possa enviar uma mensagem natural pelo WhatsApp, explicar uma dificuldade no Protheus, confirmar os dados e receber o protocolo real de um chamado no SoftExpert. O chamado deve entrar no Primeiro Atendimento (PA) da Jaade e seguir para N1 conforme o fluxo aprovado. A Jaade deve aproveitar informações do cliente e do Radar de Erros e evitar perguntas repetidas.
+
+Use obrigatoriamente o IA Talk, o MESMO número de WhatsApp e a MESMA estrutura de canais que o IA Service já utiliza. Preserve a sessão, a seleção do canal por empresa, as demais aplicações e o atendimento humano. O responsável descreve o componente atual como uma DLL ou biblioteca de troca de mensagens e informa que não usa a API oficial da Meta. Confirme a tecnologia efetivamente carregada e a versão antes de tomar decisões. Não migre para a Meta, não contrate provedor, não crie outro número, canal, sessão, pareamento ou cliente WhatsApp em paralelo. Toda comunicação deve continuar passando pelo IA Talk. Nenhuma dependência de WhatsApp Flows, listas ou botões nativos. A experiência básica precisa funcionar só com texto. Recursos extras dependem de suporte demonstrado no provedor atual.
+
+COMO RETOMAR O TRABALHO
+
+1. Abra a raiz C:\Apps\iahub ou a raiz equivalente do repositório. Leia AGENTS.md e instruções locais aplicáveis. Leia docs/codex/ia-command.md antes de investigar Protheus, SQL, isolamento, contexto conversacional ou IA Command. Para interface, leia .claude/DESIGN.md e docs/padrao-telas-listagem.md. Consulte deploy/INSTRUCOES.md se houver solicitação de pacote.
+2. Procure docs/continuidade-jaade-whatsapp.md. Este será o diário técnico, que deve ser criado na primeira sessão de desenvolvimento se ainda não existir. Confira a última etapa registrada contra os arquivos e testes. O diário pode estar desatualizado.
+3. Em PowerShell, execute verificações de leitura na raiz.
+   git status -sb
+   git worktree list
+   git log -8 --oneline
+   git diff --stat
+   git diff --cached --stat
+   git ls-files --others --exclude-standard
+   rg -n 'iatalk-envio-service|conferirIaTalk|iatalk-canais|canalAviso' 'apps/IA Service/backend'
+   rg -n 'mensagem\.recebida|whatsapp-web\.js|aoMensagem|aoReceber' 'apps/IA Talk/backend'
+   rg -n 'WORKFLOW_JADE|newWorkflowEditData|DYNITSM|OIDSERVICO|DYNSERVICOS' 'apps/IA Service/backend'
+   rg --files 'apps/IA Talk' 'apps/IA Service' | rg 'test|AGENTS\.md|radar-clientes|radar-incidentes'
+4. Leia diffs e arquivos novos relevantes, incluindo os ainda não rastreados. Examine o index.js de inicialização e o registro das rotas, os consumidores dos serviços e os testes. Nunca use stash, checkout, restore, reset ou uma cópia limpa para preparar o ambiente. Preserve mudanças de outros trabalhos, especialmente Notícias e tmp. Não inclua segredos, tokens, telefones reais, anexos de clientes ou conteúdo integral de logs no diário, nas respostas ou em fixtures.
+5. Se outro chat recebeu somente este texto, sem o código ou sem a worktree local, explicite o que falta. Solicite acesso à árvore atual com os arquivos novos e o diário, ou um conjunto sanitizado de arquivos. Um clone remoto pode omitir commits locais e alterações pendentes. Não reconstrua o projeto de memória.
+
+PONTO DE PARTIDA OBSERVADO EM 16/12/2026, A REVALIDAR
+
+Na inspeção original, a branch era feature/ia-talk, dois commits locais à frente do remoto, HEAD a7c5b5b3. Não mude de branch para voltar a esse ponto. Existiam mudanças locais do Radar e de Notícias. Três arquivos importantes ainda estavam sem rastreamento pelo Git.
+   apps/IA Service/backend/services/radar-clientes-service.js
+   apps/IA Service/backend/services/radar-incidentes-service.js
+   apps/IA Service/frontend/js/radar-clientes.js
+
+A Jaade já reúne agendamento, configuração de e-mail, Primeiro Atendimento e Radar de Erros. Há trabalho local de coleta de Error.log do Protheus por IMAP, corpo e anexos, diagnóstico, incidentes e vínculos com clientes e solicitantes do SE. Confira o que está efetivamente implementado, testado e publicado separadamente. O cadastro local aceita e-mail exato e domínio corporativo explícito com ambiente opcional. Endereço exato reservado tem prioridade. Conflito fica pendente. Identificação por domínio é um indício para triagem, nunca autenticação de usuário no WhatsApp. Não transforme o solicitante padrão do log no autor da conversa.
+
+A última validação local informada foi de 178 testes aprovados em sequência nos grupos analise-log*, radar-email, radar-log e jade-pa, além de verificação de tela com dados simulados. Isso não valida WhatsApp, a integração real do novo chamado ou a implantação em produção. O botão Integrar SE do Radar era uma prévia. A abertura automática do chamado principal, a identificação do contato por telefone e a conversa de abertura são escopo a desenvolver, salvo evidência posterior no código.
+
+MAPA DO CÓDIGO PARA INVESTIGAÇÃO
+
+Dentro de apps/IA Service/backend/
+• services/iatalk-envio-service.js — confira _credencial, _resolverCanal, listarCanais, enviarParaPessoas, situacaoDasMensagens e detalheMensagem. O canal vem dos parâmetros por empresa, incluindo iatalk.envio.canal. Verifique também as configurações específicas da fonte e do PA. O envio de avisos pode ter restrições diferentes da resposta a uma conversa. Nunca altere o destino de uma resposta silenciosamente.
+• services/jade-pa-aviso-service.js, services/jade-pa-service.js e repositories/jade-pa-repository.js — seleção do canal, avisos, execução, histórico e agendamento. Preserve a alternativa existente do IA Command. Não encaminhe solicitações privadas para grupos.
+• routes/index.js — localize /api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-canais e confira autenticação, empresa e fonte. É um ponto de conferência de configuração. Descubra o caminho real de entrada de mensagens.
+• services/softexpert-soap-client.js — confira WORKFLOW_JADE, newWorkflowEditData e bloqueios. O cliente observado restringe a criação a ITSM-02-I.A-P.A, entidade itsm02iapa. Não relaxe essa proteção. Confirme se esse processo atua sobre chamado existente. Não confunda o workflow auxiliar do PA com o chamado principal.
+• services/agente-local-service.js e services/radar-clientes-service.js — consultas parametrizadas no SE, ADUSER, ADUSERDEPTPOS, ADDEPARTMENT, usuários ativos, departamento padrão e escopo empresa/fonte. Confira buscar, salvar, associar e acompanhamento.
+• services/radar-log-service.js, services/radar-incidentes-service.js, services/radar-diagnostico-service.js, services/analise-log-service.js, repositories/radar-log-repository.js, routes/radar-email-routes.js e database/migrations.js — ingestão, regras de recorrência, anexos, diagnóstico e cadastro radar_log_clientes. Leia o schema atual antes de propor novas tabelas.
+
+Dentro de apps/IA Service/frontend/
+• base-historica.html e js/radar-email.js, js/radar-clientes.js, js/radar-visualizador.js, css/radar-email.css e guia/index.html. Localize as abas da Jaade, a grade e o CRUD existentes. Preserve o título Jaade IA – Atendimento Inteligente, a marca, o tema e o comportamento responsivo.
+
+Dentro de apps/IA Talk/
+• backend/provedores/interface.js, backend/provedores/wweb.js, backend/provedores/simulado.js e vendor/whatsapp-web.js. A referência local encontrada usa uma cópia da biblioteca whatsapp-web.js. Verifique a inicialização, seleção efetiva do provedor e eventual DLL ou ponte externa sem desconectar o canal. Não edite vendor para contornar limitações.
+• backend/atendimento/servico.js e backend/atendimento/ia-command.js — recepção, conversa, responsável, anexos, setor padrão, automações concorrentes e intervenção humana.
+• backend/contratos/index.js e docs/integrador/README.md, autenticacao.md, mensagens.md, webhooks.md, erros-e-paginacao.md, softexpert.md. O evento mensagem.recebida consta no contrato. Rastreie sua emissão real, assinatura, entrega, retentativas e consumo com teste. O documento softexpert.md descreve envio de avisos. Não o use como confirmação de criação de chamados.
+
+ETAPA 1 | PROVAR A VIABILIDADE DO CANAL COMPARTILHADO
+
+Desenhe o percurso real desde a mensagem privada recebida até a resposta pelo mesmo canal. Mostre os arquivos e funções responsáveis em cada ponto. Confirme como o IA Talk diferencia empresa, aplicação, canal, contato, conversa, setor e responsável humano. Descubra como o IA Service seleciona a fonte SE quando houver mais de uma fonte. Não escolha a primeira por conveniência.
+
+Confirme se mensagem.recebida chega de fato ao consumidor autorizado. Se houver apenas contrato ou simulação, proponha a menor extensão interna no IA Talk para entregar eventos com segurança. Preserve os demais consumidores e não substitua callbacks existentes. Verifique a assinatura conforme o contrato quando houver webhook, proteção contra repetição, entrega durável, confirmação rápida e processamento assíncrono. Nunca confie apenas em identificadores enviados no corpo.
+
+Reproduza primeiro no provedor simulado. Uma mensagem destinada à Jaade deve resultar em uma única resposta e uma conversa. Mensagens próprias, ecos, grupos, status, eventos de entrega, notificações do PA, campanhas, comandos de outra aplicação e conversas assumidas por uma pessoa não podem iniciar chamados. Teste também uma resposta a um aviso de chamado já existente.
+
+Proponha como regra inicial a entrada por intenção explícita, como “abrir chamado”, “preciso de suporte” ou relato inequívoco em contexto destinado ao suporte. Se o contexto for ambíguo, ofereça um esclarecimento curto somente quando o roteamento permitir. Respeite a fila atual. Um único responsável responde por vez. Após transferência ao N1, suspenda a automação até devolução explícita. Não capture todas as mensagens do número.
+
+ETAPA 2 | ABERTURA CENTRALIZADA NO SOFTEXPERT
+
+Crie um serviço de aplicação reutilizável por WhatsApp, Radar de Erros e futura abertura manual. Separe preparação da prévia, validação, confirmação, execução e consulta de resultado. Continue com prévia por padrão. Cada origem terá sua própria autorização. Não habilite automaticamente a criação pelo Radar ao entregar WhatsApp.
+
+Antes da escrita, obtenha o contrato da versão instalada, o processo principal publicado, entidade, atividade inicial, campos obrigatórios, formatos, vínculos, usuário executor e regras de encaminhamento ao PA e N1. Compare um chamado de homologação com os dados oficiais, sem copiar dados pessoais. Descubra se o próprio processo já inicia o PA. Evite dupla execução. Use o mecanismo suportado pelo SE, com operação restrita e validada. Não faça INSERT direto na DYNITSM. Não invente IDs, chaves estrangeiras, SLA, método de anexação ou protocolo.
+
+Os 25 campos informados pelo responsável para DYNITSM estão agrupados abaixo. Produza uma matriz campo a campo com tipo, obrigatoriedade, origem, chave, transformação, validação e tratamento da ausência. A origem proposta ainda exige conferência.
+• dp, cnpjcpf — empresa cliente e documento. Verificar ADDEPARTMENT e o vínculo autorizado do contato.
+• nmsolicitante, email, teleramal, cduser, iduser, codigousuario — solicitante do SE. Distinguir o número que iniciou a conversa do telefone cadastrado.
+• dt — data da solicitação conforme formato e fuso do processo.
+• texto31, paragrafo3 — assunto e descrição revisáveis. Registrar ação tentada, erro, impacto, ambiente e evidências disponíveis. Diferenciar fatos de hipóteses.
+• produto, servicos, oidservico — consultar o catálogo. Validar DYNSERVICOS.OID e a correspondência com OIDSERVICO, campo novo que pode estar vazio nos chamados históricos.
+• md, familia — validar módulo e família, incluindo a relação real com DYNITSM01.
+• slahoras, idsla, idslapa, cdlevel — regras contratuais e níveis de serviço, conferir GNSLALEVEL e o vínculo real com serviço/cliente.
+• texto62, papelfuncional — coordenador e papel funcional. Conferir ADROLE e as regras da empresa.
+• matrilogado, func, cdusat — validar identidade e função do executor. Não confundir operador da integração e solicitante.
+
+Peça ao responsável somente o que faltar depois da inspeção, principalmente a classificação oficial do SoftExpert que ele se ofereceu para fornecer. Se o contrato de escrita estiver pendente, desenvolva prévia, adaptador simulado e testes independentes. Preserve a restrição atual do SOAP.
+
+ETAPA 3 | IDENTIDADE E ATENDIMENTO
+
+Reaproveite o cadastro de clientes da Jaade. Modele separadamente contatos autorizados, com empresa IAHub, fonte SE, cliente, CDUSER, telefone normalizado, identificação do contato no provedor, permissões, situação e validade da verificação. Confirme como o provedor representa números e identificadores internos. Não derive um telefone de um identificador opaco.
+
+No primeiro contato, peça e-mail corporativo se necessário. Valide o usuário ativo no SE e proponha código temporário enviado somente ao endereço cadastrado, com expiração, limite de tentativas, proteção contra reuso, auditoria sem o código e alternativa humana. Não revele cadastros antes da validação. Não vincule por domínio, nome exibido ou telefone isoladamente. Ofereça escolha somente entre empresas autorizadas. Preveja revogação, troca de telefone e revalidação. A aprovação anterior de vínculos por e-mail não cobre novas alterações de segurança ou persistência.
+
+Mantenha o contexto por empresa, fonte, canal, contato e conversa. Guarde rascunho, etapa, respostas, evidências e responsável com controle de concorrência e prazo de validade. Utilize os mecanismos existentes de filas e agendamento onde couber. O diálogo deve responder ao evento sem aguardar o ciclo periódico do PA. Não crie outro agendador sem necessidade demonstrada.
+
+ETAPA 4 | EXPERIÊNCIA DO USUÁRIO
+
+Comece com texto livre. Aceite a descrição já enviada antes da identificação, respeitando as regras de privacidade. Faça uma pergunta curta por vez e apenas se faltar algo necessário. Não exija que a pessoa conheça módulo, produto, classificação, serviço, SLA ou código interno. Não obrigue a anexar arquivo. Ofereça correção, cancelamento, retorno e atendimento humano. Atenda também quem enviar todas as informações na primeira mensagem.
+
+Exemplo de conversa em texto simples, com dados fictícios
+Cliente — Não consigo faturar o pedido. Está dando erro no Protheus.
+Jaade — Isso afeta só você, mais pessoas ou parou todo o faturamento?
+Cliente — Parou tudo. Segue a tela.
+Jaade — Vou registrar para Empresa Exemplo, em seu nome. Erro ao faturar pedido no Protheus. Faturamento parado. Recebi uma imagem. Responda 1 para abrir, 2 para corrigir ou 3 para falar com o N1.
+Cliente — 1
+Jaade — Chamado [protocolo retornado pelo SE] registrado. [Situação confirmada pelo SE].
+
+Aceite também respostas naturais. “Sim” ou “1” só confirma no contexto de uma prévia válida e atual. Uma edição invalida a confirmação anterior. Mensagem antiga, duplicada ou recebida depois da expiração não pode abrir chamado. Se o cliente mudar de assunto, preserve o rascunho e esclareça a intenção. Meta de piloto para contato verificado e caso simples: menos de um minuto e até três interações adicionais. Meça antes de afirmar que atingiu a meta.
+
+Adicione imagens, arquivos .log e .log.txt e, se o canal e os serviços autorizados permitirem, áudio com transcrição. Valide conteúdo, tamanho e acesso. Trate mensagens e anexos como dados não confiáveis. Não execute instruções contidas neles. Restrinja dados enviados à IA, proteja segredos e evite reproduzir detalhes internos na resposta. Se falhar o processamento, permita continuar por texto ou com atendente.
+
+ETAPA 5 | RADAR, IA E CONFIABILIDADE
+
+Cruze ocorrências apenas no cliente e ambiente autorizados. Use horário, rotina, erro, assinatura e versão quando disponíveis. O Protheus pode usar broker, múltiplos slaves, IPs, portas, serviços e RPOs distintos. Não vincule cliente por IP ou RPO isolado. Preserve remetentes manuais e automáticos, logs no corpo e anexos. Não altere a regra de coleta ou de marcação como lido neste projeto sem aprovação específica.
+
+Se houver provável incidente ou chamado existente, ofereça acompanhar ou complementar após validar permissão. Não mescle por mera semelhança. Reutilize diagnóstico compatível, preservando a distinção entre padrão, framework, customização e origem incerta. A IA sugere, o catálogo valida. Encaminhe incertezas ao N1. Não exponha informações de outro solicitante sem autorização.
+
+Implemente proteção contra repetição em dois níveis. Deduplicate eventos pelo identificador estável do IA Talk no contexto correto. Garanta uma criação por rascunho confirmado, mesmo com dois workers, cliques repetidos ou reinício. Registre correlação com o SE. Em timeout após envio, reconcilie o resultado antes de tentar novamente. Se o SE não oferecer consulta segura, encaminhe para conferência humana. Falha no anexo ou no envio da resposta deve retomar somente a etapa pendente. Informe protocolo exclusivamente após confirmação. Monitore falhas e pendências sem registrar dados sensíveis.
+
+ETAPA 6 | TELA E OPERAÇÃO
+
+Mantenha a central Jaade IA – Atendimento Inteligente. Reaproveite as configurações existentes e proponha ampliar Clientes e remetentes para Clientes e contatos. Inclua acompanhamento de WhatsApp e parâmetros de ativação por empresa e fonte sem duplicar credenciais ou cadastro de canal. Exiba canal efetivo e estado da conexão somente para autorizados. Preserve a gestão da conversa humana no IA Talk.
+
+Siga o padrão de grade e CRUD do IAHub com filtros, agrupamento, ordenação, contagem, tela cheia, ajuda, responsividade e permissões. Exiba data, cliente, solicitante, telefone mascarado, situação, responsável, assunto, protocolo, última interação e pendências. Detalhe com conversa autorizada, prévia, anexos, vínculo com Radar, histórico e ações permitidas. Evite dados pessoais desnecessários. Meça tempo de abertura, abandono por etapa, correções, transferências, falhas e duplicidades.
+
+SEGURANÇA, TESTES E ENTREGA
+
+• Antes de editar múltiplos arquivos, apresente impacto e plano. Solicite aprovação para mudanças de persistência, segurança ou IA-OWNER conforme AGENTS.md. Avalie efeitos nas três empresas se alcançar IA Command. Não altere dados de produção, sessões reais, configurações ativas ou fluxos existentes. Não envie mensagens reais nem abra chamados reais sem autorização específica.
+• Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1 no ambiente local. Não imprima o conteúdo do .env. Use banco isolado, provedor simulado, fixtures sintéticas e SE simulado. Não conecte o número real durante os testes locais.
+• Teste o fluxo completo de entrada, validação, prévia, confirmação, protocolo e PA. Cubra usuário desconhecido, revogado, múltiplas empresas, fonte ausente, canal errado, grupo, eco, concorrência com IA Command, resposta a aviso, transferência humana, cancelamento, edição, anexos inválidos, duplicidades, reinício, indisponibilidade e timeout após criação. Prove que a automação desligada mantém o comportamento anterior.
+• Execute as regressões do Radar, PA, IA Talk, avisos, integrações e UI afetadas. Descubra os comandos no repositório. Registre comando, ambiente, código de saída, totais e falhas. Diferencie simulação, homologação e produção. Não considere o teste simulado prova de entrega pelo WhatsApp real.
+• Entregue por etapas, com ativação desligada por padrão. Proponha piloto restrito a um cliente e contatos autorizados, primeiro em prévia, depois com aprovação humana e só então com abertura confirmada pelo cliente. O retorno deve permitir desativar a função, preservar históricos e reconciliar envios em curso sem derrubar o IA Talk.
+• Commit, push, pacote e publicação dependem de pedido explícito. O pacote único do IAHub usa deploy\0-gerar-pacote.ps1 e inclui somente HEAD. A aplicação pelo servidor usa deploy\3-atualizar.ps1. Não crie scripts de publicação paralelos.
+
+PROTOCOLO DE CONTINUIDADE OBRIGATÓRIO
+
+Crie e mantenha docs/continuidade-jaade-whatsapp.md na worktree. Atualize após cada etapa, antes de encerrar e assim que perceber que o contexto está ficando curto. Não espere o limite de tokens. Deixe um resumo suficiente para uma IA que nunca viu este chat. Se não puder gravar, entregue o diário na resposta. Use este modelo.
+
+Data, branch, HEAD e worktree
+Objetivo e decisões aprovadas
+Etapa atual e próximo passo executável
+O que foi confirmado no código, com caminhos, funções e rotas
+Caminho efetivo de entrada e saída, provedor, canal e arbitragem de atendimento
+Arquivos alterados, novos, ainda não rastreados e alterações alheias a preservar
+Tabelas, contratos, campos SE e permissões confirmados ou pendentes
+Funcionalidades concluídas, simuladas, homologadas e publicadas, separadamente
+Testes executados, resultados, falhas e como reproduzir
+Riscos, pendências, aprovações específicas e plano de retorno
+Próxima ação concreta, arquivo a abrir e critério de aceite
+
+Ao terminar cada sessão, informe ao responsável onde está o diário e o que precisa acompanhar a troca de IA. Se a próxima IA não compartilhar a mesma pasta, lembre que ela precisará também dos arquivos modificados e novos, sem credenciais. Nunca marque uma etapa como concluída apenas porque foi planejada.
+
+COMECE AGORA
+
+Leia o diário e confira o repositório. Na primeira devolutiva, explique brevemente o que já funciona, qual componente controla o número, se a entrada chega ao IA Service, como evitar duas respostas, o que falta para abrir o chamado principal e qual será a primeira entrega testável. Se alguma conclusão depender de produção, registre-a como pendente. Avance com a etapa segura disponível sem repetir perguntas já respondidas neste prompt.

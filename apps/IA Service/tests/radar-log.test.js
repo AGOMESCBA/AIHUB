@@ -35,7 +35,7 @@ class Caixa extends EventEmitter {
   async connect() {}
   async mailboxOpen(pasta, opcoes) {
     assert.equal(pasta, 'INBOX');
-    assert.ok(opcoes.readOnly);
+    assert.equal(opcoes.readOnly,false);
     return { uidValidity: this.validade, uidNext: Math.max(0, ...this.uids) + 1 };
   }
   async fetchAll(range, query, opts) {
@@ -50,13 +50,94 @@ class Caixa extends EventEmitter {
     }));
   }
   async download(uid, parte, opts) {
+    if (parte === '1') return { content: Readable.from([Buffer.from('Segue o arquivo.')]) };
     assert.equal(parte, '2');
     assert.ok(opts.uid && opts.maxBytes);
     return { content: Readable.from([this.conteudo]) };
   }
+  async messageFlagsAdd(uid, flags, opts) {
+    assert.deepEqual(flags,['\\Seen']);
+    assert.equal(opts.uid,true);
+    (this.marcadas ||= []).push(uid);
+    return true;
+  }
   close() { this.fechou = true; }
 }
 const ler = (db, client, opcoes = cfg) => coletar(opcoes, () => {}, db, client);
+
+test('somente log gravado sem rejeição recebe Seen, e mudar a flag não repete a coleta',async t=>{
+  const db = banco(t);
+  const c = new Caixa([1]);
+  const marcar = c.messageFlagsAdd.bind(c);
+  c.messageFlagsAdd = async (...args)=>{
+    assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias').get().n,2);
+    return marcar(...args);
+  };
+  await ler(db,c,{...cfg,uidInicial:1});
+  assert.deepEqual(c.marcadas,[1]);
+  const repetida = new Caixa([1]);
+  repetida.fetchAll = async()=>{throw Error('Não deve reler o UID');};
+  assert.equal((await ler(db,repetida)).emails,0);
+  assert.equal(repetida.marcadas,undefined);
+  const rejeitada = new Caixa([2],Buffer.from('MZ'));
+  await ler(db,rejeitada);
+  assert.equal(rejeitada.marcadas,undefined);
+  const falha = new Caixa([3],Buffer.from(bloco));
+  falha.messageFlagsAdd = async()=>{throw Error('STORE indisponível');};
+  assert.equal((await ler(db,falha)).falhasMarcacao,1);
+  assert.equal((await ler(db,falha)).emails,0);
+});
+
+const exemplo = 'THREAD ERROR ([5432], Portaria01, BTG-PORTARIA05)   16/12/2026 07:47:34\n' +
+  'type mismatch in array subscriptor - expected N->C on STDQRCOD(INTEGRASANTANDER.PRW) 18/08/2026 08:22:32 line : 67\n' +
+  '[TOTVS build: 7.00.240223P-20261125]\nCalled from U_STDINTEGRA(INTEGRASANTANDER.PRW) 18/08/2026 08:22:32 line : 37';
+
+function mensagem(partes) {
+  const caixa = new Caixa([1]);
+  const nos = partes.map(([type,,nome],i)=>({type,part:String(i+1),...(nome?{disposition:'attachment',dispositionParameters:{filename:nome}}:{})}));
+  caixa.fetchAll = async()=>[{uid:1, envelope:{subject:'TOTVS Manufatura ERROR.LOG'},bodyStructure:nos.length===1?nos[0]:{childNodes:nos}}];
+  caixa.download = async(uid,parte)=>({content:Readable.from([Buffer.from(partes[Number(parte)-1][1])])});
+  return caixa;
+}
+
+test('corpo em texto ou HTML reconhece o log do Protheus e não arquiva o restante da caixa', async t=>{
+  for (const tipo of ['text/plain','text/html']) {
+    const db = banco(t);
+    const html = '<html><body>Mensagem particular<br>'+exemplo.replaceAll('\n','<br>').replace('->','-&gt;')+'</body></html>';
+    const r = await ler(db,mensagem([[tipo,tipo==='text/plain'?'Mensagem particular\n'+exemplo:html]]),{...cfg,uidInicial:1});
+    assert.equal(r.corpos,1);
+    assert.equal(r.anexos,0);
+    assert.equal(r.ocorrencias,1);
+    const o = db.prepare('SELECT * FROM radar_log_ocorrencias').get();
+    assert.equal(JSON.parse(o.metadados_json).build,'7.00.240223P-20261125');
+    const p = JSON.parse(o.pilha_json)[0];
+    assert.equal(p.funcao,'STDQRCOD');
+    assert.equal(p.linha,67);
+    assert.equal(p.customizadaProvavel,true);
+    assert.equal(db.prepare('SELECT original FROM radar_log_anexos').get().original.toString(),exemplo);
+  }
+  assert.equal((await ler(banco(t),mensagem([['text/plain','Sem log']]),{...cfg,uidInicial:1})).emails,0);
+});
+
+test('preserva anexo, elimina cópias no corpo e aceita outra ocorrência no HTML', async t=>{
+  const caixa = mensagem([['text/plain',exemplo],['text/html',exemplo.replaceAll('\n','<br>')+'<br>'+bloco.replaceAll('\r\n','<br>')],['text/plain',exemplo,'error.log']]);
+  const r = await ler(banco(t),caixa,{...cfg,uidInicial:1});
+  assert.equal(r.anexos,1);
+  assert.equal(r.corpos,1);
+  assert.equal(r.ocorrencias,2);
+});
+
+test('e-mail Protheus sem charset e com Publicas sem Variables in use preserva acentos e isola binários', async t=>{
+  const db = banco(t);
+  const corpo = Buffer.from(exemplo + '\r\n[TOTVS Environment RPODB: TOP]\r\nPublicas\r\n  Public 1: CUSERNAME(C) :João\r\n    Field 1: TESTE(C) :\x1f\x08\r\n','latin1');
+  const r = await ler(db,mensagem([['text/plain',corpo]]),{...cfg,uidInicial:1});
+  assert.equal(r.ocorrencias,1);
+  const meta = JSON.parse(db.prepare('SELECT metadados_json FROM radar_log_ocorrencias').get().metadados_json);
+  assert.equal(meta.CUSERNAME,'João');
+  assert.equal(meta.rpodb,'TOP');
+  const original = db.prepare('SELECT original FROM radar_log_anexos').get().original;
+  assert.doesNotMatch(trecho(original,'corpo-email.log.txt',1),/João|Publicas/);
+});
 
 test('diagnóstico da ocorrência usa apenas evidências técnicas e preserva a sessão local', async () => {
   const { analisarOcorrencia } = require('../backend/services/analise-log-service');

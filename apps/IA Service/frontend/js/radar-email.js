@@ -6,6 +6,8 @@
   const helper = window.IaServiceGrade;
   const base = '/api/ia-service/base-historica/radar-email';
   let grade, fecharGrade, config, empresa, total = 0;
+  let origemVinculo;
+  const clientes = window.criarClientesRadar({ api, executar, mostrar, aviso, alterado:()=>{ carregou=false; } });
   const campos = ['email','senha','imap','portaImap','pasta','smtp','portaSmtp'];
   const situacoes = { identificacao_pendente: 'Identificação pendente', duplicado: 'Duplicado', ignorado: 'Ignorado' };
   const motivos = { texto_inline: 'Texto no corpo da mensagem', limite_de_bytes: 'Limite de tamanho excedido',
@@ -36,7 +38,7 @@
     return dados;
   }
   function aviso(texto, erro = false) {
-    const el = $($('editor').hidden ? 'status' : 'feedback');
+    const el = $(!$('rc-form').hidden ? 'rc-feedback' : !$('rc-lista').hidden ? 'rc-status' : $('editor').hidden ? 'status' : 'feedback');
     el.classList.toggle('erro', erro);
     el.textContent = texto;
   }
@@ -44,7 +46,7 @@
   async function executar(fn) {
     if (ocupado) return;
     ocupado = true;
-    const botoes = [...document.querySelectorAll('#jade-email .acoes button,#editor button,#editor input,#editor select,.jade-abas button,#jade-fonte')];
+    const botoes = [...document.querySelectorAll('#jade-email .acoes button,#editor button,#editor input,#editor select,#rc-form button,#rc-form input,#rc-form select,#rc-grade button,.jade-abas button,#jade-fonte')];
     botoes.forEach(b => b.disabled = true);
     aviso('');
     try { await fn(); } catch (e) { aviso(e.message, true); }
@@ -52,13 +54,15 @@
       ocupado = false;
       botoes.forEach(b => b.disabled = false);
       $('integrar-se').disabled = !selecionado;
+      $('rc-vincular').disabled = !selecionado?.remetente;
       for (const id of ['ler','configurar','btn-atualizar']) $(id).disabled = !$('fonte').value;
     }
   }
   function mostrar(id) {
     visibilidadeSenha(false);
     fecharGrade?.();
-    for (const tela of ['lista','editor','detalhes']) $(tela).hidden = tela !== id;
+    clientes.fechar();
+    for (const tela of ['lista','editor','detalhes','rc-lista','rc-form']) $(tela).hidden = tela !== id;
     if (id === 'lista') grade?.redraw(true);
   }
   function preencher(c) {
@@ -90,7 +94,8 @@
       linhas.push(...lote);
     } while (lote.length === 500);
     total = linhas.length;
-    await grade.replaceData(linhas.map(r => ({ ...r, situacao: situacoes[r.situacao] || r.situacao,
+    await grade.replaceData(linhas.map(r => ({ ...r, situacao: r.cliente && r.situacao === 'identificacao_pendente' ? 'Vínculo encontrado' : situacoes[r.situacao] || r.situacao,
+      origemLog:r.corpos ? (r.anexos ? 'Anexo e corpo' : 'Corpo do e-mail') : r.anexos ? 'Anexo' : '—',
       data: data(r.recebido_em || r.processado_em), motivo: motivos[r.motivo] || r.motivo || '—' })));
     carregou = true;
     contar();
@@ -107,7 +112,7 @@
   async function abrirDetalhes(r) {
     const itens = await api('/emails/' + r.id);
     $('assunto').textContent = r.assunto || 'E-mail ' + r.id;
-    $('remetente').textContent = [r.remetente, r.data, r.situacao, r.motivo !== '—' && r.motivo].filter(Boolean).join(' · ');
+    $('remetente').textContent = [r.cliente, r.identificacao, r.remetente, r.data, r.origemLog, r.situacao, r.motivo !== '—' && r.motivo].filter(Boolean).join(' · ');
     const el = $('conteudo');
     el.replaceChildren();
     if (!itens.length && r.situacao === situacoes.ignorado) {
@@ -126,7 +131,8 @@
           const atualizado = grade.getData().find(item => item.id === r.id);
           if (atualizado) await abrirDetalhes(atualizado);
           else mostrar('lista');
-          if (resultado.salvos) el.prepend(elemento('p', 'Reprocessamento concluído. ' + resultado.ocorrencias + ' ocorrência(s).'));
+          if (resultado.salvos) el.prepend(elemento('p', 'Reprocessamento concluído. ' + resultado.ocorrencias + ' ocorrência(s).' +
+            (resultado.falhasMarcacao ? ' Não foi possível marcar o e-mail como lido.' : '')));
         } catch (e) {
           info.textContent = e.message;
         } finally {
@@ -142,7 +148,7 @@
   }
   function iniciar() {
 
-    const colunas = [['data','Recebido em',175],['remetente','Remetente',205],['assunto','Assunto',220],
+    const colunas = [['data','Recebido em',175],['cliente','Cliente SE',180],['identificacao','Identificação',140],['remetente','Remetente',205],['assunto','Assunto',220],['origemLog','Origem do log',145],
       ['ambientes','Ambientes',155],['anexos','Anexos',95],['erros','Erros',85],['situacao','Situação',190],['motivo','Observação',175]];
     fecharGrade = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : 'max(320px, calc(100dvh - 174px))'));
     grade = new Tabulator('#grade', {
@@ -167,6 +173,7 @@
     });
     grade.on('rowSelectionChanged', registros => {
       selecionado = registros[0];
+      $('rc-vincular').disabled = ocupado || !selecionado?.remetente;
       $('integrar-se').disabled = ocupado || !selecionado;
     });
     grade.on('dataFiltered', () => {
@@ -186,6 +193,8 @@
     if (mudouEmpresa || fonteAtual !== $('fonte').value) {
       fonteAtual = $('fonte').value;
       config = null;
+      clientes.limpar();
+      origemVinculo = null;
       carregou = false;
       selecionado = null;
       $('editor').reset();
@@ -198,10 +207,13 @@
     if (!empresa || !fonteAtual) {
       mostrar('lista');
       aviso('Selecione uma fonte SoftExpert em Agendamento.', true);
-      for (const id of ['ler','configurar','btn-atualizar','integrar-se']) $(id).disabled = true;
+      for (const id of ['ler','configurar','btn-atualizar','integrar-se','rc-vincular']) $(id).disabled = true;
       return;
     }
-    if (vista === 'email') {
+    if (vista === 'clientes') {
+      clientes.abrir($('nome-fonte-radar').textContent,origemVinculo);
+      origemVinculo = null;
+    } else if (vista === 'email') {
       if (config) { mostrar('editor'); return; }
       mostrar('lista');
       executar(async () => {
@@ -217,8 +229,15 @@
     }
   }
   window.radarJaade = { abrir };
+  $('rc-vincular').onclick = () => {
+    if (!selecionado?.remetente) return;
+    origemVinculo = selecionado;
+    trocar('clientes');
+  };
   $('integrar-se').onclick = () => {
     if (selecionado) aviso('E-mail nº ' + selecionado.id + ' · ' + (selecionado.assunto || 'Sem assunto') +
+      (selecionado.cliente ? ' · '+selecionado.identificacao+' · '+selecionado.cliente+' (SE '+selecionado.cddepartment+') · '+selecionado.solicitante+' (CDUSER '+selecionado.cduser+') · '+selecionado.emailSolicitante
+        : ' · Cliente pendente. Confira Clientes e remetentes.') +
       ' — Integração em desenvolvimento. Nenhum dado foi enviado ao SoftExpert.');
   };
   $('btn-atualizar').onclick = () => executar(carregar);
@@ -325,8 +344,9 @@
     aviso('Consultando a pasta…');
     const r = await api('/ler','POST',{});
     await carregar();
-    aviso('Leitura concluída · ' + r.emails + ' e-mail(s), ' + r.anexos + ' anexo(s), ' + r.ocorrencias + ' ocorrência(s).' +
-      (r.pendente ? ' Há mais mensagens para consultar.' : ''));
+    aviso('Leitura concluída · ' + r.emails + ' e-mail(s), ' + r.anexos + ' anexo(s), ' + (r.corpos || 0) + ' log(s) no corpo, ' + r.ocorrencias + ' ocorrência(s).' +
+      (r.pendente ? ' Há mais mensagens para consultar.' : '') +
+      (r.falhasMarcacao ? ' Falha ao marcar como lidos: '+r.falhasMarcacao+'. Os registros foram salvos.' : ''));
   });
 
 })();

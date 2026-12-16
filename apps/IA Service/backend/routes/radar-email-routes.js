@@ -5,6 +5,8 @@ const fontes = require('../repositories/agente-local-repository');
 const contas = require('../services/radar-email-service');
 const radar = require('../services/radar-log-service');
 const diagnostico = require('../services/radar-diagnostico-service');
+const clientes = require('../services/radar-clientes-service');
+const incidentes = require('../services/radar-incidentes-service');
 const emCurso = new Set();
 
 module.exports = function registrar(app) {
@@ -36,6 +38,11 @@ module.exports = function registrar(app) {
       .filter(f => f.sistemaOrigem === 'softexpert').map(f => ({ id: f.id, nome: f.nome })));
   });
   rota('get', '/config', (e, f) => contas.obter(e, f));
+  rota('get', '/clientes', (e,f) => clientes.acompanhamento(e,f));
+  rota('post', '/solicitantes', (e,f,req) => clientes.buscar(e,f,req.body.termo,/^\d+$/.test(req.body.termo)));
+  rota('post', '/clientes', (e,f,req) => clientes.salvar(e,f,null,req.body));
+  rota('put', '/clientes/:id', (e,f,req) => clientes.salvar(e,f,req.params.id,req.body));
+  rota('delete', '/clientes/:id', (e,f,req) => clientes.excluir(e,f,req.params.id,req.body.versao));
   rota('post', '/visualizar-senha', (e, f, req, res) => {
     const usuarioId = Number(req.session.user_id);
     const sistemas = require('../../../../modules/sistemas/database');
@@ -72,16 +79,23 @@ module.exports = function registrar(app) {
   rota('post', '/emails/:id/reprocessar', ler);
   rota('get', '/emails', (e, f, req) => {
     const ate = Number(req.query.antes) || Number.MAX_SAFE_INTEGER;
-    return getDB().prepare(`SELECT m.id, m.remetente, m.assunto, m.recebido_em, m.processado_em, m.situacao, m.motivo,
-      count(DISTINCT a.id) anexos, count(o.id) erros, group_concat(DISTINCT o.ambiente) ambientes
+    const registros = getDB().prepare(`SELECT m.id, m.remetente, m.assunto, m.recebido_em, m.processado_em, m.situacao, m.motivo,
+      count(DISTINCT CASE WHEN a.parte NOT LIKE 'corpo:%' THEN a.id END) anexos,
+      count(DISTINCT CASE WHEN a.parte LIKE 'corpo:%' THEN a.id END) corpos,
+      json_group_array(DISTINCT o.ambiente) ambientes_json, count(o.id) erros, group_concat(DISTINCT o.ambiente) ambientes
       FROM (SELECT * FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id<? ORDER BY id DESC LIMIT 500) m
       LEFT JOIN radar_log_anexos a ON a.email_id=m.id LEFT JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
       GROUP BY m.id ORDER BY m.id DESC`).all(e, f, ate);
+    return clientes.associar(e,f,registros).map(({ ambientes_json, ...r })=>r);
   });
-  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, o.id ocorrencia, o.linha, o.ocorrido_em_local,
+  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, a.parte LIKE 'corpo:%' corpo, o.id ocorrencia, o.linha, o.ocorrido_em_local,
     o.ambiente, o.thread, o.mensagem, o.pilha_json, o.metadados_json FROM radar_log_emails m
     JOIN radar_log_anexos a ON a.email_id=m.id JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
     WHERE m.empresa_id=? AND m.fonte_id=? AND m.id=? ORDER BY a.id, o.linha`).all(e, f, req.params.id));
+  rota('get', '/ocorrencias/:id/incidente', (e,f,req) => {
+    const { analisadas, ...resumo } = incidentes.consultar(e,f,req.params.id);
+    return resumo;
+  });
   rota('get', '/ocorrencias/:id/diagnostico', (e, f, req) => diagnostico.consultar(e, f, req.params.id));
   rota('post', '/ocorrencias/:id/diagnostico', (e, f, req) => diagnostico.consultar(e, f, req.params.id, true));
   rota('get', '/ocorrencias/:id/trecho', (e, f, req, res) => {

@@ -69,7 +69,7 @@
     const ambientes = new Set(registros.map(i=>i.ambiente || 'Sem ambiente'));
     for (const nome of ambientes) filtro.add(new Option(nome,nome));
     filtro.hidden = ambientes.size < 2;
-    const abas = ['pilha','meta','trecho','ia'];
+    const abas = ['pilha','meta','trecho','incidente','ia'];
     async function diagnostico(i, pedido, iniciar = false) {
       const vigente = () => pedido === sequencia && painel.isConnected && !el.closest('[hidden]');
       const caminho = '/ocorrencias/'+i.ocorrencia+'/diagnostico';
@@ -86,7 +86,7 @@
         }
         if (!vigente()) return;
         if (r.estado === 'concluido') {
-          aviso.textContent = 'Análise gerada em ' + new Date(r.data).toLocaleString('pt-BR') + '. Confira as hipóteses antes de aplicar uma solução.';
+          aviso.textContent = (r.reutilizadoDe ? 'Análise reaproveitada da ocorrência #'+r.reutilizadoDe+', gerada em ' : 'Análise gerada em ') + new Date(r.data).toLocaleString('pt-BR') + '. Confira as hipóteses antes de aplicar uma solução.';
           for (const [k,titulo] of Object.entries({ explicacao:'O que aconteceu', causaProvavel:'Causa provável',
             solucoes:'Possíveis soluções', validacao:'Como validar', informacoesFaltantes:'Informações a confirmar' })) {
             painel.append(no('h4',titulo),no('p',r.analise[k],'log-resposta'));
@@ -113,6 +113,24 @@
       for (const k of abas) get(k).setAttribute('aria-pressed',String(k===aba));
       painel.replaceChildren();
       if (aba === 'ia') return diagnostico(i,pedido);
+      if (aba === 'incidente') {
+        painel.textContent = 'Consultando recorrências…';
+        api('/ocorrencias/'+i.ocorrencia+'/incidente').then(r=>{
+          if (pedido !== sequencia) return;
+          const dl = no('dl','','log-dados');
+          ficha(dl,[['Ocorrências',r.quantidade],['E-mails',r.emails],['Primeira ocorrência',data(r.primeira)],['Última ocorrência',data(r.ultima)]]);
+          painel.replaceChildren(no('h4',r.agrupavel ? r.cliente+' · Incidente #'+r.principal : 'Ocorrência individual'),dl);
+          painel.append(no('p',r.agrupavel ? 'Após 24 horas sem repetição, o próximo erro inicia outro incidente.' :
+            'Para agrupar, confira o vínculo do cliente, o ambiente, a versão e a data do erro.','log-contexto'));
+          if (r.quantidade > 50) painel.append(no('p','Mostrando as 50 ocorrências mais recentes.'));
+          for (const h of r.historico) {
+            const linha = no('div','','log-frame');
+            linha.append(no('span',h.id===i.ocorrencia?'●':''), no('strong',data(h.data)+' · Thread '+(h.thread||'—')), no('span','E-mail #'+h.email,'log-tipo'));
+            painel.append(linha);
+          }
+        }).catch(e=>{if (pedido===sequencia) painel.textContent=e.message;});
+        return;
+      }
       if (aba === 'meta') {
         for (const [titulo, campos] of ambiente(i.meta)) {
           const dl = no('dl','','log-dados');
@@ -148,6 +166,7 @@
       get('proxima').disabled = pos === filtrados.length-1;
       get('copiar').textContent = 'Copiar resumo';
       get('baixar').href = url('/anexos/'+i.id);
+      get('baixar').textContent = i.corpo ? 'Baixar texto do e-mail' : 'Baixar original';
       get('contexto').textContent = [i.nome,data(i.ocorrido_em_local),'Thread '+(i.thread || '—'),'Linha do log '+i.linha].join('  ·  ');
       get('erro').textContent = i.mensagem;
       const p = i.pilha[0], m = i.meta;

@@ -1,0 +1,148 @@
+'use strict';
+
+const { getDB } = require('../database');
+const agente = require('./agente-local-service');
+
+function erro(mensagem) { throw Object.assign(new Error(mensagem), { radar:true }); }
+const normal = s => String(s || '').trim().toLowerCase();
+const texto = s => String(s ?? '').trim();
+const compartilhados = new Set(('gmail.com googlemail.com hotmail.com hotmail.com.br outlook.com outlook.com.br live.com msn.com yahoo.com yahoo.com.br icloud.com me.com proton.me protonmail.com bol.com.br terra.com.br uol.com.br ig.com.br globo.com globomail.com email-ssl.com.br').split(' '));
+function dominio(email) {
+  const partes = normal(email).split('@');
+  if (partes.length !== 2 || !/^[^\s,;<>]+$/.test(partes[0])) return '';
+  return '@'+partes[1];
+}
+
+async function buscar(empresa, fonte, termo, porCodigo = false) {
+  const q = texto(termo);
+  if (porCodigo ? !/^\d{1,12}$/.test(q) : q.length < 3 || q.length > 100 || /[\x00-\x1f]/.test(q)) {
+    erro('Informe o CDUSER ou pelo menos três caracteres do nome do cliente ou do solicitante.');
+  }
+  const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
+    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
+    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT WHERE u.FGUSERENABLED=1 AND ' +
+    (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
+    ' ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+  let rows;
+  try {
+    const termoLike = q.replace(/[\[%_]/g, c=>'['+c+']');
+    rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params:{termo:porCodigo ? q : '%'+termoLike+'%'}, limit:51 });
+  } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
+  return rows.map(r => ({
+    cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
+    cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT)
+  }));
+}
+
+function listar(empresa, fonte) {
+  return getDB().prepare('SELECT * FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? ORDER BY cliente,remetente,ambiente').all(empresa,fonte);
+}
+function acompanhamento(empresa, fonte) {
+  const registros = listar(empresa,fonte).map(c=>({...c,recebidos:0,ultimo:null}));
+  if (!registros.length) return registros;
+  const resolver = criarResolutor(registros);
+  const mensagens = getDB().prepare(`SELECT m.remetente, COALESCE(m.recebido_em,m.processado_em) data,
+    json_group_array(DISTINCT o.ambiente) ambientes_json FROM radar_log_emails m
+    JOIN radar_log_anexos a ON a.email_id=m.id JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
+    WHERE m.empresa_id=? AND m.fonte_id=? GROUP BY m.id`).iterate(empresa,fonte);
+  for (const m of mensagens) {
+    for (const c of new Set(resolver(m))) {
+      c.recebidos++;
+      if (!c.ultimo || m.data > c.ultimo) c.ultimo=m.data;
+    }
+  }
+  return registros;
+}
+function excluir(empresa, fonte, id, versao) {
+  const r = getDB().prepare('DELETE FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? AND id=? AND versao=?')
+    .run(empresa,fonte,id,versao);
+  if (!r.changes) erro('Vínculo alterado ou indisponível. Atualize a lista.');
+  return { ok:true };
+}
+async function salvar(empresa, fonte, id, dados) {
+  const remetente = normal(dados.remetente), ambiente = normal(dados.ambiente);
+  const porDominio = dados.tipo === 'dominio';
+  if (porDominio) {
+    const host = remetente.slice(1);
+    if (!remetente.startsWith('@') || host.length > 253 || !/^[a-z]{2,63}$/.test(host.split('.').pop()) ||
+        !host.includes('.') || host.split('.').some(p=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p)) ||
+        compartilhados.has(host) || /^[a-z]+\.br$/.test(host)) erro('Use um domínio corporativo exclusivo ou cadastre o e-mail exato.');
+  } else if (remetente.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(remetente)) erro('Informe um único e-mail de origem.');
+  if (ambiente.length > 128 || /[\x00-\x1f,;]/.test(ambiente)) erro('Informe um ambiente por vínculo.');
+  const pessoas = await buscar(empresa,fonte,dados.cduser,true);
+  const pessoa = pessoas[0];
+  if (pessoas.length !== 1 || pessoa.cddepartment !== texto(dados.cddepartment) || pessoa.cduser !== texto(dados.cduser) ||
+      !pessoa.cliente || !pessoa.cddepartment || !pessoa.iduser || !pessoa.solicitante) {
+    erro('Solicitante indisponível ou empresa divergente. Consulte novamente o SoftExpert.');
+  }
+  if (porDominio && dados.ativo !== false && dominio(pessoa.email)!==remetente) {
+    erro('O domínio deve coincidir com o e-mail do solicitante no SoftExpert. Para outro domínio, use o e-mail exato.');
+  }
+  const db = getDB();
+  const ativo = dados.ativo === false ? 0 : 1;
+  const campos = [remetente,ambiente,pessoa.cddepartment,pessoa.cliente,pessoa.documento,pessoa.cduser,pessoa.iduser,
+    pessoa.solicitante,pessoa.email,ativo,empresa,fonte];
+  return db.transaction(() => {
+    const conflito = db.prepare("SELECT 1 FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? AND remetente=? AND id<>? AND (ambiente=? OR (ativo=1 AND ?=1 AND (ambiente='' OR ?='')))")
+      .get(empresa,fonte,remetente,id || 0,ambiente,ativo,ambiente);
+    if (conflito) erro('Este remetente já possui um vínculo coincidente. Para compartilhar o endereço, informe ambientes distintos.');
+    if (id) {
+      const r = db.prepare('UPDATE radar_log_clientes SET remetente=?, ambiente=?, cddepartment=?, cliente=?, documento=?, cduser=?, iduser=?, solicitante=?, email=?, ativo=?, versao=versao+1 WHERE empresa_id=? AND fonte_id=? AND id=? AND versao=?')
+        .run(...campos,id,dados.versao);
+      if (!r.changes) erro('Vínculo alterado ou indisponível. Atualize a lista.');
+      return { id };
+    }
+    const r = db.prepare('INSERT INTO radar_log_clientes (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,empresa_id,fonte_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...campos);
+    return { id:r.lastInsertRowid };
+  }).immediate();
+}
+
+// O remetente sugere o cadastro. Não autentica o cliente nem autoriza abertura automática.
+function criarResolutor(registros) {
+  const porEmail = new Map();
+  const excecoes = new Map();
+  for (const c of registros) {
+    if (!porEmail.has(c.remetente)) porEmail.set(c.remetente, new Map());
+    if (!c.ativo) continue;
+    porEmail.get(c.remetente).set(c.ambiente,c);
+    const host = dominio(c.remetente);
+    if (host) {
+      if (!excecoes.has(host)) excecoes.set(host,[]);
+      excecoes.get(host).push(c);
+    }
+  }
+  return m => {
+    const email = normal(m.remetente), host = dominio(email);
+    if (!host) return [];
+    // Um endereço reservado, mesmo inativo, nunca herda a regra ampla.
+    const exato = porEmail.has(email);
+    const regras = porEmail.get(exato ? email : host);
+    if (!regras?.size) return [];
+    const ambientes = JSON.parse(m.ambientes_json || '[]');
+    const escolhas = ambientes.map(a => regras.get(normal(a)) || regras.get(''));
+    const c = escolhas[0];
+    if (!c || !escolhas.every(i=>i && i.cddepartment===c.cddepartment && i.cduser===c.cduser)) return [];
+    if (!exato && excecoes.get(host)?.some(i=>i.cddepartment!==c.cddepartment &&
+        ambientes.some(a=>!a || !i.ambiente || normal(a)===i.ambiente))) return [];
+    return escolhas;
+  };
+}
+function associar(empresa, fonte, emails) {
+  const resolver = criarResolutor(listar(empresa,fonte));
+  for (const m of emails) {
+    const [c] = resolver(m);
+    if (c) {
+      m.identificacao = c.remetente.startsWith('@') ? 'Domínio' : 'E-mail exato';
+      m.cliente = c.cliente;
+      m.cddepartment = c.cddepartment;
+      m.solicitante = c.solicitante;
+      m.cduser = c.cduser;
+      m.iduser = c.iduser;
+      m.emailSolicitante = c.email;
+      m.documento = c.documento;
+    }
+  }
+  return emails;
+}
+
+module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar };

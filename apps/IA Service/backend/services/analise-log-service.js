@@ -95,7 +95,7 @@ function decodificar(buffer, nome, { omitirVariaveis = false, aoLerVariavel } = 
       if (/^\s*THREAD ERROR\s*\(\[?\d+/i.test(linhas[i])) {
         inicio = i;
         ignorar = false;
-      } else if (inicio >= 0 && /^\s*Variables in use\b/i.test(linhas[i])) {
+      } else if (inicio >= 0 && /^\s*(?:Variables in use\b|P[uú]blicas\s*:?\s*$)/i.test(linhas[i])) {
         ignorar = true;
       }
       if (ignorar) {

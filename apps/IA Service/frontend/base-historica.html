@@ -6,7 +6,7 @@
   <title>Base Histórica - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
-  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261216-1">
+  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261216-2">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
   <style>
@@ -29,7 +29,7 @@
     .jade-abas button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
     .modo-jaade #tab-jade-pa:not([data-vista="agenda"]) :is(#jade-parametros,#btn-jade-salvar,#btn-jade-job),
     .modo-jaade #tab-jade-pa:not([data-vista="pa"]) :is(#jade-table-card,#btn-jade-executar,.jade-btn-limpar),
-    .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"]) .jade-barra,
+    .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"],[data-vista="clientes"]) .jade-barra,
     .modo-jaade #jade-params-toggle { display:none; }
     .modo-jaade #tab-jade-pa[data-vista="agenda"] #jade-parametros { display:block; }
     .modo-jaade #tab-jade-pa { padding:0; border:none; }
@@ -471,16 +471,61 @@
         <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
         <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
         <button type="button" data-vista="radar" hidden>Radar de Erros</button>
+        <button type="button" data-vista="clientes" hidden>Clientes e remetentes</button>
       </nav>
       <div id="tab-jade-pa" class="tab-panel" data-vista="pa">
         <div id="jade-email" hidden>
+<section id="rc-lista" hidden>
+  <header class="listagem-cabecalho">
+    <div class="titulo"><h1 class="page-title">Clientes e remetentes</h1><span class="orientacao" id="rc-fonte"></span></div>
+    <div class="acoes">
+      <details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
+        <h3>Como vincular</h3><p>Informe o remetente do Protheus e selecione o solicitante do cliente no SoftExpert. A caixa de monitoramento continua a mesma.</p>
+        <h3>Ambientes</h3><p>Deixe em branco para todos os ambientes do remetente ou crie um vínculo por ambiente. Mensagens sem correspondência ficam pendentes para conferência.</p>
+      </div></details>
+      <button type="button" class="btn btn-ghost" id="rc-atualizar">Atualizar</button>
+      <button type="button" class="btn btn-primary" id="rc-novo">Novo vínculo</button>
+    </div>
+  </header>
+  <div class="aviso" role="status" id="rc-status"></div>
+  <div class="card" id="rc-cartao" data-sem-tela-cheia>
+    <div class="iasvc-grade-barra listagem-barra" id="rc-barra"><span class="listagem-contagem" id="rc-contagem"></span><button class="btn btn-ghost" id="rc-expandir" type="button"></button></div>
+    <div id="rc-grade"></div>
+  </div>
+</section>
+<form id="rc-form" class="editor-shell" hidden autocomplete="off">
+  <div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="rc-titulo"></strong><span id="rc-sub"></span></div>
+    <div class="editor-actions"><button class="btn btn-ghost" type="button" id="rc-voltar">← Voltar à lista</button><button class="btn btn-primary" type="submit">Salvar</button></div>
+  </div>
+  <div id="rc-feedback" class="aviso" role="status"></div>
+  <div class="editor-grid editor-grid-wide"><main class="editor-main">
+    <section class="form-section"><div class="form-section-header"><div class="form-section-title">Origem do erro no Protheus</div></div>
+      <div class="form-section-body campos">
+        <label>Identificar por<select id="rc-tipo" class="form-control"><option value="email">E-mail exato</option><option value="dominio">Domínio corporativo</option></select></label>
+        <label><span id="rc-rotulo">E-mail do remetente</span><input id="rc-remetente" type="email" class="form-control" required maxlength="254" placeholder="protheus@cliente.com.br"></label>
+        <label>Ambiente (opcional)<input class="form-control" id="rc-ambiente" maxlength="128" placeholder="Todos os ambientes"></label>
+        <label>Situação<select id="rc-ativo" class="form-control"><option value="1">Ativo</option><option value="0">Inativo</option></select></label>
+      </div>
+    </section>
+    <section class="form-section"><div class="form-section-header"><div class="form-section-title">Cliente e solicitante no SoftExpert</div></div>
+      <div class="form-section-body">
+        <div class="rc-pesquisa"><input id="rc-termo" class="form-control" aria-label="Buscar cliente ou solicitante" placeholder="Empresa, nome, e-mail, domínio ou CDUSER" maxlength="100"><button class="btn btn-ghost" type="button" id="rc-buscar">Buscar no SE</button></div>
+        <label for="rc-pessoa">Solicitante do chamado</label><select class="form-control" id="rc-pessoa" required></select>
+        <dl class="log-dados" id="rc-dados"></dl>
+      </div>
+    </section>
+  </main><aside class="editor-side"><section class="form-section"><div class="form-section-header"><div class="form-section-title">Identificação do cliente</div></div>
+    <div class="form-section-body orientacao">Use domínio apenas se for exclusivo do cliente e coincidir com o e-mail do solicitante no SE. O vínculo vale para todos os remetentes desse domínio, exceto endereços já cadastrados. Para provedores compartilhados ou outro domínio, use e-mail exato. Confira o cliente antes de integrar.</div>
+  </section></aside></div>
+</form>
 <section id="lista">
 <header class="listagem-cabecalho">
 <div class="titulo"><h1 class="page-title">E-mails de Error.log</h1><span class="orientacao" id="nome-fonte-radar"></span></div>
 <div class="acoes">
-<details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas importam novos anexos. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
+<details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas leem logs anexados ou no corpo da mensagem. Use Clientes e remetentes para associar o solicitante. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
 <button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
 <button class="btn btn-ghost" id="ler">Ler agora</button>
+<button type="button" class="btn btn-ghost" id="rc-vincular" disabled>Vincular cliente</button>
 <button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail. Integração em desenvolvimento, sem envio.">Integrar SE</button>
 <button class="btn btn-primary" id="configurar">Configurar e-mail</button>
 </div></header>
@@ -905,6 +950,7 @@
           <button type="button" data-log="pilha">Pilha de chamadas</button>
           <button type="button" data-log="meta">Ambiente</button>
           <button type="button" data-log="trecho">Trecho do log</button>
+          <button type="button" data-log="incidente">Recorrências</button>
           <button type="button" data-log="ia">Diagnóstico por IA</button>
         </div>
         <div data-log="painel"></div>
@@ -912,8 +958,9 @@
     </div>
   </div>
 </template>
-<script src="/app/ia-service/js/radar-visualizador.js?v=20261216-1"></script>
-<script src="/app/ia-service/js/radar-email.js?v=20261215-4"></script>
+<script src="/app/ia-service/js/radar-visualizador.js?v=20261216-3"></script>
+<script src="/app/ia-service/js/radar-clientes.js?v=20261216-4"></script>
+<script src="/app/ia-service/js/radar-email.js?v=20261216-4"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -1100,7 +1147,7 @@
     const painel = document.getElementById('tab-jade-pa');
     const botao = document.querySelector(`.jade-abas button[data-vista="${vista}"]`);
     if (!MODO_JAADE || !botao || botao.hidden || botao.disabled) return;
-    const email = vista === 'email' || vista === 'radar';
+    const email = vista === 'email' || vista === 'radar' || vista === 'clientes';
     document.getElementById('jade-email').hidden = !email;
     painel.dataset.vista = vista;
     document.querySelectorAll('.jade-abas button').forEach(b => b.setAttribute('aria-pressed', String(b === botao)));
@@ -1216,7 +1263,7 @@
       : '<option value="">Nenhuma fonte do SoftExpert</option>';
     if (atual && softexpert.some(f => f.id === atual)) sel.value = atual;
     if (MODO_JAADE && window._iahubUser?.role === 'admin') {
-      for (const id of ['email','radar']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
+      for (const id of ['email','radar','clientes']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
       document.getElementById('jade-previa-se').hidden = false;
       if (location.hash === '#radar' && !jadePainel) abrirAreaJaade('radar');
     }

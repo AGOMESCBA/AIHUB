@@ -188,9 +188,12 @@
 
         <section class="section" id="radar-email">
           <h2>Radar de Erros · E-mails</h2>
+          <p>A coleta marca o e-mail como lido após gravar o log sem rejeições. Marcar como não lido não reinicia a coleta. Mensagens sem log, duplicadas ou ignoradas mantêm seu estado. Acompanhe os recebimentos por vínculo em Clientes e remetentes.</p>
+          <p>Em Recorrências, confira a quantidade e os horários do incidente. O Radar considera o cliente vinculado, o ambiente, a versão, a filial e a assinatura do erro. Após 24 horas sem repetição começa outro incidente. A análise por IA é manual e pode ser reutilizada dentro do incidente.</p>
           <p>Na Jaade, selecione a fonte em Agendamento e abra Configuração de e-mail. Informe a conta de monitoramento da Jaade, a pasta e os servidores. Testar IMAP abre a pasta somente para leitura. Enviar teste envia uma mensagem à própria conta. Salve para criar uma configuração independente.</p>
+          <p>Em Vincular cliente, escolha E-mail exato ou Domínio corporativo e consulte o solicitante no SoftExpert. Para domínio, use o domínio exclusivo do cliente, igual ao do solicitante. A regra vale também para logs já coletados e não inclui subdomínios. Um endereço cadastrado tem prioridade, mesmo inativo. Conflitos de cliente ou ambiente ficam pendentes. Confira a coluna Identificação antes de integrar. O remetente não comprova a identidade do solicitante.</p>
           <p>No Radar de Erros, selecione uma linha para ver a prévia de integração com o SoftExpert. A abertura automática em Agendamento também é uma prévia. A marcação não é salva e nenhuma das duas opções cria um chamado.</p>
-          <p>A primeira leitura registra o ponto de partida. As próximas importam novos anexos .log e .log.txt. Use Ler agora ou ative a coleta em Ritmo na Jaade. Confira a origem antes de usar os anexos. Esta coleta não abre chamados.</p>
+          <p>A primeira leitura registra o ponto de partida. As próximas importam anexos .log e .log.txt e reconhecem THREAD ERROR no corpo do e-mail em texto ou HTML. Use Ler agora ou ative a coleta em Ritmo na Jaade. Confira a origem antes de usar os anexos. Esta coleta não abre chamados.</p>
         </section>
         <section class="section jpa" id="jaade-pa">
           <div class="section-head"><div><h2>Jaade IA – Atendimento Inteligente</h2><p class="section-lead">A Jaade só pede informação ao cliente quando falta algo que <strong>só ele tem</strong> e sem o qual o consultor não consegue começar. Em qualquer outro caso, e sempre que houver dúvida, ela registra uma análise preliminar e encaminha o chamado ao consultor.</p></div></div>

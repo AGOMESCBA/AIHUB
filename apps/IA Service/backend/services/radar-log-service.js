@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { isUtf8 } = require('node:buffer');
 const { ImapFlow } = require('imapflow');
 const { decodificar, ehNomeLog } = require('./analise-log-service');
 const { percorrer } = require('./analise-log-parser');
@@ -104,12 +105,17 @@ function extrair(buffer, nome) {
       if (git) meta.revisao = git[1];
       const m = linha.match(/^\s*\[([^:\]]+):\s*([^\]]*)\]/);
       const chave = m?.[1].trim().toLowerCase();
+      if (chave === 'totvs build') meta.build = redigirTexto(m[2].trim().slice(0, 256));
+      if (chave === 'totvs environment rpodb') meta.rpodb = redigirTexto(m[2].trim().slice(0, 256));
+      if (chave === 'totvs environment localfiles') meta.localfiles = redigirTexto(m[2].trim().slice(0, 256));
+      if (chave === 'totvs dbaccess api build') meta.dbapibuild = redigirTexto(m[2].trim().slice(0, 256));
       if (CAMPOS.has(chave)) meta[chave] = redigirTexto(m[2].trim().slice(0, 256));
     }
     let item;
     for (const _ of percorrer(bloco, o => { if (o.inicio === 0) item = o; })) { /* consumir o gerador */ }
     if (!item) throw new Error('Cabeçalho não reconhecido.');
     for (const p of item.pilha) {
+      if (item.pilha.some(outro => outro.customizadaProvavel && outro.fonte.toUpperCase() === p.fonte.toUpperCase())) p.customizadaProvavel = true;
       const dataFonte = bloco[p.linhaLog - 1]?.match(/\)\s+(\d\d\/\d\d\/\d{4}\s+\d\d:\d\d:\d\d)/);
       if (dataFonte) p.dataFonte = dataFonte[1];
     }
@@ -123,7 +129,7 @@ function extrair(buffer, nome) {
 }
 
 function partesLog(estrutura) {
-  const partes = [], fila = [estrutura];
+  const partes = [], corpos = [], fila = [estrutura];
   while (fila.length) {
     const p = fila.pop();
     if (!p || p.type === 'message/rfc822') continue;
@@ -132,14 +138,35 @@ function partesLog(estrutura) {
       continue;
     }
     const nome = p.dispositionParameters?.filename || p.parameters?.name;
-    // ImapFlow pode transcodificar texto inline. Só arquivar partes que preservem os bytes.
     const inline = p.disposition !== 'attachment' && /^text\//i.test(p.type || '');
-    if (typeof nome === 'string' && ehNomeLog(nome)) partes.push({
+    if (inline && /^text\/(plain|html)$/i.test(p.type) && (!nome || ehNomeLog(nome))) {
+      corpos.push({ parte:p.part || '1', tamanho:p.size, html:/html$/i.test(p.type) });
+    } else if (typeof nome === 'string' && ehNomeLog(nome)) partes.push({
       nome: nome.split(/[\\/]/).pop().replace(/[\x00-\x1f]/g, '').slice(-255),
       parte: p.part || '1', tamanho: p.size, inline
     });
   }
-  return partes;
+  return { partes, corpos:corpos.reverse().sort((a,b)=>Number(a.html)-Number(b.html)).slice(0,5) };
+}
+
+// Apenas texto, sem executar HTML ou buscar recursos externos.
+function textoCorpo(buffer, html) {
+  // Mensagens antigas do Protheus podem vir sem charset no MIME.
+  let texto = isUtf8(buffer) ? buffer.toString('utf8') : new TextDecoder('windows-1252').decode(buffer);
+  if (html) {
+    const entidades = { amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' ', ndash:'–', mdash:'—' };
+    texto = texto.replace(/<(script|style|head|blockquote)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
+      .replace(/<\/?(?:br|p|div|tr|pre|li|hr)\b[^<>]*>/gi,'\n').replace(/<[^<>]{1,4096}>/g,'')
+      .replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi,(s,k)=>{
+        if (!k.startsWith('#')) return Object.hasOwn(entidades,k) ? entidades[k] : s;
+        const n = k[1].toLowerCase()==='x' ? parseInt(k.slice(2),16) : Number(k.slice(1));
+        return n <= 0x10ffff ? String.fromCodePoint(n) : s;
+      });
+  }
+  texto = texto.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ');
+  const inicio = texto.search(/^[ \t]*THREAD ERROR\s*\(\[?\d+/im);
+  if (inicio < 0) return null;
+  return Buffer.from(texto.slice(inicio).split(/^(?:-- |-{2,}\s*(?:Original Message|Mensagem original)|On .{1,300} wrote:|Em .{1,300} escreveu:)/im,1)[0].trim());
 }
 
 async function lerEmail(client, msg) {
@@ -149,30 +176,52 @@ async function lerEmail(client, msg) {
     messageId: env.messageId?.slice(0, 512) || null,
     recebido: msg.internalDate instanceof Date ? msg.internalDate.toISOString() : null, anexos: [], motivo: null
   };
-  const partes = partesLog(msg.bodyStructure);
-  if (!partes.length || partes.length > 5) {
+  const { partes, corpos } = partesLog(msg.bodyStructure);
+  if ((!partes.length && !corpos.length) || partes.length > 5) {
     email.motivo = partes.length ? 'excesso_de_anexos' : 'sem_log';
     return email;
   }
   email.assunto = redigirTexto(String(env.subject || '').slice(0, 300));
   let restante = LIMITE;
-  for (const { nome, parte, tamanho, inline } of partes) {
-    if (inline) { email.motivo = 'texto_inline'; continue; }
-    if (!restante || tamanho > 2 * LIMITE) { email.motivo = 'limite_de_bytes'; continue; }
+  const vistos = new Set();
+  const chave = o => JSON.stringify([o.thread,o.data,o.mensagem.replace(/\s+/g,' ').trim(),o.pilha[0]?.fonte,o.pilha[0]?.linha]);
+  for (const { nome, parte, tamanho, html } of [...partes,...corpos]) {
+    const corpo = !nome;
+    if (!restante || tamanho > 2 * LIMITE) { if (!corpo) email.motivo = 'limite_de_bytes'; continue; }
     const { content } = await client.download(msg.uid, parte, { uid: true, maxBytes: restante + 1 });
     const blocos = [];
     for await (const bytes of content) blocos.push(bytes);
     if (!blocos.length && tamanho > 0) throw new Error('Download IMAP incompleto.');
-    const buffer = Buffer.concat(blocos);
-    if (buffer.length > restante) { email.motivo = 'limite_de_bytes'; break; }
+    let buffer = Buffer.concat(blocos);
+    if (buffer.length > restante) { if (!corpo) email.motivo = 'limite_de_bytes'; break; }
     restante -= buffer.length;
+    if (corpo) {
+      buffer = textoCorpo(buffer,html);
+      if (!buffer) continue;
+    }
+    const arquivo = nome || 'corpo-email.log.txt';
     let ocorrencias;
-    try { ocorrencias = extrair(buffer, nome); }
+    try { ocorrencias = extrair(buffer, arquivo); }
     catch { email.motivo = 'log_invalido_ou_excessivo'; continue; }
     if (!ocorrencias.length) { email.motivo = 'sem_thread_error'; continue; }
-    email.anexos.push({ nome, parte, buffer, hash: hash(buffer), ocorrencias });
+    if (corpo) ocorrencias = ocorrencias.filter(o=>!vistos.has(chave(o)));
+    if (!ocorrencias.length) continue;
+    for (const o of ocorrencias) vistos.add(chave(o));
+    email.anexos.push({ nome:arquivo, parte:corpo ? 'corpo:'+parte : parte, buffer, hash: hash(buffer), ocorrencias });
   }
+  if (!email.anexos.length && !email.motivo) email.motivo = 'sem_log';
   return email;
+}
+
+// O UID já foi confirmado no banco. Uma falha de STORE nunca refaz a importação.
+async function marcarLida(client, uid, email, resultado, resumo) {
+  if (!resultado.ocorrencias || email.motivo) return;
+  try {
+    const ok = await client.messageFlagsAdd(uid, ['\\Seen'], { uid:true });
+    if (!ok) throw new Error('STORE sem confirmação');
+  } catch {
+    resumo.falhasMarcacao = (resumo.falhasMarcacao || 0) + 1;
+  }
 }
 
 async function reprocessar(cfg, id, db = getDB(), client = new ImapFlow(cfg.opcoes)) {
@@ -183,7 +232,7 @@ async function reprocessar(cfg, id, db = getDB(), client = new ImapFlow(cfg.opco
   client.on('error', () => client.close());
   try {
     await client.connect();
-    const pasta = await client.mailboxOpen(cfg.pasta, { readOnly: true });
+    const pasta = await client.mailboxOpen(cfg.pasta, { readOnly: false });
     if (String(pasta.uidValidity) !== registro.validade) falha('A identificação da pasta mudou. Reenvie o e-mail com o log.');
     const uid = registro.uid;
     const [msg] = await client.fetchAll(uid + ':' + uid,
@@ -191,7 +240,9 @@ async function reprocessar(cfg, id, db = getDB(), client = new ImapFlow(cfg.opco
     if (msg?.uid !== uid || !msg.bodyStructure) falha('Mensagem não encontrada na pasta original. Reenvie o e-mail com o log.');
     const email = await lerEmail(client, msg);
     if (!email.anexos.length) falha('Nenhum log válido encontrado. Confira o anexo .log ou .log.txt e o limite de 5 MB.');
-    return repo.recuperar(db, cfg, registro, email);
+    const resultado = repo.recuperar(db, cfg, registro, email);
+    await marcarLida(client, uid, email, resultado, resultado);
+    return resultado;
   } finally {
     clearTimeout(timer);
     client.close();
@@ -209,7 +260,7 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
   client.on('error', () => client.close());
   try {
     await client.connect();
-    const pasta = await client.mailboxOpen(cfg.pasta, { readOnly: true });
+    const pasta = await client.mailboxOpen(cfg.pasta, { readOnly: false });
     const validade = String(pasta.uidValidity);
     const proximo = pasta.uidNext;
     conferir();
@@ -231,8 +282,10 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
         const r = repo.gravar(db, cfg, validade, anterior, msg.uid, ignorar ? null : email);
         anterior = msg.uid;
         if (ignorar) continue;
+        await marcarLida(client, msg.uid, email, r, resumo);
         resumo.emails++;
-        resumo.anexos += r.salvos;
+        resumo.anexos += r.salvos - r.corpos;
+        if (r.corpos) resumo.corpos = (resumo.corpos || 0) + r.corpos;
         resumo.ocorrencias += r.ocorrencias;
         if (email.motivo) resumo.rejeitados++;
       }

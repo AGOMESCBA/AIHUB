@@ -63,7 +63,7 @@ function anexar(db, caixa, id, { anexos, messageId, remetente }) {
     const inserir = db.prepare(`INSERT INTO radar_log_ocorrencias
       (anexo_id, linha, ocorrido_em_local, ambiente, thread, mensagem, assinatura, pilha_json, metadados_json)
       VALUES (?,?,?,?,?,?,?,?,?)`);
-    let ocorrencias = 0, salvos = 0;
+    let ocorrencias = 0, salvos = 0, corpos = 0;
     for (const a of anexos) {
       if (messageId && db.prepare(`SELECT 1 FROM radar_log_emails e JOIN radar_log_anexos a ON a.email_id=e.id
         WHERE e.caixa=? AND e.message_id=? AND e.remetente IS ? AND a.sha256=? AND a.parte=? LIMIT 1`)
@@ -71,6 +71,7 @@ function anexar(db, caixa, id, { anexos, messageId, remetente }) {
       const anexo = db.prepare(`INSERT INTO radar_log_anexos(email_id,parte,nome,sha256,original)
         VALUES (?,?,?,?,?)`).run(id, a.parte, a.nome, a.hash, a.buffer).lastInsertRowid;
       salvos++;
+      if (a.parte.startsWith('corpo:')) corpos++;
       for (const o of a.ocorrencias) {
         inserir.run(anexo, o.linha, o.data, o.ambiente, o.thread, o.mensagem, o.assinatura,
           JSON.stringify(o.pilha), JSON.stringify(o.meta));
@@ -78,7 +79,7 @@ function anexar(db, caixa, id, { anexos, messageId, remetente }) {
       }
     }
     if (anexos.length && !salvos) db.prepare("UPDATE radar_log_emails SET situacao='duplicado' WHERE id=?").run(id);
-    return { salvos, ocorrencias };
+    return { salvos, ocorrencias, corpos };
 }
 
 module.exports = { abrirCaixa, gravar, ignorado, recuperar };

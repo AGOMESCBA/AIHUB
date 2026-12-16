@@ -2,23 +2,34 @@
 #jade-email .page-title{font-size:20px;margin:0;color:var(--text-hi)}
 #jade-email .acoes,#jade-email .titulo,#jade-email .testes{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 #jade-email .acoes{justify-content:flex-end}
-#jade-email #cartao{padding:0;overflow:hidden}
-#jade-email #grade{border:none;background:var(--bg-card);color:var(--text-hi);font-size:13px}
-#jade-email #grade .tabulator-header,#jade-email #grade .tabulator-col,#jade-email #grade .tabulator-group{background:var(--bg-base);border-color:var(--border);color:var(--text-md)}
-#jade-email #grade .tabulator-row,#jade-email #grade .tabulator-cell.tabulator-frozen,#jade-email #grade input{background:var(--bg-card);color:var(--text-hi);border-color:var(--border)}
-#jade-email #grade .tabulator-row:hover{background:var(--bg-hover)}
-#jade-email #grade .tabulator-row.tabulator-selected,#jade-email #grade .tabulator-row.tabulator-selected .tabulator-cell{background:var(--bg-active);box-shadow:inset 0 -1px var(--accent)}
-#jade-email #grade .tabulator-row:not(.tabulator-group){cursor:pointer}
-#jade-email #integrar-se:disabled{opacity:.6;cursor:not-allowed}
+#jade-email :is(#cartao,#rc-cartao){padding:0;overflow:hidden}
+#jade-email :is(#grade,#rc-grade){border:none;background:var(--bg-card);color:var(--text-hi);font-size:13px}
+#jade-email :is(#grade,#rc-grade) .tabulator-header,#jade-email :is(#grade,#rc-grade) .tabulator-col,#jade-email :is(#grade,#rc-grade) .tabulator-group{background:var(--bg-base);border-color:var(--border);color:var(--text-md)}
+#jade-email :is(#grade,#rc-grade) .tabulator-row,#jade-email :is(#grade,#rc-grade) .tabulator-cell.tabulator-frozen,#jade-email :is(#grade,#rc-grade) input{background:var(--bg-card);color:var(--text-hi);border-color:var(--border)}
+#jade-email :is(#grade,#rc-grade) .tabulator-row:hover{background:var(--bg-hover)}
+#jade-email :is(#grade,#rc-grade) .tabulator-row.tabulator-selected,#jade-email :is(#grade,#rc-grade) .tabulator-row.tabulator-selected .tabulator-cell{background:var(--bg-active);box-shadow:inset 0 -1px var(--accent)}
+#jade-email :is(#grade,#rc-grade) .tabulator-row:not(.tabulator-group){cursor:pointer}
+#jade-email :is(#integrar-se,#rc-vincular):disabled{opacity:.6;cursor:not-allowed}
 #jade-email #integrar-se{white-space:normal}
-#jade-email #grade .tabulator-group span{color:var(--text-md);margin:0}
-#jade-email #grade .tabulator-cell{border-right:none;padding:9px 10px}
-#jade-email #grade .tabulator-placeholder span{font-size:14px;font-weight:400;color:var(--text-md);white-space:normal}
-#jade-email #grade .tabulator-col-title{padding:4px}
-#jade-email #grade .badge{display:inline-block;background:var(--accent-glow);color:var(--accent-light);border-radius:6px;padding:3px 7px}
+#jade-email :is(#grade,#rc-grade) .tabulator-group span{color:var(--text-md);margin:0}
+#jade-email :is(#grade,#rc-grade) .tabulator-cell{border-right:none;padding:9px 10px}
+#jade-email :is(#grade,#rc-grade) .tabulator-placeholder span{font-size:14px;font-weight:400;color:var(--text-md);white-space:normal}
+#jade-email :is(#grade,#rc-grade) .tabulator-col-title{padding:4px}
+#jade-email :is(#grade,#rc-grade) .badge{display:inline-block;background:var(--accent-glow);color:var(--accent-light);border-radius:6px;padding:3px 7px}
 #jade-email .campos{display:grid;grid-template-columns:minmax(0,2fr) minmax(150px,1fr);gap:16px}
 #jade-email .campos label{display:grid;gap:6px;color:var(--text-md);font-size:13px;font-weight:600}
 #jade-email .campos .form-control{min-width:0;width:100%}
+#jade-email #rc-form .form-control{min-width:0;width:100%}
+#jade-email #rc-form .rc-pesquisa{display:flex;gap:10px;margin-bottom:16px;align-items:center}
+#jade-email #rc-form #rc-pessoa{margin:6px 0 16px}
+#jade-email #rc-form #rc-dados{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));overflow-wrap:anywhere}
+#jade-email #rc-grade .td-acoes>div{display:flex;justify-content:center;gap:4px}
+@media(max-width:600px){
+  #jade-email #rc-form .rc-pesquisa{flex-wrap:wrap}
+  #jade-email #rc-form .editor-actionbar{margin:0;padding:10px;top:0;flex-wrap:wrap}
+  #jade-email #rc-form .editor-actions{display:flex;flex-wrap:wrap;gap:6px}
+  #jade-email #rc-form :is(.editor-main,.editor-grid,.form-section,.form-section-body){min-width:0}
+}
 #jade-email .aviso,#jade-email .orientacao{font-size:13px;line-height:1.6;color:var(--text-md);overflow-wrap:anywhere}
 #jade-email .aviso:not(:empty){padding:10px;background:var(--bg-hover);border-left:3px solid var(--accent);margin:8px 0}
 #jade-email .aviso.erro:not(:empty){border-color:var(--error);color:var(--error)}

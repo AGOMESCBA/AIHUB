@@ -2074,6 +2074,18 @@ const MIGRATIONS = [
     descricao: 'Radar de Erros: diagnóstico técnico opcional por ocorrência.',
     sql: 'ALTER TABLE radar_log_ocorrencias ADD COLUMN diagnostico_json TEXT;',
   },
+  {
+    version: 109,
+    descricao: 'Radar de Erros: associação de remetentes a clientes e solicitantes do SoftExpert.',
+    sql: `CREATE TABLE radar_log_clientes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, empresa_id INTEGER NOT NULL,
+      fonte_id TEXT NOT NULL REFERENCES fontes_historicas(id) ON DELETE CASCADE,
+      remetente TEXT NOT NULL, ambiente TEXT NOT NULL DEFAULT '', cddepartment TEXT NOT NULL,
+      cliente TEXT NOT NULL, documento TEXT NOT NULL, cduser TEXT NOT NULL, iduser TEXT NOT NULL,
+      solicitante TEXT NOT NULL, email TEXT NOT NULL, ativo INTEGER NOT NULL, versao INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(empresa_id, fonte_id, remetente, ambiente)
+    );`,
+  },
 ];
 
 module.exports = MIGRATIONS;

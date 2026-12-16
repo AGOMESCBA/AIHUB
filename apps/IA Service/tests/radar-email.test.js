@@ -28,6 +28,130 @@ before(async () => {
 });
 after(() => { servidor?.close(); banco.fecharDB(); });
 
+test('50 mensagens geram um incidente e uma análise, com separação de cliente, ambiente, build e janela', async t=>{
+  const incidente = require('../backend/services/radar-incidentes-service');
+  const ia = require('../backend/services/radar-diagnostico-service');
+  const clientes = require('../backend/services/radar-clientes-service');
+  const motor = require('../backend/services/analise-log-service');
+  const analisar = t.mock.method(motor,'analisarOcorrencia',async()=>({solucoes:'Conferir serviço'}));
+  db.exec('SAVEPOINT teste_incidente');
+  try {
+    db.prepare("INSERT INTO radar_log_caixas VALUES ('inc',1,?,'1',100,'agora')").run(fonte);
+    const adicionar = (n,data,remetente='a@example.org',ambiente='prod',build='24')=>{
+      db.prepare(`INSERT INTO radar_log_emails(id,empresa_id,fonte_id,caixa,validade,uid,remetente,recebido_em,processado_em,situacao)
+        VALUES (?,1,?,'inc','1',?,?,?,?,'identificacao_pendente')`).run(n,fonte,n,remetente,data,data);
+      db.prepare("INSERT INTO radar_log_anexos VALUES (?,?,'1','error.log','hash',?)").run(n,n,Buffer.from('teste'));
+      db.prepare(`INSERT INTO radar_log_ocorrencias(id,anexo_id,linha,ocorrido_em_local,ambiente,mensagem,assinatura,pilha_json,metadados_json)
+        VALUES (?,?,1,?,?,'Falha','assinatura','[]',?)`).run(n,n,data,ambiente,JSON.stringify({build}));
+    };
+    for (let n=1;n<=50;n++) adicionar(n,'2026-12-16 10:00:'+String(n).padStart(2,'0'));
+    assert.equal(incidente.consultar(1,fonte,1).quantidade,1);
+    const vincular = db.prepare("INSERT INTO radar_log_clientes(empresa_id,fonte_id,remetente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo) VALUES (1,?,?,?,'Cliente','1','2','3','Teste','teste@example.org',1)");
+    vincular.run(fonte,'a@example.org','44');
+    vincular.run(fonte,'b@example.org','45');
+    const acompanhamento=clientes.acompanhamento(1,fonte);
+    assert.deepEqual(acompanhamento.map(c=>c.recebidos),[50,0]);
+    assert.equal(acompanhamento[0].ultimo,'2026-12-16 10:00:50');
+    db.exec('SAVEPOINT contagem_dominio');
+    try {
+      vincular.run(fonte,'@example.org','44');
+      db.prepare("DELETE FROM radar_log_clientes WHERE remetente='b@example.org'").run();
+      adicionar(80,'2026-12-16 10:02:00','manual@example.org');
+      assert.deepEqual(clientes.acompanhamento(1,fonte).map(c=>[c.remetente,c.recebidos]),[['@example.org',1],['a@example.org',50]]);
+    } finally { db.exec('ROLLBACK TO contagem_dominio; RELEASE contagem_dominio'); }
+    adicionar(51,'2026-12-16 10:00:51','b@example.org');
+    adicionar(52,'2026-12-16 10:00:52',undefined,'homol');
+    adicionar(53,'2026-12-16 10:00:53',undefined,'prod','25');
+    adicionar(54,'2026-12-17 10:00:50');
+    const grupo = incidente.consultar(1,fonte,50);
+    assert.equal(grupo.quantidade,50);
+    assert.equal(grupo.emails,50);
+    assert.equal(grupo.primeira,'2026-12-16 10:00:01');
+    assert.equal(grupo.ultima,'2026-12-16 10:00:50');
+    for (const n of [51,52,53,54]) assert.equal(incidente.consultar(1,fonte,n).quantidade,1);
+    assert.throws(()=>incidente.consultar(2,outra,1),/indisponível/);
+    assert.equal(ia.consultar(1,fonte,1,true).estado,'analisando');
+    assert.equal(ia.consultar(1,fonte,50,true).estado,'analisando');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ia.consultar(1,fonte,50,true).reutilizadoDe,1);
+    assert.equal(analisar.mock.callCount(),1);
+    assert.equal(ia.consultar(1,fonte,51).estado,'pendente');
+  } finally { db.exec('ROLLBACK TO teste_incidente; RELEASE teste_incidente'); }
+});
+
+test('vínculos da fonte validam CDUSER e empresa, evitam ambiguidade e não confundem e-mails', async t=>{
+  const agente = require('../backend/services/agente-local-service');
+  const clientes = require('../backend/services/radar-clientes-service');
+  t.mock.method(agente,'executarSelectNaFonte',async(e,f,{sql,params})=>{
+    assert.equal(e,1);
+    assert.equal(f,fonte);
+    assert.ok(sql.includes('@termo'));
+    return params.termo==='999' ? [] : [{CDUSER:27,IDUSER:'USER27',CDDEPARTMENT:50,NMDEPARTMENT:'Empresa teste',
+      IDDEPARTMENT:'123',NMUSER:'Solicitante',DSUSEREMAIL:'pessoa@example.org'}];
+  });
+  const root=url+'/'+fonte;
+  const enviar=(path,d,method='POST',headers={})=>fetch(root+path,{method,headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(d)});
+  const d = {remetente:'ERP@example.org',cduser:'27',cddepartment:'50',ambiente:'PROD'};
+  const lista=async()=> (await fetch(root+'/clientes')).json();
+  const casar=(...ambientes)=>clientes.associar(1,fonte,[{remetente:d.remetente,ambientes_json:JSON.stringify(ambientes)}])[0];
+  assert.equal((await enviar('/solicitantes',{termo:'Empresa'})).status,200);
+  assert.equal((await enviar('/clientes',d,'POST',{role:'usuario'})).status,403);
+  assert.equal((await enviar('/clientes',d,'POST',{empresa:'2'})).status,404);
+  assert.equal((await enviar('/clientes',{...d,cddepartment:'51'})).status,400);
+  assert.equal((await enviar('/clientes',{...d,cduser:'999'})).status,400);
+  const {id} = await (await enviar('/clientes',d)).json();
+  assert.ok(id);
+  assert.equal((await enviar('/clientes',{...d,ambiente:''})).status,400);
+  assert.equal((await enviar('/clientes',{...d,ambiente:'prod'})).status,400);
+  assert.equal((await lista())[0].remetente,'erp@example.org');
+  assert.equal(casar('prod').emailSolicitante,'pessoa@example.org');
+  assert.equal(casar('prod','outro').cliente,undefined);
+  assert.equal(casar(null).cliente,undefined);
+  const path='/clientes/'+id;
+  assert.equal((await enviar(path,{...d,versao:1,ambiente:''},'PUT')).status,200);
+  assert.equal(casar(null).cduser,'27');
+  assert.equal((await enviar(path,{...d,versao:1},'PUT')).status,400);
+  assert.equal((await enviar(path,{...d,versao:2,ativo:false},'PUT')).status,200);
+  assert.equal(casar('prod').cliente,undefined);
+  assert.equal((await enviar(path,{versao:3},'DELETE')).status,200);
+  assert.deepEqual(await lista(),[]);
+});
+
+test('domínio corporativo explícito respeita fonte, empresa, ambiente, reservas e conflitos', async t=>{
+  const clientes = require('../backend/services/radar-clientes-service');
+  const agente = require('../backend/services/agente-local-service');
+  t.mock.method(agente,'executarSelectNaFonte',async(e,f,{params})=>[{
+    CDUSER:params.termo,IDUSER:'u'+params.termo,CDDEPARTMENT:params.termo==='3'?51:50,
+    NMDEPARTMENT:'Cliente',NMUSER:'Pessoa',DSUSEREMAIL:'pessoa@example.org'
+  }]);
+  const d={tipo:'dominio',remetente:'@EXAMPLE.org',cddepartment:'50',cduser:'1',ambiente:'prod'};
+  const salvar = dados=>clientes.salvar(1,fonte,null,{...d,...dados});
+  const obter=(remetente,ambientes=['PROD'],e=1,f=fonte)=>clientes.associar(e,f,[{remetente,ambientes_json:JSON.stringify(ambientes)}])[0];
+  db.exec('SAVEPOINT dominio');
+  try {
+    for (const remetente of ['@gmail.com','@com.br','@*.example.org','@outro.com','@a..org','a@example.org']) {
+      await assert.rejects(salvar({remetente}),/domínio/);
+    }
+    await assert.rejects(salvar({tipo:'email'}),/e-mail/);
+    await salvar({});
+    await assert.rejects(salvar({ambiente:''}),/coincidente/);
+    const manual='Manual@EXAMPLE.ORG';
+    assert.equal(obter(manual).identificacao,'Domínio');
+    for (const email of ['x@sub.example.org','x@fakeexample.org','x@a@example.org','@example.org']) assert.equal(obter(email).cliente,undefined);
+    assert.equal(obter(manual,['prod','homol']).cliente,undefined);
+    assert.equal(obter(manual,['prod'],2,fonte).cliente,undefined);
+    assert.equal(obter(manual,['prod'],1,outra).cliente,undefined);
+    await salvar({tipo:'email',remetente:'robot@example.org',cduser:'2'});
+    assert.equal(obter('robot@example.org').cduser,'2');
+    assert.equal(obter('robot@example.org').identificacao,'E-mail exato');
+    await salvar({tipo:'email',remetente:'inativo@example.org',ativo:false});
+    assert.equal(obter('inativo@example.org').cliente,undefined);
+    await salvar({tipo:'email',remetente:'outra@example.org',cduser:'3',cddepartment:'51'});
+    assert.equal(obter(manual).cliente,undefined);
+    assert.equal(obter('outra@example.org').cddepartment,'51');
+  } finally { db.exec('ROLLBACK TO dominio; RELEASE dominio'); }
+});
+
 test('controle administrativo, conta independente por empresa e fonte e CRUD protegido', async t => {
   const senha = 'segredo-sintetico';
   const root = url + '/' + fonte;
