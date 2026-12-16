@@ -551,7 +551,9 @@ function nomesDeOutrosClientes(empresaId, clienteIdProprio) {
 }
 
 /** Trechos que não podem ir ao cliente: número de outro chamado, nome de outro cliente e menções internas. */
-function verificarVazamento(texto, numeroProprio, outrosClientes = [], linksPermitidos = [], numerosPermitidos = []) {
+// clienteCitouChamado: o próprio cliente citou chamado(s) no pedido; falar de "chamado
+// anterior"/"outro chamado" então não é vazamento (regra do usuário, 2026-12-16).
+function verificarVazamento(texto, numeroProprio, outrosClientes = [], linksPermitidos = [], numerosPermitidos = [], { clienteCitouChamado = false } = {}) {
   const problemas = [];
   const permitidos = new Set(linksPermitidos);
   for (const m of String(texto).matchAll(/https?:\/\/[^\s<>"]+/g)) {
@@ -576,7 +578,7 @@ function verificarVazamento(texto, numeroProprio, outrosClientes = [], linksPerm
   for (const m of semUrls.matchAll(/(?<![\w])#\s*(\d{1,10})(?!\d)/g)) if (!permitidosChamados.has(m[1])) problemas.push(`cita o chamado ${m[1]}`);
   const semAcentos = _semAcento(semUrls);
   if (/\b(?:chamado|ticket|protocolo|atendimento|ocorrencia)s?\s+(?:(?:numero|de numero|nro|num)\s+)?(?:zero|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|quinze|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|milhao|milhoes)\b/i.test(semAcentos)) problemas.push('referência a chamado por extenso não verificável');
-  if (/\b(?:outro|outros|outra|outras|anterior|anteriores)\s+(?:chamado|chamados|ticket|tickets|protocolo|protocolos|atendimento|atendimentos)\b|\b(?:chamado|ticket|protocolo|atendimento)\s+(?:anterior|anteriores|passado|passados)\b/i.test(semAcentos)) problemas.push('referência a outro atendimento não permitida');
+  if (!clienteCitouChamado && /\b(?:outro|outros|outra|outras|anterior|anteriores)\s+(?:chamado|chamados|ticket|tickets|protocolo|protocolos|atendimento|atendimentos)\b|\b(?:chamado|ticket|protocolo|atendimento)\s+(?:anterior|anteriores|passado|passados)\b/i.test(semAcentos)) problemas.push('referência a outro atendimento não permitida');
   const normalizado = ` ${_semAcento(texto).replace(/[^a-z0-9]+/g, ' ')} `;
   for (const nome of outrosClientes) {
     if (normalizado.includes(` ${nome} `)) problemas.push(`cita outro cliente (${nome})`);
@@ -587,6 +589,17 @@ function verificarVazamento(texto, numeroProprio, outrosClientes = [], linksPerm
     problemas.push('fala do cliente em terceira pessoa (texto escrito para o analista, não para o cliente)');
   }
   return [...new Set(problemas)];
+}
+
+// Número de chamado no texto ao cliente não trava o retorno (decisão do usuário,
+// 2026-12-16: "essa segurança é muito extrema"): a IA não recebe número de chamado
+// de outro cliente (a análise chega com "[referência omitida]"), então o número é do
+// próprio cliente, um dado dele (competência, NF) ou inventado. Vira aviso na auditoria.
+// Nome de outro cliente, link fora da pesquisa e menções internas continuam bloqueando.
+const _PROBLEMA_DE_NUMERO = /^(?:cita o chamado |referência a chamado por extenso|referência a outro atendimento)/;
+function _separarAvisosDeNumero(problemas) {
+  const avisos = problemas.filter(p => _PROBLEMA_DE_NUMERO.test(p));
+  return { bloqueios: problemas.filter(p => !_PROBLEMA_DE_NUMERO.test(p)), avisos };
 }
 
 // Ensaio isolado para a futura citação: a IA escolhe marcadores de uma lista
@@ -642,6 +655,10 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
     ? `\n\nPistas para avaliar (relevância preliminar; selecione somente as úteis):\n${candidatasSimuladas.map((r, i) => `Índice ${i}: problema atual: ${r.trechoAtual}; histórico: ${r.trechoCandidato}${r.diferencas ? `; diferenças: ${r.diferencas}` : ''}${r.lacunas ? `; lacunas: ${r.lacunas}` : ''}${r.trechoProcedimento ? `; possível procedimento: ${r.trechoProcedimento}` : ''}${r.trechoResultado ? `; resultado registrado: ${r.trechoResultado}` : ''}`).join('\n')}` : '';
   // Chamado informado pelo cliente: a IA resume o histórico; o número é escrito pelo servidor.
   const refsCliente = Array.isArray(dados.referenciasCliente) ? dados.referenciasCliente : [];
+  // Números que o próprio cliente escreveu (texto ou campo de referência): repeti-los não vaza
+  // nada e nunca pode travar o retorno. Só o histórico depende de ser do mesmo cliente.
+  const citadosCliente = numerosDeReferencia(dados.chamado).map(p => p.numero);
+  const opcoesCliente = { clienteCitouChamado: citadosCliente.length > 0 };
   const instrucaoReferencia = refsCliente.length
     ? '\nO cliente informou chamado sobre o mesmo assunto (histórico na entrada). Inclua no JSON o campo "historicoReferencia": de 1 a 4 frases, falando com o cliente, sobre o que já foi feito nesse chamado e o resultado registrado, só com fatos do histórico fornecido; use "" se o histórico não ajudar. Use esse histórico também no texto principal para avançar a partir do ponto em que parou e não repetir pedidos já atendidos. Nunca escreva números de chamado, nem "chamado anterior" ou "outro chamado", no texto nem no historicoReferencia: o sistema escreve o cabeçalho com o número.' : '';
   // Versão anterior com decisão e texto divergentes (conferência de status).
@@ -673,7 +690,8 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
       recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
       continue;
     }
-    const problemas = [...new Set([...verificarVazamento(json.texto, dados.chamado.numero, outrosClientes, (dados.fontes || []).map(x => x.url)), ...verificarVazamento(texto, dados.chamado.numero, outrosClientes, (dados.fontes || []).map(x => x.url))])];
+    const links = (dados.fontes || []).map(x => x.url);
+    const { bloqueios: problemas, avisos: avisosNumeros } = _separarAvisosDeNumero([...new Set([...verificarVazamento(json.texto, dados.chamado.numero, outrosClientes, links, citadosCliente, opcoesCliente), ...verificarVazamento(texto, dados.chamado.numero, outrosClientes, links, citadosCliente, opcoesCliente)])]);
     if (problemas.length) {
       ultimoProblema = `texto ao cliente ${problemas.join(', ')}`;
       recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
@@ -692,13 +710,14 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
     let referenciasCitadas = [];
     const historico = refsCliente.length ? normalizarTextoSoftExpert(json.historicoReferencia) : '';
     if (historico) {
-      const problemasHistorico = verificarVazamento(historico, dados.chamado.numero, outrosClientes, (dados.fontes || []).map(x => x.url));
+      const { bloqueios: problemasHistorico, avisos: avisosHistorico } = _separarAvisosDeNumero(verificarVazamento(historico, dados.chamado.numero, outrosClientes, (dados.fontes || []).map(x => x.url), citadosCliente, opcoesCliente));
+      if (!problemasHistorico.length) avisosNumeros.push(...avisosHistorico.filter(a => !avisosNumeros.includes(a)));
       const comResumo = _inserirAntesDaAssinatura(textoFinal, [`Sobre o chamado ${refsCliente.map(r => r.numero).join(', ')} que você informou:\n${historico}`]);
       if (problemasHistorico.length) recusas.push(`Versão ${tentativa}: resumo do chamado informado descartado (${problemasHistorico.join(', ')})`);
       else if (comResumo.length > MAX_TEXTO_CLIENTE) recusas.push(`Versão ${tentativa}: resumo do chamado informado descartado (texto longo demais)`);
       else { textoFinal = comResumo; referenciasCitadas = refsCliente.map(r => r.numero); }
     }
-    return { decisao: json.decisao, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, referenciasCitadas, provider: resultado.provider, model: resultado.model, recusas };
+    return { decisao: json.decisao, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, referenciasCitadas, provider: resultado.provider, model: resultado.model, recusas, avisosNumeros };
   }
   throw Object.assign(new Error(`Texto ao cliente recusado: ${ultimoProblema}.`), { recusas });
 }
@@ -882,6 +901,7 @@ async function processarExecucao(cfg, fonte, exec) {
       `Retorno ao cliente escrito — status: ${devolver ? 'pedido de informação (IA-INFORMACAO)' : 'respondido (IA-RESPONDIDO)'}, conferido${recusas.length ? ` (${recusas.length} versão(ões) recusada(s) antes)` : ''}`,
       { regraSemPedido: 1, servicoDireto: servicoDireto ? `${chamado.servico} — marcado para ir direto como IA-RESPONDIDO` : undefined, decisao: devolver ? 'Pedido de informação (IA-INFORMACAO)' : 'Respondido (IA-RESPONDIDO)', motivo, conferenciaStatus: `${conferencia.tipo} — ${conferencia.motivo} (${conferencia.modelo})`, referenciasAutorizadas: referencias.map(r => r.numero), referenciasSelecionadas: gerado.referenciasSelecionadas,
         referenciasCliente: gerado.referenciasCitadas?.length ? gerado.referenciasCitadas : undefined,
+        avisosNumeros: gerado.avisosNumeros?.length ? gerado.avisosNumeros : undefined,
         arquivosNaoLidos: arquivosNaoLidos.length ? arquivosNaoLidos.map(a => `${a.nome}: ${_orientacaoArquivo(a)}`) : undefined, modelo: [gerado.provider, gerado.model].filter(Boolean).join(' · '),
         recusas: recusas.length ? recusas : undefined, texto: textoFinal });
     if (!(await _aindaElegivel(empresaId, fonte.id, exec.numeroChamado))) return descartar();
@@ -1034,10 +1054,12 @@ async function _publicar(cfg, fonte, exec) {
   // Retornos anteriormente enfileirados com qualquer bloco de referências
   // devem ser bloqueados também quando o número antes estava autorizado.
   if (textoCliente.includes(CABECALHO_REFERENCIAS) || /referências para consulta:/i.test(textoCliente)) return _falhaDefinitiva(exec, 'Citação automática de histórico suspensa.', 'envio');
-  // Chamado informado pelo cliente: só o número que o servidor registrou junto deste mesmo texto.
+  // Chamado informado pelo cliente: o número que o servidor registrou junto deste mesmo texto
+  // e os que o próprio cliente escreveu no chamado (repeti-los não vaza nada).
   const eventoRetorno = repo.listarEventos(empresaId, exec.id).filter(e => e.etapa === 'retorno' && e.detalhes?.texto === textoCliente).at(-1);
-  const numerosCliente = (eventoRetorno?.detalhes?.referenciasCliente || []).map(String).filter(n => /^0\d{5}$/.test(n));
-  const problemas = verificarVazamento(textoCliente, chamado.numero, nomesDeOutrosClientes(empresaId, chamado.clienteId), fontes.map(f => f.url), numerosCliente);
+  const citadosCliente = numerosDeReferencia(chamado).map(p => p.numero);
+  const numerosCliente = [...new Set([...(eventoRetorno?.detalhes?.referenciasCliente || []).map(String), ...citadosCliente])].filter(n => /^0\d{5}$/.test(n));
+  const { bloqueios: problemas } = _separarAvisosDeNumero(verificarVazamento(textoCliente, chamado.numero, nomesDeOutrosClientes(empresaId, chamado.clienteId), fontes.map(f => f.url), numerosCliente, { clienteCitouChamado: citadosCliente.length > 0 }));
   if (problemas.length) return _falhaDefinitiva(exec, 'O retorno contém referência não autorizada ou não verificável.', 'envio');
   const jade = await _usuarioJade(empresaId, fonte.id, cfg.usuarioSoftexpert);
   const config = _contratoEscrita(empresaId, fonte.id, jade.codigo);

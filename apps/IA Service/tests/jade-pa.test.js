@@ -647,7 +647,7 @@ test('orientação e pedido de evidências preservam a decisão da IA e o contex
   assert.match(chamadasIA[1][3], /Falha na aprovação/);
 });
 
-test('texto que cita outro chamado é reescrito; se insistir, não é aceito; aspas tipográficas são normalizadas', async () => {
+test('número de chamado no texto não trava (só aviso); aspas tipográficas são normalizadas', async () => {
   assert.deepEqual(jade.verificarVazamento('Veja o chamado 036999.', '037500'), ['cita o chamado 036999']);
   assert.deepEqual(jade.verificarVazamento('Seu chamado 037500 está em análise.', '037500'), []);
   assert.equal(jade.normalizarTextoSoftExpert('A “mensagem” – ok… • item ✅'), 'A "mensagem" - ok... - item');
@@ -660,19 +660,27 @@ test('texto que cita outro chamado é reescrito; se insistir, não é aceito; as
   assert.equal(execs()[0].estado, 'simulado');
 
   getDB().prepare('DELETE FROM jade_pa_execucoes').run();
+  // Regra do usuário (2026-12-16): mesmo insistindo no número, a 1ª versão segue; fica o aviso.
   respostasIA = [{ ...RESPOSTA_OK, texto: 'Igual ao chamado 036999.' }, { ...RESPOSTA_OK, texto: 'Veja o 036998.' }];
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
-  assert.equal(execs()[0].estado, 'detectado');
-  assert.match(execs()[0].ultimoErro, /cita o chamado/);
+  assert.equal(execs()[0].estado, 'simulado');
+  assert.match(execs()[0].textoCliente, /Igual ao chamado 036999\./);
+  const retorno = jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.find(e => e.etapa === 'retorno');
+  assert.deepEqual(retorno.detalhes.avisosNumeros, ['cita o chamado 036999']);
 });
 
 test('citação automática permanece suspensa mesmo quando há referência selecionada', async () => {
   await ligar();
   respostasIA = [{ ...RESPOSTA_OK, texto: 'No chamado 036900 houve um caso possivelmente semelhante; confira as condições.' }, { ...RESPOSTA_OK, texto: 'No chamado 036900 houve um caso possivelmente semelhante; confira as condições.' }];
   const dados = { chamado: { numero: '037500' }, anexos: [], analise: { conteudo: 'Análise preliminar' }, referencias: [{ numero: '036900', trechoAtual: 'erro específico', trechoCandidato: 'erro específico' }] };
-  await assert.rejects(jade.gerarTextoCliente(EMPRESA, dados), /cita o chamado 036900/);
-  respostasIA = [{ ...RESPOSTA_OK, texto: 'Consulte o chamado 036901.' }, { ...RESPOSTA_OK, texto: 'Consulte o chamado 036901.' }];
-  await assert.rejects(jade.gerarTextoCliente(EMPRESA, dados), /cita o chamado 036901/);
+  // O servidor não acrescenta o bloco de referências; o número escrito pela IA só vira aviso.
+  const gerado = await jade.gerarTextoCliente(EMPRESA, dados);
+  assert.ok(!/Encontramos outros chamados seus/.test(gerado.texto));
+  assert.deepEqual(gerado.referenciasSelecionadas, []);
+  assert.deepEqual(gerado.avisosNumeros, ['cita o chamado 036900']);
+  // Link que não veio da pesquisa continua recusado.
+  respostasIA = [{ ...RESPOSTA_OK, texto: 'Consulte https://exemplo.test/x.' }, { ...RESPOSTA_OK, texto: 'Consulte https://exemplo.test/x.' }];
+  await assert.rejects(jade.gerarTextoCliente(EMPRESA, dados), /link que não veio da pesquisa/);
 });
 
 test('simulação fictícia permite à IA selecionar pistas e monta somente números autorizados', async () => {
@@ -732,11 +740,11 @@ test('ciclo de PA não cita referência e bloqueia retorno antigo com referênci
   }
 });
 
-test('simulação fictícia recusa referência disfarçada e registra retorno seguro sem envio', async () => {
+test('simulação fictícia recusa texto com menção interna e registra retorno seguro sem envio', async () => {
   await ligar({ modo: 'simulacao' });
   chamadoNaOrigem('037501');
   const textoSeguro = 'Olá! Verifique a configuração do parâmetro MV_XYZ e teste novamente em homologação. Se o erro persistir, informe a mensagem exibida. Jaade, atendente de IA';
-  respostasIA = [{ ...RESPOSTA_OK, texto: 'Consulte o chamado 0 3 6 9 0 0.' }, { ...RESPOSTA_OK, texto: textoSeguro }];
+  respostasIA = [{ ...RESPOSTA_OK, texto: 'Segundo a base histórica, ajuste o parâmetro.' }, { ...RESPOSTA_OK, texto: textoSeguro }];
   await jade.executarCiclo(EMPRESA, fonte.id);
   const exec = execs()[0];
   assert.equal(exec.estado, 'simulado');
@@ -1052,12 +1060,12 @@ test('triagem atua entre a geração e o envio: nada é gravado', async () => {
   assert.equal(envios.length, 0);
 });
 
-test('referência não autorizada inserida após geração bloqueia publicação', async () => {
+test('referência não autorizada inserida após geração bloqueia publicação (número de chamado só avisa)', async () => {
   await ligar({ modo: 'simulacao' });
   chamadoNaOrigem('038001');
   respostasIA = [RESPOSTA_OK];
   await jade.executarCiclo(EMPRESA, fonte.id);
-  repo.atualizar(execs()[0].id, { estado: 'pronto', textoCliente: 'Consulte o chamado 036999.' });
+  repo.atualizar(execs()[0].id, { estado: 'pronto', textoCliente: 'Consulte https://exemplo.test/fora-da-pesquisa e o chamado 036999.' });
   await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
   assert.equal(execs()[0].estado, 'falha');
@@ -1739,6 +1747,61 @@ test('referência de outro cliente: ignorada, fora da análise e do texto', asyn
     assert.equal(evento.situacao, 'aviso');
     assert.match(evento.detalhes.referenciasIgnoradas[0], /036000: não é do mesmo cliente/);
   } finally { ref.restaurar(); }
+});
+
+// Regra do usuário (2026-12-16): o cliente pode citar chamado no pedido; citar esse
+// número (ou "chamado anterior") no retorno nunca trava o processo.
+test('verificação: número que o próprio cliente escreveu passa; outro número continua bloqueado', () => {
+  const ops = { clienteCitouChamado: true };
+  assert.deepEqual(jade.verificarVazamento('Seguindo o chamado 036000 que você informou, revise o cadastro.', '037000', [], [], ['036000'], ops), []);
+  assert.deepEqual(jade.verificarVazamento('Como no chamado anterior, revise o cadastro.', '037000', [], [], ['036000'], ops), []);
+  assert.deepEqual(jade.verificarVazamento('Veja o chamado 036001.', '037000', [], [], ['036000'], ops), ['cita o chamado 036001']);
+  assert.deepEqual(jade.verificarVazamento('Como no chamado anterior, revise o cadastro.', '037000'), ['referência a outro atendimento não permitida']);
+});
+
+test('referência: texto citando o chamado informado pelo cliente segue até o SoftExpert', async () => {
+  const ref = comReferencia('037804');
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', referenciaAtiva: true });
+    chamadoNaOrigem('037804');
+    respostasIA = [{ ...RESPOSTA_OK, texto: 'Olá!\n\nDando continuidade ao chamado 036000, como no chamado anterior, abra a nota complementar.\n\nJaade, atendente de IA', historicoReferencia: 'Lá foi aberto um chamado na TOTVS.' }];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    const exec = execs()[0];
+    assert.equal(exec.estado, 'devolvido', exec.motivo);
+    assert.match(exec.textoCliente, /Dando continuidade ao chamado 036000, como no chamado anterior/);
+    assert.ok(envios[0].xml.includes('Dando continuidade ao chamado 036000'));
+  } finally { ref.restaurar(); }
+});
+
+test('referência desligada: citar o número que o cliente escreveu também não trava', async () => {
+  const ref = comReferencia('037805');
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+    chamadoNaOrigem('037805');
+    respostasIA = [{ ...RESPOSTA_OK, texto: 'Olá!\n\nSobre o chamado 036000 que você citou, abra a nota complementar.\n\nJaade, atendente de IA' }];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    const exec = execs()[0];
+    assert.equal(exec.estado, 'devolvido', exec.motivo);
+    assert.ok(envios[0].xml.includes('Sobre o chamado 036000 que você citou'));
+  } finally { ref.restaurar(); }
+});
+
+test('número de chamado não reconhecido no texto: segue até o SoftExpert e fica como aviso na auditoria', async () => {
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+  chamadoNaOrigem('037806');
+  respostasIA = [{ ...RESPOSTA_OK, texto: 'Olá!\n\nConforme o chamado 36999 e o chamado anterior, abra a nota complementar.\n\nJaade, atendente de IA' }];
+  await jade.executarCiclo(EMPRESA, fonte.id);
+  const exec = execs()[0];
+  assert.equal(exec.estado, 'devolvido', exec.motivo);
+  assert.ok(envios[0].xml.includes('Conforme o chamado 36999'));
+  const retorno = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'retorno');
+  assert.deepEqual(retorno.detalhes.avisosNumeros, ['cita o chamado 36999', 'referência a outro atendimento não permitida']);
+  assert.equal(retorno.detalhes.recusas, undefined);
+});
+
+test('nome de outro cliente continua bloqueando o texto', async () => {
+  const outros = jade.verificarVazamento('O mesmo ocorreu na Bimetal.', '037000', ['bimetal']);
+  assert.deepEqual(outros, ['cita outro cliente (bimetal)']);
 });
 
 test('arquivos não lidos: aviso fixo antes do fecho, fora da conferência de status; desligado não avisa', async () => {

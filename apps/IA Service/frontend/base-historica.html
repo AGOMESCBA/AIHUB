@@ -2342,6 +2342,7 @@
     lista('referenciasIncluidas', 'Chamados incluídos na análise');
     lista('referenciasIgnoradas', 'Chamados informados e não usados');
     lista('arquivosNaoLidos', 'Arquivos não lidos — aviso incluído no texto ao cliente');
+    lista('avisosNumeros', 'Números de chamado no texto — só aviso, não impedem o envio');
     if (pegar('referenciasCliente')) html += _kv([['Chamado citado no retorno', d.referenciasCliente.join(', ')]]);
     if (pegar('falhaAtualizacao')) html += _kv([['Atualização no SoftExpert', d.falhaAtualizacao]]);
     if (pegar('descricao')) html += _bloco('Descrição do cliente', `<div class="jd-texto">${escapeHtml(d.descricao)}</div>`);
