@@ -565,7 +565,9 @@ function verificarVazamento(texto, numeroProprio, outrosClientes = [], linksPerm
   const verificavel = String(texto || '').normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
     .replace(/[٠-٩۰-۹]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c) >= 0 ? '٠١٢٣٤٥٦٧٨٩'.indexOf(c) : '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
   const semUrls = verificavel.replace(/https?:\/\/[^\s<>"]+/gi, ' ');
-  const semDatas = semUrls.replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g, ' ');
+  // Datas e competência (mm/aaaa ou mm-aaaa, ex.: folha 07/2025) não são número de chamado.
+  const semDatas = semUrls.replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g, ' ')
+    .replace(/(?<![\d/.\-])(?:0?[1-9]|1[0-2])[/\-](?:19|20)\d{2}(?![\d/.\-])/g, ' ');
   for (const m of semDatas.matchAll(/(?<![\w\d])0(?:[\s.\-_/]*\d){5}(?!\d)/g)) {
     const numero = m[0].replace(/\D/g, '');
     if (!permitidosChamados.has(numero)) problemas.push(`cita o chamado ${numero}`);

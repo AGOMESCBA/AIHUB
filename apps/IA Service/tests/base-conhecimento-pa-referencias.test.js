@@ -44,6 +44,11 @@ test('formatos alternativos de referência são recusados sem afetar datas, roti
   ];
   for (const texto of textos) assert.ok(jade.verificarVazamento(texto, '037000').length, texto);
   assert.deepEqual(jade.verificarVazamento('No dia 06/01/2026 verifique MATA110 e o passo 2.', '037000'), []);
+  // Competência da folha (caso real #037443): mês/ano não é número de chamado.
+  assert.deepEqual(jade.verificarVazamento('Confira as competências 07/2025 e 08/2025 da folha.', '037000'), []);
+  assert.deepEqual(jade.verificarVazamento('Recalcule a folha de 07-2025 e 12/2025.', '037000'), []);
+  assert.ok(jade.verificarVazamento('Veja o chamado 07/2025.', '037000').length);
+  for (const texto of ['Veja 03/6900.', 'Veja 072025.', 'Veja 0.72025.']) assert.ok(jade.verificarVazamento(texto, '037000').length, texto);
   const url = 'https://exemplo.test/artigos/036900';
   assert.deepEqual(jade.verificarVazamento(`Consulte ${url}.`, '037000', [], [url]), []);
 });
