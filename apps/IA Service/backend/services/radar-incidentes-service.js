@@ -53,11 +53,13 @@ async function conferirAbertura(empresa, fonte, id) {
   const inicial = consultar(empresa,fonte,id);
   const falha = mensagem => { throw Object.assign(new Error(mensagem), { radar:true }); };
   if (!inicial.vinculo) falha('Confira o vínculo do cliente antes de consultar a abertura.');
-  const lista = await clientes.buscar(empresa,fonte,inicial.vinculo.cduser,true,{incluirCargo:true});
+  const lista = await clientes.buscar(empresa,fonte,inicial.vinculo.cduser,true,{aberturaRadar:true});
   const { vinculo:v, cliente } = consultar(empresa,fonte,id);
   const c = lista[0];
   if (!v || v.cduser !== inicial.vinculo.cduser || v.cddepartment !== inicial.vinculo.cddepartment)
     falha('O vínculo mudou durante a consulta. Reabra a prévia.');
+  if (!lista.length || !['52','53'].includes(c.area))
+    falha('Solicitante indisponível para abertura. Confira usuário ativo, posição padrão 71 ou 77 e departamento ativo da área 52 ou 53.');
   if (lista.length !== 1 || c.cduser !== v.cduser || c.cddepartment !== v.cddepartment)
     falha('Solicitante inativo, ambíguo ou com departamento diferente. Revise Clientes e remetentes.');
   const campos = {cliente:'cliente', documento:'identificador do departamento', solicitante:'solicitante', iduser:'IDUSER', email:'e-mail'};
@@ -65,7 +67,8 @@ async function conferirAbertura(empresa, fonte, id) {
   if (divergentes.length) falha('Revise os dados ausentes ou divergentes em Clientes e remetentes ('+
     divergentes.map(k=>campos[k]).join(', ')+').');
   // Valores iniciais apenas. O workflow pode alterar as matrículas nas atividades seguintes.
-  return { cliente, vinculo:v, telefone:c.telefone, abertura:{
+  return { cliente, vinculo:v, telefone:c.telefone, area:c.area, areaNome:c.areaNome, funcao:c.funcao, abertura:{
+    TEXTO77:'IA-EMAIL', IDSLAPA:'PA',
     MATRILOGADO:c.iduser, CDUSAT:c.iduser, CODIGOUSUARIO:c.solicitante+' - '+c.cliente, FUNC:c.cargo || null
   }};
 }

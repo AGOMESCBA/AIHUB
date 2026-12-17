@@ -13,17 +13,20 @@ function dominio(email) {
   return '@'+partes[1];
 }
 
-async function buscar(empresa, fonte, termo, porCodigo = false, { incluirCargo = false } = {}) {
+async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar = false } = {}) {
   const q = texto(termo);
   if (porCodigo ? !/^\d{1,12}$/.test(q) : q.length < 3 || q.length > 100 || /[\x00-\x1f]/.test(q)) {
     erro('Informe o CDUSER ou pelo menos três caracteres do nome do cliente ou do solicitante.');
   }
   const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
     (porCodigo ? ', u.IDPHONE ' : '') +
-    (incluirCargo ? ', cargo.NMPOSITION ' : '') +
+    (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
-    (incluirCargo ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' : '') +
-    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT WHERE u.FGUSERENABLED=1 AND ' +
+    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
+    (aberturaRadar ? 'JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN (71,77) ' +
+      'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
+    'WHERE u.FGUSERENABLED=1 AND ' +
+    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN (52,53) AND ' : '') +
     (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
     ' ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
@@ -35,7 +38,8 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { incluirCargo =
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
     cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
     ...(porCodigo ? { telefone:texto(r.IDPHONE) } : {}),
-    ...(incluirCargo ? { cargo:texto(r.NMPOSITION) } : {})
+    ...(aberturaRadar ? { cargo:texto(r.NMPOSITION), funcao:texto(r.IDPOSITION),
+      area:texto(r.AREA), areaNome:texto(r.AREANOME) } : {})
   }));
 }
 

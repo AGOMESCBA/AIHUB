@@ -32,8 +32,13 @@ Estrutura em dbo.DYNITSM — CDUSER numeric(19,0), CDLEVEL numeric(10,0), SLAHOR
 • PRODUTO, MD, FAMILIA — 466 combinações coincidiram com PRODUTO, MODULO e FAMILIA do catálogo ativo DYNITSM01. A prévia do Protheus oferece 26 módulos distribuídos em cinco famílias.
 • SERVICOS, OIDSERVICO — o identificador começou a ser gravado recentemente. Nos 20 casos já preenchidos, coincidência integral com DYNSERVICOS.OID, PRODUTO, SERVICO e CDLEVEL. O histórico anterior fica fora dessa validação. Não houve atualização retroativa.
 • IDSLA, SLAHORAS, CDLEVEL — nos 488 casos preenchidos, correspondência com GNSLALEVEL.IDLEVEL, QTRESOLUTIONTIME dividido por 60 para FGRESOLUTIONUNIT=1 e CDLEVEL. Para o catálogo atual, cruzar também CDSLA e IDLEVEL de DYNSERVICOS. Os 40 serviços ativos do Protheus tiveram nível correspondente. Não estimar prazos em outras unidades.
-• IDSLAPA — PA nos 500 registros. Confirmar o padrão no workflow antes de definir um valor.
-• PAPELFUNCIONAL, TEXTO62 — o papel coincidiu com ADROLE.IDROLE da família em 466 registros. TEXTO62 identificou ADUSER.IDUSER em 500, porém só 440 correspondiam a usuários ainda ativos. Mais de um coordenador apareceu na mesma família. Não selecionar pelo último chamado.
+• IDSLAPA — PA na abertura, conforme regra confirmada em 17/12/2026.
+• PAPELFUNCIONAL — o papel coincidiu com ADROLE.IDROLE da família em 466 registros.
+• TEXTO62 — a classificação depende da área superior do departamento padrão do solicitante. A conferência exige usuário e departamento ativos, posição 71 ou 77 e área 52 (SISTEMA S) ou 53 (SETOR PRIVADO). Usa o CDUSER exato do vínculo e revalida IDUSER. Exibe a área e a função separadamente. Nos 506 chamados dessas áreas desde 18/08/2026 consultados em 17/12, o campo continha uma matrícula por área. A do Sistema S estava inativa. Aguardar confirmação do valor a enviar, sem copiar a matrícula histórica.
+
+Campo adicional de origem confirmado em 17/12/2026
+
+• TEXTO77 — varchar(2040), vazio nos 12.631 registros consultados. A prévia do Radar define IA-EMAIL no servidor. IA-WHATSAPP fica reservado ao outro canal. O marcador identifica o canal e pode se repetir em vários chamados. Para evitar duplicidade, a integração ainda precisa de uma chave por incidente e de confirmação do protocolo na origem.
 
 Na prévia de uma ocorrência vinculada, Consultar catálogo do Protheus carrega os serviços e os módulos da fonte ativa. A seleção se perde ao trocar de ocorrência ou de aba. Confira o contrato e o papel sugerido. A consulta não reserva protocolo, envia anexo ou altera o SoftExpert. Homologar o processo principal e o envio do arquivo antes de habilitar qualquer abertura. Não inserir diretamente na DYNITSM.
 

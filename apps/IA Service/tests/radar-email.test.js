@@ -99,13 +99,16 @@ test('50 mensagens geram um incidente e uma análise, com separação de cliente
 test('abertura usa a matrícula do solicitante nos dois campos e revalida o vínculo depois da consulta', async t=>{
   const agente = require('../backend/services/agente-local-service');
   const pessoa = {CDUSER:27,IDUSER:'00047',NMUSER:'Ana',DSUSEREMAIL:'ana@example.org',
-    CDDEPARTMENT:50,IDDEPARTMENT:'001',NMDEPARTMENT:'Cliente',NMPOSITION:'Analista'};
+    CDDEPARTMENT:50,IDDEPARTMENT:'001',NMDEPARTMENT:'Cliente',NMPOSITION:'Analista',
+    AREA:53,AREANOME:'SETOR PRIVADO',IDPOSITION:'CLIENTEUSER'};
   let retorno = [pessoa], alterar = false;
   const consulta = t.mock.method(agente,'executarSelectNaFonte',async(e,f,{sql,params})=>{
     assert.equal(e,1);
     assert.equal(f,fonte);
     assert.equal(params.termo,'27');
-    assert.match(sql,/LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION/);
+    assert.match(sql,/JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN \(71,77\)/);
+    assert.match(sql,/d.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN \(52,53\)/);
+    assert.match(sql,/LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER/);
     assert.match(sql,/FGDEFAULTDEPTPOS=1/);
     assert.match(sql,/FGUSERENABLED=1/);
     if (alterar) db.prepare("UPDATE radar_log_clientes SET ativo=0 WHERE fonte_id=? AND cduser='27'").run(fonte);
@@ -127,10 +130,18 @@ test('abertura usa a matrícula do solicitante nos dois campos e revalida o vín
     assert.equal((await fetch(endpoint,{headers:{empresa:'2'}})).status,404);
     assert.equal(consulta.mock.callCount(),0);
     const obter = async()=> (await fetch(endpoint)).json();
-    assert.deepEqual((await obter()).abertura,{MATRILOGADO:'00047',CDUSAT:'00047',CODIGOUSUARIO:'Ana - Cliente',FUNC:'Analista'});
+    const previa = await obter();
+    assert.equal(previa.area,'53');
+    assert.equal(previa.areaNome,'SETOR PRIVADO');
+    assert.equal(previa.funcao,'CLIENTEUSER');
+    assert.deepEqual(previa.abertura,{MATRILOGADO:'00047',CDUSAT:'00047',CODIGOUSUARIO:'Ana - Cliente',FUNC:'Analista',
+      TEXTO77:'IA-EMAIL',IDSLAPA:'PA'});
+    retorno = [{...pessoa,AREA:'52',AREANOME:'SISTEMA S',IDPOSITION:'CLIENTEADM'}];
+    assert.equal((await obter()).area,'52');
     retorno = [{...pessoa,NMPOSITION:null}];
     assert.equal((await obter()).abertura.FUNC,null);
-    for (const lista of [[],[pessoa,pessoa],[{...pessoa,IDUSER:'47'}],[{...pessoa,CDDEPARTMENT:51}]]) {
+    for (const lista of [[],[pessoa,pessoa],[{...pessoa,IDUSER:'47'}],[{...pessoa,CDDEPARTMENT:51}],
+      [{...pessoa,AREA:2}],[{...pessoa,AREA:null}]]) {
       retorno = lista;
       assert.equal((await fetch(endpoint)).status,400);
     }

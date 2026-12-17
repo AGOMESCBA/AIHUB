@@ -126,7 +126,7 @@
             (r.telefone ? 'Telefone cadastrado para conferência: '+r.telefone+'.' : 'Telefone ausente no cadastro.');
           const dl = no('dl','','log-dados');
           ficha(dl,Object.entries(r.abertura));
-          resultado.append(no('h4','Dados do solicitante na abertura'),dl,
+          resultado.append(no('h4','Dados de abertura'),no('p',['Área '+r.area,r.areaNome,r.funcao].filter(Boolean).join(' · '),'log-contexto'),dl,
             no('p','As duas matrículas começam com o IDUSER do solicitante e podem mudar nas próximas atividades.','log-contexto'));
           if (!r.abertura.FUNC) resultado.append(no('p','Cargo ausente. Confira a posição padrão do solicitante no SoftExpert.'));
         } catch (e) {
@@ -208,7 +208,7 @@
               classificar(pedido);
             }
             painel.append(no('h4','Pendências para abertura · DYNITSM'),
-              no('p','Confirmar o coordenador e a regra de PA. Usar a data de abertura do processo e manter a data do erro no relato.','log-contexto'));
+              no('p','Confirmar o valor de TEXTO62 para a área do cliente. Usar a data de abertura do processo e manter a data do erro no relato.','log-contexto'));
             return;
           }
           ficha(dl,[['Ocorrências',r.quantidade],['E-mails',r.emails],['Primeira ocorrência',data(r.primeira)],['Última ocorrência',data(r.ultima)]]);
