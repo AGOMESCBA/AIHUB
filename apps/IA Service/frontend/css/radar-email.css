@@ -83,6 +83,9 @@
 #jade-email .log-dados dt{color:var(--text-md);font-size:12px;margin-bottom:4px}
 #jade-email .log-dados dd{margin:0;font-weight:600;font-size:13px}
 #jade-email .log-dados .log-ausente{color:var(--text-lo);font-weight:400}
+#jade-email .log-catalogo{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#jade-email .log-catalogo select{width:100%;min-width:0}
+#jade-email .log-catalogo dd{overflow-wrap:anywhere}
 #jade-email .log-abas{display:flex;gap:18px;border-bottom:1px solid var(--border);margin:12px 0;flex-wrap:wrap}
 #jade-email .log-abas button{background:none;color:var(--text-md);font:inherit;font-weight:600;cursor:pointer;padding:12px 0;border:0;border-bottom:2px solid transparent}
 #jade-email .log-abas button[aria-pressed=true]{color:var(--accent-light);border-color:currentColor}

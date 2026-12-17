@@ -46,6 +46,7 @@ test('50 mensagens geram um incidente e uma análise, com separação de cliente
     };
     for (let n=1;n<=50;n++) adicionar(n,'2026-12-16 10:00:'+String(n).padStart(2,'0'));
     assert.equal(incidente.consultar(1,fonte,1).quantidade,1);
+    assert.equal(incidente.consultar(1,fonte,1).vinculo,null);
     const vincular = db.prepare("INSERT INTO radar_log_clientes(empresa_id,fonte_id,remetente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo) VALUES (1,?,?,?,'Cliente','1','2','3','Teste','teste@example.org',1)");
     vincular.run(fonte,'a@example.org','44');
     vincular.run(fonte,'b@example.org','45');
@@ -64,6 +65,22 @@ test('50 mensagens geram um incidente e uma análise, com separação de cliente
     adicionar(53,'2026-12-16 10:00:53',undefined,'prod','25');
     adicionar(54,'2026-12-17 10:00:50');
     const grupo = incidente.consultar(1,fonte,50);
+    const previa = await (await fetch(url+'/'+fonte+'/ocorrencias/50/incidente')).json();
+    assert.deepEqual(previa.vinculo,{identificacao:'E-mail exato',cddepartment:'44',solicitante:'Teste',cduser:'2',iduser:'3',documento:'1',email:'teste@example.org'});
+    assert.equal(previa.analisadas,undefined);
+    assert.equal((await fetch(url+'/'+outra+'/ocorrencias/50/incidente',{headers:{empresa:'2'}})).status,400);
+    assert.equal(analisar.mock.callCount(),0);
+    db.exec('SAVEPOINT ambientes_distintos');
+    try {
+      db.prepare("UPDATE radar_log_clientes SET ambiente='prod' WHERE remetente='a@example.org'").run();
+      db.prepare("UPDATE radar_log_clientes SET ambiente='homol',remetente='a@example.org',cduser='009' WHERE remetente='b@example.org'").run();
+      db.prepare('UPDATE radar_log_ocorrencias SET anexo_id=50,linha=2 WHERE id=52').run();
+      const mensagens = await (await fetch(url+'/'+fonte+'/emails')).json();
+      assert.equal(mensagens.find(m=>m.id===50).cliente,undefined);
+      assert.equal(incidente.consultar(1,fonte,50).vinculo.cddepartment,'44');
+      assert.equal(incidente.consultar(1,fonte,52).vinculo.cddepartment,'45');
+      assert.equal(incidente.consultar(1,fonte,52).vinculo.cduser,'009');
+    } finally { db.exec('ROLLBACK TO ambientes_distintos; RELEASE ambientes_distintos'); }
     assert.equal(grupo.quantidade,50);
     assert.equal(grupo.emails,50);
     assert.equal(grupo.primeira,'2026-12-16 10:00:01');
@@ -77,6 +94,75 @@ test('50 mensagens geram um incidente e uma análise, com separação de cliente
     assert.equal(analisar.mock.callCount(),1);
     assert.equal(ia.consultar(1,fonte,51).estado,'pendente');
   } finally { db.exec('ROLLBACK TO teste_incidente; RELEASE teste_incidente'); }
+});
+
+test('abertura usa a matrícula do solicitante nos dois campos e revalida o vínculo depois da consulta', async t=>{
+  const agente = require('../backend/services/agente-local-service');
+  const pessoa = {CDUSER:27,IDUSER:'00047',NMUSER:'Ana',DSUSEREMAIL:'ana@example.org',
+    CDDEPARTMENT:50,IDDEPARTMENT:'001',NMDEPARTMENT:'Cliente',NMPOSITION:'Analista'};
+  let retorno = [pessoa], alterar = false;
+  const consulta = t.mock.method(agente,'executarSelectNaFonte',async(e,f,{sql,params})=>{
+    assert.equal(e,1);
+    assert.equal(f,fonte);
+    assert.equal(params.termo,'27');
+    assert.match(sql,/LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION/);
+    assert.match(sql,/FGDEFAULTDEPTPOS=1/);
+    assert.match(sql,/FGUSERENABLED=1/);
+    if (alterar) db.prepare("UPDATE radar_log_clientes SET ativo=0 WHERE fonte_id=? AND cduser='27'").run(fonte);
+    return retorno;
+  });
+  db.exec('SAVEPOINT abertura');
+  try {
+    db.prepare("INSERT INTO radar_log_caixas VALUES ('ab',1,?,'1',1,'agora')").run(fonte);
+    db.prepare(`INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,remetente,processado_em,situacao)
+      VALUES (910,1,?,'ab','1',1,'erp@example.org','agora','identificacao_pendente')`).run(fonte);
+    db.prepare("INSERT INTO radar_log_anexos VALUES (910,910,'1','error.log','hash',?)").run(Buffer.from('teste'));
+    db.exec(`INSERT INTO radar_log_ocorrencias (id,anexo_id,linha,ambiente,mensagem,assinatura,pilha_json,metadados_json)
+      VALUES (910,910,1,'prod','falha','ab','[]','{"usuarioThread":"outro"}')`);
+    const endpoint = url+'/'+fonte+'/ocorrencias/910/abertura';
+    assert.equal((await fetch(endpoint)).status,400);
+    db.prepare(`INSERT INTO radar_log_clientes(empresa_id,fonte_id,remetente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo)
+      VALUES (1,?,'erp@example.org','50','Cliente','001','27','00047','Ana','ana@example.org',1)`).run(fonte);
+    assert.equal((await fetch(endpoint,{headers:{role:'usuario'}})).status,403);
+    assert.equal((await fetch(endpoint,{headers:{empresa:'2'}})).status,404);
+    assert.equal(consulta.mock.callCount(),0);
+    const obter = async()=> (await fetch(endpoint)).json();
+    assert.deepEqual((await obter()).abertura,{MATRILOGADO:'00047',CDUSAT:'00047',CODIGOUSUARIO:'Ana - Cliente',FUNC:'Analista'});
+    retorno = [{...pessoa,NMPOSITION:null}];
+    assert.equal((await obter()).abertura.FUNC,null);
+    for (const lista of [[],[pessoa,pessoa],[{...pessoa,IDUSER:'47'}],[{...pessoa,CDDEPARTMENT:51}]]) {
+      retorno = lista;
+      assert.equal((await fetch(endpoint)).status,400);
+    }
+    retorno = [pessoa];
+    alterar = true;
+    assert.match((await obter()).error,/vínculo mudou/);
+  } finally { db.exec('ROLLBACK TO abertura; RELEASE abertura'); }
+});
+
+test('catálogo da prévia usa apenas a fonte autorizada e não estima prazo com unidade desconhecida', async t=>{
+  const agente = require('../backend/services/agente-local-service');
+  const consulta = t.mock.method(agente,'executarSelectNaFonte',async(e,f,{sql})=>{
+    assert.equal(e,1);
+    assert.equal(f,fonte);
+    assert.match(sql,/^SELECT TOP 501/);
+    assert.match(sql,/FGENABLED=1 AND .*PRODUTO='Protheus'/);
+    if (sql.includes('DYNSERVICOS')) return [
+      {OIDSERVICO:'001',SERVICOS:'Suporte',CDLEVEL:4,IDSLA:'Médio',MINUTOS:960,UNIDADE:1},
+      {OIDSERVICO:'002',SERVICOS:'Outro',MINUTOS:60,UNIDADE:9}
+    ];
+    assert.match(sql,/DYNITSM01/);
+    return [{MD:'Compras',FAMILIA:'Materiais',PAPELFUNCIONAL:'MATERIAIS'}];
+  });
+  const endpoint=url+'/'+fonte+'/catalogo-protheus';
+  assert.equal((await fetch(endpoint,{headers:{role:'usuario'}})).status,403);
+  assert.equal((await fetch(endpoint,{headers:{empresa:'2'}})).status,404);
+  assert.equal(consulta.mock.callCount(),0);
+  const r=await (await fetch(endpoint)).json();
+  assert.deepEqual(r.servicos[0],{oid:'001',nome:'Suporte',nivel:'4',sla:'Médio',horas:16});
+  assert.equal(r.servicos[1].horas,null);
+  assert.deepEqual(r.modulos,[{nome:'Compras',familia:'Materiais',papel:'MATERIAIS'}]);
+  assert.equal(consulta.mock.callCount(),2);
 });
 
 test('vínculos da fonte validam CDUSER e empresa, evitam ambiguidade e não confundem e-mails', async t=>{
@@ -245,6 +331,41 @@ test('controle administrativo, conta independente por empresa e fonte e CRUD pro
   assert.equal((await fetch(config,op('DELETE',editado))).status,200);
   assert.ok(!contas.ler(1,fonte));
   assert.deepEqual(await (await fetch(config)).json(),vazia);
+});
+
+test('corpo vira texto .LOG com vínculo atual, sem atribuir arquivo misto a um cliente', async () => {
+  db.exec('SAVEPOINT corpo_nome');
+  try {
+    const texto = 'THREAD ERROR ([123], job, host) 15/12/2026 14:48:25\nFalha na função\n[environment: PROD]';
+    db.prepare("INSERT INTO radar_log_caixas VALUES ('txt',1,?,'1',1,'agora')").run(fonte);
+    db.prepare(`INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,remetente,processado_em,situacao)
+      VALUES (901,1,?,'txt','1',1,'log@teste.invalid','agora','identificacao_pendente')`).run(fonte);
+    db.prepare("INSERT INTO radar_log_anexos VALUES (901,901,'corpo:1','corpo-email.log.txt','hash',?)").run(Buffer.from(texto));
+    const inserir = db.prepare(`INSERT INTO radar_log_ocorrencias (anexo_id,linha,ambiente,mensagem,assinatura,pilha_json,metadados_json)
+      VALUES (901,?,?,'falha','hash','[]','{}')`);
+    inserir.run(1,'PROD');
+    const baixar = url+'/'+fonte+'/anexos/901';
+    const nome = async () => (await (await fetch(url+'/'+fonte+'/emails/901')).json())[0].nome;
+    assert.equal(await nome(),'ERROR_CLIENTE_PENDENTE_901.LOG');
+    db.prepare(`INSERT INTO radar_log_clientes(empresa_id,fonte_id,remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo)
+      VALUES (1,?,'log@teste.invalid','prod','01','São José / Comércio Ltda.','001','2','3','Teste','teste@example.org',1)`).run(fonte);
+    assert.equal(await nome(),'ERROR_SAO_JOSE_COMERCIO_LTDA.LOG');
+    const r = await fetch(baixar);
+    assert.match(r.headers.get('content-disposition'),/filename="ERROR_SAO_JOSE_COMERCIO_LTDA\.LOG"/);
+    assert.match(r.headers.get('content-type'),/text\/plain; charset=utf-8/i);
+    assert.equal(await r.text(),texto);
+    assert.equal((await fetch(baixar,{headers:{role:'usuario'}})).status,403);
+    assert.equal((await fetch(url+'/'+outra+'/anexos/901',{headers:{empresa:'2'}})).status,404);
+    // O corpo conserva também o bloco já contabilizado em outro anexo.
+    const outro = texto.replace('PROD','HOMOL');
+    db.prepare("INSERT INTO radar_log_anexos VALUES (902,901,'2','error.log','hash2',?)").run(Buffer.from(outro));
+    assert.equal(await nome(),'ERROR_SAO_JOSE_COMERCIO_LTDA.LOG');
+    db.prepare('UPDATE radar_log_anexos SET original=? WHERE id=901').run(Buffer.from(texto+'\n'+outro));
+    assert.equal(await nome(),'ERROR_CLIENTE_PENDENTE_901.LOG');
+    assert.match((await fetch(baixar)).headers.get('content-disposition'),/ERROR_CLIENTE_PENDENTE_901\.LOG/);
+    inserir.run(4,'HOMOL');
+    assert.equal(await nome(),'ERROR_CLIENTE_PENDENTE_901.LOG');
+  } finally { db.exec('ROLLBACK TO corpo_nome; RELEASE corpo_nome'); }
 });
 
 test('grade, detalhes, arquivos e diagnóstico respeitam empresa e fonte', async t => {

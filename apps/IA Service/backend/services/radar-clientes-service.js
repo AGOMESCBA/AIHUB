@@ -13,13 +13,16 @@ function dominio(email) {
   return '@'+partes[1];
 }
 
-async function buscar(empresa, fonte, termo, porCodigo = false) {
+async function buscar(empresa, fonte, termo, porCodigo = false, { incluirCargo = false } = {}) {
   const q = texto(termo);
   if (porCodigo ? !/^\d{1,12}$/.test(q) : q.length < 3 || q.length > 100 || /[\x00-\x1f]/.test(q)) {
     erro('Informe o CDUSER ou pelo menos três caracteres do nome do cliente ou do solicitante.');
   }
   const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
+    (porCodigo ? ', u.IDPHONE ' : '') +
+    (incluirCargo ? ', cargo.NMPOSITION ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
+    (incluirCargo ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' : '') +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT WHERE u.FGUSERENABLED=1 AND ' +
     (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
     ' ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
@@ -30,7 +33,9 @@ async function buscar(empresa, fonte, termo, porCodigo = false) {
   } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
   return rows.map(r => ({
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
-    cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT)
+    cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
+    ...(porCodigo ? { telefone:texto(r.IDPHONE) } : {}),
+    ...(incluirCargo ? { cargo:texto(r.NMPOSITION) } : {})
   }));
 }
 
@@ -145,4 +150,26 @@ function associar(empresa, fonte, emails) {
   return emails;
 }
 
-module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar };
+async function catalogoProtheus(empresa, fonte) {
+  const consultar = sql => agente.executarSelectNaFonte(empresa,fonte,{sql,params:{},limit:501});
+  let servicos, modulos;
+  try {
+    servicos = await consultar(`SELECT TOP 501 s.OID AS OIDSERVICO,s.SERVICO AS SERVICOS,l.CDLEVEL,
+      l.IDLEVEL AS IDSLA,l.QTRESOLUTIONTIME AS MINUTOS,l.FGRESOLUTIONUNIT AS UNIDADE
+      FROM DYNSERVICOS s LEFT JOIN GNSLALEVEL l ON l.CDLEVEL=s.CDLEVEL AND l.CDSLA=s.CDSLA AND l.IDLEVEL=s.IDLEVEL
+      WHERE s.FGENABLED=1 AND s.PRODUTO='Protheus' ORDER BY s.SERVICO,s.OID`);
+    modulos = await consultar(`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA,r.IDROLE AS PAPELFUNCIONAL
+      FROM DYNITSM01 t LEFT JOIN ADROLE r ON r.IDROLE=t.FAMILIA
+      WHERE t.FGENABLED=1 AND t.PRODUTO='Protheus' ORDER BY t.MODULO,t.FAMILIA`);
+  } catch { erro('Não foi possível consultar o catálogo do Protheus na fonte selecionada.'); }
+  if ([servicos,modulos].some(itens=>!itens.length || itens.length>500)) erro('Catálogo vazio ou acima do limite de consulta.');
+  return {
+    servicos:servicos.map(s=>({
+      oid:texto(s.OIDSERVICO), nome:texto(s.SERVICOS), nivel:texto(s.CDLEVEL), sla:texto(s.IDSLA),
+      horas:Number(s.UNIDADE)===1 && Number(s.MINUTOS)>0 ? Number(s.MINUTOS)/60 : null
+    })),
+    modulos:modulos.map(m=>({nome:texto(m.MD),familia:texto(m.FAMILIA),papel:texto(m.PAPELFUNCIONAL)}))
+  };
+}
+
+module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus };

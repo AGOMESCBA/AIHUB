@@ -6,7 +6,7 @@
   <title>Base Histórica - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
-  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261216-2">
+  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261217-3">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
   <style>
@@ -504,6 +504,7 @@
         <label>Identificar por<select id="rc-tipo" class="form-control"><option value="email">E-mail exato</option><option value="dominio">Domínio corporativo</option></select></label>
         <label><span id="rc-rotulo">E-mail do remetente</span><input id="rc-remetente" type="email" class="form-control" required maxlength="254" placeholder="protheus@cliente.com.br"></label>
         <label>Ambiente (opcional)<input class="form-control" id="rc-ambiente" maxlength="128" placeholder="Todos os ambientes"></label>
+        <p class="orientacao" id="rc-alcance" hidden></p>
         <label>Situação<select id="rc-ativo" class="form-control"><option value="1">Ativo</option><option value="0">Inativo</option></select></label>
       </div>
     </section>
@@ -525,8 +526,8 @@
 <details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas leem logs anexados ou no corpo da mensagem. Use Clientes e remetentes para associar o solicitante. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
 <button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
 <button class="btn btn-ghost" id="ler">Ler agora</button>
-<button type="button" class="btn btn-ghost" id="rc-vincular" disabled>Vincular cliente</button>
-<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail. Integração em desenvolvimento, sem envio.">Integrar SE</button>
+<button type="button" class="btn btn-ghost" id="rc-vincular" disabled title="Selecione um e-mail com remetente ou use o lápis na linha">Vincular cliente</button>
+<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail com erros para conferir os dados sem enviar">Prévia do chamado</button>
 <button class="btn btn-primary" id="configurar">Configurar e-mail</button>
 </div></header>
 <div class="aviso" id="status" role="status"></div>
@@ -952,15 +953,16 @@
           <button type="button" data-log="trecho">Trecho do log</button>
           <button type="button" data-log="incidente">Recorrências</button>
           <button type="button" data-log="ia">Diagnóstico por IA</button>
+          <button type="button" data-log="previa">Prévia do chamado</button>
         </div>
         <div data-log="painel"></div>
       </div>
     </div>
   </div>
 </template>
-<script src="/app/ia-service/js/radar-visualizador.js?v=20261216-3"></script>
-<script src="/app/ia-service/js/radar-clientes.js?v=20261216-4"></script>
-<script src="/app/ia-service/js/radar-email.js?v=20261216-4"></script>
+<script src="/app/ia-service/js/radar-visualizador.js?v=20261217-4"></script>
+<script src="/app/ia-service/js/radar-clientes.js?v=20261217-1"></script>
+<script src="/app/ia-service/js/radar-email.js?v=20261217-2"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -1546,6 +1548,7 @@
         itens.push(`<span><strong>${r.elegiveis ?? 0}</strong> elegível(is)</span>`);
         if (r.radar) {
           const c = r.radar;
+          if (c.corposExcedidos) itens.push(`<span class="warn">Leitura do corpo incompleta por limite de tamanho em ${Number(c.corposExcedidos)} mensagem(ns). Confira a caixa IMAP.</span>`);
           itens.push(c.falha ? '<span class="warn">Falha na coleta de Error.log. Confira a caixa IMAP e o vínculo da fonte.</span>'
             : `<span>Error.log · ${Number(c.emails)} e-mail(s), ${Number(c.anexos)} anexo(s), ${Number(c.ocorrencias)} ocorrência(s), ${Number(c.rejeitados)} com ressalva${c.pendente ? ' · coleta pendente' : ''}</span>`);
         }

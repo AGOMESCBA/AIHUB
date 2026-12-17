@@ -183,17 +183,27 @@ async function lerEmail(client, msg) {
   }
   email.assunto = redigirTexto(String(env.subject || '').slice(0, 300));
   let restante = LIMITE;
-  const vistos = new Set();
-  const chave = o => JSON.stringify([o.thread,o.data,o.mensagem.replace(/\s+/g,' ').trim(),o.pilha[0]?.fonte,o.pilha[0]?.linha]);
+  const vistos = new Map();
+  const chave = o => JSON.stringify([o.thread,o.data,o.mensagem.replace(/\s+/g,' ').trim(),o.assinatura,
+    o.pilha[0]?.fonte,o.pilha[0]?.linha,o.ambiente?.toLowerCase(),o.meta.build,o.meta['totvs server build'],
+    o.meta['server name'],o.meta['totvs server name'],o.meta.CSERVERNAME,o.meta.CEMPANT,o.meta.CFILANT]);
   for (const { nome, parte, tamanho, html } of [...partes,...corpos]) {
     const corpo = !nome;
-    if (!restante || tamanho > 2 * LIMITE) { if (!corpo) email.motivo = 'limite_de_bytes'; continue; }
+    if (!restante || tamanho > 2 * LIMITE) {
+      if (corpo) email.corpoExcedido = true;
+      else email.motivo = 'limite_de_bytes';
+      continue;
+    }
     const { content } = await client.download(msg.uid, parte, { uid: true, maxBytes: restante + 1 });
     const blocos = [];
     for await (const bytes of content) blocos.push(bytes);
     if (!blocos.length && tamanho > 0) throw new Error('Download IMAP incompleto.');
     let buffer = Buffer.concat(blocos);
-    if (buffer.length > restante) { if (!corpo) email.motivo = 'limite_de_bytes'; break; }
+    if (buffer.length > restante) {
+      if (corpo || corpos.length) email.corpoExcedido = true;
+      if (!corpo) email.motivo = 'limite_de_bytes';
+      break;
+    }
     restante -= buffer.length;
     if (corpo) {
       buffer = textoCorpo(buffer,html);
@@ -204,11 +214,22 @@ async function lerEmail(client, msg) {
     try { ocorrencias = extrair(buffer, arquivo); }
     catch { email.motivo = 'log_invalido_ou_excessivo'; continue; }
     if (!ocorrencias.length) { email.motivo = 'sem_thread_error'; continue; }
-    if (corpo) ocorrencias = ocorrencias.filter(o=>!vistos.has(chave(o)));
+    // Descontar uma cópia por ocorrência já importada. Duas falhas iguais
+    // na mesma parte continuam sendo dois eventos, mesmo no mesmo segundo.
+    const copias = corpo ? new Map(vistos) : null;
+    ocorrencias = ocorrencias.filter(o=>{
+      const k = chave(o);
+      if (copias?.get(k)) {
+        copias.set(k,copias.get(k)-1);
+        return false;
+      }
+      vistos.set(k,(vistos.get(k) || 0)+1);
+      return true;
+    });
     if (!ocorrencias.length) continue;
-    for (const o of ocorrencias) vistos.add(chave(o));
     email.anexos.push({ nome:arquivo, parte:corpo ? 'corpo:'+parte : parte, buffer, hash: hash(buffer), ocorrencias });
   }
+  if (email.corpoExcedido && email.anexos.length) email.motivo ||= 'limite_de_bytes';
   if (!email.anexos.length && !email.motivo) email.motivo = 'sem_log';
   return email;
 }
@@ -281,6 +302,7 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
         const ignorar = email.motivo === 'sem_log';
         const r = repo.gravar(db, cfg, validade, anterior, msg.uid, ignorar ? null : email);
         anterior = msg.uid;
+        if (email.corpoExcedido) resumo.corposExcedidos = (resumo.corposExcedidos || 0) + 1;
         if (ignorar) continue;
         await marcarLida(client, msg.uid, email, r, resumo);
         resumo.emails++;

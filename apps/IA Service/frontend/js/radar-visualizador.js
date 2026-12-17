@@ -50,12 +50,12 @@
       ]]
     ];
   }
-  window.visualizarLogJaade = (el, itens, api, url) => {
+  window.visualizarLogJaade = (el, itens, api, url, email, vincular, previa) => {
     el.replaceChildren(document.getElementById('radar-visualizador').content.cloneNode(true));
     const get = k => el.querySelector('[data-log="'+k+'"]');
     const lista = get('lista'), painel = get('painel'), busca = get('busca');
     const arquivo = get('arquivo'), filtro = get('ambiente');
-    let filtrados, atual, aba = 'pilha', sequencia = 0;
+    let filtrados, atual, aba = previa ? 'previa' : 'pilha', sequencia = 0;
     const registros = itens.map(i => {
       const pilha = JSON.parse(i.pilha_json), meta = JSON.parse(i.metadados_json);
       const tipo = origem(pilha[0]);
@@ -69,7 +69,7 @@
     const ambientes = new Set(registros.map(i=>i.ambiente || 'Sem ambiente'));
     for (const nome of ambientes) filtro.add(new Option(nome,nome));
     filtro.hidden = ambientes.size < 2;
-    const abas = ['pilha','meta','trecho','incidente','ia'];
+    const abas = ['pilha','meta','trecho','incidente','ia','previa'];
     async function diagnostico(i, pedido, iniciar = false) {
       const vigente = () => pedido === sequencia && painel.isConnected && !el.closest('[hidden]');
       const caminho = '/ocorrencias/'+i.ocorrencia+'/diagnostico';
@@ -106,6 +106,71 @@
         if (vigente()) aviso.textContent = e.message + ' Reabra esta aba para consultar o resultado.';
       }
     }
+    function conferirCadastro(v, cliente, pedido, ocorrencia) {
+      const botao = no('button','Conferir cadastro no SoftExpert','btn btn-primary');
+      const resultado = no('div','');
+      const aviso = no('p','A conferência consulta o solicitante ativo e seu departamento padrão.','log-contexto');
+      botao.type = 'button';
+      botao.onclick = async () => {
+        botao.disabled = true;
+        resultado.replaceChildren();
+        aviso.textContent = 'Consultando cadastro…';
+        try {
+          const r = await api('/ocorrencias/'+ocorrencia+'/abertura');
+          if (pedido !== sequencia) return;
+          if (cliente !== r.cliente || Object.keys(v).some(k=>v[k] !== r.vinculo[k])) {
+            aviso.textContent = 'O cadastro mudou. Reabra a prévia para atualizar os dados.';
+            return;
+          }
+          aviso.textContent = 'Cadastro conferido. O vínculo por remetente não autentica a origem do log. ' +
+            (r.telefone ? 'Telefone cadastrado para conferência: '+r.telefone+'.' : 'Telefone ausente no cadastro.');
+          const dl = no('dl','','log-dados');
+          ficha(dl,Object.entries(r.abertura));
+          resultado.append(no('h4','Dados do solicitante na abertura'),dl,
+            no('p','As duas matrículas começam com o IDUSER do solicitante e podem mudar nas próximas atividades.','log-contexto'));
+          if (!r.abertura.FUNC) resultado.append(no('p','Cargo ausente. Confira a posição padrão do solicitante no SoftExpert.'));
+        } catch (e) {
+          aviso.textContent = e.message;
+        } finally { botao.disabled = false; }
+      };
+      painel.append(botao,aviso,resultado);
+    }
+    function classificar(pedido) {
+      const area = no('div','');
+      const botao = no('button','Consultar catálogo do Protheus','btn btn-secondary');
+      const status = no('p','Seleção válida apenas nesta prévia.','log-contexto');
+      botao.type = 'button';
+      area.append(botao,status);
+      painel.append(no('h4','Serviço e módulo'),area);
+      botao.onclick = async () => {
+        botao.disabled = true;
+        status.textContent = 'Consultando serviços e módulos ativos…';
+        try {
+          const {servicos,modulos} = await api('/catalogo-protheus');
+          if (pedido !== sequencia) return;
+          const dados = no('dl','','log-dados');
+          function selecionar(titulo, opcoes, descricao) {
+            const campo = no('select','','form-control');
+            campo.setAttribute('aria-label',titulo);
+            campo.add(new Option(titulo,''));
+            opcoes.forEach((opcao,n)=>campo.add(new Option(descricao(opcao),String(n))));
+            campo.onchange = mostrar;
+            return campo;
+          }
+          const servico = selecionar('Selecione o serviço',servicos,s=>s.nome+' · '+(s.sla || 'SLA pendente'));
+          const modulo = selecionar('Selecione o módulo',modulos,m=>m.nome+' · '+m.familia);
+          function mostrar() {
+            const s = servicos[servico.value], m = modulos[modulo.value];
+            ficha(dados,[['Produto','Protheus'],['Família',m?.familia],['Papel funcional sugerido',m?.papel],
+              ['SLA',s?.sla],['Prazo',s?.horas ? s.horas.toLocaleString('pt-BR')+' h' : ''],['CDLEVEL',s?.nivel],['OIDSERVICO',s?.oid]]);
+            status.textContent = 'Seleção temporária. Confirme a classificação e o contrato do cliente.';
+          }
+          area.className = 'log-catalogo';
+          area.replaceChildren(servico,modulo,status,dados);
+          mostrar();
+        } catch (e) { status.textContent=e.message; botao.disabled=false; }
+      };
+    }
     function exibirAba(nome) {
       aba = nome;
       const pedido = ++sequencia;
@@ -113,11 +178,39 @@
       for (const k of abas) get(k).setAttribute('aria-pressed',String(k===aba));
       painel.replaceChildren();
       if (aba === 'ia') return diagnostico(i,pedido);
-      if (aba === 'incidente') {
+      if (aba === 'incidente' || aba === 'previa') {
         painel.textContent = 'Consultando recorrências…';
         api('/ocorrencias/'+i.ocorrencia+'/incidente').then(r=>{
           if (pedido !== sequencia) return;
           const dl = no('dl','','log-dados');
+          if (aba === 'previa') {
+            const v = r.vinculo;
+            painel.replaceChildren(no('h4', 'Protheus · '+(i.ambiente || 'Ambiente pendente')+' · '+(i.pilha[0]?.funcao || 'Erro de execução')),
+              no('p','Prévia local. Nenhum chamado foi enviado ao SoftExpert.','log-contexto'));
+            if (!v || !i.ambiente) painel.append(no('p', !v
+              ? 'Sem vínculo único para esta ocorrência. Confira o remetente e o ambiente em Clientes e remetentes.'
+              : 'Ambiente ausente no log. Confira a origem antes de prosseguir.'));
+            if (!v && email.remetente) {
+              const b = no('button','Vincular cliente','btn btn-primary');
+              b.type = 'button';
+              b.onclick = () => vincular(email,i.ambiente);
+              painel.append(b);
+            }
+            ficha(dl,[['Cliente SE · DP',r.cliente],['Código SE',v?.cddepartment],['CNPJCPF · IDDEPARTMENT',v?.documento],['Identificação',v?.identificacao],
+              ['Solicitante',v?.solicitante],['CDUSER',v?.cduser],['IDUSER',v?.iduser],['E-mail do solicitante',v?.email],
+              ['Origem do log',i.corpo ? 'Corpo do e-mail' : 'Anexo'],['Arquivo',i.nome],
+              ['Remetente',email.remetente],['E-mail de origem','#'+email.id],['Ocorrência','#'+i.ocorrencia],
+              ['Erro',i.mensagem],['Ambiente',i.ambiente],['Data do erro',data(i.ocorrido_em_local)],
+              ['Ocorrências no grupo',r.quantidade],['Primeira ocorrência',data(r.primeira)],['Última ocorrência',data(r.ultima)]]);
+            painel.append(dl);
+            if (v) {
+              conferirCadastro(v,r.cliente,pedido,i.ocorrencia);
+              classificar(pedido);
+            }
+            painel.append(no('h4','Pendências para abertura · DYNITSM'),
+              no('p','Confirmar o coordenador e a regra de PA. Usar a data de abertura do processo e manter a data do erro no relato.','log-contexto'));
+            return;
+          }
           ficha(dl,[['Ocorrências',r.quantidade],['E-mails',r.emails],['Primeira ocorrência',data(r.primeira)],['Última ocorrência',data(r.ultima)]]);
           painel.replaceChildren(no('h4',r.agrupavel ? r.cliente+' · Incidente #'+r.principal : 'Ocorrência individual'),dl);
           painel.append(no('p',r.agrupavel ? 'Após 24 horas sem repetição, o próximo erro inicia outro incidente.' :
@@ -166,7 +259,7 @@
       get('proxima').disabled = pos === filtrados.length-1;
       get('copiar').textContent = 'Copiar resumo';
       get('baixar').href = url('/anexos/'+i.id);
-      get('baixar').textContent = i.corpo ? 'Baixar texto do e-mail' : 'Baixar original';
+      get('baixar').textContent = i.corpo ? 'Baixar .LOG' : 'Baixar original';
       get('contexto').textContent = [i.nome,data(i.ocorrido_em_local),'Thread '+(i.thread || '—'),'Linha do log '+i.linha].join('  ·  ');
       get('erro').textContent = i.mensagem;
       const p = i.pilha[0], m = i.meta;

@@ -7,7 +7,8 @@
   const base = '/api/ia-service/base-historica/radar-email';
   let grade, fecharGrade, config, empresa, total = 0;
   let origemVinculo;
-  const clientes = window.criarClientesRadar({ api, executar, mostrar, aviso, alterado:()=>{ carregou=false; } });
+  const clientes = window.criarClientesRadar({ api, executar, mostrar, aviso, alterado:()=>{ carregou=false; },
+    retornar:()=>trocar('radar') });
   const campos = ['email','senha','imap','portaImap','pasta','smtp','portaSmtp'];
   const situacoes = { identificacao_pendente: 'Identificação pendente', duplicado: 'Duplicado', ignorado: 'Ignorado' };
   const motivos = { texto_inline: 'Texto no corpo da mensagem', limite_de_bytes: 'Limite de tamanho excedido',
@@ -53,7 +54,7 @@
     finally {
       ocupado = false;
       botoes.forEach(b => b.disabled = false);
-      $('integrar-se').disabled = !selecionado;
+      $('integrar-se').disabled = !selecionado?.erros;
       $('rc-vincular').disabled = !selecionado?.remetente;
       for (const id of ['ler','configurar','btn-atualizar']) $(id).disabled = !$('fonte').value;
     }
@@ -109,7 +110,7 @@
     el.textContent = texto;
     return el;
   }
-  async function abrirDetalhes(r) {
+  async function abrirDetalhes(r, previa = false) {
     const itens = await api('/emails/' + r.id);
     $('assunto').textContent = r.assunto || 'E-mail ' + r.id;
     $('remetente').textContent = [r.cliente, r.identificacao, r.remetente, r.data, r.origemLog, r.situacao, r.motivo !== '—' && r.motivo].filter(Boolean).join(' · ');
@@ -143,7 +144,7 @@
       el.append(painel);
     } else if (!itens.length) el.append(elemento('p', r.situacao === situacoes.duplicado
       ? 'O log já foi armazenado em outra mensagem.' : 'Nenhum anexo armazenado nesta mensagem.'));
-    if (itens.length) window.visualizarLogJaade(el, itens, api, url);
+    if (itens.length) window.visualizarLogJaade(el, itens, api, url, r, vincular, previa);
     mostrar('detalhes');
   }
   function iniciar() {
@@ -163,18 +164,25 @@
           return hora(ra) - hora(rb);
         } : ['anexos','erros'].includes(field) ? 'number' : 'string',
         titleFormatter: () => { const el = elemento('span',title); helper.campoArrastavel(el,field); return el; }
-      })), { title:'Ações', width:80, frozen:true, headerSort:false, cssClass:'td-acoes',
+      })), { title:'Ações', width:100, frozen:true, headerSort:false, cssClass:'td-acoes',
         formatter: cell => {
           const r = cell.getRow().getData();
           const b = helper.botaoAcao({ icone:'fila', dica:'Ver detalhes do e-mail ' + r.id });
           b.onclick = evento => { evento.stopPropagation(); executar(() => abrirDetalhes(r)); };
-          return b;
+          const acoes = document.createElement('div');
+          acoes.append(b);
+          if (r.remetente && !r.cliente) {
+            const link = helper.botaoAcao({icone:'editar',dica:'Vincular cliente ao e-mail '+r.id});
+            link.onclick = evento => { evento.stopPropagation(); vincular(r); };
+            acoes.append(link);
+          }
+          return acoes;
         } }]
     });
     grade.on('rowSelectionChanged', registros => {
       selecionado = registros[0];
       $('rc-vincular').disabled = ocupado || !selecionado?.remetente;
-      $('integrar-se').disabled = ocupado || !selecionado;
+      $('integrar-se').disabled = ocupado || !selecionado?.erros;
     });
     grade.on('dataFiltered', () => {
       grade.deselectRow();
@@ -229,16 +237,14 @@
     }
   }
   window.radarJaade = { abrir };
-  $('rc-vincular').onclick = () => {
-    if (!selecionado?.remetente) return;
-    origemVinculo = selecionado;
+  function vincular(r, ambiente) {
+    if (ocupado || !r?.remetente) return;
+    origemVinculo = { ...r, ambiente };
     trocar('clientes');
-  };
+  }
+  $('rc-vincular').onclick = () => vincular(selecionado);
   $('integrar-se').onclick = () => {
-    if (selecionado) aviso('E-mail nº ' + selecionado.id + ' · ' + (selecionado.assunto || 'Sem assunto') +
-      (selecionado.cliente ? ' · '+selecionado.identificacao+' · '+selecionado.cliente+' (SE '+selecionado.cddepartment+') · '+selecionado.solicitante+' (CDUSER '+selecionado.cduser+') · '+selecionado.emailSolicitante
-        : ' · Cliente pendente. Confira Clientes e remetentes.') +
-      ' — Integração em desenvolvimento. Nenhum dado foi enviado ao SoftExpert.');
+    if (selecionado?.erros) executar(() => abrirDetalhes(selecionado,true));
   };
   $('btn-atualizar').onclick = () => executar(carregar);
   $('configurar').onclick = () => trocar('email');
@@ -344,8 +350,10 @@
     aviso('Consultando a pasta…');
     const r = await api('/ler','POST',{});
     await carregar();
-    aviso('Leitura concluída · ' + r.emails + ' e-mail(s), ' + r.anexos + ' anexo(s), ' + (r.corpos || 0) + ' log(s) no corpo, ' + r.ocorrencias + ' ocorrência(s).' +
+    aviso((r.emails ? 'Última leitura · ' + r.emails + ' e-mail(s), ' + r.anexos + ' anexo(s), ' + (r.corpos || 0) + ' log(s) no corpo, ' + r.ocorrencias + ' ocorrência(s).' :
+      'Nenhum e-mail novo registrado nesta leitura. Histórico da fonte com '+total+' e-mail(s).') +
       (r.pendente ? ' Há mais mensagens para consultar.' : '') +
+      (r.corposExcedidos ? ' Leitura do corpo incompleta por limite de tamanho em '+r.corposExcedidos+' mensagem(ns). Confira a caixa IMAP.' : '') +
       (r.falhasMarcacao ? ' Falha ao marcar como lidos: '+r.falhasMarcacao+'. Os registros foram salvos.' : ''));
   });
 

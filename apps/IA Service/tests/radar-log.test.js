@@ -127,6 +127,28 @@ test('preserva anexo, elimina cópias no corpo e aceita outra ocorrência no HTM
   assert.equal(r.ocorrencias,2);
 });
 
+test('corpo acima do limite gera aviso sem arquivar e-mail alheio nem marcar leitura parcial', async t=>{
+  for (const comAnexo of [false,true]) {
+    const db = banco(t);
+    const caixa = mensagem([['text/plain',Buffer.alloc(5*1024*1024+1)],...(comAnexo ? [['text/plain',bloco,'error.log']] : [])]);
+    const r = await ler(db,caixa,{...cfg,uidInicial:1});
+    assert.equal(r.corposExcedidos,1);
+    assert.equal(caixa.marcadas,undefined);
+    assert.equal(r.ocorrencias,Number(comAnexo));
+    assert.deepEqual(db.prepare('SELECT motivo FROM radar_log_emails').pluck().all(),comAnexo ? ['limite_de_bytes'] : []);
+  }
+});
+
+test('cópias entre partes preservam ambientes distintos e a quantidade real de repetições', async t=>{
+  const db = banco(t);
+  const corpo = bloco + bloco + bloco.replace('environment: teste','environment: prod');
+  const caixa = mensagem([['text/plain',corpo],['text/html',corpo.replaceAll('\r\n','<br>')],['text/plain',bloco,'error.log']]);
+  const r = await ler(db,caixa,{...cfg,uidInicial:1});
+  assert.equal(r.ocorrencias,3);
+  assert.deepEqual(db.prepare('SELECT ambiente FROM radar_log_ocorrencias ORDER BY id').pluck().all(),['teste','teste','prod']);
+  assert.equal(r.corpos,1);
+});
+
 test('e-mail Protheus sem charset e com Publicas sem Variables in use preserva acentos e isola binários', async t=>{
   const db = banco(t);
   const corpo = Buffer.from(exemplo + '\r\n[TOTVS Environment RPODB: TOP]\r\nPublicas\r\n  Public 1: CUSERNAME(C) :João\r\n    Field 1: TESTE(C) :\x1f\x08\r\n','latin1');

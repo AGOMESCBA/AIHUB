@@ -40,9 +40,34 @@ function consultar(empresa, fonte, id) {
   const principal = grupo.reduce((a,b)=>a.id<b.id?a:b);
   const codigo = createHash('sha256').update(JSON.stringify([chave,principal.id])).digest('hex');
   return { codigo, agrupavel:!!chave, cliente:atual.cliente, principal:principal.id, quantidade:grupo.length,
+    vinculo: atual.cliente ? {
+      identificacao:atual.identificacao, cddepartment:atual.cddepartment, solicitante:atual.solicitante,
+      cduser:atual.cduser, iduser:atual.iduser, documento:atual.documento, email:atual.emailSolicitante
+    } : null,
     emails:new Set(grupo.map(r=>r.email)).size, primeira:grupo[0].data, ultima:grupo.at(-1).data,
     analisadas:grupo.filter(r=>r.analisado).map(r=>r.id),
     historico:grupo.slice(-50).reverse().map(({id,email,data,thread})=>({id,email,data,thread})) };
 }
 
-module.exports = { consultar };
+async function conferirAbertura(empresa, fonte, id) {
+  const inicial = consultar(empresa,fonte,id);
+  const falha = mensagem => { throw Object.assign(new Error(mensagem), { radar:true }); };
+  if (!inicial.vinculo) falha('Confira o vínculo do cliente antes de consultar a abertura.');
+  const lista = await clientes.buscar(empresa,fonte,inicial.vinculo.cduser,true,{incluirCargo:true});
+  const { vinculo:v, cliente } = consultar(empresa,fonte,id);
+  const c = lista[0];
+  if (!v || v.cduser !== inicial.vinculo.cduser || v.cddepartment !== inicial.vinculo.cddepartment)
+    falha('O vínculo mudou durante a consulta. Reabra a prévia.');
+  if (lista.length !== 1 || c.cduser !== v.cduser || c.cddepartment !== v.cddepartment)
+    falha('Solicitante inativo, ambíguo ou com departamento diferente. Revise Clientes e remetentes.');
+  const campos = {cliente:'cliente', documento:'identificador do departamento', solicitante:'solicitante', iduser:'IDUSER', email:'e-mail'};
+  const divergentes = Object.keys(campos).filter(k=>!c[k] || c[k] !== (k==='cliente' ? cliente : v[k]));
+  if (divergentes.length) falha('Revise os dados ausentes ou divergentes em Clientes e remetentes ('+
+    divergentes.map(k=>campos[k]).join(', ')+').');
+  // Valores iniciais apenas. O workflow pode alterar as matrículas nas atividades seguintes.
+  return { cliente, vinculo:v, telefone:c.telefone, abertura:{
+    MATRILOGADO:c.iduser, CDUSAT:c.iduser, CODIGOUSUARIO:c.solicitante+' - '+c.cliente, FUNC:c.cargo || null
+  }};
+}
+
+module.exports = { consultar, conferirAbertura };

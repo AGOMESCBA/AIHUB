@@ -9,6 +9,30 @@ const clientes = require('../services/radar-clientes-service');
 const incidentes = require('../services/radar-incidentes-service');
 const emCurso = new Set();
 
+// O vínculo pode ser corrigido depois da coleta. Só nomear o arquivo inteiro
+// quando todos os ambientes da parte MIME apontarem para o mesmo cadastro.
+function nomeCorpo(empresa, fonte, id) {
+  const parte = getDB().prepare(`SELECT m.remetente, json_group_array(DISTINCT o.ambiente) ambientes_json,
+    CASE WHEN EXISTS (SELECT 1 FROM radar_log_anexos b WHERE b.email_id=m.id AND b.id<>a.id)
+      THEN a.original END AS corpo_completo
+    FROM radar_log_anexos a JOIN radar_log_emails m ON m.id=a.email_id
+    JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
+    WHERE m.empresa_id=? AND m.fonte_id=? AND a.id=? GROUP BY a.id`).get(empresa,fonte,id);
+  // Blocos repetidos em outras partes não têm linha própria no banco,
+  // mas continuam presentes no texto entregue pelo download.
+  if (parte?.corpo_completo) {
+    try {
+      const blocos = radar.extrair(parte.corpo_completo,'corpo-email.log.txt');
+      if (!blocos.length) return 'ERROR_CLIENTE_PENDENTE_' + id + '.LOG';
+      parte.ambientes_json = JSON.stringify(blocos.map(o=>o.ambiente));
+    } catch { return 'ERROR_CLIENTE_PENDENTE_' + id + '.LOG'; }
+  }
+  const nome = parte && clientes.associar(empresa,fonte,[parte])[0].cliente;
+  const seguro = (nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
+    .replace(/[^A-Z0-9]+/g,'_').slice(0,100).replace(/^_|_$/g,'');
+  return 'ERROR_' + (seguro || 'CLIENTE_PENDENTE_' + id) + '.LOG';
+}
+
 module.exports = function registrar(app) {
   const base = '/api/ia-service/base-historica/radar-email';
   app.use(base, (req, res, next) => {
@@ -39,6 +63,7 @@ module.exports = function registrar(app) {
   });
   rota('get', '/config', (e, f) => contas.obter(e, f));
   rota('get', '/clientes', (e,f) => clientes.acompanhamento(e,f));
+  rota('get', '/catalogo-protheus', (e,f) => clientes.catalogoProtheus(e,f));
   rota('post', '/solicitantes', (e,f,req) => clientes.buscar(e,f,req.body.termo,/^\d+$/.test(req.body.termo)));
   rota('post', '/clientes', (e,f,req) => clientes.salvar(e,f,null,req.body));
   rota('put', '/clientes/:id', (e,f,req) => clientes.salvar(e,f,req.params.id,req.body));
@@ -88,10 +113,20 @@ module.exports = function registrar(app) {
       GROUP BY m.id ORDER BY m.id DESC`).all(e, f, ate);
     return clientes.associar(e,f,registros).map(({ ambientes_json, ...r })=>r);
   });
-  rota('get', '/emails/:id', (e, f, req) => getDB().prepare(`SELECT a.id, a.nome, a.parte LIKE 'corpo:%' corpo, o.id ocorrencia, o.linha, o.ocorrido_em_local,
+  rota('get', '/emails/:id', (e, f, req) => {
+    const itens = getDB().prepare(`SELECT a.id, a.nome, a.parte LIKE 'corpo:%' corpo, o.id ocorrencia, o.linha, o.ocorrido_em_local,
     o.ambiente, o.thread, o.mensagem, o.pilha_json, o.metadados_json FROM radar_log_emails m
     JOIN radar_log_anexos a ON a.email_id=m.id JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
-    WHERE m.empresa_id=? AND m.fonte_id=? AND m.id=? ORDER BY a.id, o.linha`).all(e, f, req.params.id));
+    WHERE m.empresa_id=? AND m.fonte_id=? AND m.id=? ORDER BY a.id, o.linha`).all(e, f, req.params.id);
+    const nomes = new Map();
+    for (const item of itens) {
+      if (!item.corpo) continue;
+      if (!nomes.has(item.id)) nomes.set(item.id,nomeCorpo(e,f,item.id));
+      item.nome = nomes.get(item.id);
+    }
+    return itens;
+  });
+  rota('get', '/ocorrencias/:id/abertura', (e,f,req) => incidentes.conferirAbertura(e,f,req.params.id));
   rota('get', '/ocorrencias/:id/incidente', (e,f,req) => {
     const { analisadas, ...resumo } = incidentes.consultar(e,f,req.params.id);
     return resumo;
@@ -106,10 +141,11 @@ module.exports = function registrar(app) {
     return { texto:radar.trecho(a.original, a.nome, a.linha) };
   });
   rota('get', '/anexos/:id', (e, f, req, res) => {
-    const a = getDB().prepare(`SELECT a.original FROM radar_log_anexos a JOIN radar_log_emails m ON m.id=a.email_id
+    const a = getDB().prepare(`SELECT a.id, a.original, a.parte FROM radar_log_anexos a JOIN radar_log_emails m ON m.id=a.email_id
       WHERE m.empresa_id=? AND m.fonte_id=? AND a.id=?`).get(e, f, req.params.id);
     if (!a) return res.sendStatus(404);
-    res.set('X-Content-Type-Options', 'nosniff').attachment('error-' + Number(req.params.id) + '.log.txt')
-      .type('application/octet-stream').send(a.original);
+    const corpo = a.parte.startsWith('corpo:');
+    res.set('X-Content-Type-Options', 'nosniff').attachment(corpo ? nomeCorpo(e,f,a.id) : 'error-' + a.id + '.log.txt')
+      .type(corpo ? 'text/plain; charset=utf-8' : 'application/octet-stream').send(a.original);
   });
 };

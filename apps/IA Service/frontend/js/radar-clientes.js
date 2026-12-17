@@ -1,6 +1,6 @@
 'use strict';
 
-window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
+window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar }) => {
   const $ = id => document.getElementById('rc-'+id);
   const helper = window.IaServiceGrade;
   const colunas = [
@@ -32,7 +32,7 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
     if (selecionar && rows.length === 1) $('pessoa').value = '0';
     identidade();
   }
-  let emailOriginal = '';
+  let emailOriginal = '', origemRadar;
   function configurarTipo() {
     const amplo = $('tipo').value === 'dominio';
     const campo = $('remetente');
@@ -46,6 +46,8 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
     configurarTipo();
   };
   function editar(registro = null, origem = null) {
+    origemRadar = origem;
+    $('voltar').textContent = origem ? '← Voltar ao Radar' : '← Voltar à lista';
     fechar?.();
     editando = registro;
     $('form').reset();
@@ -58,10 +60,14 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
     configurarTipo();
     if (amplo) $('remetente').value = chave.slice(1);
     if (origem?.remetente?.includes('@')) $('termo').value = origem.remetente.slice(origem.remetente.lastIndexOf('@'));
-    $('ambiente').value = registro?.ambiente || '';
+    const ambientes = origem?.ambientes || '';
+    $('ambiente').value = registro?.ambiente ?? origem?.ambiente ?? (ambientes.includes(',') ? '' : ambientes);
     $('ativo').value = registro?.ativo === 0 ? '0' : '1';
     opcoes(registro ? [registro] : [],true);
     mostrar('rc-form');
+    $('alcance').hidden = !origem;
+    $('alcance').textContent = origem ? 'E-mail #'+origem.id+' · Ambientes observados: '+(ambientes || 'nenhum')+
+      '. O campo vazio aplica o vínculo a todos os ambientes, inclusive no histórico.' : '';
     aviso('');
     $('remetente').focus();
   }
@@ -114,7 +120,8 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
     await grade.replaceData(rows.map(r=>({...r,ultimo:r.ultimo ? new Date(r.ultimo).toLocaleString('pt-BR') : 'Sem registro',situacao:r.ativo?'Ativo':'Inativo'})));
   }
   $('novo').onclick = ()=>editar();
-  $('atualizar').onclick = $('voltar').onclick = ()=>executar(listar);
+  $('atualizar').onclick = ()=>executar(listar);
+  $('voltar').onclick = ()=>origemRadar ? retornar() : executar(listar);
   $('pessoa').onchange = identidade;
   $('termo').onkeydown = e=>{if(e.key==='Enter'){e.preventDefault();$('buscar').click();}};
   $('buscar').onclick = ()=>executar(async()=>{
@@ -124,20 +131,25 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado }) => {
     opcoes(rows.slice(0,50),true);
     aviso(!rows.length ? 'Nenhum solicitante ativo encontrado.' : rows.length>50 ? 'Mostrando os primeiros 50. Refine a busca.' : 'Solicitantes encontrados: '+rows.length);
   });
-  $('form').onsubmit = e=>{
+  $('form').onsubmit = async e=>{
     e.preventDefault();
-    executar(async()=>{
+    let salvo = false;
+    await executar(async()=>{
       const p = pessoas[$('pessoa').value];
       if (!p) throw new Error('Selecione o solicitante.');
       const tipo = $('tipo').value, valor = $('remetente').value.trim();
+      if (origemRadar && !$('ambiente').value.trim() &&
+          !confirm('Aplicar este vínculo a todos os ambientes de '+valor+', inclusive nos e-mails já recebidos?')) return;
       const dados = { tipo, remetente:tipo==='dominio' ? '@'+valor.replace(/^@/,'') : valor, ambiente:$('ambiente').value, ativo:$('ativo').value==='1',
         cduser:p.cduser, cddepartment:p.cddepartment, versao:editando?.versao };
       aviso('Conferindo o solicitante no SoftExpert…');
       await api(editando ? '/clientes/'+editando.id : '/clientes',editando?'PUT':'POST',dados);
       alterado();
+      if (origemRadar) { salvo = true; return; }
       await listar();
       aviso('Vínculo salvo. O Radar usará os dados atualizados.');
     });
+    if (salvo) retornar();
   };
   return {
     abrir(fonte,origem) {
