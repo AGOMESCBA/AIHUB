@@ -5,8 +5,16 @@ const crypto = require('crypto');
 const { getDB } = require('../database');
 const servicosResponder = require('../services/jade-pa-servicos');
 
-const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
-  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [] };
+const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], servicosResponderSe: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
+  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], aberturaEmail: false, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null };
+
+// Módulo do chamado quando o error.log não identifica o módulo: { nome, familia } como em DYNITSM01.
+function _moduloPadrao(valor) {
+  let m = valor;
+  if (typeof valor === 'string') { try { m = JSON.parse(valor); } catch (_) { m = null; } }
+  const nome = String(m?.nome ?? '').trim(), familia = String(m?.familia ?? '').trim();
+  return nome ? { nome, familia } : null;
+}
 
 function _listaChamados(valor) {
   const lista = (Array.isArray(valor) ? valor : String(valor ?? '').split(/[\s,;]+/)).map(v => String(v).trim()).filter(Boolean);
@@ -51,7 +59,7 @@ function _diaLocal(d = new Date()) {
 
 function _config(row, empresaId, fonteId) {
   if (!row) {
-    return { empresaId: Number(empresaId), fonteId, ...PADRAO, coletarLogs: false, ultimoCicloEm: null, ultimoCicloResumo: null, atualizadoEm: null,
+    return { empresaId: Number(empresaId), fonteId, ...PADRAO, coletarLogs: false, aberturaEmailDesdeId: null, ultimoCicloEm: null, ultimoCicloResumo: null, atualizadoEm: null,
       leiturasHoje: { total: 0, semChamados: 0 }, leiturasAcumuladas: { desde: null, total: 0, semChamados: 0 } };
   }
   const hoje = row.leituras_dia === _diaLocal();
@@ -61,9 +69,15 @@ function _config(row, empresaId, fonteId) {
     empresaId: row.empresa_id, fonteId: row.fonte_id, ativo: row.ativo === 1, modo: row.modo,
     devolucaoAtiva: row.devolucao_ativa === 1, referenciaAtiva: row.referencia_ativa === 1, avisoArquivosAtivo: row.aviso_arquivos_ativo === 1,
     coletarLogs: row.coletar_logs === 1,
+    // Abertura de chamados no SoftExpert pelo job: só e-mails que chegaram depois de ligar (desde o id gravado).
+    aberturaEmail: row.abertura_email === 1, aberturaWhatsapp: row.abertura_whatsapp === 1, aberturaEmailDesdeId: row.abertura_email_desde_id ?? null,
+    // Módulo padrão por produto, comum aos canais: Protheus (e-mail e WhatsApp) e SoftExpert (WhatsApp).
+    aberturaModuloPadrao: _moduloPadrao(row.abertura_modulo_padrao), aberturaModuloPadraoSe: _moduloPadrao(row.abertura_modulo_padrao_se),
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
     processamentosSimultaneos: row.processamentos_simultaneos ?? PADRAO.processamentosSimultaneos,
-    usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), servicosResponder: servicosResponder.listaServicos(row.servicos_responder), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
+    usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), servicosResponder: servicosResponder.listaServicos(row.servicos_responder),
+    // Serviços direto como IA-RESPONDIDO: servicos_responder = Protheus, servicos_responder_se = SoftExpert (18/12).
+    servicosResponderSe: servicosResponder.listaServicos(row.servicos_responder_se), cicloTravaAte: row.ciclo_trava_ate, ultimoCicloEm: row.ultimo_ciclo_em, ultimoCicloResumo: resumo, atualizadoEm: row.atualizado_em,
     proximoCicloEm: row.proximo_ciclo_em ?? null,
     leiturasHoje: { total: hoje ? row.leituras_dia_total ?? 0 : 0, semChamados: hoje ? row.leituras_dia_sem_chamados ?? 0 : 0 },
     leiturasAcumuladas: { desde: row.leituras_desde ?? null, total: row.leituras_total ?? 0, semChamados: row.leituras_sem_chamados ?? 0 },
@@ -98,12 +112,32 @@ function salvarConfig(empresaId, fonteId, dados) {
     usuarioSoftexpert: dados.usuarioSoftexpert === undefined ? atual.usuarioSoftexpert : (String(dados.usuarioSoftexpert ?? '').trim() || null),
     somenteChamados: dados.somenteChamados === undefined ? atual.somenteChamados : _listaChamados(dados.somenteChamados),
     servicosResponder: dados.servicosResponder === undefined ? atual.servicosResponder : servicosResponder.validarServicos(dados.servicosResponder),
+    servicosResponderSe: dados.servicosResponderSe === undefined ? atual.servicosResponderSe : servicosResponder.validarServicos(dados.servicosResponderSe),
     gruposAvisoFalha: dados.gruposAvisoFalha === undefined ? atual.gruposAvisoFalha : _listaGrupos(dados.gruposAvisoFalha),
     gruposAvisoSucesso: dados.gruposAvisoSucesso === undefined ? atual.gruposAvisoSucesso : _listaGrupos(dados.gruposAvisoSucesso),
     canalAviso: dados.canalAviso === undefined ? atual.canalAviso : dados.canalAviso,
     destinatariosAvisoFalha: dados.destinatariosAvisoFalha === undefined ? atual.destinatariosAvisoFalha : _validarDestinatarios(dados.destinatariosAvisoFalha, 'Sem PA'),
     destinatariosAvisoSucesso: dados.destinatariosAvisoSucesso === undefined ? atual.destinatariosAvisoSucesso : _validarDestinatarios(dados.destinatariosAvisoSucesso, 'Com PA'),
+    aberturaEmail: dados.aberturaEmail === undefined ? atual.aberturaEmail : dados.aberturaEmail === true,
+    aberturaWhatsapp: dados.aberturaWhatsapp === undefined ? atual.aberturaWhatsapp : dados.aberturaWhatsapp === true,
+    aberturaModuloPadrao: dados.aberturaModuloPadrao === undefined ? atual.aberturaModuloPadrao : _moduloPadrao(dados.aberturaModuloPadrao),
+    aberturaModuloPadraoSe: dados.aberturaModuloPadraoSe === undefined ? atual.aberturaModuloPadraoSe : _moduloPadrao(dados.aberturaModuloPadraoSe),
   };
+  for (const m of [novo.aberturaModuloPadrao, novo.aberturaModuloPadraoSe]) {
+    if (m && (m.nome.length > 100 || m.familia.length > 100)) throw Object.assign(new Error('Módulo padrão inválido.'), { status: 400 });
+  }
+  // E-mail (Error.log) é sempre Protheus; WhatsApp pode ser dos dois produtos.
+  if ((novo.aberturaEmail || novo.aberturaWhatsapp) && !novo.aberturaModuloPadrao) {
+    throw Object.assign(new Error('Escolha o módulo padrão do Protheus para quando o módulo não for identificado.'), { status: 400 });
+  }
+  if (novo.aberturaWhatsapp && !novo.aberturaModuloPadraoSe) {
+    throw Object.assign(new Error('Escolha o módulo padrão do SoftExpert para quando o módulo não for identificado.'), { status: 400 });
+  }
+  // Ligar a abertura por e-mail marca o último e-mail já coletado: o job só abre chamados dos que
+  // chegarem depois (os atuais são abertos pelo botão da grade). Desligar apaga a marca.
+  novo.aberturaEmailDesdeId = !novo.aberturaEmail ? null
+    : atual.aberturaEmail ? atual.aberturaEmailDesdeId
+      : (getDB().prepare('SELECT max(id) n FROM radar_log_emails WHERE empresa_id = ? AND fonte_id = ?').get(Number(empresaId), fonteId)?.n ?? 0);
   if (!CANAIS_AVISO.includes(novo.canalAviso)) throw Object.assign(new Error('Canal do aviso inválido.'), { status: 400 });
   if (!MODOS.includes(novo.modo)) throw Object.assign(new Error('Modo inválido.'), { status: 400 });
   if (novo.usuarioSoftexpert && !/^\d{1,10}$/.test(novo.usuarioSoftexpert)) throw Object.assign(new Error('Código do usuário da Jaade inválido (use o CDUSER numérico).'), { status: 400 });
@@ -114,8 +148,8 @@ function salvarConfig(empresaId, fonteId, dados) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
   getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
-      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder, coletar_logs)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, servicos_responder_se)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
       referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo, coletar_logs = excluded.coletar_logs,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
@@ -123,7 +157,10 @@ function salvarConfig(empresaId, fonteId, dados) {
       somente_chamados = excluded.somente_chamados, grupos_aviso_falha = excluded.grupos_aviso_falha,
       grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, atualizado_em = excluded.atualizado_em,
       canal_aviso = excluded.canal_aviso, destinatarios_aviso_falha = excluded.destinatarios_aviso_falha,
-      destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso, servicos_responder = excluded.servicos_responder`)
+      destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso, servicos_responder = excluded.servicos_responder,
+      abertura_email = excluded.abertura_email, abertura_whatsapp = excluded.abertura_whatsapp, abertura_email_desde_id = excluded.abertura_email_desde_id,
+      abertura_modulo_padrao = excluded.abertura_modulo_padrao, abertura_modulo_padrao_se = excluded.abertura_modulo_padrao_se,
+      servicos_responder_se = excluded.servicos_responder_se`)
     .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
@@ -131,7 +168,11 @@ function salvarConfig(empresaId, fonteId, dados) {
       novo.canalAviso, novo.destinatariosAvisoFalha.length ? JSON.stringify(novo.destinatariosAvisoFalha) : null,
       novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null,
       novo.servicosResponder.length ? JSON.stringify(novo.servicosResponder) : null,
-      (dados.coletarLogs === undefined ? atual.coletarLogs : dados.coletarLogs === true) ? 1 : 0);
+      (dados.coletarLogs === undefined ? atual.coletarLogs : dados.coletarLogs === true) ? 1 : 0,
+      novo.aberturaEmail ? 1 : 0, novo.aberturaWhatsapp ? 1 : 0, novo.aberturaEmailDesdeId,
+      novo.aberturaModuloPadrao ? JSON.stringify(novo.aberturaModuloPadrao) : null,
+      novo.aberturaModuloPadraoSe ? JSON.stringify(novo.aberturaModuloPadraoSe) : null,
+      novo.servicosResponderSe.length ? JSON.stringify(novo.servicosResponderSe) : null);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos
@@ -145,10 +186,12 @@ function salvarConfig(empresaId, fonteId, dados) {
 
 // Tela de serviços da Jaade: quantos chamados da base histórica desta fonte têm cada serviço.
 // desde: data ISO (AAAA-MM-DD); data_abertura é gravada em ISO pela importação.
-function contarChamadosPorServico(empresaId, fonteId, desde = null) {
+// produto (opcional): só chamados desse produto — usado na lista de reserva, sem o cadastro do SoftExpert.
+function contarChamadosPorServico(empresaId, fonteId, desde = null, produto = null) {
   return getDB().prepare(`SELECT servico, COUNT(*) AS total FROM chamados
     WHERE empresa_id = ? AND fonte_id = ? AND servico IS NOT NULL AND TRIM(servico) <> ''
-      AND (? IS NULL OR data_abertura >= ?) GROUP BY servico`).all(Number(empresaId), fonteId, desde, desde);
+      AND (? IS NULL OR data_abertura >= ?) AND (? IS NULL OR UPPER(TRIM(produto)) = UPPER(?)) GROUP BY servico`)
+    .all(Number(empresaId), fonteId, desde, desde, produto, produto);
 }
 
 function listarConfigsAtivas() {

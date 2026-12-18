@@ -135,41 +135,92 @@
       };
       painel.append(botao,aviso,resultado);
     }
-    function classificar(pedido) {
-      const area = no('div','');
-      const botao = no('button','Consultar catálogo do Protheus','btn btn-secondary');
-      const status = no('p','Seleção válida apenas nesta prévia.','log-contexto');
-      botao.type = 'button';
-      area.append(botao,status);
-      painel.append(no('h4','Serviço e módulo'),area);
-      botao.onclick = async () => {
-        botao.disabled = true;
-        status.textContent = 'Consultando serviços e módulos ativos…';
+    // Serviço e módulo são automáticos (decididos no servidor pelo fonte do erro).
+    function classificar(pedido, ocorrencia) {
+      const secaoChamado = no('div','');
+      classificar.secao = secaoChamado;
+      painel.append(secaoChamado);
+      chamado(pedido,ocorrencia,null);
+    }
+    // Prévia completa do chamado, calculada no servidor. Só leitura até a confirmação.
+    const ESTADOS = { reservada:'Reservada', enviando:'Enviando', indeterminada:'Sem confirmação do SoftExpert', criada:'Chamado criado · anexo pendente',
+      anexada:'Anexo enviado · abertura pendente', concluida:'Aberto e conferido na origem', aguardando_automatica:'Criado · ATV-01 executa automaticamente em até 4 h',
+      recusada:'Recusada pelo SoftExpert' };
+    async function chamado(pedido, ocorrencia, m) {
+      const secao = classificar.secao;
+      const consulta = '?' + new URLSearchParams({ modulo:m?.nome || '', familia:m?.familia || '' });
+      secao.replaceChildren(no('p','Conferindo a prévia completa no SoftExpert…','log-contexto'));
+      let p;
+      try { p = await api('/ocorrencias/'+ocorrencia+'/chamado'+consulta); }
+      catch (e) { if (pedido === sequencia) secao.replaceChildren(no('p',e.message)); return; }
+      if (pedido !== sequencia) return;
+      const dl = no('dl','','log-dados');
+      ficha(dl,[['Cliente · DP',p.cliente],['CNPJCPF',p.documento],['Solicitante',p.solicitante.nome],['IDUSER · MATRILOGADO · CDUSAT',p.solicitante.iduser],
+        ['FUNC',p.solicitante.cargo],['Área superior',p.area+' · '+(p.areaNome || '')],['Coordenador · TEXTO62',p.coordenador],
+        ['Produto',p.classificacao.produto],
+        ['Tipo de erro',(p.classificacao.customizacao ? 'Customização' : 'Rotina padrão')+(p.classificacao.pontoDoErro ? ' · '+p.classificacao.pontoDoErro : '')],
+        ['Serviço',p.servico?.nome],['SLA · CDLEVEL',p.servico ? p.servico.sla+' · '+p.servico.nivel : ''],['Prazo',p.servico?.horas ? p.servico.horas.toLocaleString('pt-BR')+' h' : ''],
+        ['Módulo · Família',p.modulo ? p.modulo.nome+' · '+p.modulo.familia+(p.classificacao.moduloNota ? ' ('+p.classificacao.moduloNota+')' : '') : ''],['Papel funcional',p.modulo?.papel],['IDSLAPA','PA'],['TEXTO77','IA-EMAIL'],
+        ['Arquivo',p.arquivo ? p.arquivo.nome+' · '+p.arquivo.bytes.toLocaleString('pt-BR')+' bytes' : ''],['SHA-256',p.arquivo?.sha256],
+        ['Incidente',p.quantidade+' ocorrência(s) · '+data(p.primeira)+' a '+data(p.ultima)]]);
+      const titulo = no('input','','form-control');
+      titulo.value = p.sugestao.titulo; titulo.maxLength = 200; titulo.setAttribute('aria-label','Assunto do chamado (TEXTO31)');
+      const descricao = no('textarea','','form-control');
+      descricao.value = p.sugestao.descricao; descricao.rows = 10; descricao.maxLength = 15000; descricao.setAttribute('aria-label','Descrição do chamado (PARAGRAFO3)');
+      // Módulo à mão só quando o fonte do erro não o identifica.
+      const escolha = [];
+      if (p.modulos.length) {
+        const campo = no('select','','form-control');
+        campo.setAttribute('aria-label','Módulo do chamado');
+        campo.add(new Option('Selecione o módulo',''));
+        p.modulos.forEach((opcao,n)=>campo.add(new Option(opcao.nome+' · '+opcao.familia,String(n))));
+        const atual = p.modulos.findIndex(o => o.nome === p.modulo?.nome && o.familia === p.modulo?.familia);
+        if (atual >= 0) campo.value = String(atual);
+        campo.onchange = () => { const o = p.modulos[campo.value]; if (o && pedido === sequencia) chamado(pedido,ocorrencia,o); };
+        escolha.push(no('label','O fonte do erro não identifica o módulo. Escolha o módulo'),campo);
+      }
+      secao.replaceChildren(no('h4','Chamado no SoftExpert · ITSM-02'),dl,...escolha,no('label','Assunto (TEXTO31)'),titulo,no('label','Descrição (PARAGRAFO3)'),descricao,
+        no('p','A referência IA Service é acrescentada ao final da descrição para conferir o chamado na origem. Fatos vêm do log; hipóteses não foram confirmadas.','log-contexto'));
+      const situacao = p.abertura;
+      if (situacao) {
+        const linha = no('p','Situação: '+(ESTADOS[situacao.estado] || situacao.estado)+(situacao.protocolo ? ' · Chamado '+situacao.protocolo : '')+
+          (situacao.ultimoErro ? ' · '+situacao.ultimoErro : ''),'log-contexto');
+        secao.append(linha);
+        if (!['concluida','recusada'].includes(situacao.estado)) {
+          const retomar = no('button','Conferir e retomar','btn btn-secondary');
+          retomar.type = 'button';
+          retomar.onclick = async () => {
+            retomar.disabled = true;
+            try { await api('/ocorrencias/'+ocorrencia+'/chamado/retomar','POST',{}); } catch (e) { linha.textContent = e.message; }
+            if (pedido === sequencia) chamado(pedido,ocorrencia,m);
+          };
+          secao.append(retomar);
+        }
+      }
+      if (p.bloqueios.length) {
+        const lista = no('ul','');
+        p.bloqueios.forEach(b => lista.append(no('li',b)));
+        secao.append(no('h4','Pendências antes de abrir'),lista);
+      }
+      const abrir = no('button','Abrir chamado no SoftExpert','btn btn-primary');
+      abrir.type = 'button';
+      abrir.disabled = !p.pode;
+      abrir.title = p.pode ? 'Cria um único chamado para este incidente' : 'Resolva as pendências para habilitar';
+      const resultado = no('p','','log-contexto');
+      abrir.onclick = async () => {
+        if (!confirm('Abrir o chamado no SoftExpert para '+p.cliente+'?\n\nSerá criado um único chamado em Primeiro Atendimento, com o arquivo '+p.arquivo.nome+
+          ' anexado. O cliente é notificado pelo próprio processo. Esta ação não pode ser desfeita por aqui.')) return;
+        abrir.disabled = true;
+        resultado.textContent = 'Abrindo e conferindo na origem…';
         try {
-          const {servicos,modulos} = await api('/catalogo-protheus');
-          if (pedido !== sequencia) return;
-          const dados = no('dl','','log-dados');
-          function selecionar(titulo, opcoes, descricao) {
-            const campo = no('select','','form-control');
-            campo.setAttribute('aria-label',titulo);
-            campo.add(new Option(titulo,''));
-            opcoes.forEach((opcao,n)=>campo.add(new Option(descricao(opcao),String(n))));
-            campo.onchange = mostrar;
-            return campo;
-          }
-          const servico = selecionar('Selecione o serviço',servicos,s=>s.nome+' · '+(s.sla || 'SLA pendente'));
-          const modulo = selecionar('Selecione o módulo',modulos,m=>m.nome+' · '+m.familia);
-          function mostrar() {
-            const s = servicos[servico.value], m = modulos[modulo.value];
-            ficha(dados,[['Produto','Protheus'],['Família',m?.familia],['Papel funcional sugerido',m?.papel],
-              ['SLA',s?.sla],['Prazo',s?.horas ? s.horas.toLocaleString('pt-BR')+' h' : ''],['CDLEVEL',s?.nivel],['OIDSERVICO',s?.oid]]);
-            status.textContent = 'Seleção temporária. Confirme a classificação e o contrato do cliente.';
-          }
-          area.className = 'log-catalogo';
-          area.replaceChildren(servico,modulo,status,dados);
-          mostrar();
-        } catch (e) { status.textContent=e.message; botao.disabled=false; }
+          const r = await api('/ocorrencias/'+ocorrencia+'/chamado','POST',{ confirmar:true, assinatura:p.assinatura,
+            modulo:m?.nome || '', familia:m?.familia || '', titulo:titulo.value, descricao:descricao.value });
+          resultado.textContent = (ESTADOS[r.abertura.estado] || r.abertura.estado)+(r.abertura.protocolo ? ' · Chamado '+r.abertura.protocolo : '')+
+            (r.abertura.ultimoErro ? ' · '+r.abertura.ultimoErro : '');
+        } catch (e) { resultado.textContent = e.message; abrir.disabled = false; return; }
+        if (pedido === sequencia) setTimeout(()=>chamado(pedido,ocorrencia,m),400);
       };
+      secao.append(abrir,resultado);
     }
     function exibirAba(nome) {
       aba = nome;
@@ -205,10 +256,9 @@
             painel.append(dl);
             if (v) {
               conferirCadastro(v,r.cliente,pedido,i.ocorrencia);
-              classificar(pedido);
+              classificar(pedido,i.ocorrencia);
             }
-            painel.append(no('h4','Pendências para abertura · DYNITSM'),
-              no('p','Confirmar o valor de TEXTO62 para a área do cliente. Usar a data de abertura do processo e manter a data do erro no relato.','log-contexto'));
+            painel.append(no('p','Escolha serviço e módulo para montar a prévia completa do chamado. A data de abertura é a do envio; a data do erro fica no relato.','log-contexto'));
             return;
           }
           ficha(dl,[['Ocorrências',r.quantidade],['E-mails',r.emails],['Primeira ocorrência',data(r.primeira)],['Última ocorrência',data(r.ultima)]]);

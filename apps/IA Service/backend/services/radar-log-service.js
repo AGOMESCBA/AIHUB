@@ -43,7 +43,8 @@ const CAMPOS = new Set(['server ip','serverip','server name','service name','ser
   'totvs server ip','totvs server name','totvs server port','totvs service name','rpo','rpo version','memory','peak memory',
   'build', 'appversion', 'dbthread', 'dbversion', 'dbapibuild', 'dbapiversion',
   'dbso', 'dbarch', 'platform', 'rpodb', 'localfiles', 'threadtype', 'totvs server version',
-  'totvs server build', 'totvs framework version', 'totvs rpo release', 'environment', 'totvs environment']);
+  'totvs server build', 'totvs framework version', 'totvs rpo release', 'environment', 'totvs environment',
+  'totvs environment general consolefile', 'totvs server type', 'totvs license server version']);
 
 function trecho(buffer, nome, linha) {
   const { texto } = decodificar(buffer, nome, { omitirVariaveis: true });
@@ -65,12 +66,12 @@ function trecho(buffer, nome, linha) {
 }
 
 const VARIAVEIS = new Set(['CUSERNAME','__CUSERID','CMODULO','CEMPANT','CFILANT','CRELEASERPO',
-  'CSERVERIP','CSERVICENAME','CSERVERNAME','NSERVERPORT','CFUNNAME']);
+  'CSERVERIP','CSERVICENAME','CSERVERNAME','NSERVERPORT','NPORT','CFUNNAME','CCOMPUTERNAME','CMACHINE']);
 
 function extrair(buffer, nome) {
   const variaveis = new Map();
   function aoLerVariavel(inicio, linha) {
-    const m = linha.match(/^\s*(?:Public|Private|Local|Static)\s+\d+:\s*(\w+)\([CN]\)\s*:\s*(.{1,100})$/i);
+    const m = linha.match(/^\s*(?:Public|Private|Local|Static|Param)\s+\d+:\s*(\w+)\([CN]\)\s*:\s*(.{1,100})$/i);
     if (!m) return;
     const chave = m[1].toUpperCase(), valor = m[2].trim();
     if (!VARIAVEIS.has(chave) || !valor || /[\x00-\x1f]/.test(valor)) return;

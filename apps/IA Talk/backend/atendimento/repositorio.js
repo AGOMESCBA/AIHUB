@@ -47,12 +47,16 @@ function setoresDoUsuario(db, empresaId, usuarioId) {
 }
 
 function paraSetor(db, s) {
-  const contagem = db.prepare(`SELECT COUNT(*) AS abertas, SUM(CASE WHEN responsavel_id IS NULL THEN 1 ELSE 0 END) AS na_fila
+  // Lista de contatos da automação (piloto Jaade): a leitura devolve só a quantidade, nunca os números.
+  const onda1 = onda1DoSetor(s, null, db);
+  onda1.distribuicao = require('./automacao-contatos').semLista(onda1.distribuicao, db, s.id);
+  // Conversa com a automação (Jaade, migração 26) não espera atendente: fora da fila.
+  const contagem = db.prepare(`SELECT COUNT(*) AS abertas, SUM(CASE WHEN responsavel_id IS NULL AND automacao_aplicacao_id IS NULL THEN 1 ELSE 0 END) AS na_fila
       FROM conversas WHERE setor_id = ? AND situacao = 'aberta' AND triagem_desde IS NULL`).get(s.id);
   return {
     id: s.id, codigo: s.codigo, nome: s.nome, descricao: s.descricao, situacao: s.situacao, membros: membrosDoSetor(db, s.id),
     horario: json(s.horario, { ligado: false, fuso: 'America/Cuiaba', dias: [] }), fora_horario: json(s.fora_horario, { ligado: false, texto: '' }),
-    ...onda1DoSetor(s, null, db),
+    ...onda1,
     conversas_abertas: contagem.abertas || 0, na_fila: contagem.na_fila || 0, versao: s.versao, criado_em: s.criado_em, atualizado_em: s.atualizado_em,
   };
 }
@@ -237,8 +241,8 @@ const refV1 = (r) => ({ sistema: r.sistema, id: r.ref_id, titulo: r.titulo, link
 const refAdmin = (r) => ({ ...refV1(r), aplicacao: { id: r.aplicacao_id, nome: r.aplicacao_nome } });
 
 // ── Formas de conversa ──────────────────────────────────────────────────────
-// Na fila: aberta, sem responsável e já fora do menu de setores.
-const naFila = (cv) => cv.situacao === 'aberta' && !cv.responsavel_id && !cv.triagem_desde;
+// Na fila: aberta, sem responsável, já fora do menu de setores e sem automação atendendo (Jaade, migração 26).
+const naFila = (cv) => cv.situacao === 'aberta' && !cv.responsavel_id && !cv.triagem_desde && !cv.automacao_aplicacao_id;
 
 function paraConversaResumo(db, cv) {
   const ultima = db.prepare(`SELECT texto, tipo, direcao, autor_tipo, em FROM conversa_itens WHERE conversa_id = ? AND categoria = 'mensagem'
@@ -261,6 +265,8 @@ function paraConversaV1(db, cv, aplicacaoId) {
   return {
     id: cv.id, protocolo: cv.protocolo, situacao: cv.situacao, na_fila: naFila(cv), canal: cv.canal_id,
     setor: { codigo: cv.setor_codigo, nome: cv.setor_nome }, responsavel: cv.responsavel_id ? { id: cv.responsavel_id, nome: cv.responsavel_nome } : null,
+    // Jaade (migração 26): a aplicação sabe se a conversa está com ela e a versão para responder.
+    com_esta_aplicacao: !!aplicacaoId && cv.automacao_aplicacao_id === aplicacaoId, responsavel_versao: cv.responsavel_versao ?? 0,
     prioridade: cv.prioridade, referencias: referenciasDaConversa(db, cv.id, aplicacaoId).map(refV1),
     aberta_em: cv.aberta_em, atualizada_em: cv.atualizada_em, encerrada_em: cv.encerrada_em, motivo_encerramento: cv.motivo_encerramento,
     link: `${config.BASE_PATH}/atendimento.html?conversa=${cv.id}`,

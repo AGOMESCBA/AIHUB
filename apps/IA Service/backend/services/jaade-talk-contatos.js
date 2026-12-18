@@ -1,0 +1,166 @@
+'use strict';
+
+// Serviço interno. Identificadores de contato e telefone vêm do evento assinado,
+// nunca de uma mensagem digitada ou de um vínculo técnico do Radar.
+const crypto = require('node:crypto');
+const { getDB } = require('../database');
+const fontes = require('../repositories/agente-local-repository');
+const agente = require('./agente-local-service');
+const clientes = require('./radar-clientes-service');
+const correio = require('./radar-email-service');
+const fila = require('./jaade-talk-fila');
+const minuto = 60000;
+const pendente = () => ({status:'verificacao_necessaria'});
+const normal = v => String(v||'').trim().toLowerCase();
+function marca(...partes) {
+  const chave=process.env.SVC_DATA_CRYPTO_KEY;
+  if (!chave || chave.length<32) throw new Error('Chave de proteção de contatos indisponível.');
+  return crypto.createHmac('sha256',chave).update(JSON.stringify(['jaade-contato-v1',...partes])).digest('hex');
+}
+
+function escopo(ctx) {
+  const {empresa,fonte,aplicacao,canal,contato,telefone}=ctx;
+  const cfg=fila.configuracao(empresa);
+  if (!cfg || cfg.aplicacao!==aplicacao || cfg.canal!==canal || !fonte ||
+      typeof telefone!=='string' || !/^\+?[1-9]\d{9,14}$/.test(telefone) ||
+      typeof contato!=='string' || !/^[\w-]{1,110}$/.test(contato)) return null;
+  const origem=fontes.getFonte(empresa,fonte);
+  if (!origem?.ativo || origem.sistemaOrigem!=='softexpert' || origem.adapter!=='softexpert-sqlserver') return null;
+  return [empresa,fonte,marca(empresa,fonte,aplicacao,canal,contato,telefone.replace(/^\+/,''))];
+}
+
+const filtro='empresa=? AND fonte=? AND contato=?';
+function buscar(chave) {
+  return getDB().prepare('SELECT * FROM jaade_talk_contatos WHERE '+filtro).get(...chave);
+}
+
+// O nome só restringe a busca. A posse do e-mail continua obrigatória.
+async function localizar(empresa,fonte,email,cliente) {
+  const sql=cliente
+    ? 'SELECT TOP 2 u.CDUSER FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 '+
+      'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT WHERE u.FGUSERENABLED=1 AND u.DSUSEREMAIL=@email AND d.NMDEPARTMENT=@cliente'
+    : 'SELECT TOP 2 CDUSER FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL=@email';
+  return agente.executarSelectNaFonte(empresa,fonte,{sql,params:cliente?{email,cliente}:{email},limit:2});
+}
+
+async function solicitar(ctx,endereco,cliente='') {
+  const chave=escopo(ctx), email=normal(endereco);
+  if (!chave || email.length>254 || !/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/.test(email)) return pendente();
+  const [empresa,fonte,contato]=chave;
+  const db=getDB(), hash=marca(empresa,fonte,email);
+  const limitado=()=>db.prepare(`SELECT 1 FROM jaade_talk_contatos WHERE empresa=? AND fonte=?
+    AND (contato=? OR email_hash=?) AND criado>?`).get(...chave,hash,Date.now()-minuto);
+  if (limitado()) return pendente();
+  const rows=await localizar(empresa,fonte,email,cliente);
+  if (rows.length!==1) return pendente();
+  const pessoas=await clientes.buscar(empresa,fonte,rows[0].CDUSER,true);
+  const p=pessoas[0];
+  if (pessoas.length!==1 || !p.cddepartment || !p.cduser || !p.iduser || normal(p.email)!==email ||
+      (cliente && normal(p.cliente)!==normal(cliente)) ||
+      !escopo(ctx) || limitado()) return pendente();
+  const codigo=String(crypto.randomInt(100000,1000000));
+  const agora=Date.now(), desafio=marca(...chave,agora,codigo);
+  const criado=db.transaction(()=>{
+    if (limitado()) return false;
+    db.prepare(`INSERT INTO jaade_talk_contatos
+      (empresa,fonte,contato,departamento,usuario,email_hash,desafio,tentativas,criado,expira)
+      VALUES (?,?,?,?,?,?,?,0,?,?) ON CONFLICT(empresa,fonte,contato) DO UPDATE SET
+      departamento=excluded.departamento,usuario=excluded.usuario,email_hash=excluded.email_hash,
+      desafio=excluded.desafio,tentativas=0,criado=excluded.criado,expira=excluded.expira,
+      verificado=NULL WHERE revogado IS NULL`).run(empresa,fonte,contato,p.cddepartment,p.cduser,hash,desafio,agora,agora+5*minuto);
+    return buscar(chave)?.desafio===desafio;
+  }).immediate();
+  if (criado) {
+    try { await correio.enviarCodigo(empresa,fonte,p.email,codigo); }
+    catch { db.prepare('UPDATE jaade_talk_contatos SET desafio=NULL WHERE '+filtro+' AND desafio=?').run(...chave,desafio); }
+  }
+  return pendente();
+}
+
+async function identificar(ctx,codigo) {
+  const chave=escopo(ctx);
+  if (!chave) return pendente();
+  const db=getDB(), r=buscar(chave);
+  if (!r || r.revogado || r.expira<=Date.now()) return pendente();
+  if (codigo!=null) {
+    if (!r.desafio || r.tentativas>=5 || !/^\d{6}$/.test(String(codigo))) return pendente();
+    const valido=crypto.timingSafeEqual(Buffer.from(r.desafio),Buffer.from(marca(...chave,r.criado,String(codigo))));
+    if (!valido) {
+      db.prepare('UPDATE jaade_talk_contatos SET tentativas=tentativas+1 WHERE '+filtro+' AND desafio=?').run(...chave,r.desafio);
+      return pendente();
+    }
+    const agora=Date.now();
+    if (!db.prepare(`UPDATE jaade_talk_contatos SET desafio=NULL,verificado=?,expira=?
+      WHERE ${filtro} AND desafio=? AND tentativas<5 AND revogado IS NULL AND expira>?`)
+      .run(agora,agora+30*86400000,...chave,r.desafio,agora).changes) return pendente();
+  } else if (!r.verificado) return pendente();
+  const pessoas=await clientes.buscar(ctx.empresa,ctx.fonte,r.usuario,true);
+  const p=pessoas[0], atual=buscar(chave);
+  if (!escopo(ctx) || !atual?.verificado || atual.revogado || atual.criado!==r.criado || atual.expira<=Date.now() ||
+      pessoas.length!==1 || p.cduser!==r.usuario || p.cddepartment!==r.departamento ||
+      marca(ctx.empresa,ctx.fonte,normal(p.email))!==r.email_hash) return pendente();
+  return {status:'verificado',fonte:ctx.fonte,cliente:p.cliente,solicitante:{id:p.cduser,iduser:p.iduser,nome:p.solicitante,cddepartment:p.cddepartment}};
+}
+
+function revogar(ctx) {
+  const chave=escopo(ctx);
+  return !!chave && getDB().prepare('UPDATE jaade_talk_contatos SET desafio=NULL,verificado=NULL,revogado=? WHERE '+filtro)
+    .run(Date.now(),...chave).changes===1;
+}
+
+// Limitar candidatos às fontes ativas da empresa que já têm conta de e-mail da Jaade.
+// O ID da fonte nunca é aceito diretamente de um texto enviado pelo contato.
+async function resolver(ctx) {
+  const candidatos=fontes.listarFontes(ctx.empresa,{ativo:true})
+    .map(f=>({...ctx,fonte:f.id}))
+    .filter(x=>escopo(x) && getDB().prepare('SELECT 1 FROM radar_email_config WHERE empresa_id=? AND fonte_id=?').get(x.empresa,x.fonte));
+  const texto=String(ctx.texto||'').trim();
+  const partes=texto.split('|').map(v=>v.trim());
+  const email=partes[0].length<=254 && /^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(partes[0]) ? normal(partes[0]) : null;
+  const linhas=candidatos.map(x=>({x,r:buscar(escopo(x))}));
+  if (email) {
+    const cliente=partes[1]||'';
+    if (partes.length>2 || (partes.length===2 && (!cliente || cliente.length>150 || /[\x00-\x1f]/.test(cliente))))
+      return {status:'codigo_solicitado'};
+    const possiveis=[];
+    for (const x of candidatos) {
+      const rows=await localizar(x.empresa,x.fonte,email,cliente);
+      if (rows.length>1) return {status:'codigo_solicitado'};
+      if (rows.length) possiveis.push(x);
+    }
+    if (possiveis.length===1) await solicitar(possiveis[0],email,cliente);
+    return {status:'codigo_solicitado'};
+  }
+  const ativos=linhas.filter(({r})=>r && !r.revogado && r.expira>Date.now());
+  const desafios=ativos.filter(({r})=>r.desafio && r.tentativas<5);
+  if (desafios.length) {
+    if (!/^\d{6}$/.test(texto)) return {status:'aguardando_codigo'};
+    const [recente,...outros]=desafios.sort((a,b)=>b.r.criado-a.r.criado);
+    if (outros[0]?.r.criado===recente.r.criado) return {status:'selecao_necessaria'};
+    const resultado=await identificar(recente.x,texto);
+    if (resultado.status==='verificado') {
+      for (const {x,r} of outros) getDB().prepare('UPDATE jaade_talk_contatos SET desafio=NULL WHERE '+filtro+' AND desafio=?')
+        .run(...escopo(x),r.desafio);
+    }
+    return resultado.status==='verificado' ? {...resultado,confirmadoAgora:true} : {status:'aguardando_codigo'};
+  }
+  const vinculos=ativos.filter(({r})=>r.verificado);
+  if (vinculos.length>1) {
+    // A seleção vale apenas para esta conversa e os vínculos já comprovados.
+    const escolhido=vinculos.find(({x})=>x.fonte===ctx.fonteSelecionada);
+    if (escolhido) return identificar(escolhido.x);
+    return {status:'selecao_necessaria'};
+  }
+  if (vinculos.length===1) return identificar(vinculos[0].x);
+  return pendente();
+}
+
+// A fila conserva somente a referência opaca do vínculo, sem telefone.
+function referencia(ctx) { return escopo(ctx)?.[2]; }
+function vigente(empresa,fonte,ref,p) {
+  if (!ref) return false;
+  const r=buscar([empresa,fonte,ref]);
+  return !!r?.verificado && !r.revogado && r.expira>Date.now() && r.usuario===p.cduser &&
+    r.departamento===p.cddepartment && marca(empresa,fonte,normal(p.email))===r.email_hash;
+}
+module.exports={solicitar,identificar,revogar,resolver,referencia,vigente};

@@ -58,6 +58,23 @@ function textoDescritivo(msg) {
 
 // Baixa a mídia de uma mensagem (§10.6). Nunca derruba a mensagem: falha/limite vira `arquivo_falha`.
 // detalhe (contratos §10.2): acima_do_limite | download_falhou | tempo_esgotado — a tela diz por que não guardou.
+/**
+ * Mensagem citada pela recebida (Jaade F07.1). Nunca lança: sem citação ou com falha de leitura → null
+ * (quem usa trata como "sem citação" e nunca adivinha o destino).
+ * @returns {Promise<{id: string, id_provedor: string|null, de_mim: boolean}|null>}
+ */
+async function mensagemCitada(msg) {
+  if (!msg?.hasQuotedMsg || typeof msg.getQuotedMessage !== 'function') return null;
+  try {
+    const q = await msg.getQuotedMessage();
+    const id = q?.id?.id ? String(q.id.id) : null;
+    if (!id) return null;
+    return { id, id_provedor: typeof q.id._serialized === 'string' ? q.id._serialized : null, de_mim: q.fromMe === true };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function midiaDaMensagem(msg) {
   const voz = msg.type === 'ptt';
   const nomePadrao = { image: 'imagem', sticker: 'figurinha', audio: 'audio', ptt: 'audio', document: 'documento', video: 'video' }[msg.type] || 'arquivo';
@@ -432,8 +449,12 @@ class ProvedorWweb extends ProvedorBase {
     // Mídia só em conversa individual (grupo não vira conversa): baixada aqui, conferida e guardada no servidor.
     const midia = !grupo && msg.hasMedia && TIPO_MENSAGEM[msg.type] && TIPO_MENSAGEM[msg.type] !== 'texto' ? await midiaDaMensagem(msg) : {};
     const descritivo = textoDescritivo(msg);
+    const citada = grupo ? null : await mensagemCitada(msg);
     this.emit('mensagem', {
       ...midia,
+      // Jaade F07.1: mensagem citada (resposta a uma mensagem específica). id = ID final (o mesmo nas duas
+      // pontas); id_provedor = como o WhatsApp devolveu; de_mim = citou uma mensagem enviada por este número.
+      citada,
       id_provedor: msg.id?._serialized,
       // Só o ID final (igual nas duas cópias): o _serialized traz o remetente, que pode vir @c.us num lado e @lid no outro.
       id_decisao: msg.id?.id ? String(msg.id.id) : null,

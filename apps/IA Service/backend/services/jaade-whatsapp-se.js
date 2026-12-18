@@ -1,0 +1,133 @@
+'use strict';
+
+const {createHash}=require('node:crypto');
+const {getDB}=require('../database');
+const {decryptSecret}=require('./crypto-envelope');
+const se=require('./softexpert-abertura-service');
+const {SERVICOS}=require('./softexpert-classificacao');
+const clientes=require('./radar-clientes-service');
+const contatos=require('./jaade-talk-contatos');
+const repo=require('../repositories/jade-pa-repository');
+const fontes=require('../repositories/agente-local-repository');
+const {protegerTexto}=require('./jaade-protecao');
+const canal='IA-WHATSAPP';
+const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const erro=message=>{throw Object.assign(new Error(message),{radar:true});};
+const filtro="empresa=? AND fonte=? AND id=? AND estado='confirmada'";
+function intervalo(e,f) {
+  const c=repo.getConfig(e,f);
+  return c.ativo && c.modo==='publicar' && c.aberturaWhatsapp && se.habilitada(e) &&
+    fontes.getFonte(e,f)?.ativo && c.intervaloMinutos>0 ? c.intervaloMinutos : null;
+}
+function ler(e,f,id) {
+  const r=getDB().prepare('SELECT * FROM jaade_solicitacoes WHERE '+filtro).get(e,f,id);
+  if (!r) erro('Solicitação confirmada não encontrada.');
+  const d=JSON.parse(decryptSecret(r.conteudo));
+  if (!d.rota?.ref) erro('Registro antigo sem vínculo de envio. Confira o solicitante.');
+  return {r,d};
+}
+async function pessoa(e,f,d) {
+  const s=d.solicitante;
+  const lista=await clientes.buscar(e,f,s.id,true,{aberturaRadar:true});
+  const p=lista[0];
+  if (lista.length!==1 || p.cduser!==s.id || p.iduser!==s.iduser || p.cddepartment!==s.cddepartment ||
+      !contatos.vigente(e,f,d.rota.ref,p)) erro('Confira o vínculo e o cadastro do solicitante.');
+  return p;
+}
+async function preparar(e,f,id) {
+  if (!se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
+  const {r,d}=ler(e,f,id);
+  if (r.idprocess) erro('Esta solicitação já possui chamado.');
+  const p=await pessoa(e,f,d);
+  const cfg=repo.getConfig(e,f);
+  const produto=/^(TOTVS )?Protheus$/i.test(d.dados.sistema)?'Protheus':
+    /^SoftExpert$/i.test(d.dados.sistema)?'SoftExpert':null;
+  if (!produto) erro('Produto sem classificação para abertura.');
+  const pro=produto==='Protheus';
+  const padrao=pro?cfg.aberturaModuloPadrao:cfg.aberturaModuloPadraoSe;
+  if (!padrao) erro('Configure o módulo padrão de '+produto+' no Agendamento.');
+  const cat=await (pro?clientes.catalogoProtheus:clientes.modulosSoftexpert)(e,f);
+  const opcoes=cat.modulos.filter(m=>m.nome===padrao.nome && m.familia===padrao.familia);
+  if (opcoes.length!==1) erro('Confira o módulo padrão no SoftExpert.');
+  const modulo=opcoes[0];
+  const relato=protegerTexto(d.dados.relato);
+  const oid=pro?(/\bU_\w+\s*\(/i.test(relato)?SERVICOS.protheusCustomizacao:SERVICOS.protheusPadrao):SERVICOS.softexpert;
+  const servico=await clientes.servicoPorOid(e,f,oid,produto);
+  const coordenador=await se.coordenador(e,f,p.area);
+  const chave='JA-'+String(r.id).padStart(8,'0');
+  const descricao=[chave+' · WhatsApp',produto+' · '+d.dados.ambiente,relato,
+    'N1, confira a classificação e o módulo padrão antes de prosseguir.'].join('\n');
+  const arquivo={nome:chave+'.txt',conteudo:Buffer.from(descricao)};
+  const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
+    servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
+  const previa={produto,modulo:modulo.nome,servico:servico.nome,assinatura:hash([e,f,chave,campos,r.versao])};
+  return {previa,chave,arquivo,campos,p,d,r};
+}
+async function avisar(e,f,id) {
+  const {r,d}=ler(e,f,id);
+  if (!r.idprocess || r.aviso!=='pendente') return;
+  const db=getDB();
+  let aviso='pendente';
+  try {
+    await pessoa(e,f,d);
+    const {aplicacao,versaoDono}=d.rota;
+    const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
+      .get(e,aplicacao,d.canal,d.conversa);
+    if (dono?.dono!=='jaade' || dono.versao!==versaoDono) aviso='revisar';
+    else if (require('../../../IAHUB/backend/parametros/store').valores(e)['iatalk.jaade.atendimento']===true) {
+      const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,
+        idempotencyKey:'abertura-'+f+'-'+r.id,
+        texto:'Seu chamado foi aberto no SoftExpert! O número é '+r.idprocess+'. Ele corresponde à solicitação JA-'+String(r.id).padStart(8,'0')+'.'};
+      const a=await require('./iatalk-envio-service').criarTransporteJaade(x).enviarResposta(x);
+      if (a?.sucesso && [200,202].includes(a.status)) aviso='enfileirado';
+      else if (a?.status===409) aviso='revisar';
+    }
+  } catch { /* Falha de envio não reabre o processo. */ }
+  db.prepare("UPDATE jaade_solicitacoes SET aviso=?,tentativa_em=? WHERE "+filtro+" AND aviso='pendente'").run(aviso,Date.now(),e,f,id);
+}
+async function executar(e,f,id,op={}) {
+  const db=getDB();
+  if (ler(e,f,id).r.idprocess) return avisar(e,f,id);
+  const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id);
+  if (op.job) {
+    if (!op.continuar() || !intervalo(e,f) || !['fila','abrindo'].includes(r.integracao)) return;
+  } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
+  if (!contatos.vigente(e,f,d.rota.ref,p)) erro('Vínculo indisponível.');
+  const agora=Date.now();
+  const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
+    " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
+  if (!ok.changes) erro('Abertura em andamento. Atualize a tela.');
+  const args={empresaId:e,fonteId:f,canal,chave,arquivo};
+  try {
+    const anterior=se.consultar(e,f,canal,chave);
+    const a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
+      await se.retomar(args):await se.abrir({...args,campos,autor:op.autor||null});
+    if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
+    const origem=await se.conferir(e,f,a.protocolo);
+    if (!origem.existe || origem.canal!==canal || origem.idprocess!==a.protocolo || origem.protocolo!==a.protocolo)
+      erro('IDPROCESS ainda sem confirmação.');
+    db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',atualizado=? WHERE "+filtro+
+      ' AND idprocess IS NULL').run(a.protocolo,Date.now(),e,f,id);
+  } catch (err) {
+    db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar' WHERE "+filtro+' AND idprocess IS NULL AND tentativa_em=?').run(e,f,id,agora);
+    throw err;
+  }
+  await avisar(e,f,id);
+}
+async function ciclo(e,f,continuar) {
+  const db=getDB(), resumo={processadas:0,falhas:0};
+  const auto=!!intervalo(e,f);
+  const lote=db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
+    "(aviso='pendente' OR (?=1 AND (integracao='fila' OR (integracao='abrindo' AND tentativa_em<?)))) "+
+    'ORDER BY COALESCE(tentativa_em,0),id LIMIT 5').all(e,f,+auto,Date.now()-900000);
+  for (const {id} of lote) {
+    if (!continuar()) break;
+    try { await executar(e,f,id,{job:true,continuar}); resumo.processadas++; }
+    catch {
+      db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar' WHERE "+filtro+" AND integracao='fila'").run(e,f,id);
+      resumo.falhas++;
+    }
+  }
+  return resumo;
+}
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo};

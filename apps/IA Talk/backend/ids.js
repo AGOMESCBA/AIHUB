@@ -35,6 +35,8 @@ const PREFIXOS = Object.freeze({
   lote_item: 'lti',
   modelo: 'mdl',
   grupo_api_aut: 'gaa',
+  // Jaade F06.2 (migração 27): transferência pedida pela automação.
+  transferencia: 'trf',
 });
 
 function novoId(tipo) {

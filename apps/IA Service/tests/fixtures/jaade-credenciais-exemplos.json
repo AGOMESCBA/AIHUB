@@ -1,0 +1,179 @@
+{
+  "descricao": "Exemplos compartilhados Jaade (IA Service jaade-protecao.js e jaade-conversa sanearTextoLivre). P2.2 — J2A Consultoria, 17/12/2026. Cada caso: entrada, trechos que não podem sobrar (fora) e trechos que precisam ficar (fica). Valem para cada filtro sozinho e em sequência (Service → orquestrador → Service). Dados fictícios.",
+  "relato_base": "Estou com erro no faturamento do Protheus em produção|XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|api_key: FICTICIO-ABC|NF 11111111111111111111111111111111111111111111 rejeitada|senha: abcd,TESTEFIM|ControleXYZ",
+  "relato_base_regra": "Campos colados por | sem espaço são ambíguos: o que estiver colado ao valor de uma credencial é ocultado junto (ControleXYZ e o prefixo NF após api_key). Para conferir preservação, use relato_base + \" | \" + caso + \" | ControleFinal\".",
+  "credenciais": [
+    {
+      "caso": "P2.2-A vírgula",
+      "entrada": "senha: abcd,TESTEFIM",
+      "fora": [
+        "abcd",
+        "TESTEFIM"
+      ]
+    },
+    {
+      "caso": "P2.2-A ponto e vírgula",
+      "entrada": "senha: abcd;TESTEFIM",
+      "fora": [
+        "abcd",
+        "TESTEFIM"
+      ]
+    },
+    {
+      "caso": "P2.2-A símbolo",
+      "entrada": "senha: abcd!efgh",
+      "fora": [
+        "abcd",
+        "efgh"
+      ]
+    },
+    {
+      "caso": "P2.2-A PIN curto",
+      "entrada": "pin: 12",
+      "fora": [
+        "12"
+      ]
+    },
+    {
+      "caso": "P2.2-A aspas longas",
+      "entrada": "senha: \"palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra FIMASPAS\"",
+      "fora": [
+        "palavra",
+        "FIMASPAS"
+      ]
+    },
+    {
+      "caso": "P2.2-A sufixo após 256",
+      "entrada": "senha: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkSUFIXO",
+      "fora": [
+        "kkkk",
+        "SUFIXO"
+      ]
+    },
+    {
+      "caso": "P2.2-A aspas com espaço",
+      "entrada": "senha: \"segredo ficticio\"",
+      "fora": [
+        "segredo",
+        "ficticio"
+      ]
+    },
+    {
+      "caso": "P2.2-B token longo sem rótulo",
+      "entrada": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "fora": [
+        "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+      ]
+    },
+    {
+      "caso": "P2.2-B api_key",
+      "entrada": "api_key: FICTICIO-ABC",
+      "fora": [
+        "FICTICIO-ABC"
+      ]
+    },
+    {
+      "caso": "P2.2-D colchete",
+      "entrada": "senha: [FIMABC]",
+      "fora": [
+        "FIMABC"
+      ]
+    },
+    {
+      "caso": "P2.2-D barra colada",
+      "entrada": "senha: abc|FIMDEF",
+      "fora": [
+        "abc|",
+        "FIMDEF"
+      ]
+    },
+    {
+      "caso": "P2.2-D aspas e sufixo colado",
+      "entrada": "senha: \"abc\"DEFCOLADO",
+      "fora": [
+        "DEFCOLADO"
+      ]
+    },
+    {
+      "caso": "P2.2-D sem separador com colchete",
+      "entrada": "senha [x]YCOLADO",
+      "fora": [
+        "YCOLADO"
+      ]
+    },
+    {
+      "caso": "Bearer",
+      "entrada": "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc",
+      "fora": [
+        "eyJ"
+      ]
+    },
+    {
+      "caso": "código de verificação",
+      "entrada": "codigo 543210",
+      "fora": [
+        "543210"
+      ]
+    }
+  ],
+  "negocio": [
+    {
+      "caso": "P2.2-E chave NFe",
+      "entrada": "NFe33333333333333333333333333333333333333333333 rejeitada",
+      "fica": [
+        "NFe33333333333333333333333333333333333333333333 rejeitada"
+      ]
+    },
+    {
+      "caso": "P2.2-E NF 44 dígitos",
+      "entrada": "NF 11111111111111111111111111111111111111111111 rejeitada",
+      "fica": [
+        "NF 11111111111111111111111111111111111111111111 rejeitada"
+      ]
+    },
+    {
+      "caso": "P2.2-E senha expirada",
+      "entrada": "senha expirada no login",
+      "fica": [
+        "senha expirada no login"
+      ]
+    },
+    {
+      "caso": "P2.2-E token expirado",
+      "entrada": "token expirado",
+      "fica": [
+        "token expirado"
+      ]
+    },
+    {
+      "caso": "P2.2-E código de erro",
+      "entrada": "código de erro 500",
+      "fica": [
+        "código de erro 500"
+      ]
+    },
+    {
+      "caso": "NF curta",
+      "entrada": "NF 987654",
+      "fica": [
+        "NF 987654"
+      ]
+    },
+    {
+      "caso": "arquivo",
+      "entrada": "/totvs/protheus_data/system/arquivo_muito_longo_do_sistema.dbf",
+      "fica": [
+        "arquivo_muito_longo_do_sistema.dbf"
+      ]
+    },
+    {
+      "caso": "versão",
+      "entrada": "MATA410 versão 12.1.2310 build 7.00.240223P",
+      "fica": [
+        "MATA410",
+        "12.1.2310",
+        "7.00.240223P"
+      ]
+    }
+  ]
+}

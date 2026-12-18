@@ -11,6 +11,7 @@
 #jade-email :is(#grade,#rc-grade) .tabulator-row:not(.tabulator-group){cursor:pointer}
 #jade-email :is(#integrar-se,#rc-vincular):disabled{opacity:.6;cursor:not-allowed}
 #jade-email #integrar-se{white-space:normal}
+#jade-email #grade .radar-marcar input[type=checkbox]{width:16px;height:16px;margin:0;cursor:pointer;accent-color:var(--accent);vertical-align:middle}
 #jade-email :is(#grade,#rc-grade) .tabulator-group span{color:var(--text-md);margin:0}
 #jade-email :is(#grade,#rc-grade) .tabulator-cell{border-right:none;padding:9px 10px}
 #jade-email :is(#grade,#rc-grade) .tabulator-placeholder span{font-size:14px;font-weight:400;color:var(--text-md);white-space:normal}
@@ -31,6 +32,7 @@
   #jade-email #rc-form :is(.editor-main,.editor-grid,.form-section,.form-section-body){min-width:0}
 }
 #jade-email .aviso,#jade-email .orientacao{font-size:13px;line-height:1.6;color:var(--text-md);overflow-wrap:anywhere}
+#jade-email .aviso{white-space:pre-line}
 #jade-email .aviso:not(:empty){padding:10px;background:var(--bg-hover);border-left:3px solid var(--accent);margin:8px 0}
 #jade-email .aviso.erro:not(:empty){border-color:var(--error);color:var(--error)}
 #jade-email .testes{margin-top:16px}

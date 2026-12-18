@@ -22,6 +22,7 @@ const armazem = require('../midias/armazem');
 const regras = require('../canais/regras');
 const { agora } = require('../ids');
 const gruposCorporativos = require('../grupos-corporativos');
+const automacaoContatos = require('../atendimento/automacao-contatos');
 
 const TICK_MS = 1_000;
 const INTERVALO_MINIMO_MS = 3_000;   // entre duas mensagens do mesmo canal
@@ -136,6 +137,53 @@ class Despachante {
     return m.aplicacao_id ? { aplicacaoId: m.aplicacao_id } : {};
   }
 
+  /**
+   * A mensagem é uma resposta da automação (metadados.automacao, servico.js responderPelaAutomacao)
+   * ou um aviso de transferência ao consultor (metadados.notificacao) que não vale mais?
+   * @returns {boolean} true se a conversa não está mais aberta, tem pessoa, outra automação ou outra versão.
+   */
+  _automacaoObsoleta(m) {
+    let meta;
+    try { meta = JSON.parse(m.metadados || '{}'); } catch (_) { meta = {}; }
+    const a = meta?.automacao;
+    const aviso = meta?.notificacao; // aviso de transferência ao consultor (servico.js _notificarConsultor, F06.1)
+    // F07: mensagem do cliente encaminhada ao WhatsApp do consultor. Só sai se ele ainda for o responsável
+    // e a conversa estiver aberta (privacidade: quem deixou o atendimento não recebe mais nada dele).
+    const enc = meta?.intermediacao;
+    if (enc) {
+      const c = this.db.prepare('SELECT situacao, responsavel_id FROM conversas WHERE id = ? AND empresa_id = ?').get(String(enc.conversa_id || ''), m.empresa_id);
+      return !c || c.situacao !== 'aberta' || c.responsavel_id !== enc.consultor_id;
+    }
+    if (!a && !aviso) return false;
+    const cv = this.db.prepare('SELECT situacao, responsavel_id, automacao_aplicacao_id, responsavel_versao FROM conversas WHERE id = ? AND empresa_id = ?')
+      .get(String((a ? meta.conversa_id : aviso.conversa_id) || ''), m.empresa_id);
+    // Aviso: vale enquanto a conversa estiver aberta e na mesma versão (ninguém assumiu, encerrou nem voltou à automação).
+    // Também obsoleto se a transferência já foi decidida sem troca de responsável (recusada, expirada; F06.2).
+    if (!a) return !cv || cv.situacao !== 'aberta' || cv.responsavel_versao !== aviso.responsavel_versao
+      || !this.db.prepare("SELECT 1 FROM transferencias_automacao WHERE conversa_id = ? AND situacao = 'aguardando'").get(String(aviso.conversa_id));
+    return !cv || cv.situacao !== 'aberta' || !!cv.responsavel_id || !cv.automacao_aplicacao_id
+      || cv.automacao_aplicacao_id !== a.aplicacao_id || cv.automacao_aplicacao_id !== m.aplicacao_id || cv.responsavel_versao !== a.responsavel_versao
+      // Piloto restrito: contato ainda na lista do setor e aplicação pronta (revogação entre a fila e a saída).
+      || !automacaoContatos.conversaAutorizada(this.db, String(meta.conversa_id || ''), a.aplicacao_id);
+  }
+
+  /**
+   * F07 (auditoria C7.3–C7.5): mensagem ligada à intermediação pelo WhatsApp do consultor ou aviso de
+   * transferência ao consultor. Conferida pelo atendimento (conferirIntermediacao, ligado em servidor.js)
+   * antes de CADA tentativa: empresa e canal, política do setor, conversa aberta, responsável e versão da
+   * atribuição, consultor ativo e telefone atual. Sem a conferência ligada, mensagem F07 não sai (fail-closed).
+   * @returns {{motivo: string, meta: object} | null}
+   */
+  _intermediacaoInvalida(m) {
+    let meta;
+    try { meta = JSON.parse(m.metadados || '{}') || {}; } catch (_) { meta = {}; }
+    const f07 = !!(meta.intermediacao || meta.intermediacao_aviso || meta.via === 'whatsapp_consultor');
+    if (!f07 && !meta.notificacao) return null;
+    if (!this.conferirIntermediacao) return f07 ? { motivo: 'a conferência da intermediação não está disponível', meta } : null;
+    const motivo = this.conferirIntermediacao(m, meta);
+    return motivo ? { motivo, meta } : null;
+  }
+
   async _enviar(canalId, m) {
     // Regra de envio conferida de novo na hora de sair (regra ou lista podem ter mudado).
     const canal = this.db.prepare('SELECT envio_modo, numeros_teste FROM canais WHERE id = ?').get(canalId);
@@ -166,7 +214,20 @@ class Despachante {
       this._mudar(m, 'falhou', { detalhe: 'Envio só para números de teste: o destino não está (mais) na lista.' });
       return;
     }
-    const encaminhada = this._mudar(m, 'encaminhada', { campos: { tentativas: m.tentativas + 1 }, detalhe: m.tentativas ? `Tentativa ${m.tentativas + 1}.` : null });
+    // Resposta da automação (Jaade, contrato v1.1 §5): conferida aqui, imediatamente antes de ir ao canal,
+    // também nas novas tentativas. Obsoleta = descartada ('cancelada' não volta pelo reenvio manual).
+    // Conferência e "encaminhada" seguidas, sem await no meio: ninguém assume entre as duas.
+    const f07 = this._intermediacaoInvalida(m);
+    if (f07) {
+      this._mudar(m, 'cancelada', { detalhe: `Descartada antes do envio: ${f07.motivo}.` });
+      try { this.aoDescarteIntermediacao?.(m, f07.meta, f07.motivo); } catch (_) { /* o descarte já valeu; registro é melhor esforço */ }
+      return;
+    }
+    if (this._automacaoObsoleta(m)) {
+      this._mudar(m, 'cancelada', { detalhe: 'Descartada antes do envio: a conversa mudou de responsável (mensagem automática obsoleta).' });
+      return;
+    }
+    const encaminhada =this._mudar(m, 'encaminhada', { campos: { tentativas: m.tentativas + 1 }, detalhe: m.tentativas ? `Tentativa ${m.tentativas + 1}.` : null });
     if (!encaminhada) return;
     // Mídia (§10): o arquivo sai decifrado só neste envelope, para o processo do canal; texto = legenda.
     const envelope = { id: m.id, destinatario: { tipo: paraGrupo ? 'grupo' : 'telefone', valor: m.destino }, tipo: m.tipo, texto: m.tipo === 'texto' ? m.conteudo : undefined };

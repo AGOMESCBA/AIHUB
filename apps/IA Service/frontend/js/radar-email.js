@@ -2,7 +2,8 @@
   'use strict';
   const $ = id => document.getElementById(id === 'fonte' ? 'jade-fonte' : id);
   const trocar = vista => document.querySelector('.jade-abas [data-vista="' + vista + '"]').click();
-  let fonteAtual, carregou = false, selecionado;
+  let fonteAtual, carregou = false, selecionado, marcarTodos;
+  let marcados = [];
   const helper = window.IaServiceGrade;
   const base = '/api/ia-service/base-historica/radar-email';
   let grade, fecharGrade, config, empresa, total = 0;
@@ -23,7 +24,7 @@
     const operacao = caminho === '/visualizar-senha' ? 'Consulta da senha'
       : caminho === '/teste' ? (body.enviar ? 'Teste SMTP' : 'Teste IMAP')
       : caminho.startsWith('/config') ? ({ GET:'Consulta da conta', PUT:'Salvamento da conta', DELETE:'Exclusão da conta' })[method]
-      : caminho === '/ler' ? 'Leitura da caixa' : 'Consulta de e-mails';
+      : caminho === '/ler' ? 'Leitura da caixa' : caminho === '/emails/excluir' ? 'Exclusão de e-mails' : caminho.includes('/chamado') && method === 'POST' ? 'Abertura do chamado' : 'Consulta de e-mails';
     let dados;
     if (r.status === 504 && caminho === '/teste' && body.enviar) {
       throw new Error('Teste SMTP sem confirmação (HTTP 504). O tempo de resposta expirou. Confira a caixa de entrada antes de repetir o envio.');
@@ -54,8 +55,7 @@
     finally {
       ocupado = false;
       botoes.forEach(b => b.disabled = false);
-      $('integrar-se').disabled = !selecionado?.erros;
-      $('rc-vincular').disabled = !selecionado?.remetente;
+      atualizarSelecao(marcados);
       for (const id of ['ler','configurar','btn-atualizar']) $(id).disabled = !$('fonte').value;
     }
   }
@@ -86,8 +86,8 @@
   }
   function data(v) { return v ? new Date(v).toLocaleString('pt-BR') : '—'; }
   async function carregar() {
-    selecionado = null;
-    $('integrar-se').disabled = true;
+    grade.deselectRow();
+    atualizarSelecao([]);
     const linhas = [];
     let lote;
     do {
@@ -97,13 +97,33 @@
     total = linhas.length;
     await grade.replaceData(linhas.map(r => ({ ...r, situacao: r.cliente && r.situacao === 'identificacao_pendente' ? 'Vínculo encontrado' : situacoes[r.situacao] || r.situacao,
       origemLog:r.corpos ? (r.anexos ? 'Anexo e corpo' : 'Corpo do e-mail') : r.anexos ? 'Anexo' : '—',
+      // Número do chamado (IDPROCESS) gravado no e-mail; pendência do job fica como dica.
+      chamado: r.chamado ? r.chamado + (r.chamado_repeticao ? ' (repetição)' : '') : r.chamado_pendencia ? (/^Simulação:/.test(r.chamado_pendencia) ? 'Simulação' : 'Pendente') : '',
       data: data(r.recebido_em || r.processado_em), motivo: motivos[r.motivo] || r.motivo || '—' })));
     carregou = true;
     contar();
   }
   function contar() {
     const n = grade.getDataCount('active');
-    $('contagem').textContent = (n === total ? total : n + ' de ' + total) + (total === 1 ? ' e-mail' : ' e-mails');
+    const qtd = marcados.length;
+    $('contagem').textContent = (n === total ? total : n + ' de ' + total) + (total === 1 ? ' e-mail' : ' e-mails') +
+      (qtd ? ' · '+qtd+(qtd === 1 ? ' selecionado' : ' selecionados') : '');
+    if (marcarTodos) {
+      marcarTodos.checked = n>0 && qtd===n;
+      marcarTodos.indeterminate = qtd>0 && qtd<n;
+      marcarTodos.disabled = !n || ocupado;
+    }
+  }
+  function atualizarSelecao(registros) {
+    marcados = registros;
+    selecionado = registros.length===1 ? registros[0] : null;
+    $('rc-vincular').disabled = ocupado || !selecionado?.remetente;
+    $('integrar-se').disabled = ocupado || !selecionado?.erros;
+    $('radar-excluir').disabled = ocupado || !registros.length;
+    $('radar-chamado').disabled = ocupado || !registros.some(r => r.erros);
+    $('rc-vincular').title = selecionado?.remetente ? 'Vincular cliente ao remetente selecionado' :
+      'Selecione apenas um e-mail com remetente ou use o lápis na linha';
+    if (grade) contar();
   }
   function elemento(tag, texto) {
     const el = document.createElement(tag);
@@ -150,14 +170,29 @@
   function iniciar() {
 
     const colunas = [['data','Recebido em',175],['cliente','Cliente SE',180],['identificacao','Identificação',140],['remetente','Remetente',205],['assunto','Assunto',220],['origemLog','Origem do log',145],
-      ['ambientes','Ambientes',155],['anexos','Anexos',95],['erros','Erros',85],['situacao','Situação',190],['motivo','Observação',175]];
+      ['ambientes','Ambientes',155],['anexos','Anexos',95],['erros','Erros',85],['chamado','Chamado SE',120],['situacao','Situação',190],['motivo','Observação',175]];
     fecharGrade = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : 'max(320px, calc(100dvh - 174px))'));
     grade = new Tabulator('#grade', {
-      selectableRows: 1, selectableRowsPersistence: false,
+      selectableRows: true, selectableRowsPersistence: false,
+      rowFormatter: row => {
+        const caixa = row.getElement().querySelector('.radar-marcar input');
+        if (caixa) caixa.setAttribute('aria-label','Selecionar e-mail '+row.getData().id);
+      },
       layout: 'fitColumns', height: 'max(320px, calc(100dvh - 174px))', placeholder: 'Nenhum e-mail encontrado.',
       groupHeader: (v, n) => elemento('span', (v === '' || v == null ? 'Sem valor' : v) + ' · ' + n).outerHTML,
-      columns: [...colunas.map(([field,title,minWidth]) => ({
+      columns: [{title:'',width:46,minWidth:46,frozen:true,headerSort:false,hozAlign:'center',headerHozAlign:'center',
+        cssClass:'radar-marcar',formatter:'rowSelection', titleFormatter:()=>{
+          const caixa = document.createElement('input');
+          marcarTodos = caixa;
+          caixa.type = 'checkbox';
+          caixa.title = 'Selecionar todos os e-mails da lista filtrada';
+          caixa.setAttribute('aria-label',caixa.title);
+          caixa.onchange = () => caixa.checked ? grade.selectRow('active') : grade.deselectRow();
+          return caixa;
+        }}, ...colunas.map(([field,title,minWidth]) => ({
         field,title,minWidth,headerFilter:'input',headerFilterPlaceholder:'Filtrar…',
+        // Chamado SE: o motivo da pendência (ou o que a simulação faria) aparece ao passar o mouse.
+        ...(field === 'chamado' ? { tooltip:(e, cell) => cell.getRow().getData().chamado_pendencia || '' } : {}),
         formatter: field === 'situacao' ? cell => { const s = elemento('span',cell.getValue()); s.className = 'badge'; return s; } : 'plaintext',
         sorter: field === 'data' ? (a,b,ra,rb) => {
           const hora = row => Date.parse(row.getData().recebido_em || row.getData().processado_em);
@@ -179,11 +214,7 @@
           return acoes;
         } }]
     });
-    grade.on('rowSelectionChanged', registros => {
-      selecionado = registros[0];
-      $('rc-vincular').disabled = ocupado || !selecionado?.remetente;
-      $('integrar-se').disabled = ocupado || !selecionado?.erros;
-    });
+    grade.on('rowSelectionChanged', atualizarSelecao);
     grade.on('dataFiltered', () => {
       grade.deselectRow();
       queueMicrotask(contar);
@@ -204,7 +235,7 @@
       clientes.limpar();
       origemVinculo = null;
       carregou = false;
-      selecionado = null;
+      atualizarSelecao([]);
       $('editor').reset();
       $('conteudo').replaceChildren();
       grade?.clearData();
@@ -215,7 +246,7 @@
     if (!empresa || !fonteAtual) {
       mostrar('lista');
       aviso('Selecione uma fonte SoftExpert em Agendamento.', true);
-      for (const id of ['ler','configurar','btn-atualizar','integrar-se','rc-vincular']) $(id).disabled = true;
+      for (const id of ['ler','configurar','btn-atualizar','integrar-se','rc-vincular','radar-excluir','radar-chamado']) $(id).disabled = true;
       return;
     }
     if (vista === 'clientes') {
@@ -245,6 +276,67 @@
   $('rc-vincular').onclick = () => vincular(selecionado);
   $('integrar-se').onclick = () => {
     if (selecionado?.erros) executar(() => abrirDetalhes(selecionado,true));
+  };
+  $('radar-excluir').onclick = () => {
+    const ids = marcados.map(r => r.id);
+    if (ocupado || !ids.length) return;
+    const qtd = ids.length === 1 ? '1 e-mail' : ids.length + ' e-mails';
+    if (!confirm('Excluir ' + qtd + ' do Radar?\n\nOs logs, anexos e ocorrências serão apagados do IA Service e não poderão ser recuperados. ' +
+      'A caixa de e-mail não é alterada e essas mensagens não serão lidas de novo.')) return;
+    executar(async () => {
+      const r = await api('/emails/excluir', 'POST', { ids });
+      await carregar();
+      aviso(r.emails === 1 ? '1 e-mail excluído.' : r.emails + ' e-mails excluídos.');
+    });
+  };
+  // Um chamado por e-mail marcado, em sequência. E-mail que já gerou chamado só gera
+  // outro se o usuário confirmar; bloqueio (vínculo, módulo, arquivo) pula o e-mail.
+  $('radar-chamado').onclick = () => {
+    const lista = marcados.filter(r => r.erros);
+    if (ocupado || !lista.length) return;
+    const ignorados = marcados.length - lista.length;
+    const qtd = lista.length === 1 ? '1 e-mail' : lista.length + ' e-mails';
+    if (!confirm('Abrir chamado no SoftExpert para ' + qtd + '?\n\nUm chamado por e-mail, com o error.log anexado e a descrição completa. ' +
+      'E-mail que já tem chamado será perguntado antes.' + (ignorados ? '\n\n' + ignorados + ' e-mail(s) sem erro identificado ficam de fora.' : ''))) return;
+    executar(async () => {
+      const linhas = [];
+      for (const [i, r] of lista.entries()) {
+        const ref = 'E-mail ' + r.id + (r.cliente ? ' (' + r.cliente + ')' : '');
+        aviso('Abrindo chamado ' + (i + 1) + ' de ' + lista.length + '…');
+        try {
+          let p = await api('/emails/' + r.id + '/chamado');
+          let repetir = false;
+          if (p.jaGerado?.length) {
+            if (!confirm(ref + ' recebido em ' + r.data + ' já gerou o chamado ' + p.jaGerado.map(c => c.protocolo).join(', ') +
+              '.\n\nGerar outro chamado para este e-mail?')) { linhas.push(ref + ': mantido o chamado ' + p.jaGerado.map(c => c.protocolo).join(', ') + '.'); continue; }
+            repetir = true;
+            p = await api('/emails/' + r.id + '/chamado?repetir=1');
+            // Os erros deste e-mail já estão num chamado em andamento: avisa antes de duplicar.
+            if (p.mesmoProblema && !confirm('Atenção: o erro de ' + ref + ' já está no chamado ' + p.mesmoProblema.protocolo +
+              ', que está em andamento.\n\nAbrir mesmo assim um chamado novo?')) { linhas.push(ref + ': não aberto (já no chamado ' + p.mesmoProblema.protocolo + ' em andamento).'); continue; }
+          } else if (p.mesmoProblema) {
+            // Mesmo erro do mesmo cliente com chamado em andamento: não abre outro.
+            const n = p.mesmoProblema.protocolo;
+            if (!confirm(ref + ' recebido em ' + r.data + ' é o mesmo problema do chamado ' + n + ', que está em andamento.\n\n' +
+              'Ligar este e-mail ao chamado ' + n + ' e anexar o novo error.log nele (no máximo um anexo por dia)?')) { linhas.push(ref + ': não ligado (mesmo problema do chamado ' + n + ').'); continue; }
+            const v = await api('/emails/' + r.id + '/chamado/vincular', 'POST', { confirmar:true, assinatura:p.assinatura });
+            linhas.push(ref + ': ligado ao chamado ' + v.chamado + (v.anexo?.anexado ? ', log anexado.' : '. Log não anexado' + (v.anexo?.motivo ? ': ' + v.anexo.motivo : '.')));
+            continue;
+          }
+          if (!p.pode) {
+            const escolher = p.bloqueios.some(b => /Escolha o módulo/.test(b)) ? ' Use "Prévia do chamado" para escolher o módulo.' : '';
+            linhas.push(ref + ': não aberto. ' + p.bloqueios.join(' ') + escolher);
+            continue;
+          }
+          const x = await api('/emails/' + r.id + '/chamado', 'POST', { confirmar:true, repetir, assinatura:p.assinatura });
+          const a = x.abertura || {};
+          linhas.push(ref + ': ' + (a.protocolo ? 'chamado ' + a.protocolo : 'sem número confirmado') +
+            (a.estado === 'concluida' ? '.' : ' (' + a.estado + (a.ultimoErro ? ': ' + a.ultimoErro : '') + ').'));
+        } catch (e) { linhas.push(ref + ': ' + e.message); }
+      }
+      await carregar();
+      aviso(linhas.join('\n'), linhas.some(l => !/: chamado \d+\.$|: mantido|: ligado ao chamado \d+, log anexado\.$/.test(l)));
+    });
   };
   $('btn-atualizar').onclick = () => executar(carregar);
   $('configurar').onclick = () => trocar('email');

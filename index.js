@@ -159,6 +159,8 @@ app.use('/api/login', rateLimit({
   message: { error: 'Muitas tentativas de login. Tente novamente mais tarde.' },
 }));
 
+// C4 assina os bytes originais. Somente esta rota usa o parser bruto.
+require('./apps/IA Service/backend/routes/jaade-talk-webhook')(app);
 app.use(express.json({ limit: '50mb' }));
 const sessionMiddleware = session({
   store:             new FileSessionStore(),
@@ -669,6 +671,9 @@ require('./apps/IA Service/backend/services/limpeza-anexos-encerrados-service').
 // Quem agenda (site ou serviço IAHub-Jobs) é escolhido na tela Jobs; com o
 // serviço no comando, o agendador do site fica em espera e reassume se ele sumir.
 require('./apps/IA Service/backend/services/jade-pa-service').iniciarAgendamento();
+// Jaade pelo WhatsApp (piloto 1.0): webhook → fila → conversa → resposta pelo IA Talk, em tempo real.
+// Inerte até ligar iatalk.jaade.ativo e iatalk.jaade.atendimento na empresa (Parâmetros por Empresa).
+require('./apps/IA Service/backend/services/jaade-talk-execucao').iniciar();
 
 // ── Serviço de jobs (IAHub-Jobs): tela, API e vigia do serviço ───────────────
 // A tela abre na IA Gestão e dentro dos sistemas (menu Jobs): endereço próprio,

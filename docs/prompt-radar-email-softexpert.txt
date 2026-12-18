@@ -1,0 +1,105 @@
+IAHub | IA Service | Radar de Erros Protheus por e-mail
+Continuidade para desenvolvimento da abertura manual no SoftExpert
+Posição verificada em 17/12/2026 • Projeto C:\Apps\iahub • Responder em pt-BR
+
+01  Missão e limite
+
+Assuma o desenvolvimento do fluxo de e-mail da Jaade. Permita que um administrador abra o Radar, selecione uma ocorrência, confira a identidade e o incidente, edite a prévia e confirme uma única abertura de chamado principal no SoftExpert com o arquivo correto. Mostre o protocolo e o resultado verificado na origem. Preserve a coleta quando o SoftExpert, a IA ou a entrega estiverem indisponíveis.
+
+Comece pela auditoria do estado atual. Avance com implementação e testes isolados nas partes autorizadas. Não pare no plano. Apresente o impacto antes de alterar vários arquivos. Para persistência, segurança ou IA-OWNER, siga as aprovações de AGENTS.md. Este texto transfere contexto e não concede permissões adicionais. Não faça commit, push, pacote, publicação, migração real, disparo de mensagens ou escrita externa por conta própria.
+
+O objetivo desta etapa é a integração MANUAL pelo botão. Manter abertura automática desligada. A escolha do usuário foi ensaiar futuramente em produção com a própria J2A, que encerrará os chamados manualmente. Ainda existem dúvidas sobre o cadastro, o solicitante e o contrato de criação. Não abra um chamado para descobrir como a API funciona.
+
+02  Coordenação com Claude e Antigravity
+
+Há trabalho paralelo no mesmo repositório. A divisão registrada em 17/12 atribui a Claude o backend e a integração técnica do WhatsApp, a Antigravity a conversa, as notificações e a interface de Solicitações WhatsApp, e ao Codex a auditoria independente dessa frente. Confira as decisões mais recentes antes de agir. Não modifique as worktrees vizinhas nem execute suas automações. Não substitua as alterações em andamento.
+
+O WhatsApp confirma a solicitação e gera protocolo local JA. A integração desse canal com o SoftExpert é uma etapa posterior. O Radar trabalha com ocorrências e incidentes de e-mail. Procure primeiro um serviço já implementado para abertura principal, anexos e reconciliação. Se existir, valide o contrato e reutilize-o sem mudar o comportamento do WhatsApp. Se faltar, proponha uma interface comum com responsabilidade definida e adaptadores separados. Não desenvolva dois emissores concorrentes nem ligue o webhook do Talk ao Radar. Não use o cadastro de remetentes como autenticação de WhatsApp.
+
+Arquivos particularmente sensíveis a conflitos incluem base-historica.html, radar-email-routes.js, radar-clientes-service.js, radar-email-service.js, migrations.js, index.js e o guia. Confira git status, git diff, git diff --cached, git log e git worktree list. Não use stash, checkout, restore, reset ou cópia limpa para preparar pacote. Não faça git add indiscriminado.
+
+03  Onde retomar
+
+Na worktree principal, branch feature/ia-talk, o HEAD conferido foi 425af2c5. O pacote anterior informado como instalado foi iahub-deploy-20261216_1607.zip, commit 52a1bb39. O pacote iahub-deploy-20261217_1456.zip foi gerado e auditado sobre 425af2c5, com 1.204 arquivos e 11 diferenças publicáveis. Não presuma que foi instalado. As alterações seguintes de área, TEXTO77 e IDSLAPA estão na pasta de trabalho e ficaram fora desse ZIP. Se você recebeu só o Git ou outro checkout, procure por aberturaRadar, conferirAbertura e IA-EMAIL antes de presumir que estão disponíveis.
+
+Leia AGENTS.md, docs/codex/ia-command.md, docs/radar-protheus/escopo.txt e docs/radar-protheus/coleta-imap.txt. Para interface leia .claude/DESIGN.md e docs/padrao-telas-listagem.md. Consulte as seções relevantes de docs/contrato-jaade-atendimento.md, docs/continuidade-jaade-whatsapp.md, docs/continuidade-jaade-codex.md e docs/prompt-jaade-whatsapp.txt. Alguns estão fora do Git. Decisões posteriores do usuário prevalecem sobre o escopo inicial. Registre divergências. Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1 nos testes locais.
+
+Pontos de entrada relativos a apps/IA Service
+
+• backend/routes/index.js e backend/routes/radar-email-routes.js — rota administrativa /api/ia-service/base-historica/radar-email/:fonte. Conferir também montagem, sessão, empresa e permissões em index.js da raiz. GET /ocorrencias/:id/abertura somente confere dados. GET /catalogo-protheus consulta classificações. Nenhum GET deve criar chamados.
+• backend/services/radar-log-service.js e backend/repositories/radar-log-repository.js — IMAP, partes MIME, extração, cursor, reentrega e reprocessamento. backend/services/radar-email-service.js — conta da caixa e testes. backend/services/jade-pa-service.js e backend/jobs/jade-pa-job.js — ciclo existente. Não criar outro agendamento.
+• backend/services/radar-clientes-service.js — buscar, associar, catalogoProtheus. backend/services/radar-incidentes-service.js — consultar e conferirAbertura. backend/services/radar-diagnostico-service.js — IA sob demanda. backend/database/migrations.js — Radar 106 a 109. Conferir versões seguintes da frente WhatsApp antes de propor qualquer nova migração. O banco local consultado inicialmente estava atrasado. Usar banco descartável para ensaios.
+• frontend/base-historica.html, frontend/js/radar-email.js, radar-clientes.js e radar-visualizador.js na mesma pasta de JS, frontend/css/radar-email.css e frontend/guia/index.html. O botão integrar-se hoje abre a prévia. Preservar a consulta e acrescentar confirmação explícita dentro da prévia. A seleção de catálogo atual é temporária e se perde ao trocar de aba ou ocorrência. Evitar envio de dados de uma seleção anterior.
+• backend/services/softexpert-soap-client.js, retorno-softexpert-service.js, retorno-softexpert-executor.js, anexos-softexpert-service.js e import/softexpert-sqlserver-adapter.js. Confira docs/codex/softexpert-itsm-metadados-confirmados.json e scripts/testar-softexpert-leitura.cjs. Histórico, comentários, anexos em posicionamento e workflow auxiliar não provam o contrato do chamado principal.
+
+04  O que já funciona e deve ser preservado
+
+A Jaade coleta por IMAP quando habilitada. Ler agora é explícito. Executar agora do PA não deve tocar a caixa. Há escopo por empresa e fonte, proteção contra concorrência, UIDVALIDITY e UID, mensagens já lidas, extração de texto e HTML, anexos .log e .log.txt, múltiplas threads, diagnóstico e histórico. O Radar só tenta marcar como lida uma mensagem gravada com ocorrências e sem ressalvas. Mensagens comuns da caixa não devem virar chamados.
+
+O corpo gera texto UTF-8 para download com nome ERROR_NOMEDOCLIENTE.LOG. Exemplo para São José Comércio — ERROR_SAO_JOSE_COMERCIO.LOG. Sem vínculo seguro, o nome fica ERROR_CLIENTE_PENDENTE_<id>.LOG. O nome é calculado na consulta. O campo interno pode continuar corpo-email.log.txt. Preserve o original recebido. Não envie automaticamente o arquivo inteiro se houver mais de um cliente, ambiente incompatível, incidente estranho, conteúdo incompleto ou sensível. O corpo pode conservar blocos repetidos já contabilizados no anexo. Verifique os bytes efetivos, o nome, o tamanho e o hash antes de anexar. Bloqueie o envio inseguro e explique a pendência.
+
+Remetente exato tem prioridade sobre domínio corporativo autorizado. Remetente, usuário da thread, solicitante e executor técnico são identidades distintas. Revalide vínculo, origem confiável, permissão e fonte ativa no servidor. A ocorrência deve pertencer à empresa e à fonte da sessão. O incidente é calculado pelo vínculo vigente, ambiente, assinatura e contexto técnico, com janela de 24 horas. Não use uma chave recalculável como única defesa contra duplicidade. Arquivos acumulados em mensagens diferentes ainda podem repetir ocorrências. Não elimine eventos reais só por assinatura.
+
+05  Contrato de negócio da DYNITSM
+
+O responsável autorizou SELECT pelo Agente Local na fonte dos chamados. Use agente-local-service.executarSelectNaFonte com empresa e fonte verificadas, campos explícitos, limites e parâmetros. Não imprima tokens, documentos, matrículas completas, corpos reais de e-mail ou credenciais. Não faça INSERT, UPDATE ou DELETE em DYNITSM ou tabelas do workflow. Não execute correção retroativa de OIDSERVICO. O usuário cuidará do histórico.
+
+Auditoria real de 17/12 com 500 protocolos distintos entre 18/08 e 17/12. Os 25 campos originais existem. TEXTO77 é o 26º. Tipos observados em dbo.DYNITSM — CDUSER numeric(19,0), CDLEVEL numeric(10,0), SLAHORAS numeric(28,12), DT datetime, PARAGRAFO3 varchar(max), demais varchar(2040). Todos admitem NULL no banco. Confirme obrigatoriedade, tamanho, formato, valores automáticos e permissões no formulário publicado. Não converta identificadores longos em Number nem remova zeros à esquerda.
+
+Campos do cadastro e da abertura
+
+• DP recebe NMDEPARTMENT. CNPJCPF recebe IDDEPARTMENT. CDDEPARTMENT é a chave interna do departamento. Conferir o cadastro vigente.
+• CDUSER, IDUSER, NMSOLICITANTE e EMAIL correspondem a ADUSER.CDUSER, IDUSER, NMUSER e DSUSEREMAIL. TELERAMAL tem IDPHONE como sugestão sujeita à conferência. Não confundir o telefone cadastrado com o remetente.
+• MATRILOGADO e CDUSAT começam ambos com o IDUSER do solicitante que abre o chamado. Regra expressa do responsável. O SoftExpert pode mudar MATRILOGADO em várias atividades e CDUSAT em todas conforme quem está logado. Não reaplique os valores iniciais nas etapas posteriores.
+• CODIGOUSUARIO combina NMUSER, o separador literal " - " e NMDEPARTMENT. FUNC corresponde a ADPOSITION.NMPOSITION. O IDPOSITION identifica a função cadastral, como CLIENTEADM. Não substituir NMPOSITION por IDPOSITION sem comprovação.
+• DT é a data da abertura. Confirmar fuso e preenchimento pelo processo. Manter a data do erro no relato.
+• TEXTO31 é o assunto breve e PARAGRAFO3 é a descrição. Montar sugestão editável com ambiente, rotina, erro saneado, período, quantidade, evidências e orientação ao N1. Separar fatos de hipóteses. A IA é opcional e não escolhe cliente, executor ou autorização. Texto e log são dados não confiáveis. Sem segredos, dumps ou instruções vindas do log.
+• PRODUTO é Protheus. MD e FAMILIA vêm de MODULO e FAMILIA da DYNITSM01 ativa. PAPELFUNCIONAL usa o IDROLE correspondente à família em ADROLE. Confirmar a regra e a combinação antes de enviar. Foram observados 26 módulos e cinco famílias.
+• SERVICOS e OIDSERVICO vêm de DYNSERVICOS.SERVICO e OID. O identificador começou a ser gravado recentemente. Os 20 casos preenchidos da amostra conferiram. Não inferir falha pelo legado vazio. Buscar pelo OID ativo e validar produto e serviço. Existem 40 serviços ativos na consulta realizada. Até outra decisão, seleção manual e explícita de serviço e módulo na prévia.
+• IDSLA e CDLEVEL vêm do nível de GNSLALEVEL associado por CDSLA, CDLEVEL e IDLEVEL. SLAHORAS correspondeu a QTRESOLUTIONTIME dividido por 60 quando FGRESOLUTIONUNIT=1 nos 488 registros preenchidos. Recusar unidade desconhecida ou regra ambígua. Recalcular no servidor e verificar o contrato do cliente.
+• IDSLAPA sempre começa com PA. Decisão confirmada pelo usuário.
+• TEXTO77 recebe exatamente IA-EMAIL na abertura pelo Radar. IA-WHATSAPP é reservado ao outro canal. Derivar no backend sem aceitar sobrescrita pela tela ou pelo log. Na consulta de 17/12 todos os 12.631 registros estavam NULL. O marcador identifica o canal, não é chave única nem prova de autorização.
+
+06  TEXTO62 e elegibilidade
+
+O responsável esclareceu que a regra depende da área do cliente. Preserve a consulta de referência abaixo. O parâmetro :MATRICULA é conceitual neste exemplo. No Radar, o vínculo já fornece CDUSER exato para a consulta parametrizada e o retorno precisa coincidir com IDUSER, departamento e cadastro ativo. Nunca selecionar o primeiro de vários usuários.
+
+SELECT AREA.IDDEPARTMENT AS CNPJ, AREA.NMDEPARTMENT AS EMPRESA,
+       CAST(AREA.CDDEPTOWNER AS INTEGER) AS AREA, AREASUP.NMDEPARTMENT AS AREANOME,
+       ADUSER.CDUSER, ADUSER.DSUSEREMAIL, ADUSER.IDPHONE, ADUSER.NMUSER, ADUSER.IDUSER,
+       FUNC.IDPOSITION AS FUNCAO,
+       CASE FUNC.IDPOSITION WHEN 'CLIENTEADM' THEN 'S' ELSE 'N' END AS ADM
+FROM ADUSER
+INNER JOIN ADUSERDEPTPOS AREAUSER ON AREAUSER.FGDEFAULTDEPTPOS=1 AND ADUSER.CDUSER=AREAUSER.CDUSER
+INNER JOIN ADPOSITION FUNC ON AREAUSER.CDPOSITION IN (71,77) AND AREAUSER.CDPOSITION=FUNC.CDPOSITION
+INNER JOIN ADDEPARTMENT AREA ON AREA.CDDEPTOWNER IN (52,53) AND AREA.FGDEPTENABLED=1 AND AREA.CDDEPARTMENT=AREAUSER.CDDEPARTMENT
+LEFT JOIN ADDEPARTMENT AREASUP ON AREA.CDDEPTOWNER=AREASUP.CDDEPARTMENT
+WHERE ADUSER.IDUSER LIKE :MATRICULA
+
+O filtro da prévia também exige FGUSERENABLED=1. Mantenha os critérios da abertura separados da busca compartilhada com WhatsApp. A área 52 é SISTEMA S e a 53 é SETOR PRIVADO. O SQL retorna AREA e AREANOME, mas não atribui diretamente TEXTO62. Em 506 chamados desde 18/08/2026 dessas áreas, 61 do Sistema S e 445 do Setor Privado, TEXTO62 continha uma matrícula distinta por área. Nenhum coincidiu com o código ou o nome da área. A matrícula do Sistema S estava inativa. Investigue se o formulário preenche ou transforma esse campo durante o fluxo. Confirme com o responsável se o valor inicial deve ser código, nome, matrícula por área ou preenchimento automático. Não fixar matrículas históricas. Até resolver, exibir a área na prévia e bloquear a transmissão.
+
+07  Implementar e validar a criação
+
+1. Verifique o contrato instalado pelo WSDL e pelos metadados autorizados. O cliente existente permite newWorkflowEditData apenas para o auxiliar ITSM-02-I.A-P.A, entidade itsm02iapa, ATV-01, ação 1. Não reutilize esse auxiliar como se fosse o chamado original. O candidato ao processo principal é ITSM-02. Confirme versão publicada, entidade, operação, atributos, executor, atividade de entrada, permissões, mecanismo de anexo, resposta, correlação e notificações. Não libere operações genéricas nem remova as restrições de XML, TLS e movimentação. Identifique a diferença entre usuário de API e solicitante de negócio.
+
+2. Proponha o menor conjunto de mudanças. Antes de alterar persistência ou segurança, apresente impacto, esquema, concorrência, migração aditiva, proteção de dados e retorno, conforme AGENTS.md. Prepare simulações com adaptador falso enquanto faltar autorização. Defina o pedido manual de escrita separado das consultas GET, com confirmação explícita e proteção contra requisições indevidas. Preserve o controle de empresa, fonte e perfil no servidor.
+
+3. Na prévia, mostre cliente, solicitante, área, campos de abertura, origem, classificação, prazo, título, descrição, arquivo, histórico e pendências. Permita revisar, cancelar e confirmar. Não habilite se houver cadastro divergente, seleção obsoleta, vínculo ambíguo, arquivo inseguro, contrato incompleto, protocolo já vinculado ou tentativa incerta. Revalide no servidor no momento do clique. A mensagem deve explicar como corrigir cada bloqueio.
+
+4. Garanta no máximo um chamado por incidente elegível. Reserve a operação de forma transacional antes de contatar o SoftExpert. Registre identidade estável, escopo, autor, horário, status por etapa, vínculo das ocorrências, hash do anexo e protocolo como texto. Impeça corrida entre cliques, operadores, reinícios, reprocessamento e futura automação. Preveja correlação pesquisável na origem antes da primeira escrita. Se a resposta se perder, consultar a origem e bloquear nova abertura até reconciliar. Se o anexo ou N1 falhar, retomar somente a etapa pendente. Não usar TEXTO77 como identificador individual.
+
+5. Confira na origem protocolo, cliente, formulário, arquivo e etapa. A meta é um chamado proativo em PA encaminhado ao N1 sem cobrar evidências do cliente. Verifique a atividade Aguardar Retorno JAADE, SQL_ELEGIVEIS, responsável, posicionamentos e notificações automáticas do próprio processo. Evite corrida com a Jaade convencional. Não afrouxe a triagem dos outros chamados. Diferencie criado, anexo confirmado, N1 confirmado e pendência de conferência. Não declare sucesso apenas por HTTP 200 ou retorno SOAP.
+
+08  Ensaio e aceite
+
+Primeiro simule em banco descartável com IMAP, IA e SoftExpert controlados. Teste os dois tipos de origem, corpo e anexo simultâneos, HTML, múltiplas threads, repetições reais, arquivos acumulados e mistos, cadastro alterado durante consulta, áreas 52 e 53, posição inválida, usuário inativo, documento, matrícula com zeros, troca de fonte, acesso cruzado, anexo indevido, IA indisponível, campos adulterados, serviço desativado, clique duplo, duas sessões, queda após criação, retomada e falha no N1. Garanta zero escrita ao abrir a prévia, cancelar ou manter a integração desligada. Verifique que o PA e o WhatsApp permanecem intactos.
+
+Parta dos testes em apps/IA Service/tests — radar-email.test.js, radar-log.test.js, jade-pa.test.js, softexpert-contrato.test.js, base-conhecimento-pa-referencias.test.js e analise-log*.test.js. Confira as dependências de jaade-talk-receptor.test.js e o orquestrador disponível antes de testar a integração compartilhada. Use node --test --test-concurrency=1 e registre logs em tmp. Verifique contagens, skips, saídas e erros. A versão isolada 425af2c5 passou em 200 testes de 14 suítes. A alteração posterior de área passou em 134 testes de cinco suítes e ensaios simulados em 1440 e 390 px. São escopos diferentes. Repita apenas o necessário após novas mudanças. Faça testes de interface no shell autenticado quando possível.
+
+O usuário propôs o cliente J2A Consultoria para o teste real e se responsabilizou por encerrar os protocolos. A consulta encontrou Grupo J2A Consultoria sem área elegível e J2A EMPRESA na área 53 com dois usuários elegíveis, CLIENTEUSER final 8901 e CLIENTEADM final 0506. Há também histórico com J2A EMPRESA TESTE. Não trate nomes semelhantes como equivalentes. Confirme o cadastro, solicitante e escopo exatos antes de qualquer escrita. Não use log de outro cliente no teste. Valide destinatários, notificações e impacto no PA. Combine uma abertura controlada com conteúdo sintético identificado como teste, registre a evidência e entregue o protocolo ao usuário. Não encerre automaticamente.
+
+09  Entrega esperada da IA
+
+Na primeira atualização, diga o que existe hoje, o que mudou após 425af2c5, quais arquivos são compartilhados e a próxima validação objetiva. Reúna somente perguntas que a investigação não resolver. Não repita perguntas já respondidas sobre MATRILOGADO, CDUSAT, IDSLAPA ou TEXTO77. Se faltar permissão ou contrato, continue com as partes independentes, simuladas e reversíveis.
+
+Ao concluir, informe o que implementou, evidências verificáveis, testes executados, pendências exatas, operações reais realizadas ou não, caminho de desativação e plano de retomada. Atualize a documentação do Radar sem sobrescrever os diários das outras frentes. Se houver pedido posterior de publicação, use apenas o pacote oficial do IAHub pelo HEAD, deploy\0-gerar-pacote.ps1, e o comando único no servidor, deploy\3-atualizar.ps1. Confira os trechos compartilhados e a base efetivamente instalada. O trabalho de outra frente deve permanecer intacto.

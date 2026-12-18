@@ -19,6 +19,7 @@ const midia = require('../lib/midia');
 const armazem = require('../midias/armazem');
 const { lerPaginacao, montarPagina } = require('../paginacao');
 const repoAtd = require('../atendimento/repositorio');
+const transferenciasAtd = require('../atendimento/transferencias-automacao'); // Jaade F06.2 (indicadores)
 const telefone = require('../seguranca/telefone');
 const lotes = require('../mensageria/lotes');
 const listasDestinatarios = require('../mensageria/listas-destinatarios');
@@ -267,10 +268,71 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   if (atendimento) {
     const conversaDaAplicacao = (req, id) => {
       const cv = repoAtd.buscarConversa(db, req.aplicacao.empresaId, id);
-      const deles = cv && db.prepare('SELECT 1 FROM conversa_referencias WHERE conversa_id = ? AND aplicacao_id = ?').get(cv.id, req.aplicacao.aplicacaoId);
+      // Também a conversa que a aplicação atende agora como automação (Jaade, migração 26).
+      const deles = cv && (cv.automacao_aplicacao_id === req.aplicacao.aplicacaoId || cv.automacao_ultima_aplicacao_id === req.aplicacao.aplicacaoId
+        || db.prepare('SELECT 1 FROM conversa_referencias WHERE conversa_id = ? AND aplicacao_id = ?').get(cv.id, req.aplicacao.aplicacaoId));
       if (!deles) throw erro('nao_encontrado', 'Conversa não encontrada.');
       return cv;
     };
+
+    // Resposta da automação na conversa que ela atende (Jaade). Idempotency-Key obrigatória; a
+    // responsavel_versao precisa ser a atual (troca de responsável no meio → 409, nada enviado).
+    r.post('/conversas/:id/mensagens', exigirEscopo('mensagens:enviar'), (req, res) => {
+      const chave = `conversa:${chaveDoPedido(req)}`;
+      const corpo = req.body || {};
+      const appId = req.aplicacao.aplicacaoId;
+      const impressao = idempotencia.impressaoDoPedido({ conversa: req.params.id, texto: corpo.texto, responsavel_versao: corpo.responsavel_versao });
+      const resultado = db.transaction(() => {
+        const registro = db.prepare('SELECT impressao, mensagem_id, criado_em FROM idempotencia WHERE aplicacao_id = ? AND chave = ?').get(appId, chave);
+        const veredito = idempotencia.avaliar({ registro, impressao });
+        if (veredito === 'conflito') throw erro('idempotencia_conflito', 'Esta Idempotency-Key já foi usada com outro conteúdo.');
+        if (veredito === 'repetido') return { repetido: true, m: repo.buscar(db, registro.mensagem_id) };
+        if (registro) db.prepare('DELETE FROM idempotencia WHERE aplicacao_id = ? AND chave = ?').run(appId, chave);
+        const { item } = atendimento.responderPelaAutomacao(req.aplicacao, req.params.id, { texto: corpo.texto, versao: corpo.responsavel_versao });
+        db.prepare('INSERT INTO idempotencia (aplicacao_id, chave, impressao, mensagem_id, criado_em) VALUES (?, ?, ?, ?, ?)').run(appId, chave, impressao, item.mensagem_id, agora());
+        return { repetido: false, m: repo.buscar(db, item.mensagem_id) };
+      }).immediate();
+      if (resultado.repetido) res.set('Idempotent-Replayed', 'true');
+      else setImmediate(() => despachante?.acordar());
+      // Aditivo (Jaade, 17/12): o item da conversa e a versão em que a resposta foi aceita. O item é o que
+      // volta em mensagem.recebida.dados.mensagem.citada.item_id quando o cliente cita esta resposta.
+      const it = repoAtd.itemDaMensagem(db, resultado.m.id);
+      let versao = null;
+      try { versao = JSON.parse(resultado.m.metadados || '{}')?.automacao?.responsavel_versao ?? null; } catch (_) { versao = null; }
+      res.status(202).json({ ...respostaAceita(resultado.m), conversa: { id: req.params.id, responsavel_versao: versao }, item: it ? { id: it.id } : null });
+    });
+
+    // F06.1 (Jaade) — consultores da empresa da aplicação: telefone mascarado, disponibilidade
+    // "desconhecida". Filtros: setor (código ou id) e nome (trecho). Até 50.
+    r.get('/consultores', exigirEscopo('atendimento:transferir'), (req, res) => {
+      res.json(atendimento.consultoresDaAutomacao(req.aplicacao, { setor: req.query.setor ?? null, nome: req.query.nome ?? null }));
+    });
+
+    // F06.1/F06.2 (Jaade) — a automação pede atendimento humano. Idempotency-Key obrigatória: guardada
+    // com a impressão do pedido (conversa, versão, setor, consultor, motivo) em transferencias_automacao.
+    // Mesma chave e mesmo pedido → 200 + Idempotent-Replayed com a transferência ORIGINAL e a situação
+    // dela agora (aguardando/aceita/recusada/expirada/cancelada); mesma chave e outro pedido → 409
+    // idempotencia_conflito. Autorização conferida antes de reconhecer a repetição.
+    r.post('/conversas/:id/transferir', exigirEscopo('atendimento:transferir'), (req, res) => {
+      const chave = chaveDoPedido(req);
+      const corpo = req.body || {};
+      const app = req.aplicacao;
+      const r2 = db.transaction(() => atendimento.transferirPelaAutomacao(app, req.params.id, {
+        setor: corpo.setor, consultor: corpo.consultor ?? null, motivo: corpo.motivo, versao: corpo.responsavel_versao, chave })).immediate();
+      if (r2.repetido) res.set('Idempotent-Replayed', 'true');
+      else setImmediate(() => despachante?.acordar());
+      const t = atendimento.transferenciaDaAutomacao(app, r2.transferencia.id);
+      const cv = repoAtd.buscarConversa(db, app.empresaId, r2.transferencia.conversa_id);
+      res.status(r2.repetido ? 200 : 202).json({ resultado: t.situacao, transferencia: t, conversa: repoAtd.paraConversaV1(db, cv, app.aplicacaoId),
+        responsavel_versao: cv.responsavel_versao, consultor: t.consultor_solicitado, notificacao: t.notificacao });
+    });
+
+    // Reconciliação: a transferência pedida por esta aplicação (outra aplicação/empresa → 404).
+    r.get('/transferencias/indicadores', exigirEscopo('atendimento:transferir'), (req, res) => {
+      const data = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v : null);
+      res.json(transferenciasAtd.indicadores(db, req.aplicacao.empresaId, { de: data(req.query.de), ate: data(req.query.ate), aplicacaoId: req.aplicacao.aplicacaoId }));
+    });
+    r.get('/transferencias/:id', exigirEscopo('atendimento:transferir'), (req, res) => res.json(atendimento.transferenciaDaAutomacao(req.aplicacao, req.params.id)));
 
     r.post('/conversas', exigirEscopo('conversas:criar'), (req, res) => {
       const { cv, resultado, mensagem_inicial: inicial } = atendimento.abrirPorChamado(req.aplicacao, req.body || {});

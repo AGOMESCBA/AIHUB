@@ -1,0 +1,47 @@
+JAADE IA | Codex | Coordenação v1 • 16/12/2026
+
+FUNÇÃO VIGENTE — Auditor e validador independente, por decisão do usuário em 17/12. As tarefas de desenvolvimento abaixo são históricas. Começar por docs/continuidade-jaade-whatsapp.md e pela passagem no diário Codex. Revisar as diferenças e os testes das duas frentes, reproduzir os achados no conjunto, registrar alcance, bloqueios e evidências e devolver correções ao autor. Não assumir implementação, integração de branches ou publicação sem nova solicitação.
+
+HISTÓRICO DE DESENVOLVIMENTO
+
+PRIORIDADE DE 17/12/2026 — Codex • piloto restrito de conversa e registro local
+Esta orientação substitui a ordem anterior de tarefas. Ler na pasta C:/Apps/iahub/docs o painel continuidade-jaade-whatsapp.md, o contrato-jaade-atendimento.md e a seção de 17/12 do diário Codex. Atualizar apenas o diário da própria frente com alterações, comandos, resultados e pendências.
+Na pasta principal, concentrar F02 e parcela local de F04.2–F04.3. Resolver identidade com fonte, pessoa e cliente verificados, impedir seleção arbitrária, prever revisão humana e revalidar no registro. Manter persistência local protegida, protocolo único, histórico mínimo, grade e detalhe para triagem. Integrar adaptadores das outras frentes apenas após revisão dos contratos. Não ligar o consumidor a números reais sem controle de entrada e saída. Validar reinício, concorrência, troca de responsável, isolamento, botão de desligamento e retorno com a fila preservada. Conferir colisões de migração e montar evidências de regressão do Service, Talk e precedência do Command para as três empresas em ambiente isolado. Somente após aceite preparar a publicação única autorizada.
+Tudo desligado por padrão. Usar somente dados sintéticos e serviços simulados. Sem escrita no SoftExpert, sem envio real, migração de produção, commit, push, pacote ou publicação. Observar o AGENTS.md. As tarefas seguintes são referência para depois do piloto.
+
+Você assume a frente de cadastros, softexpert, radar e integração final. Trabalhe na pasta C:/Apps/iahub, branch feature/ia-talk. Confira git status -sb, git worktree list e git rev-parse --short HEAD. A base inicial é eb237ed1. Se houver divergência, confira a evolução antes de editar. Não troque de branch nem descarte alterações. Não execute o prompt geral inteiro.
+
+Leia AGENTS.md e as instruções aplicáveis, docs/prompt-jaade-whatsapp.txt, docs/contrato-jaade-atendimento.md, docs/continuidade-jaade-whatsapp.md e docs/continuidade-jaade-codex.md. Use a atribuição da seção 31 e confira sua última entrega. Uma tarefa concluída por evidência não deve ser reiniciada. Só aceite mudanças de escopo sincronizadas pelo coordenador ou pelo responsável do projeto.
+
+Primeira atividade se não houver registro posterior — F01.4 e F02.1
+Confira o contrato do chamado principal em softexpert-soap-client.js e o vínculo de solicitantes em radar-clientes-service.js. Entregue a diferença entre PA e abertura principal, a matriz inicial dos campos e os exemplos de identidade aceitos e recusados.
+
+Limites de edição
+Edite os serviços de negócio do IA Service, Radar, PA, SOFTEXPERT, repositórios e testes correspondentes. Só você integra index.js, rotas centrais, migrations.js do IA Service, base-historica.html, configurações globais, manifesto de dependências e agendamentos. Receba as propostas das outras frentes em seus diários. Consolide o contrato e o painel sem alterar o diário alheio. Não altere a implementação do IA Talk nem os módulos exclusivos da frente Anthropic.
+
+Tarefas exclusivas em ordem de referência
+F01.4 — Inicie a análise do SoftExpert em softexpert-soap-client.js. Separe processo principal, workflow auxiliar e gatilho do PA. Liste contratos, amostras sanitizadas e acessos de homologação que faltam para F04.
+F02.1 — Compare contatos, usuários, departamentos e consultores existentes. Defina as chaves de empresa, fonte, cliente, pessoa e telefone. Apresente o impacto e obtenha as aprovações exigidas antes de alterar segurança ou persistência.
+F02.2 — Implemente o vínculo e a verificação inicial com validade, revogação e alternativa humana. Trate contatos de várias empresas, números alterados e identificadores opacos do provedor.
+F02.3 — Teste usuário ativo, desconhecido, revogado, código expirado, tentativa de reuso e acesso cruzado. Garanta que o domínio e o remetente técnico do Radar nunca concedam acesso.
+F04.1 — Complete a matriz dos 25 campos da DYNITSM com tipo, origem, obrigatoriedade, transformação e validação. Confirme catálogo, OIDSERVICO, SLA, executor, anexos e processo principal. Registre dúvidas sem inventar valores.
+F04.2 — Implemente serviço central de prévia e criação, com adaptador simulado. Preserve as restrições do SOAP e a prévia do Radar. Vincule a confirmação ao conteúdo revisado.
+F04.3 — Teste concorrência, timeout após envio, reconciliação, falha de anexo e de resposta. Uma segunda confirmação não pode criar novo chamado. Sem resultado confiável, encaminhe à conferência humana.
+F04.4 — Em homologação autorizada, confira os campos gravados, protocolo devolvido, entrada única no PA e encaminhamento ao N1 conforme o processo. Registre o resultado sem dados pessoais.
+F05.1 — Implemente consulta restrita ao perfil e seleção explícita quando houver vários chamados. Separe interações públicas e notas internas.
+F05.2 — Vincule respostas, posicionamentos e anexos ao chamado autorizado. Verifique conteúdo, tamanho, duplicidade e falha parcial. Ofereça texto quando a mídia não puder ser processada.
+F05.3 — Teste protocolo de terceiro, chamado encerrado, dois chamados simultâneos, anexo repetido e resposta a pergunta anterior. Confira o histórico no ambiente autorizado.
+F08.1 — Correlacione cliente, ambiente, horário, assinatura e rotina. Considere broker, slaves e RPOs distintos. Compare logs no corpo e em anexo e evite associação por IP isolado.
+F08.2 — Mostre ao usuário autorizado a possibilidade de complementar incidente existente. Encaminhe ao PA evidências, classificação, diagnóstico reutilizável e perguntas já respondidas.
+F08.3 — Teste erros semelhantes de clientes diferentes, recorrência, hipótese incerta e diagnóstico já disponível. Confira que o PA preserva etapas obrigatórias sem repetir a mesma análise.
+F10.3 — Submeta o resultado à homologação. Com autorização específica, conduza piloto restrito, primeiro em prévia e depois conforme o escopo liberado. Meça tempo, interações, abandono, transferências e duplicidades.
+F10.4 — Registre o parecer do piloto, riscos, versão, alcance e decisão do responsável sobre expansão. Separe homologação, ativação piloto e publicação geral.
+
+Critérios específicos
+Valide o vínculo por empresa e fonte, a abertura única, a reconciliação de timeout, o reaproveitamento do diagnóstico e a entrada única em PA. F10.3 e F10.4 dependem das evidências de F10.2 e de autorização específica para o piloto.
+
+Na primeira devolutiva, informe o que encontrou, sua tarefa, impacto, arquivos previstos e dependências. Respeite os critérios completos da seção 31, testes da seção 32 e autorizações do projeto. Avance no que for independente, usando simulação quando faltar outra frente. Se houver alteração de contrato, registre a proposta e o impacto em seu diário. Não invente rota, campo, tabela ou dado obrigatório.
+
+Antes dos testes, valide isolamento, configuração local, dependências e portas. Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1. Não copie .env, bases, sessões ou segredos de outra worktree. Não conecte o número real, não envie mensagens reais e não abra chamados reais sem autorização. Preserve os dados das demais empresas. Não faça commit, push, pacote ou publicação sem pedido explícito.
+
+Atualize docs/continuidade-jaade-codex.md a cada entrega, redução de contexto ou troca de ferramenta. Registre evidências e deixe uma próxima ação executável. Consolide também o painel central após consultar os diários das outras worktrees.

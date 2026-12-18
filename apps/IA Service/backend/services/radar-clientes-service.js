@@ -161,7 +161,7 @@ async function catalogoProtheus(empresa, fonte) {
     servicos = await consultar(`SELECT TOP 501 s.OID AS OIDSERVICO,s.SERVICO AS SERVICOS,l.CDLEVEL,
       l.IDLEVEL AS IDSLA,l.QTRESOLUTIONTIME AS MINUTOS,l.FGRESOLUTIONUNIT AS UNIDADE
       FROM DYNSERVICOS s LEFT JOIN GNSLALEVEL l ON l.CDLEVEL=s.CDLEVEL AND l.CDSLA=s.CDSLA AND l.IDLEVEL=s.IDLEVEL
-      WHERE s.FGENABLED=1 AND s.PRODUTO='Protheus' ORDER BY s.SERVICO,s.OID`);
+      WHERE s.FGENABLED=1 AND s.PRODUTO='Protheus' AND s.IDLEVEL NOT IN ('FSW') ORDER BY s.SERVICO,s.OID`);
     modulos = await consultar(`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA,r.IDROLE AS PAPELFUNCIONAL
       FROM DYNITSM01 t LEFT JOIN ADROLE r ON r.IDROLE=t.FAMILIA
       WHERE t.FGENABLED=1 AND t.PRODUTO='Protheus' ORDER BY t.MODULO,t.FAMILIA`);
@@ -176,4 +176,30 @@ async function catalogoProtheus(empresa, fonte) {
   };
 }
 
-module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus };
+// Módulos do produto SoftExpert (DYNITSM01): FAMILIA e papel funcional vêm vazios no cadastro.
+async function modulosSoftexpert(empresa, fonte) {
+  let modulos;
+  try {
+    modulos = await agente.executarSelectNaFonte(empresa,fonte,{ sql:`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA
+      FROM DYNITSM01 t WHERE t.FGENABLED=1 AND t.PRODUTO='SoftExpert' ORDER BY t.MODULO`, params:{}, limit:501 });
+  } catch { erro('Não foi possível consultar os módulos do SoftExpert na fonte selecionada.'); }
+  if (!modulos.length || modulos.length>500) erro('Catálogo de módulos do SoftExpert vazio ou acima do limite de consulta.');
+  return { modulos:modulos.map(m=>({nome:texto(m.MD),familia:texto(m.FAMILIA)})) };
+}
+
+// Serviço escolhido pela regra automática (pode ser FSW, fora da lista manual). Ativo e do produto.
+async function servicoPorOid(empresa, fonte, oid, produto = 'Protheus') {
+  let linhas;
+  try {
+    linhas = await agente.executarSelectNaFonte(empresa,fonte,{ sql:`SELECT TOP 2 s.OID AS OIDSERVICO,s.SERVICO AS SERVICOS,l.CDLEVEL,
+      l.IDLEVEL AS IDSLA,l.QTRESOLUTIONTIME AS MINUTOS,l.FGRESOLUTIONUNIT AS UNIDADE
+      FROM DYNSERVICOS s LEFT JOIN GNSLALEVEL l ON l.CDLEVEL=s.CDLEVEL AND l.CDSLA=s.CDSLA AND l.IDLEVEL=s.IDLEVEL
+      WHERE s.OID=@oid AND s.FGENABLED=1 AND s.PRODUTO=@produto`, params:{ oid, produto }, limit:2 });
+  } catch { erro('Não foi possível consultar o serviço do chamado no SoftExpert.'); }
+  if (linhas.length !== 1) return null;
+  const s = linhas[0];
+  return { oid:texto(s.OIDSERVICO), nome:texto(s.SERVICOS), nivel:texto(s.CDLEVEL), sla:texto(s.IDSLA),
+    horas:Number(s.UNIDADE)===1 && Number(s.MINUTOS)>0 ? Number(s.MINUTOS)/60 : null };
+}
+
+module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid };

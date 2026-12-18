@@ -62,8 +62,25 @@ module.exports = function registrar(app) {
       .filter(f => f.sistemaOrigem === 'softexpert').map(f => ({ id: f.id, nome: f.nome })));
   });
   rota('get', '/config', (e, f) => contas.obter(e, f));
+  rota('get', '/solicitacoes-whatsapp', (e,f,req) =>
+    require('../services/jaade-solicitacoes').consultar(e,f,null,req.query.antes));
+  rota('get', '/solicitacoes-whatsapp/:id/chamado', (e,f,req) =>
+    require('../services/jaade-whatsapp-se').previa(e,f,req.params.id));
+  rota('post', '/solicitacoes-whatsapp/:id/chamado', async (e,f,req) => {
+    if (req.body?.confirmar!==true) throw Object.assign(new Error('Confirme a operação.'),{radar:true});
+    await require('../services/jaade-whatsapp-se').executar(e,f,req.params.id,{
+      confirmar:true,assinatura:req.body.assinatura,autor:Number(req.session.user_id)||null
+    });
+    return {ok:true};
+  });
+  rota('get', '/solicitacoes-whatsapp/:id', (e,f,req,res) => {
+    const item=require('../services/jaade-solicitacoes').consultar(e,f,req.params.id);
+    if (!item) return res.status(404).json({error:'Solicitação indisponível.'});
+    return item;
+  });
   rota('get', '/clientes', (e,f) => clientes.acompanhamento(e,f));
   rota('get', '/catalogo-protheus', (e,f) => clientes.catalogoProtheus(e,f));
+  rota('get', '/catalogo-softexpert', (e,f) => clientes.modulosSoftexpert(e,f));
   rota('post', '/solicitantes', (e,f,req) => clientes.buscar(e,f,req.body.termo,/^\d+$/.test(req.body.termo)));
   rota('post', '/clientes', (e,f,req) => clientes.salvar(e,f,null,req.body));
   rota('put', '/clientes/:id', (e,f,req) => clientes.salvar(e,f,req.params.id,req.body));
@@ -100,11 +117,22 @@ module.exports = function registrar(app) {
       return resultado;
     } finally { emCurso.delete(cfg.caixa); }
   }
+  rota('post', '/emails/excluir', (e, f, req, res) => {
+    let caixa = null;
+    try { caixa = radar.configuracao(e, f).caixa; } catch { /* sem conta, sem leitura em curso */ }
+    if (caixa && emCurso.has(caixa)) return res.status(409).json({ error: 'Leitura em andamento. Aguarde e tente de novo.' });
+    const resultado = require('../repositories/radar-log-repository').excluirEmails(getDB(), e, f, req.body.ids);
+    require('../services/presenca-service').registrarAuditoria({
+      empresaId: e, usuarioId: Number(req.session.user_id) || null, acao: 'radar_email_excluir', alvo: f, detalhe: resultado
+    });
+    return resultado;
+  });
   rota('post', '/ler', ler);
   rota('post', '/emails/:id/reprocessar', ler);
   rota('get', '/emails', (e, f, req) => {
     const ate = Number(req.query.antes) || Number.MAX_SAFE_INTEGER;
     const registros = getDB().prepare(`SELECT m.id, m.remetente, m.assunto, m.recebido_em, m.processado_em, m.situacao, m.motivo,
+      m.chamado_softexpert chamado, m.chamado_softexpert_em chamado_em, m.chamado_pendencia, m.chamado_repeticao,
       count(DISTINCT CASE WHEN a.parte NOT LIKE 'corpo:%' THEN a.id END) anexos,
       count(DISTINCT CASE WHEN a.parte LIKE 'corpo:%' THEN a.id END) corpos,
       json_group_array(DISTINCT o.ambiente) ambientes_json, count(o.id) erros, group_concat(DISTINCT o.ambiente) ambientes
@@ -126,9 +154,35 @@ module.exports = function registrar(app) {
     }
     return itens;
   });
+  // Chamado por e-mail (botão da grade): prévia só leitura; o POST exige confirmar=true e a
+  // assinatura da prévia. E-mail que já gerou chamado só abre outro com repetir=true.
+  rota('get', '/emails/:id/chamado', async (e,f,req) =>
+    incidentes._semInterno(await incidentes.previaEmail(e,f,req.params.id,req.query,{ repetir:req.query.repetir === '1' })));
+  rota('post', '/emails/:id/chamado', async (e,f,req,res) => {
+    try { return await incidentes.abrirEmail(e,f,req.params.id,req.body,Number(req.session.user_id) || null); }
+    catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }
+  });
+  // Mesmo problema com chamado em andamento: liga o e-mail a ele e anexa o log (sem abrir outro).
+  rota('post', '/emails/:id/chamado/vincular', (e,f,req) => incidentes.vincularEmail(e,f,req.params.id,req.body));
+  rota('post', '/emails/:id/chamado/retomar', async (e,f,req,res) => {
+    try { return await incidentes.retomarEmail(e,f,req.params.id); }
+    catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }
+  });
   rota('get', '/ocorrencias/:id/abertura', (e,f,req) => incidentes.conferirAbertura(e,f,req.params.id));
+  // Prévia do chamado: só leitura. A abertura exige POST com confirmar=true e a
+  // assinatura da prévia, revalidada no servidor no momento do clique.
+  rota('get', '/ocorrencias/:id/chamado', async (e,f,req) =>
+    incidentes._semInterno(await incidentes.previaChamado(e,f,req.params.id,req.query)));
+  rota('post', '/ocorrencias/:id/chamado', async (e,f,req,res) => {
+    try { return await incidentes.abrirChamado(e,f,req.params.id,req.body,Number(req.session.user_id) || null); }
+    catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }
+  });
+  rota('post', '/ocorrencias/:id/chamado/retomar', async (e,f,req,res) => {
+    try { return await incidentes.retomarChamado(e,f,req.params.id); }
+    catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }
+  });
   rota('get', '/ocorrencias/:id/incidente', (e,f,req) => {
-    const { analisadas, ...resumo } = incidentes.consultar(e,f,req.params.id);
+    const { analisadas, itens, ...resumo } = incidentes.consultar(e,f,req.params.id);
     return resumo;
   });
   rota('get', '/ocorrencias/:id/diagnostico', (e, f, req) => diagnostico.consultar(e, f, req.params.id));

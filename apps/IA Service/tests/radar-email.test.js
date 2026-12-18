@@ -424,3 +424,42 @@ test('grade, detalhes, arquivos e diagnóstico respeitam empresa e fonte', async
     }
   }
 });
+
+test('exclusão em lote apaga e-mail, anexos e ocorrências só da empresa e fonte, sem voltar o cursor', async () => {
+  db.exec('SAVEPOINT excluir_emails');
+  try {
+    db.prepare("INSERT INTO radar_log_caixas VALUES ('exc',1,?,'1',30,'agora')").run(fonte);
+    db.prepare("INSERT INTO radar_log_caixas VALUES ('exc2',2,?,'1',30,'agora')").run(outra);
+    const email = db.prepare(`INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,remetente,processado_em,situacao)
+      VALUES (?,?,?,?,'1',?,'log@teste.invalid','agora','identificacao_pendente')`);
+    const anexo = db.prepare("INSERT INTO radar_log_anexos VALUES (?,?,'1','error.log','h',x'00')");
+    const ocorrencia = db.prepare(`INSERT INTO radar_log_ocorrencias (anexo_id,linha,ambiente,mensagem,assinatura,pilha_json,metadados_json)
+      VALUES (?,?,'PROD','falha','h','[]','{}')`);
+    for (const [id,empresa,f,caixa] of [[9101,1,fonte,'exc'],[9102,1,fonte,'exc'],[9103,1,fonte,'exc'],[9104,2,outra,'exc2']]) {
+      email.run(id,empresa,f,caixa,id-9100);
+      anexo.run(id,id);
+      ocorrencia.run(id,1); ocorrencia.run(id,2);
+    }
+    const excluir = (ids, headers={}) => fetch(url+'/'+fonte+'/emails/excluir',
+      {method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({ids})});
+    const existe = id => !!db.prepare('SELECT 1 FROM radar_log_emails WHERE id=?').get(id);
+    assert.equal((await excluir([9101],{role:'user'})).status,403);
+    for (const ids of [[],[0],['x'],[9101,9101],Array.from({length:501},(_,i)=>i+1),null]) {
+      assert.equal((await excluir(ids)).status,400);
+    }
+    // E-mail de outra empresa na lista: nada é apagado.
+    assert.equal((await excluir([9101,9104])).status,400);
+    assert.equal((await excluir([9104],{empresa:'2'})).status,404);
+    assert.ok([9101,9102,9103,9104].every(existe));
+    const r = await excluir([9101,9102]);
+    assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{emails:2,anexos:2,ocorrencias:4});
+    assert.ok(!existe(9101) && !existe(9102) && existe(9103) && existe(9104));
+    assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias WHERE anexo_id IN (9101,9102)').get().n,0);
+    assert.equal(db.prepare("SELECT ultimo_uid FROM radar_log_caixas WHERE caixa='exc'").get().ultimo_uid,30);
+    const auditoria = db.prepare("SELECT empresa_id,alvo,usuario_id,detalhe FROM svc_monitor_auditoria WHERE acao='radar_email_excluir'").get();
+    assert.deepEqual({...auditoria,detalhe:JSON.parse(auditoria.detalhe)},
+      {empresa_id:1,alvo:fonte,usuario_id:42,detalhe:{emails:2,anexos:2,ocorrencias:4}});
+    assert.equal((await excluir([9101])).status,400);
+  } finally { db.exec('ROLLBACK TO excluir_emails; RELEASE excluir_emails'); }
+});

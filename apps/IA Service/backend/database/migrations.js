@@ -2086,6 +2086,103 @@ const MIGRATIONS = [
       UNIQUE(empresa_id, fonte_id, remetente, ambiente)
     );`,
   },
+  {
+    version: 110,
+    descricao: 'Jaade: caixa de entrada do IA Talk, responsabilidade e verificação de contatos.',
+    sql: `CREATE TABLE jaade_talk_eventos (
+      id INTEGER PRIMARY KEY, empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL,
+      conversa TEXT NOT NULL, evento TEXT NOT NULL, tipo TEXT NOT NULL, versao INTEGER NOT NULL,
+      recebido INTEGER NOT NULL, hash TEXT NOT NULL, envelope TEXT, estado TEXT NOT NULL,
+      reserva TEXT, prazo INTEGER, tentativas INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(empresa,aplicacao,evento)
+    );
+    CREATE INDEX jaade_talk_fila ON jaade_talk_eventos(empresa,aplicacao,canal,estado,id);
+    CREATE INDEX jaade_talk_ordem ON jaade_talk_eventos(empresa,aplicacao,canal,conversa,id);
+    CREATE TABLE jaade_talk_responsaveis (
+      empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL, conversa TEXT NOT NULL,
+      versao INTEGER NOT NULL, dono TEXT NOT NULL,
+      PRIMARY KEY(empresa,aplicacao,canal,conversa)
+    );
+    CREATE TABLE jaade_talk_contatos (
+      empresa INTEGER NOT NULL, fonte TEXT NOT NULL REFERENCES fontes_historicas(id) ON DELETE CASCADE,
+      contato TEXT NOT NULL, departamento TEXT NOT NULL, usuario TEXT NOT NULL, email_hash TEXT NOT NULL,
+      desafio TEXT, tentativas INTEGER NOT NULL, criado INTEGER NOT NULL, expira INTEGER NOT NULL,
+      verificado INTEGER, revogado INTEGER, PRIMARY KEY(empresa,fonte,contato)
+    );
+    CREATE INDEX jaade_talk_limite ON jaade_talk_contatos(empresa,fonte,email_hash,criado);`,
+  },
+  {
+    version: 111,
+    descricao: 'Jaade: solicitações locais confirmadas e rascunhos do WhatsApp.',
+    sql: `CREATE TABLE jaade_solicitacoes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, empresa INTEGER NOT NULL, fonte TEXT NOT NULL,
+      escopo TEXT NOT NULL, inicio TEXT NOT NULL, evento TEXT NOT NULL,
+      estado TEXT NOT NULL CHECK(estado IN ('rascunho','confirmada','cancelada')),
+      versao INTEGER NOT NULL, criado INTEGER NOT NULL, atualizado INTEGER NOT NULL,
+      conteudo TEXT NOT NULL, UNIQUE(empresa,fonte,escopo,inicio)
+    );
+    CREATE UNIQUE INDEX jaade_solicitacao_aberta ON jaade_solicitacoes(empresa,fonte,escopo) WHERE estado='rascunho';
+    CREATE INDEX jaade_solicitacao_lista ON jaade_solicitacoes(empresa,fonte,atualizado DESC,id DESC);`,
+  },
+  {
+    version: 112,
+    descricao: 'Abertura de chamados no SoftExpert: reserva única por incidente ou solicitação e etapas conferidas.',
+    sql: `CREATE TABLE softexpert_aberturas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      empresa_id INTEGER NOT NULL,
+      fonte_id TEXT NOT NULL REFERENCES fontes_historicas(id) ON DELETE CASCADE,
+      canal TEXT NOT NULL CHECK(canal IN ('IA-EMAIL','IA-WHATSAPP')),
+      chave TEXT NOT NULL,
+      referencia TEXT NOT NULL UNIQUE,
+      estado TEXT NOT NULL CHECK(estado IN ('reservada','enviando','indeterminada','criada','anexada','concluida','aguardando_automatica','recusada')),
+      protocolo TEXT,
+      dados_json TEXT NOT NULL,
+      itens_json TEXT NOT NULL DEFAULT '[]',
+      arquivo_nome TEXT, arquivo_sha256 TEXT, arquivo_bytes INTEGER,
+      autor INTEGER, criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL,
+      versao INTEGER NOT NULL DEFAULT 1, tentativas INTEGER NOT NULL DEFAULT 0,
+      ultimo_erro TEXT, eventos_json TEXT NOT NULL DEFAULT '[]',
+      UNIQUE(empresa_id, fonte_id, canal, chave)
+    );
+    CREATE INDEX softexpert_aberturas_lista ON softexpert_aberturas(empresa_id, fonte_id, atualizado_em DESC);`,
+  },
+  {
+    version: 113,
+    descricao: 'Abertura no SoftExpert: chamado (IDPROCESS) gravado no e-mail do Radar e opções do job da Jaade para abrir chamados de e-mail e de WhatsApp (desligadas por padrão) e módulo padrão por produto (Protheus e SoftExpert, comum aos canais) quando o módulo não é identificado.',
+    sql: `ALTER TABLE radar_log_emails ADD COLUMN chamado_softexpert TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_softexpert_em TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_abertura_id INTEGER;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_tentativa_em TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_pendencia TEXT;
+    ALTER TABLE jade_pa_config ADD COLUMN abertura_email INTEGER NOT NULL DEFAULT 0 CHECK (abertura_email IN (0, 1));
+    ALTER TABLE jade_pa_config ADD COLUMN abertura_whatsapp INTEGER NOT NULL DEFAULT 0 CHECK (abertura_whatsapp IN (0, 1));
+    ALTER TABLE jade_pa_config ADD COLUMN abertura_email_desde_id INTEGER;
+    ALTER TABLE jade_pa_config ADD COLUMN abertura_modulo_padrao TEXT;
+    ALTER TABLE jade_pa_config ADD COLUMN abertura_modulo_padrao_se TEXT;`,
+  },
+  {
+    version: 114,
+    descricao: 'Jaade PA: serviços direto como IA-RESPONDIDO separados por produto. servicos_responder fica para o Protheus; servicos_responder_se para o SoftExpert (decisão do usuário, 18/12/2026).',
+    sql: 'ALTER TABLE jade_pa_config ADD COLUMN servicos_responder_se TEXT DEFAULT NULL;',
+  },
+  {
+    version: 115,
+    descricao: 'Abertura no SoftExpert: um chamado por problema do cliente (cliente + assinatura do erro, qualquer ambiente). Repetição com chamado em andamento liga o e-mail e anexa o novo log (no máximo um anexo por dia por chamado); chamado finalizado abre novo citando o anterior (decisão do usuário, 18/12/2026).',
+    sql: `ALTER TABLE softexpert_aberturas ADD COLUMN problema TEXT;
+    ALTER TABLE softexpert_aberturas ADD COLUMN reincidencia_de TEXT;
+    ALTER TABLE softexpert_aberturas ADD COLUMN repeticao_anexo_em TEXT;
+    CREATE INDEX softexpert_aberturas_problema ON softexpert_aberturas(empresa_id, fonte_id, problema, id);
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_repeticao INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    version: 116,
+    descricao: 'Jaade WhatsApp — fila de abertura e aviso do protocolo oficial.',
+    sql: `ALTER TABLE jaade_solicitacoes ADD COLUMN idprocess TEXT;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN integracao TEXT NOT NULL DEFAULT 'manual';
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso TEXT;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN tentativa_em INTEGER;
+    CREATE INDEX jaade_fila_se ON jaade_solicitacoes(empresa,fonte,integracao,aviso,tentativa_em);`,
+  },
 ];
 
 module.exports = MIGRATIONS;

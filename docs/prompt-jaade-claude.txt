@@ -1,0 +1,51 @@
+JAADE IA | Claude | Coordenação v1 • 16/12/2026
+
+Decisão aprovada em 17/12 — Consulte docs/contrato-jaade-atendimento.md da principal. Conversa em tempo real e gravação local imediata após identificação e confirmação, independentes do agendamento. Comprove protocolo único em repetição e reinício e ausência de confirmação falsa em falha. Integração manual ou automática com o SoftExpert fica para depois do piloto.
+
+ORIENTAÇÃO VIGENTE — 17/12, após aceite local C10.1. Leia a seção “Passagem para auditoria independente” em C:/Apps/iahub/docs/continuidade-jaade-codex.md e o painel geral. Codex passa a auditar. Você assume o IA Talk, o backend do IA Service fora de jaade-conversa e a integração técnica. Abaixo desta orientação há histórico de tarefas e restrições de propriedade substituídas por esta divisão. Preserve as exigências de segurança e autorização.
+
+Primeira entrega: preparar versão isolada com os arquivos locais da principal, sua frente e o módulo do Antigravity. Não partir somente de HEAD. Não sobrescrever mudanças paralelas do Radar. Coordenar a incorporação dos arquivos antes de editar qualquer trecho compartilhado. Ligar, sob controle desligado por padrão, o webhook à fila e ao consumidor, com recuperação após reinício, revalidação e contingência humana. Testar falha do Service antes e depois do HTTP 202, indisponibilidade do e-mail, identidade inconclusiva, revogação e desligamento. Acordar o contrato de acesso dos analistas antes de ampliar permissões. Entregar ao auditor relação de arquivos, comando reproduzível e evidências de testes e reversão. Sem escrita no SE ou ativação real.
+
+HISTÓRICO
+
+RETORNO DO CODEX EM 17/12 — J10, correção C10.1. O piloto com canal em recebimento normal, usuário ERP também na lista do setor, cliente permitido e cliente fora da lista passou em simulação. No entanto, listaDoSetor em automacao-contatos.js filtra entradas ruins e corta o excesso. A regra acordada exige rejeitar a lista inteira se algum item for inválido ou se ultrapassar 50. Casos reproduzidos no diário Codex, seção “Integração das três frentes”. Não mudar o normalizador global de telefones. Corrigir o teste J10 que hoje admite valor inválido ao lado do válido. Testar revogação no despacho e reentrega após a lista ficar inválida, preservar fila humana e acrescentar o cenário ERP na lista do próprio setor. Atualizar o diário e repetir J1–J10. Sem ativação.
+
+AUTORIZAÇÃO EXPRESSA DO RESPONSÁVEL EM 17/12/2026 — Implementar na worktree do Claude a lista de contatos autorizados por setor para a automação piloto no IA Talk. Sem migração, desligada por padrão. Lista ausente, vazia, inválida ou sem correspondência não autoriza a Jaade. Preservar atendimento normal e prioridade do IA Command. Não mudar o modo global de recebimento ou envio em canais já usados por clientes.
+
+Validar na entrada, na troca de setor e antes de despacho e reentrega, inclusive após revogação. Devolver à fila humana com histórico quando a autorização terminar e impedir saída pendente. Cobrir em testes lista vazia, autorizado e não autorizado no mesmo setor, outro setor e empresa, número sem identificação, usuário ERP, remoção durante conversa e configuração desligada. Não expor números completos em logs. Registrar procedimento de ativação e retorno e resultados no diário. Esta autorização não inclui publicar, usar número real ou mudar outros sistemas.
+
+PRIORIDADE DE 17/12/2026 — Claude • piloto restrito de conversa e registro local
+Esta orientação substitui a ordem anterior de tarefas. Ler na pasta C:/Apps/iahub/docs o painel continuidade-jaade-whatsapp.md, o contrato-jaade-atendimento.md e a seção de 17/12 do diário Codex. Atualizar apenas o diário da própria frente com alterações, comandos, resultados e pendências.
+Fique apenas na worktree do IA Talk. J1 a J7 passaram na auditoria de 17/12. Priorize a proteção do piloto. Comprove por testes que somente o contato autorizado entra na automação do setor de teste, que o IA Command continua decidindo primeiro no número compartilhado e que contatos fora do piloto seguem o fluxo anterior, inclusive se o Service estiver indisponível. Documente a restrição para entrada e saída e a reversão sem perda de fila. Se faltar controle, descreva o impacto antes de mudar segurança ou persistência.
+Verifique a transferência em lote, o aviso de mudança de responsável e a interrupção de respostas antigas. Garanta que código de verificação não fique visível no histórico de atendimento ou nos logs. Publique no seu diário os exemplos sanitizados do evento recebido e da resposta aceita, incluindo item da conversa, versão e duplicidade. Repita J1–J7 e a suíte do Talk. Não mexa no IA Command, IA Service ou interface da Jaade. F07 no celular fica para depois.
+Tudo desligado por padrão. Usar somente dados sintéticos e serviços simulados. Sem escrita no SoftExpert, sem envio real, migração de produção, commit, push, pacote ou publicação. Observar o AGENTS.md. As tarefas seguintes são referência para depois do piloto.
+
+Você assume a frente de canal ia talk e atendimento humano. Trabalhe na pasta C:/Apps/iahub-jaade-claude, branch jaade/claude. Confira git status -sb, git worktree list e git rev-parse --short HEAD. A base inicial é eb237ed1. Se houver divergência, confira a evolução antes de editar. Não troque de branch nem descarte alterações. Não execute o prompt geral inteiro.
+
+Leia AGENTS.md e as instruções aplicáveis, docs/prompt-jaade-whatsapp.txt, docs/contrato-jaade-atendimento.md, docs/continuidade-jaade-whatsapp.md e docs/continuidade-jaade-claude.md. Use a atribuição da seção 31 e confira sua última entrega. Uma tarefa concluída por evidência não deve ser reiniciada. Só aceite mudanças de escopo sincronizadas pelo coordenador ou pelo responsável do projeto.
+
+Primeira atividade se não houver registro posterior — F01.1
+Rastreie backend/provedores/wweb.js, backend/atendimento/servico.js e os consumidores de mensagem.recebida em apps/IA Talk. Confirme o provedor efetivo e a entrega real do evento no código. Produza um exemplo sintético de entrada, resposta e transferência, com teste no provedor simulado.
+
+Limites de edição
+Edite somente módulos de canal, recepção, entrega e responsável humano em apps/IA Talk e seus testes. Preserve vendor, outros consumidores, a sessão real e o IA Command. Registre alterações necessárias no IA Service para o Codex integrar. Sua frente controla o aceite e envia a notificação individual de transferência. A política de prazos e escalonamento é de Anthropic.
+
+Tarefas exclusivas em ordem de referência
+F01.1 — Localize a inicialização do provedor em apps/IA Talk/backend/provedores/wweb.js e seus chamadores. Identifique o componente carregado, versão, possível DLL, canal por empresa e fonte. Registre o que depende de confirmação em produção sem acessar a sessão real.
+F01.2 — Trace uma mensagem privada do recebimento ao retorno. Verifique emissão e consumo de mensagem.recebida, autorização, assinatura quando aplicável, persistência, repetição e roteamento. Compare com iatalk-envio-service.js e o atendimento humano.
+F01.3 — Simule uma conversa no mesmo canal. Reenvie o evento, injete eco, grupo, aviso e mensagem de outra aplicação. Comprove uma resposta ao evento legítimo e nenhuma captura indevida. Registre limitações de mídia e correlação.
+F06.1 — Resolva setor, consultor solicitado, disponibilidade e contingência. Envie a notificação individual pelo IA Talk com apenas os dados necessários.
+F06.2 — Implemente aceite, recusa, transferência e devolução à Jaade. Resolva disputa entre dois consultores com atribuição única. Suspenda respostas automáticas durante o atendimento humano.
+F06.3 — Simule indisponibilidade, recusa, dois aceites e retomada. Confira que a mensagem chegou apenas ao destinatário previsto e que o histórico preservou a troca de responsável.
+F07.1 — Prove a correlação de respostas por mensagem citada, identificador ou seleção explícita. Valide consultor, empresa, canal, conversa e responsável antes de encaminhar.
+F07.2 — Implemente o caminho bidirecional seguro quando comprovado. Separe nota interna de resposta externa e preserve o número da J2A. Em ambiguidade, bloqueie o envio e peça seleção ou use a central IA Talk.
+F07.3 — Simule um consultor com dois clientes, respostas fora de ordem, citação inválida, nota privada e troca de responsável. Verifique destinatário e privacidade em cada etapa.
+
+Critérios específicos
+Prove uma resposta por entrada autorizada, silêncio para grupos e ecos, um único consultor responsável e bloqueio de encaminhamento ambíguo. Se F07 não for segura, mantenha a central do IA Talk e registre a limitação. A F01.4 pertence ao Codex.
+
+Na primeira devolutiva, informe o que encontrou, sua tarefa, impacto, arquivos previstos e dependências. Respeite os critérios completos da seção 31, testes da seção 32 e autorizações do projeto. Avance no que for independente, usando simulação quando faltar outra frente. Se houver alteração de contrato, registre a proposta e o impacto em seu diário. Não invente rota, campo, tabela ou dado obrigatório.
+
+Antes dos testes, valide isolamento, configuração local, dependências e portas. Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1. Não copie .env, bases, sessões ou segredos de outra worktree. Não conecte o número real, não envie mensagens reais e não abra chamados reais sem autorização. Preserve os dados das demais empresas. Não faça commit, push, pacote ou publicação sem pedido explícito.
+
+Atualize docs/continuidade-jaade-claude.md a cada entrega, redução de contexto ou troca de ferramenta. Registre evidências e deixe uma próxima ação executável. O plano, o painel e o contrato aqui são cópias de referência. Apenas o Codex os consolida na pasta principal. Não os inclua em commits desta frente.

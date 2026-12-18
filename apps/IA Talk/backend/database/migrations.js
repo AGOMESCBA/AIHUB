@@ -1116,6 +1116,96 @@ module.exports = [
       CREATE TABLE listas_destinatarios_membros (lista_id TEXT NOT NULL, empresa_id TEXT NOT NULL, usuario_id TEXT NOT NULL REFERENCES usuarios(id), criado_em TEXT NOT NULL, PRIMARY KEY(lista_id,usuario_id), FOREIGN KEY(lista_id,empresa_id) REFERENCES listas_destinatarios(id,empresa_id) ON DELETE CASCADE);
       CREATE TRIGGER trg_lista_membro_empresa BEFORE INSERT ON listas_destinatarios_membros WHEN NOT EXISTS (SELECT 1 FROM membros m WHERE m.empresa_id=NEW.empresa_id AND m.usuario_id=NEW.usuario_id) BEGIN SELECT RAISE(ABORT,'usuario_fora_da_empresa'); END;
     `,
-  }
+  },
+  {
+    // Jaade (frente Claude, docs/continuidade-jaade-claude.md): conversa atendida por uma aplicação
+    // (automação) e webhooks do Talk para o consumidor (contratos §6, C4). Só acrescenta: setor sem
+    // aplicação (NULL, o padrão) e aplicação com webhook desligado (padrão) não mudam nada.
+    versao: 26,
+    descricao: 'Jaade: setor atendido por automação, responsável automação na conversa e fila de webhooks',
+    sql: `
+      -- Setor atendido por uma aplicação (ex.: Jaade do IA Service). Conversa nova nele nasce com a automação.
+      ALTER TABLE setores ADD COLUMN automacao_aplicacao_id TEXT REFERENCES aplicacoes(id) ON DELETE SET NULL;
+      -- Aplicação que responde a conversa agora (NULL = fila ou pessoa). Versão sobe a cada troca de
+      -- responsável: a automação só envia com a versão que conhece (descarta decisão antiga).
+      ALTER TABLE conversas ADD COLUMN automacao_aplicacao_id TEXT REFERENCES aplicacoes(id) ON DELETE SET NULL;
+      ALTER TABLE conversas ADD COLUMN responsavel_versao INTEGER NOT NULL DEFAULT 0;
+      -- Última aplicação que atendeu: continua vendo a conversa e recebe 409 (não 404) ao responder depois da troca.
+      ALTER TABLE conversas ADD COLUMN automacao_ultima_aplicacao_id TEXT REFERENCES aplicacoes(id) ON DELETE SET NULL;
+
+      -- Aplicação de outra empresa nunca atende o setor.
+      CREATE TRIGGER trg_setor_automacao_empresa BEFORE UPDATE OF automacao_aplicacao_id ON setores
+        WHEN NEW.automacao_aplicacao_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aplicacoes a WHERE a.id = NEW.automacao_aplicacao_id AND a.empresa_id = NEW.empresa_id)
+        BEGIN SELECT RAISE(ABORT, 'aplicacao_fora_da_empresa'); END;
+      CREATE TRIGGER trg_setor_automacao_empresa_ins BEFORE INSERT ON setores
+        WHEN NEW.automacao_aplicacao_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aplicacoes a WHERE a.id = NEW.automacao_aplicacao_id AND a.empresa_id = NEW.empresa_id)
+        BEGIN SELECT RAISE(ABORT, 'aplicacao_fora_da_empresa'); END;
+
+      -- Eventos a entregar por webhook (pelo menos uma vez). chave = origem do evento (dedupe por aplicação).
+      -- O corpo guarda o que vai no POST (sem segredo). Some com a conversa (limpeza manual) e após 7 dias.
+      CREATE TABLE webhook_eventos (
+        id             TEXT PRIMARY KEY,
+        aplicacao_id   TEXT NOT NULL REFERENCES aplicacoes(id) ON DELETE CASCADE,
+        empresa_id     TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        tipo           TEXT NOT NULL,
+        chave          TEXT NOT NULL,
+        conversa_id    TEXT REFERENCES conversas(id) ON DELETE CASCADE,
+        corpo          TEXT NOT NULL,
+        situacao       TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente', 'entregue', 'falhando', 'esgotado')),
+        tentativas     INTEGER NOT NULL DEFAULT 0,
+        proxima_em     TEXT NOT NULL,
+        ultimo_status  INTEGER,
+        ultimo_erro    TEXT,
+        criado_em      TEXT NOT NULL,
+        entregue_em    TEXT,
+        UNIQUE (aplicacao_id, chave)
+      );
+      CREATE INDEX idx_webhook_eventos_fila ON webhook_eventos (situacao, proxima_em);
+      CREATE INDEX idx_webhook_eventos_conversa ON webhook_eventos (aplicacao_id, conversa_id, criado_em);
+    `,
+  },
+
+  {
+    // Jaade F06.2 (16/12/2026, autorizado pelo responsável; local, desligado por padrão): cada pedido de
+    // atendimento humano feito pela automação (POST /v1/conversas/:id/transferir). Guarda a chave de
+    // idempotência e a impressão do pedido (repetição com conteúdo diferente → conflito), o consultor
+    // pedido e o efetivo, aceite/recusa/expiração/cancelamento e os instantes (indicadores).
+    // Prazo de aceite: distribuicao.transferencia_aceite_min do setor/política (0 = sem prazo, padrão).
+    versao: 27,
+    descricao: 'Jaade: controle das transferências pedidas pela automação',
+    sql: `
+      CREATE TABLE transferencias_automacao (
+        id                       TEXT PRIMARY KEY,
+        empresa_id               TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        aplicacao_id             TEXT NOT NULL REFERENCES aplicacoes(id) ON DELETE CASCADE,
+        conversa_id              TEXT NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+        chave                    TEXT NOT NULL,
+        impressao                TEXT NOT NULL,
+        versao_origem            INTEGER NOT NULL,
+        versao_transferencia     INTEGER NOT NULL,
+        setor_id                 TEXT NOT NULL REFERENCES setores(id),
+        consultor_solicitado_id  TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        consultor_efetivo_id     TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        motivo                   TEXT NOT NULL,
+        situacao                 TEXT NOT NULL DEFAULT 'aguardando'
+                                   CHECK (situacao IN ('aguardando', 'aceita', 'recusada', 'expirada', 'cancelada')),
+        prazo_em                 TEXT,
+        reservada                INTEGER NOT NULL DEFAULT 0 CHECK (reservada IN (0, 1)),
+        recusa_motivo            TEXT,
+        recusada_por_id          TEXT REFERENCES usuarios(id) ON DELETE SET NULL,
+        cancelamento_motivo      TEXT,
+        notificacao_situacao     TEXT,
+        notificacao_motivo       TEXT,
+        notificacao_mensagem_id  TEXT,
+        criada_em                TEXT NOT NULL,
+        decidida_em              TEXT,
+        UNIQUE (aplicacao_id, chave)
+      );
+      -- No máximo uma transferência em aberto por conversa.
+      CREATE UNIQUE INDEX idx_transferencias_automacao_aberta ON transferencias_automacao (conversa_id) WHERE situacao = 'aguardando';
+      CREATE INDEX idx_transferencias_automacao_prazo ON transferencias_automacao (situacao, prazo_em);
+      CREATE INDEX idx_transferencias_automacao_empresa ON transferencias_automacao (empresa_id, criada_em);
+    `,
+  },
 
 ];

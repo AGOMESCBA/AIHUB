@@ -6,7 +6,8 @@
   <title>Base Histórica - IA Service</title>
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="/app/ia-service/css/iaservice-mobile.css">
-  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261217-3">
+  <link rel="stylesheet" href="/app/ia-service/css/radar-email.css?v=20261218-1">
+  <link rel="stylesheet" href="/app/ia-service/css/jaade-solicitacoes.css?v=20261217-2">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
   <style>
@@ -29,7 +30,7 @@
     .jade-abas button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
     .modo-jaade #tab-jade-pa:not([data-vista="agenda"]) :is(#jade-parametros,#btn-jade-salvar,#btn-jade-job),
     .modo-jaade #tab-jade-pa:not([data-vista="pa"]) :is(#jade-table-card,#btn-jade-executar,.jade-btn-limpar),
-    .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"],[data-vista="clientes"]) .jade-barra,
+    .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"],[data-vista="clientes"],[data-vista="whatsapp"]) .jade-barra,
     .modo-jaade #jade-params-toggle { display:none; }
     .modo-jaade #tab-jade-pa[data-vista="agenda"] #jade-parametros { display:block; }
     .modo-jaade #tab-jade-pa { padding:0; border:none; }
@@ -471,9 +472,102 @@
         <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
         <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
         <button type="button" data-vista="radar" hidden>Radar de Erros</button>
+        <button type="button" data-vista="whatsapp" hidden>Solicitações WhatsApp</button>
         <button type="button" data-vista="clientes" hidden>Clientes e remetentes</button>
       </nav>
       <div id="tab-jade-pa" class="tab-panel" data-vista="pa">
+        <section id="jw" hidden>
+          <div id="jw-lista">
+            <header class="listagem-cabecalho">
+              <div class="jw-titulo-wrap">
+                <h1 class="page-title">Solicitações WhatsApp</h1>
+                <span class="jw-subtitulo">Atendimentos recebidos pelo canal e registrados localmente</span>
+              </div>
+              <div class="jw-acoes">
+                <details class="listagem-ajuda" data-guia="/iaservice/guia#jaade-whatsapp"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
+                  <h3>O que é esta tela</h3><p>Acompanhe as solicitações locais da fonte selecionada. Abra uma linha para conferir o relato, a identificação, a conversa em estilo WhatsApp e o status de integração com o SoftExpert.</p>
+                  <h3>Triagem e SoftExpert</h3><p>O protocolo JA é gerado após a confirmação do cliente. Use Integrar SE para conferir os dados e abrir em PA. No modo automático, a fila recebe as novas solicitações confirmadas com essa opção ativa. O número oficial aparece após a conferência no SoftExpert. Um aviso aceito pelo IA Talk ainda pode estar aguardando entrega.</p>
+                  <h3>Colunas e filtros</h3><p>Use os filtros por coluna, arraste títulos para agrupar ou clique em Colunas para personalizar a grade.</p>
+                </div></details>
+                <select class="form-control" id="jw-fonte" aria-label="Fonte de atendimento"></select>
+                <div class="jw-colunas-wrap">
+                  <button type="button" class="btn btn-ghost" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis">Colunas</button>
+                  <div id="jw-colunas-painel" class="jw-colunas-painel" hidden role="dialog" aria-label="Personalizar colunas"></div>
+                </div>
+                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar>↻ Atualizar</button>
+              </div>
+            </header>
+            <div id="jw-status" class="jw-status" role="status" hidden></div>
+            <section id="jw-cartao" class="card" data-sem-tela-cheia>
+              <div id="jw-barra" class="iasvc-grade-barra listagem-barra">
+                <span id="jw-contagem" class="listagem-contagem" aria-live="polite"></span>
+                <button type="button" id="jw-expandir" class="btn btn-ghost"></button>
+              </div>
+              <div id="jw-grade"></div>
+            </section>
+          </div>
+
+          <div id="jw-detalhe" hidden>
+            <header class="listagem-cabecalho jw-detalhe-cab">
+              <div class="jw-detalhe-cab-info">
+                <div class="jw-detalhe-topo">
+                  <h2 id="jw-protocolo" tabindex="-1"></h2>
+                  <span id="jw-situacao"></span>
+                </div>
+                <div class="jw-detalhe-meta">
+                  <span id="jw-det-cliente"></span>
+                  <span id="jw-det-data"></span>
+                  <span id="jw-det-canal"></span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-ghost" id="jw-voltar">← Voltar à lista</button>
+            </header>
+
+            <div class="jw-paineis">
+              <div class="jw-col-principal">
+                <article class="card jw-card-info">
+                  <div class="jw-card-topo">
+                    <h3>Informações da solicitação</h3>
+                    <span id="jw-resumo-badge" class="jw-selo"></span>
+                  </div>
+                  <h2 id="jw-titulo"></h2>
+                  <p id="jw-relato"></p>
+                  <dl id="jw-info"></dl>
+                </article>
+
+                <article class="card jw-card-chat">
+                  <div class="jw-card-topo">
+                    <h3>Histórico da conversa</h3>
+                    <span id="jw-hist-contagem" class="jw-hist-contagem"></span>
+                  </div>
+                  <div id="jw-historico" class="jw-chat-lista" aria-label="Mensagens da conversa"></div>
+                </article>
+              </div>
+
+              <aside class="jw-col-lateral">
+                <article class="card">
+                  <div class="jw-card-topo">
+                    <h3>Identificação</h3>
+                    <span id="jw-validacao-selo" class="jw-selo"></span>
+                  </div>
+                  <dl id="jw-pessoa"></dl>
+                </article>
+
+                <article class="card jw-card-se">
+                  <div class="jw-card-topo">
+                    <h3>Integração SoftExpert</h3>
+                    <span id="jw-se-selo" class="jw-selo">Registro local</span>
+                  </div>
+                  <p id="jw-orientacao" class="jw-se-aviso"></p>
+                  <dl id="jw-registro"></dl>
+                  <div class="jw-se-rodape">
+                    <button type="button" class="btn btn-primary" id="jw-btn-integrar-se" disabled>Integrar SE</button>
+                  </div>
+                </article>
+              </aside>
+            </div>
+          </div>
+        </section>
         <div id="jade-email" hidden>
 <section id="rc-lista" hidden>
   <header class="listagem-cabecalho">
@@ -528,6 +622,8 @@
 <button class="btn btn-ghost" id="ler">Ler agora</button>
 <button type="button" class="btn btn-ghost" id="rc-vincular" disabled title="Selecione um e-mail com remetente ou use o lápis na linha">Vincular cliente</button>
 <button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail com erros para conferir os dados sem enviar">Prévia do chamado</button>
+<button type="button" class="btn btn-ghost" id="radar-chamado" disabled title="Marque um ou mais e-mails com erros para abrir chamado no SoftExpert">Abrir chamado</button>
+<button type="button" class="btn btn-ghost" id="radar-excluir" disabled title="Marque um ou mais e-mails para excluir">Excluir</button>
 <button class="btn btn-primary" id="configurar">Configurar e-mail</button>
 </div></header>
 <div class="aviso" id="status" role="status"></div>
@@ -638,8 +734,18 @@
               <div class="form-hint">Usa a caixa IMAP configurada no servidor nos ciclos agendados, inclusive em simulação. Por padrão, começa após a primeira conexão. Não abre chamados.</div>
             </div>
             <div class="form-field" id="jade-previa-se" hidden>
-              <label><input type="checkbox" id="jade-automatico-se" aria-describedby="jade-automatico-ajuda"> Abrir chamados automaticamente no SoftExpert</label>
-              <div class="form-hint" id="jade-automatico-ajuda">Em desenvolvimento. A marcação serve apenas para visualizar a opção nesta sessão. Não é salva e não abre chamados.</div>
+              <label for="jade-abertura-email">Abrir chamado no SoftExpert — Error.log por e-mail</label>
+              <select id="jade-abertura-email" class="form-control"><option value="0">Não abrir</option><option value="1">Abrir nos ciclos agendados</option></select>
+              <div class="form-hint">Só para e-mails que chegarem depois de ligar (os atuais, pelo botão da grade do Radar). Segue o modo da Jaade: em Simulação não grava nada e a grade mostra o que faria; só em Publicar abre chamados. Um por problema do cliente, até 5 e-mails por ciclo; o que precisar de decisão fica pendente na grade. Exige a chave IA Service · Abertura no SoftExpert em Parâmetros por Empresa.</div>
+              <label for="jade-abertura-whatsapp" style="margin-top:10px">Abrir chamado no SoftExpert — WhatsApp</label>
+              <select id="jade-abertura-whatsapp" class="form-control"><option value="0">Não abrir</option><option value="1">Abrir nos ciclos agendados</option></select>
+              <div class="form-hint">Em produção, novas confirmações entram na fila quando a abertura da empresa está ativa. Até 5 itens por ciclo. Para abrir manualmente, use Integrar SE em Solicitações WhatsApp.</div>
+              <label for="jade-abertura-modulo" style="margin-top:10px">Módulo padrão do Protheus</label>
+              <select id="jade-abertura-modulo" class="form-control"><option value="">Carregando módulos…</option></select>
+              <div class="form-hint">Usado no e-mail e no WhatsApp quando o chamado é do Protheus e o módulo não é identificado (no Error.log: nem pelo fonte do erro nem pelo módulo em execução). A descrição pede ao N1 para reclassificar. Obrigatório para abrir pelo job.</div>
+              <label for="jade-abertura-modulo-se" style="margin-top:10px">Módulo padrão do SoftExpert</label>
+              <select id="jade-abertura-modulo-se" class="form-control"><option value="">Carregando módulos…</option></select>
+              <div class="form-hint">Usado no WhatsApp quando o chamado é do SoftExpert e o módulo não é identificado na conversa. Obrigatório para ligar a abertura pelo WhatsApp.</div>
             </div>
             <div class="form-field">
               <label>Limite de chamados por dia</label>
@@ -667,13 +773,22 @@
               <div class="form-hint">Preenchido, a Jaade só atua nesses chamados. Esvazie para liberar todos.</div>
             </div>
             <div class="form-field">
-              <label>Serviços direto como IA-RESPONDIDO</label>
+              <label>Serviços direto como IA-RESPONDIDO — Protheus</label>
               <div class="jade-serv-card">
                 <div class="jade-serv-qtd"><strong id="jade-serv-qtd">0</strong><span id="jade-serv-qtd-rot">serviços marcados</span></div>
                 <div class="jd-chips" id="jade-serv-chips"></div>
-                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
+                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('Protheus')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
               </div>
               <div class="form-hint">Chamado com um serviço marcado recebe a orientação da Jaade direto como IA-RESPONDIDO, sem pedido de informação ao cliente.</div>
+            </div>
+            <div class="form-field">
+              <label>Serviços direto como IA-RESPONDIDO — SoftExpert</label>
+              <div class="jade-serv-card">
+                <div class="jade-serv-qtd"><strong id="jade-serv-qtd-se">0</strong><span id="jade-serv-qtd-rot-se">serviços marcados</span></div>
+                <div class="jd-chips" id="jade-serv-chips-se"></div>
+                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('SoftExpert')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
+              </div>
+              <div class="form-hint">Os mesmos critérios, para os serviços do produto SoftExpert.</div>
             </div>
           </section>
 
@@ -960,9 +1075,10 @@
     </div>
   </div>
 </template>
-<script src="/app/ia-service/js/radar-visualizador.js?v=20261217-5"></script>
+<script src="/app/ia-service/js/radar-visualizador.js?v=20261218-2"></script>
 <script src="/app/ia-service/js/radar-clientes.js?v=20261217-1"></script>
-<script src="/app/ia-service/js/radar-email.js?v=20261217-2"></script>
+<script src="/app/ia-service/js/radar-email.js?v=20261218-4"></script>
+<script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261218-1"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -1151,6 +1267,9 @@
     if (!MODO_JAADE || !botao || botao.hidden || botao.disabled) return;
     const email = vista === 'email' || vista === 'radar' || vista === 'clientes';
     document.getElementById('jade-email').hidden = !email;
+    document.getElementById('jw').hidden = vista !== 'whatsapp';
+    if (vista === 'whatsapp') window.solicitacoesJaade.abrir();
+    else window.solicitacoesJaade?.fechar();
     painel.dataset.vista = vista;
     document.querySelectorAll('.jade-abas button').forEach(b => b.setAttribute('aria-pressed', String(b === botao)));
     if (email) window.radarJaade.abrir(vista);
@@ -1265,7 +1384,7 @@
       : '<option value="">Nenhuma fonte do SoftExpert</option>';
     if (atual && softexpert.some(f => f.id === atual)) sel.value = atual;
     if (MODO_JAADE && window._iahubUser?.role === 'admin') {
-      for (const id of ['email','radar','clientes']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
+      for (const id of ['email','radar','clientes','whatsapp']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
       document.getElementById('jade-previa-se').hidden = false;
       if (location.hash === '#radar' && !jadePainel) abrirAreaJaade('radar');
     }
@@ -1291,6 +1410,35 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${String(m).padStart(2, '0')}:${r}`;
   }
 
+  // Módulos ativos do SoftExpert por produto (cadastro DYNITSM01), para o módulo padrão de
+  // cada produto. Só para administradores; sem catálogo, mantém o módulo salvo como única opção.
+  async function _carregarModulosAbertura(fonteId, atualProtheus, atualSe) {
+    if (document.getElementById('jade-previa-se').hidden || !fonteId) return;
+    const chave = m => JSON.stringify({ nome: m.nome, familia: m.familia || '' });
+    const rotulo = m => m.nome + (m.familia ? ' · ' + m.familia : '');
+    const opcao = (m, texto) => `<option value="${escapeHtml(chave(m))}">${escapeHtml(texto || rotulo(m))}</option>`;
+    const carregar = async (id, caminho, atual, filtro) => {
+      const sel = document.getElementById(id);
+      sel.dataset.fonte = fonteId;
+      sel.innerHTML = '<option value="">Carregando módulos…</option>';
+      let modulos = [];
+      try {
+        const cat = await api(`/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonteId)}/${caminho}?empresa_id=${empresaIdAtual()}`);
+        modulos = (cat.modulos || []).filter(filtro);
+      } catch (_) { modulos = []; }
+      if (sel.dataset.fonte !== fonteId) return;
+      const temAtual = atual && modulos.some(m => chave(m) === chave(atual));
+      sel.innerHTML = '<option value="">Escolha o módulo…</option>' + modulos.map(m => opcao(m)).join('') +
+        (atual && !temAtual ? opcao(atual, rotulo(atual) + (modulos.length ? ' (inativo no SoftExpert)' : ' (salvo)')) : '');
+      sel.value = atual ? chave(atual) : '';
+    };
+    // Protheus exige papel funcional no módulo; os módulos do SoftExpert não têm família nem papel.
+    await Promise.all([
+      carregar('jade-abertura-modulo', 'catalogo-protheus', atualProtheus, m => m.papel),
+      carregar('jade-abertura-modulo-se', 'catalogo-softexpert', atualSe, () => true),
+    ]);
+  }
+
   function _preencherFormularioJade(config) {
     document.getElementById('jade-modo').value = config.modo;
     document.getElementById('jade-devolucao').value = config.devolucaoAtiva ? '1' : '0';
@@ -1298,11 +1446,15 @@
     document.getElementById('jade-aviso-arquivos').value = config.avisoArquivosAtivo ? '1' : '0';
     document.getElementById('jade-intervalo').value = config.intervaloMinutos;
     document.getElementById('jade-coletar-logs').value = config.coletarLogs ? '1' : '0';
+    document.getElementById('jade-abertura-email').value = config.aberturaEmail ? '1' : '0';
+    document.getElementById('jade-abertura-whatsapp').value = config.aberturaWhatsapp ? '1' : '0';
+    _carregarModulosAbertura(config.fonteId, config.aberturaModuloPadrao, config.aberturaModuloPadraoSe);
     document.getElementById('jade-limite').value = config.limiteDiario;
     document.getElementById('jade-paralelo').value = config.processamentosSimultaneos;
     document.getElementById('jade-usuario').value = config.usuarioSoftexpert || '';
     document.getElementById('jade-somente').value = (config.somenteChamados || []).join(', ');
-    _resumoServicosJade(config.servicosResponder);
+    _resumoServicosJade(config.servicosResponder, 'Protheus');
+    _resumoServicosJade(config.servicosResponderSe, 'SoftExpert');
     jadeAvisoSel.falha = new Set((config.gruposAvisoFalha || []).map(String));
     jadeAvisoSel.sucesso = new Set((config.gruposAvisoSucesso || []).map(String));
     document.getElementById('jade-canal-aviso').value = config.canalAviso === 'iatalk' ? 'iatalk' : 'iacommand';
@@ -1464,11 +1616,6 @@
 
   async function carregarJadePa({ manterFormulario = false } = {}) {
     const fonteId = document.getElementById('jade-fonte').value;
-    const previa = document.getElementById('jade-automatico-se');
-    if (previa.dataset.fonte !== fonteId) {
-      previa.checked = false;
-      previa.dataset.fonte = fonteId;
-    }
     if (!fonteId) {
       if (jadeTabulator) { try { jadeTabulator.setData([]); } catch (_) {} }
       else { const el = document.getElementById('jade-tabulator'); if (el) el.innerHTML = '<div class="empty-state">Cadastre uma fonte do SoftExpert.</div>'; }
@@ -1477,6 +1624,9 @@
     jadeUltimaConsulta = Date.now();
     try {
       const painel = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa?empresa_id=${empresaIdAtual()}`);
+      if (fonteId !== document.getElementById('jade-fonte').value) return;
+      if (!painel?.config || typeof painel.config !== 'object' || !Number.isFinite(Date.parse(painel.agora)))
+        throw new Error('Não foi possível consultar a configuração do Primeiro Atendimento.');
       jadePainel = painel;
       jadeDifRelogio = Date.parse(painel.agora) - Date.now();
       const { config } = painel;
@@ -1529,7 +1679,9 @@
       marca.classList.add('flash');
       setTimeout(() => marca.classList.remove('flash'), 900);
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">${escapeHtml(err.message)}</div></td></tr>`;
+      if (fonteId !== document.getElementById('jade-fonte').value) return;
+      const marca = document.getElementById('jade-atualizado');
+      marca.textContent = 'Falha ao atualizar o Primeiro Atendimento. Confira a conexão e tente novamente.';
     }
   }
 
@@ -1863,7 +2015,7 @@
     const resumos = {
       funcionamento: [texto('jade-modo'), val('jade-devolucao').value === '1' ? 'Marca IA-INFORMACAO se faltar informação' : 'Não publica pedidos de informação',
         val('jade-referencia').value === '1' ? 'Usa chamado de referência' : '', val('jade-aviso-arquivos').value === '1' ? 'Avisa arquivos não lidos' : ''],
-      ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`, val('jade-coletar-logs').value === '1' ? 'Coleta de Error.log' : ''],
+      ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`, val('jade-coletar-logs').value === '1' ? 'Coleta de Error.log' : '', val('jade-abertura-email')?.value === '1' ? 'Abre chamados do e-mail' : ''],
       integracao: [texto('jade-fonte'), `CDUSER ${val('jade-usuario').value || '—'}`, somente ? `Só: ${somente}` : 'Todos os chamados',
         jadeServicosMarcados.length ? `Direto IA-RESPONDIDO: ${jadeServicosMarcados.length} serviço(s)` : ''],
       avisos: val('jade-canal-aviso').value === 'iatalk'
@@ -2017,23 +2169,29 @@
     return String(nome ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   }
 
-  function _resumoServicosJade(lista) {
-    jadeServicosMarcados = Array.isArray(lista) ? lista : [];
-    const n = jadeServicosMarcados.length;
-    document.getElementById('jade-serv-qtd').textContent = n;
-    document.getElementById('jade-serv-qtd-rot').textContent = n === 1 ? 'serviço marcado' : 'serviços marcados';
-    const mostrar = jadeServicosMarcados.slice(0, 4);
-    document.getElementById('jade-serv-chips').innerHTML = n
+  // Um cartão por produto: Protheus (servicosResponder) e SoftExpert (servicosResponderSe).
+  var jadeServicosPorProduto = { Protheus: [], SoftExpert: [] };
+  function _resumoServicosJade(lista, produto = 'Protheus') {
+    const marcados = Array.isArray(lista) ? lista : [];
+    jadeServicosPorProduto[produto] = marcados;
+    jadeServicosMarcados = [...jadeServicosPorProduto.Protheus, ...jadeServicosPorProduto.SoftExpert];
+    const sufixo = produto === 'SoftExpert' ? '-se' : '';
+    const n = marcados.length;
+    document.getElementById('jade-serv-qtd' + sufixo).textContent = n;
+    document.getElementById('jade-serv-qtd-rot' + sufixo).textContent = n === 1 ? 'serviço marcado' : 'serviços marcados';
+    const mostrar = marcados.slice(0, 4);
+    document.getElementById('jade-serv-chips' + sufixo).innerHTML = n
       ? mostrar.map(s => `<span class="jd-chip" title="${escapeHtml(s)}">${escapeHtml(s)}</span>`).join('') + (n > mostrar.length ? `<span class="jd-chip">+${n - mostrar.length}</span>` : '')
       : '<span class="form-hint" style="margin:0">Nenhum: todos seguem a decisão normal da Jaade.</span>';
   }
 
-  async function abrirServicosJade() {
+  async function abrirServicosJade(produto = 'Protheus') {
     const fonteId = document.getElementById('jade-fonte').value;
     if (!fonteId) return;
     const modal = document.getElementById('jade-servicos');
     if (modal.parentElement !== document.body) document.body.appendChild(modal);
-    Object.assign(jadeServ, { aberta: true, lista: [], filtro: 'todos', marcados: new Set(jadeServicosMarcados.map(_chaveServicoJade)) });
+    Object.assign(jadeServ, { aberta: true, produto, lista: [], filtro: 'todos', marcados: new Set(jadeServicosPorProduto[produto].map(_chaveServicoJade)) });
+    document.getElementById('jade-serv-titulo').textContent = `Serviços direto como IA-RESPONDIDO — ${produto}`;
     jadeServ.original = new Set(jadeServ.marcados);
     document.getElementById('jade-serv-busca').value = '';
     document.querySelectorAll('.jade-serv-filtro button').forEach(b => b.classList.toggle('ativo', b.dataset.filtro === 'todos'));
@@ -2045,7 +2203,7 @@
     modal.classList.add('aberto');
     document.body.style.overflow = 'hidden';
     try {
-      const r = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/servicos?empresa_id=${empresaIdAtual()}`);
+      const r = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/servicos?produto=${encodeURIComponent(produto)}&empresa_id=${empresaIdAtual()}`);
       if (!jadeServ.aberta) return;
       jadeServ.lista = (r.servicos || []).map(s => ({ ...s, chave: _chaveServicoJade(s.nome) }));
       jadeServ.marcados = new Set(jadeServ.lista.filter(s => s.marcado).map(s => s.chave));
@@ -2053,7 +2211,7 @@
       jadeServ.erroSoftExpert = r.erroSoftExpert || null;
       const aviso = document.getElementById('jade-serv-aviso');
       if (r.erroSoftExpert) {
-        aviso.textContent = `Não foi possível ler o cadastro de serviços do SoftExpert (${r.erroSoftExpert}). Lista de reserva: serviços que apareceram nos chamados abertos desde 2025 (pode conter nomes antigos).`;
+        aviso.textContent = `Não foi possível ler o cadastro de serviços do SoftExpert (${r.erroSoftExpert}). Lista de reserva: serviços que apareceram nos chamados do produto ${jadeServ.produto} abertos desde 2025 (pode conter nomes antigos).`;
         aviso.title = aviso.textContent;
         aviso.hidden = false;
       }
@@ -2150,13 +2308,15 @@
     btn.textContent = 'Salvando…';
     try {
       const nomes = jadeServ.lista.filter(s => jadeServ.marcados.has(s.chave)).map(s => s.nome);
-      const config = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa?empresa_id=${empresaIdAtual()}`, {
-        method: 'PUT', body: JSON.stringify({ servicosResponder: nomes }),
+      // listados: o que a janela mostrou deste produto sai da lista do outro (marcação de antes da separação).
+      const config = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/servicos?empresa_id=${empresaIdAtual()}`, {
+        method: 'PUT', body: JSON.stringify({ produto: jadeServ.produto, marcados: nomes, listados: jadeServ.lista.map(s => s.nome) }),
       });
-      _resumoServicosJade(config.servicosResponder || nomes);
+      _resumoServicosJade(config.servicosResponder, 'Protheus');
+      _resumoServicosJade(config.servicosResponderSe, 'SoftExpert');
       resumirGruposJade();
       fecharServicosJade(true);
-      showInfo(`Serviços direto como IA-RESPONDIDO salvos: ${nomes.length} marcado(s).`);
+      showInfo(`Serviços direto como IA-RESPONDIDO (${jadeServ.produto}) salvos: ${nomes.length} marcado(s).`);
       setTimeout(hideInfo, 5000);
     } catch (err) {
       erro.textContent = 'Não foi possível salvar: ' + err.message;
@@ -2538,6 +2698,13 @@
           referenciaAtiva: document.getElementById('jade-referencia').value === '1',
           avisoArquivosAtivo: document.getElementById('jade-aviso-arquivos').value === '1',
           coletarLogs: document.getElementById('jade-coletar-logs').value === '1',
+          // Só administradores veem as opções de abertura: oculto, mantém o que está salvo.
+          ...(document.getElementById('jade-previa-se').hidden ? {} : {
+            aberturaEmail: document.getElementById('jade-abertura-email').value === '1',
+            aberturaWhatsapp: document.getElementById('jade-abertura-whatsapp').value === '1',
+            aberturaModuloPadrao: document.getElementById('jade-abertura-modulo').value ? JSON.parse(document.getElementById('jade-abertura-modulo').value) : null,
+            aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,
+          }),
           intervaloMinutos: Number(document.getElementById('jade-intervalo').value),
           limiteDiario: Number(document.getElementById('jade-limite').value),
           processamentosSimultaneos: Number(document.getElementById('jade-paralelo').value),

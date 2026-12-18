@@ -216,13 +216,18 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
   const despachante = new Despachante({ db, supervisor, emitir: (...a) => emitir(...a), grupos });
   // C9: atendimento (conversas). Avisos pelo Socket.IO, só para quem pode ver cada conversa.
   let avisosAtd = null;
-  const atendimento = new Atendimento({ db, despachante, iaCommand: require('./atendimento/ia-command').criarClienteIaCommand(),
+  // C4: webhooks para as aplicações (Jaade). Só entrega o que foi enfileirado para aplicação com webhook ligado.
+  const webhooksDespachante = new (require('./webhooks/despachante').DespachanteWebhooks)({ db });
+  const atendimento = new Atendimento({ db, despachante, webhooksDespachante, iaCommand: require('./atendimento/ia-command').criarClienteIaCommand(),
     aoAviso: (canalId, texto) => supervisor.log(canalId, 'warning', texto),
     aoMudar: (...a) => avisosAtd?.aoMudar(...a), aoItem: (...a) => avisosAtd?.aoItem(...a), aoEstadoItem: (...a) => avisosAtd?.aoEstadoItem(...a) });
   supervisor.aoReceber = (canalId, m) => atendimento.receber(canalId, m);
   // Resposta feita pelo celular: só entra se ligar com segurança a um atendimento aberto (contratos §16.2).
   supervisor.aoSaidaExterna = (canalId, dados) => atendimento.registrarSaidaExterna(canalId, dados);
   despachante.aoAvisar = (m) => atendimento.aoEstadoMensagem(m);
+  // F07 (desligada por padrão): o atendimento confere cada envio da intermediação antes de sair.
+  despachante.conferirIntermediacao = (m, meta) => atendimento.conferirSaidaIntermediacao(m, meta);
+  despachante.aoDescarteIntermediacao = (m, meta, motivo) => atendimento.aoDescarteIntermediacao(m, meta, motivo);
   const app = criarApp({ db, supervisor, despachante, atendimento });
   const servidor = http.createServer(app);
   const { Server } = require('socket.io');
@@ -234,6 +239,7 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     console.log(`[IA Talk] ${VERSAO} em http://${host}:${porta}${config.BASE_PATH}/`);
     supervisor.iniciarTodos(); // religa os canais que estavam conectados
     despachante.iniciar();
+    webhooksDespachante.iniciar();
     atendimento.iniciarBatimentos(); // número compartilhado: "estou vivo" para o IA Command
     // Os anexos permanecem guardados; não há limpeza automática por tempo. Só a limpeza manual
     // (contratos §16.4) apaga, e os arquivos cuja remoção falhou são tentados de novo a cada hora.
@@ -255,6 +261,7 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
     console.log(`[IA Talk] ${sinal} recebido: encerrando (canais primeiro).`);
     setTimeout(() => process.exit(0), 20_000).unref();
     despachante.parar();
+    webhooksDespachante.parar();
     atendimento.pararBatimentos();
     await supervisor.pararTodos().catch(() => {});
     await io.close(); // Socket.IO também encerra o servidor HTTP.

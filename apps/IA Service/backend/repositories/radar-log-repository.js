@@ -82,4 +82,33 @@ function anexar(db, caixa, id, { anexos, messageId, remetente }) {
     return { salvos, ocorrencias, corpos };
 }
 
-module.exports = { abrirCaixa, gravar, ignorado, recuperar };
+// Exclusão física pedida pelo administrador (17/12/2026). Tudo ou nada, só dentro
+// da empresa e da fonte. O cursor da caixa não volta: a mensagem apagada não é
+// coletada de novo, e nada é alterado no servidor IMAP.
+function excluirEmails(db, empresaId, fonteId, ids) {
+  const lista = Array.isArray(ids) ? [...new Set(ids.map(Number))] : [];
+  if (!lista.length || lista.length > 500 || lista.length !== ids.length || !lista.every(n => Number.isSafeInteger(n) && n > 0)) {
+    throw Object.assign(new Error('Selecione de 1 a 500 e-mails válidos.'), { radar:true });
+  }
+  const marcas = lista.map(() => '?').join(',');
+  return db.transaction(() => {
+    const { n } = db.prepare(`SELECT count(*) n FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id IN (${marcas})`)
+      .get(empresaId, fonteId, ...lista);
+    if (n !== lista.length) throw Object.assign(new Error('Algum e-mail selecionado não está mais disponível. Atualize a lista.'), { radar:true });
+    // E-mail com ocorrência em chamado aberto ou em abertura no SoftExpert fica preservado.
+    const tabela = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='softexpert_aberturas'").get();
+    const vinculado = tabela && db.prepare(`SELECT a.protocolo FROM softexpert_aberturas a, json_each(a.itens_json) j
+      JOIN radar_log_ocorrencias o ON o.id=CAST(j.value AS INTEGER) JOIN radar_log_anexos x ON x.id=o.anexo_id
+      WHERE a.empresa_id=? AND a.fonte_id=? AND a.canal='IA-EMAIL' AND a.estado<>'recusada' AND x.email_id IN (${marcas}) LIMIT 1`)
+      .get(empresaId, fonteId, ...lista);
+    if (vinculado) throw Object.assign(new Error('Há e-mail ligado a um chamado' + (vinculado.protocolo ? ' (' + vinculado.protocolo + ')' : ' em abertura') + '. Desmarque-o para excluir os demais.'), { radar:true });
+    const anexos = `SELECT id FROM radar_log_anexos WHERE email_id IN (${marcas})`;
+    const ocorrencias = db.prepare(`DELETE FROM radar_log_ocorrencias WHERE anexo_id IN (${anexos})`).run(...lista).changes;
+    const arquivos = db.prepare(`DELETE FROM radar_log_anexos WHERE email_id IN (${marcas})`).run(...lista).changes;
+    const emails = db.prepare(`DELETE FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id IN (${marcas})`)
+      .run(empresaId, fonteId, ...lista).changes;
+    return { emails, anexos:arquivos, ocorrencias };
+  }).immediate();
+}
+
+module.exports = { abrirCaixa, gravar, ignorado, recuperar, excluirEmails };

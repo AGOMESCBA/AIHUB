@@ -6,13 +6,25 @@ const { SaxesParser } = require('saxes');
 const SOAP = 'http://schemas.xmlsoap.org/soap/envelope/';
 const WORKFLOW = 'urn:workflow';
 const MAX_RESPONSE_BYTES = 1024 * 1024;
-const OPERACOES = { newChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, newComment: { ns: WORKFLOW, ws: 'wf_ws.php' }, newTableRecord: { ns: 'urn:form', ws: 'fm_ws.php' }, getWorkflow: { ns: WORKFLOW, ws: 'wf_ws.php', leitura: true }, getTableRecord: { ns: 'urn:form', ws: 'fm_ws.php', leitura: true }, executeActivity: { ns: WORKFLOW, ws: 'wf_ws.php' }, newWorkflowEditData: { ns: WORKFLOW, ws: 'wf_ws.php' } };
+const OPERACOES = { newChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, newComment: { ns: WORKFLOW, ws: 'wf_ws.php' }, newTableRecord: { ns: 'urn:form', ws: 'fm_ws.php' }, getWorkflow: { ns: WORKFLOW, ws: 'wf_ws.php', leitura: true }, getTableRecord: { ns: 'urn:form', ws: 'fm_ws.php', leitura: true }, executeActivity: { ns: WORKFLOW, ws: 'wf_ws.php' }, newWorkflowEditData: { ns: WORKFLOW, ws: 'wf_ws.php' }, newAttachment: { ns: WORKFLOW, ws: 'wf_ws.php' } };
 // Workflow da Jaade (2026-11-23): o ITSM-02 não aceita executeActivity pela API
 // (regra "Antes de salvar", erro -20). A Jaade abre uma instância deste processo,
 // sem regras, com o mesmo registro da grade, e executa a ATV-01; o SoftExpert
 // decide pelo TEXTO4, move o chamado original e manda os e-mails. Únicos
 // processo e movimentação que a Jaade pode abrir/executar.
 const WORKFLOW_JADE = { processId: 'ITSM-02-I.A-P.A', entityId: 'itsm02iapa', activityId: 'ATV-01', actionSequence: '1' };
+// Abertura do chamado principal (Radar por e-mail; depois WhatsApp), conferida no
+// modelo publicado em 17/12/2026: ITSM-02 "Registro de Chamado", formulário itsm,
+// ATV-01 "Registrar Chamado" com a ação 2 "Abrir Chamado". Os anexos dos clientes
+// ficam na própria ATV-01. Nenhuma outra atividade do ITSM-02 é movimentada.
+const ABERTURA_CHAMADO = { processId: 'ITSM-02', entityId: 'itsm', activityId: 'ATV-01', actionSequence: '2' };
+// Desde a revisão 5535 do ITSM-02 ("Verifica Tipo de Abertura"), chamado aberto pela integração
+// (TEXTO77 preenchido) pula a ATV-01 e fica em "Aguardar Retorno JAADE": o anexo vai para ela.
+const ATIVIDADES_ANEXO_ABERTURA = ['ATV-01', 'Aguardar Retorno JAADE'];
+const PROCESSOS_PERMITIDOS = [WORKFLOW_JADE.processId, ABERTURA_CHAMADO.processId];
+const MOVIMENTOS_PERMITIDOS = [[WORKFLOW_JADE.activityId, WORKFLOW_JADE.actionSequence], [ABERTURA_CHAMADO.activityId, ABERTURA_CHAMADO.actionSequence]];
+const ARQUIVO_ABERTURA = /^[A-Z0-9][A-Z0-9_-]{0,120}\.(LOG|TXT)$/;
+const MAX_ANEXO_ABERTURA = 5 * 1024 * 1024;
 
 function autoridadesConfiaveis() {
   if (typeof tls.getCACertificates !== 'function') return undefined;
@@ -59,6 +71,53 @@ function montarAberturaWorkflowJade({ titulo, userId, campos = {} }) {
 function montarExecucaoWorkflowJade({ workflowId, userId }) {
   if (![workflowId, userId].every((v) => typeof v === 'string' && v.trim())) throw new Error('Instância e matrícula do executor são obrigatórias.');
   return envelope('executeActivity', `<urn:WorkflowID>${escaparXml(workflowId)}</urn:WorkflowID><urn:ActivityID>${WORKFLOW_JADE.activityId}</urn:ActivityID><urn:ActionSequence>${WORKFLOW_JADE.actionSequence}</urn:ActionSequence><urn:UserID>${escaparXml(userId)}</urn:UserID>`);
+}
+
+function _atributos(campos) {
+  return Object.entries(campos).map(([id, value]) => {
+    if (!/^[a-z0-9]{1,40}$/.test(id) || typeof value !== 'string') throw new Error('Campo inválido.');
+    return `<urn:EntityAttribute><urn:EntityAttributeID>${id}</urn:EntityAttributeID><urn:EntityAttributeValue>${escaparXml(value)}</urn:EntityAttributeValue></urn:EntityAttribute>`;
+  }).join('');
+}
+
+/** Abre o chamado principal (ITSM-02) com o formulário preenchido. Transacional no SoftExpert. */
+function montarAberturaChamado({ titulo, userId, campos = {} }) {
+  if (![titulo, userId].every((v) => typeof v === 'string' && v.trim())) throw new Error('Título e matrícula do usuário são obrigatórios.');
+  const attrs = _atributos(campos);
+  if (!attrs) throw new Error('O formulário do chamado não pode ir vazio.');
+  return envelope('newWorkflowEditData', `<urn:ProcessID>${ABERTURA_CHAMADO.processId}</urn:ProcessID><urn:WorkflowTitle>${escaparXml(titulo)}</urn:WorkflowTitle><urn:UserID>${escaparXml(userId)}</urn:UserID><urn:EntityList><urn:Entity><urn:EntityID>${ABERTURA_CHAMADO.entityId}</urn:EntityID><urn:EntityAttributeList>${attrs}</urn:EntityAttributeList></urn:Entity></urn:EntityList>`);
+}
+
+/** Anexa o arquivo na ATV-01 do chamado aberto, como o cliente faz pela tela. */
+function montarAnexoAbertura({ workflowId, nome, conteudo, userId, atividade = ABERTURA_CHAMADO.activityId }) {
+  if (!ATIVIDADES_ANEXO_ABERTURA.includes(atividade)) throw new Error('Anexo da abertura inválido.');
+  if (![workflowId, userId].every((v) => typeof v === 'string' && v.trim()) || !ARQUIVO_ABERTURA.test(nome || '') ||
+      !Buffer.isBuffer(conteudo) || !conteudo.length || conteudo.length > MAX_ANEXO_ABERTURA) throw new Error('Anexo da abertura inválido.');
+  return envelope('newAttachment', `<urn:WorkflowID>${escaparXml(workflowId)}</urn:WorkflowID><urn:ActivityID>${escaparXml(atividade)}</urn:ActivityID><urn:FileName>${nome}</urn:FileName><urn:FileContent>${conteudo.toString('base64')}</urn:FileContent><urn:UserID>${escaparXml(userId)}</urn:UserID>`);
+}
+
+/** Executa "Abrir Chamado" na ATV-01: o processo segue para a espera da Jaade e o Primeiro Atendimento. */
+/**
+ * Anexa o arquivo na grade "Anexar Documentos" do formulário (relgridanexos → ItsmGridAnexo:
+ * data1, texto1, arquivo1), onde os analistas anexam. A ATV-01 não existe para chamado aberto pela integração.
+ */
+const GRADE_ANEXOS_ABERTURA = { mainEntityId: 'itsm', childRelationshipId: 'relgridanexos', campoArquivo: 'arquivo1' };
+function montarAnexoGradeAbertura({ workflowId, nome, conteudo, data, texto }) {
+  if (typeof workflowId !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(workflowId) || !ARQUIVO_ABERTURA.test(nome || '') || !/^\d{4}-\d{2}-\d{2}$/.test(data || '') ||
+      !Buffer.isBuffer(conteudo) || !conteudo.length || conteudo.length > MAX_ANEXO_ABERTURA) throw new Error('Anexo da abertura inválido.');
+  return montarInclusaoGrid({ workflowId, mainEntityId: GRADE_ANEXOS_ABERTURA.mainEntityId, childRelationshipId: GRADE_ANEXOS_ABERTURA.childRelationshipId,
+    campos: { data1: data, texto1: String(texto || '').slice(0, 250) }, arquivo: { campoId: GRADE_ANEXOS_ABERTURA.campoArquivo, nome, conteudo } });
+}
+
+/** Grava no formulário (DYNITSM.IDPROCESS) o número do próprio chamado recém-criado. Só esse campo. */
+function montarIdProcessoAbertura({ workflowId }) {
+  if (typeof workflowId !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(workflowId)) throw new Error('Número do chamado inválido.');
+  return montarEdicaoFormulario({ workflowId, entityId: ABERTURA_CHAMADO.entityId, campos: { idprocess: workflowId } });
+}
+
+function montarExecucaoAbertura({ workflowId, userId }) {
+  if (![workflowId, userId].every((v) => typeof v === 'string' && v.trim())) throw new Error('Instância e matrícula do executor são obrigatórias.');
+  return envelope('executeActivity', `<urn:WorkflowID>${escaparXml(workflowId)}</urn:WorkflowID><urn:ActivityID>${ABERTURA_CHAMADO.activityId}</urn:ActivityID><urn:ActionSequence>${ABERTURA_CHAMADO.actionSequence}</urn:ActionSequence><urn:UserID>${escaparXml(userId)}</urn:UserID>`);
 }
 
 function montarInclusaoAnexo({ tableId, relacionamentoId, posicionamentoOid, campoArquivoId, nome, conteudo, userId, contentId }) {
@@ -173,7 +232,7 @@ function validarEnvelopeOperacao(xml, operacao) {
   let chamadas = 0;
   const movimentacao = {};
   parser.on('text', (texto) => {
-    if (stack.length === 4 && ((operacao === 'executeActivity' && ['ActivityID', 'ActionSequence'].includes(stack[3].local)) || (operacao === 'newWorkflowEditData' && stack[3].local === 'ProcessID'))) {
+    if (stack.length === 4 && ((operacao === 'executeActivity' && ['ActivityID', 'ActionSequence'].includes(stack[3].local)) || (operacao === 'newWorkflowEditData' && stack[3].local === 'ProcessID') || (operacao === 'newAttachment' && ['ActivityID', 'FileName'].includes(stack[3].local)))) {
       movimentacao[stack[3].local] = (movimentacao[stack[3].local] || '') + texto;
     }
   });
@@ -190,10 +249,11 @@ function validarEnvelopeOperacao(xml, operacao) {
   parser.on('closetag', () => stack.pop());
   parser.write(xml).close();
   if (bodies !== 1 || chamadas !== 1) throw new Error('Requisição deve conter uma única operação SOAP.');
-  if (operacao === 'executeActivity' && (movimentacao.ActivityID?.trim() !== WORKFLOW_JADE.activityId || movimentacao.ActionSequence?.trim() !== WORKFLOW_JADE.actionSequence)) {
+  if (operacao === 'executeActivity' && !MOVIMENTOS_PERMITIDOS.some(([a, s]) => movimentacao.ActivityID?.trim() === a && movimentacao.ActionSequence?.trim() === s)) {
     throw new Error('Movimentação de workflow não permitida.');
   }
-  if (operacao === 'newWorkflowEditData' && movimentacao.ProcessID?.trim() !== WORKFLOW_JADE.processId) throw new Error('Abertura de workflow não permitida.');
+  if (operacao === 'newWorkflowEditData' && !PROCESSOS_PERMITIDOS.includes(movimentacao.ProcessID?.trim())) throw new Error('Abertura de workflow não permitida.');
+  if (operacao === 'newAttachment' && (!ATIVIDADES_ANEXO_ABERTURA.includes(movimentacao.ActivityID?.trim()) || !ARQUIVO_ABERTURA.test(movimentacao.FileName?.trim() || ''))) throw new Error('Anexo de workflow não permitido.');
 }
 
 async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml, anexosSoap = [], timeoutMs = 30000, operacao = 'newChildEntityRecord' }) {
@@ -240,4 +300,4 @@ function enviarConsulta(config) {
   if (!Object.hasOwn(OPERACOES, config.operacao) || !OPERACOES[config.operacao].leitura) return Promise.reject(new Error('Somente operação de leitura permitida nesta consulta.'));
   return enviarOperacao(config);
 }
-module.exports = { escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };
+module.exports = { escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };

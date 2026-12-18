@@ -1282,7 +1282,11 @@ test('busca de novas fontes usa curadoria por IA para descartar links comerciais
   const existentes = [{ nome: 'Existente', url: 'https://centraldeatendimento.totvs.com/hc/pt-br' }];
   const itens = await buscaFontes.buscar(1, 'TOTVS Protheus', existentes, {
     pesquisar: async (consultas) => {
-      assert.equal(consultas.length, 3);
+      // Com IA_SERVICE_BLOQUEAR_TDN=1 (ambiente local) a consulta "site:tdn.totvs.com" não é montada; sem a
+      // variável (como em produção) são três consultas. O bloqueio local nunca é desligado no teste. J2A Consultoria.
+      const tdnBloqueado = require('../backend/services/safe-web-fetch-service').isTdnBloqueadoLocalmente();
+      assert.equal(consultas.length, tdnBloqueado ? 2 : 3);
+      assert.equal(consultas.some((c) => c.includes('tdn.totvs.com')), !tdnBloqueado);
       return {
         configurado: true,
         resultados: [

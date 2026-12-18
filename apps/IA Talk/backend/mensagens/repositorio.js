@@ -97,7 +97,7 @@ function proximaDaFila(db, canalId, agoraIso = agora()) {
       AND (m.proxima_tentativa_em IS NULL OR m.proxima_tentativa_em <= ?)
       AND (m.lote_item_id IS NULL OR NOT EXISTS (SELECT 1 FROM mensagens a WHERE a.lote_item_id = m.lote_item_id
         AND a.parte < m.parte AND (a.estado IN ('aceita', 'aguardando') OR (a.estado = 'encaminhada' AND a.id_provedor IS NULL))))
-    ORDER BY m.criada_em, m.lote_item_id, m.parte, m.id LIMIT 1`).get(canalId, agoraIso) || null;
+    ORDER BY m.criada_em, m.lote_item_id, m.parte, m.rowid LIMIT 1`).get(canalId, agoraIso) || null; // rowid: no mesmo milissegundo, a ordem de entrada (o id é aleatório)
 }
 
 // Partes seguintes de um item que ainda não saíram, quando a parte anterior falhou ou ficou sem

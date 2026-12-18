@@ -22,9 +22,18 @@ const horario = require('../lib/horario');
 const menuSetores = require('../lib/menu-setores');
 const gruposCorporativos = require('../grupos-corporativos');
 const recebimento = require('../recebimento');
+const webhooks = require('../webhooks');
+const { consultorDoRemetente, listarConsultores } = require('./consultores');
+const transferencias = require('./transferencias-automacao');
+const intermediacao = require('./intermediacao');
+const idempotencia = require('../lib/idempotencia');
+const { ehCodigoVerificacao, TEXTO_CODIGO_OCULTO } = require('../lib/codigo-verificacao');
+const { protegerCredenciais } = require('../lib/protecao-credenciais');
+const automacaoContatos = require('./automacao-contatos');
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
 const LIMITE_NOTA = 2000;
+const MOTIVO_TRANSFERENCIA_MAXIMO = 500; // motivo do pedido de atendimento humano pela automação (F06.1)
 const LIMITE_CONTEXTO = 4000;
 const CODIGO_SETOR = /^[a-z0-9-]{2,30}$/;
 const SISTEMA_ORIGEM = /^[a-z0-9-]{2,30}$/;
@@ -65,9 +74,11 @@ class Atendimento {
   // aoMudar(conversaId, { antes }) e aoItem(conversaId, item): avisos para o tempo real.
   // iaCommand: cliente das rotas internas do IA Command (número compartilhado, atendimento/ia-command.js).
   // aoAviso(canalId, texto): linha de aviso no Terminal do canal (sem texto de mensagem).
-  constructor({ db, despachante = null, iaCommand = null, aoMudar = () => {}, aoItem = () => {}, aoEstadoItem = () => {}, aoAviso = () => {}, log = console }) {
+  // webhooksDespachante: entrega dos eventos à aplicação (webhooks/despachante.js); só é acordado.
+  constructor({ db, despachante = null, iaCommand = null, webhooksDespachante = null, aoMudar = () => {}, aoItem = () => {}, aoEstadoItem = () => {}, aoAviso = () => {}, log = console }) {
     this.db = db;
     this.despachante = despachante;
+    this.webhooksDespachante = webhooksDespachante;
     this.iaCommand = iaCommand;
     this.aoAviso = aoAviso;
     this._filas = new Map();       // canal → fila de mensagens (mantém a ordem na conferência com o IA Command)
@@ -156,12 +167,13 @@ class Atendimento {
     p.eu = acesso.usuarioId;
     // Em triagem (menu de setores) não conta em fila nem abertas: tem contador próprio (§9.3).
     const r = this.db.prepare(`SELECT SUM(CASE WHEN cv.triagem_desde IS NULL THEN 1 ELSE 0 END) AS abertas,
-        SUM(CASE WHEN cv.responsavel_id IS NULL AND cv.triagem_desde IS NULL THEN 1 ELSE 0 END) AS fila,
+        SUM(CASE WHEN cv.responsavel_id IS NULL AND cv.triagem_desde IS NULL AND cv.automacao_aplicacao_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM transferencias_automacao ta WHERE ta.conversa_id = cv.id AND ta.situacao = 'aguardando' AND ta.reservada = 1 AND ta.consultor_solicitado_id <> @eu) THEN 1 ELSE 0 END) AS fila,
         SUM(CASE WHEN cv.responsavel_id = @eu THEN 1 ELSE 0 END) AS minhas,
         SUM(CASE WHEN cv.triagem_desde IS NOT NULL THEN 1 ELSE 0 END) AS triagem FROM conversas cv WHERE ${visivel} AND cv.situacao = 'aberta'`).get(p);
     const setores = this.db.prepare(`SELECT s.id, s.nome FROM setores s WHERE s.empresa_id = @empresa AND s.situacao = 'ativo'
         ${acesso.veTudo ? '' : 'AND s.id IN (SELECT setor_id FROM setor_membros WHERE usuario_id = @usuario)'} ORDER BY s.nome`).all(p);
-    const porSetor = this.db.prepare(`SELECT cv.setor_id, COUNT(*) AS abertas, SUM(CASE WHEN cv.responsavel_id IS NULL THEN 1 ELSE 0 END) AS na_fila
+    const porSetor = this.db.prepare(`SELECT cv.setor_id, COUNT(*) AS abertas, SUM(CASE WHEN cv.responsavel_id IS NULL AND cv.automacao_aplicacao_id IS NULL THEN 1 ELSE 0 END) AS na_fila
         FROM conversas cv WHERE ${visivel} AND cv.situacao = 'aberta' AND cv.triagem_desde IS NULL GROUP BY cv.setor_id`).all(p);
     const mapa = new Map(porSetor.map(x => [x.setor_id, x]));
     return {
@@ -208,6 +220,598 @@ class Atendimento {
   _setorPublico(setorId) {
     const s = this.db.prepare('SELECT codigo, nome FROM setores WHERE id = ?').get(setorId);
     return s ? { codigo: s.codigo, nome: s.nome } : null;
+  }
+
+  // ── Automação (Jaade, migração 26; docs/continuidade-jaade-claude.md) ─────
+  // Uma aplicação (ex.: Jaade do IA Service) atende as conversas de um setor até alguém assumir ou
+  // transferir. Só vale com a aplicação pronta (ativa, webhook ligado e autorizada no canal); sem
+  // isso o setor funciona como sempre. Tudo aqui roda dentro da transação de quem chama.
+
+  // Aplicação que atende o setor nesta conversa, se estiver pronta E o contato estiver na lista de
+  // contatos autorizados do setor (automacao-contatos.js; lista ausente/vazia = ninguém); senão null —
+  // a conversa segue o setor como atendimento humano.
+  _automacaoDoSetor(conversaId, setorId) {
+    const cv = this.db.prepare('SELECT cv.empresa_id, cv.canal_id, ct.telefone FROM conversas cv JOIN contatos ct ON ct.id = cv.contato_id WHERE cv.id = ?').get(conversaId);
+    const s = cv && this.db.prepare('SELECT automacao_aplicacao_id FROM setores WHERE id = ? AND empresa_id = ?').get(setorId, cv.empresa_id);
+    const app = s?.automacao_aplicacao_id;
+    if (!app || !webhooks.aplicacaoPronta(this.db, { aplicacaoId: app, empresaId: cv.empresa_id, canalId: cv.canal_id })) return null;
+    return automacaoContatos.contatoAutorizado(this.db, setorId, cv.telefone) ? app : null;
+  }
+
+  // Algum setor ativo da empresa é atendido por automação pronta neste canal? (liga a regra do consultor)
+  _automacaoNoCanal(canalId, empresaId) {
+    const apps = this.db.prepare(`SELECT DISTINCT automacao_aplicacao_id AS id FROM setores
+        WHERE empresa_id = ? AND situacao = 'ativo' AND automacao_aplicacao_id IS NOT NULL`).all(empresaId);
+    return apps.some(a => webhooks.aplicacaoPronta(this.db, { aplicacaoId: a.id, empresaId, canalId }));
+  }
+
+  // Conversa sem pessoa chegou a um setor: se ele é atendido por automação, ela passa a responder.
+  _automacaoAoEntrarNoSetor(conversaId, setorId, motivo) {
+    const app = this._automacaoDoSetor(conversaId, setorId);
+    const atual = this.db.prepare('SELECT automacao_aplicacao_id, responsavel_id FROM conversas WHERE id = ?').get(conversaId);
+    if (!atual || atual.responsavel_id || (atual.automacao_aplicacao_id || null) === app) return;
+    this._trocarResponsavel(conversaId, { automacao: app, motivo });
+  }
+
+  // Reversão do piloto sem perder a fila (Jaade, 17/12): a conversa com automação volta para a fila
+  // humana do setor, com evento no histórico e responsavel_alterado, quando:
+  //   - a aplicação deixou de estar pronta (desativada, webhook desligado, sem autorização no canal) ou
+  //     o setor não aponta mais para ela → 'automacao_indisponivel';
+  //   - o contato saiu da lista de contatos autorizados do setor → 'contato_nao_autorizado';
+  //   - contingência (distribuicao.automacao_contingencia_min > 0, desligada por padrão): a mensagem do
+  //     cliente não foi ENTREGUE à aplicação nesse prazo (IA Service fora do ar) ou foi entregue e a
+  //     automação não respondeu nada nesse prazo (falha depois do aceite) → 'automacao_sem_resposta'.
+  // Nada é apagado: mensagens e histórico ficam; respostas automáticas pendentes são descartadas na saída
+  // (versão nova). Na entrada roda na transação de quem chama; no batimento, numa própria.
+  // @returns item do evento (para avisar depois do commit) ou null se nada mudou.
+  _soltarSeIndisponivel(conversaId, agoraMs = Date.now()) {
+    const cv = this.db.prepare(`SELECT cv.id, cv.empresa_id, cv.canal_id, cv.setor_id, cv.situacao, cv.responsavel_id, cv.automacao_aplicacao_id,
+        cv.responsavel_versao, s.automacao_aplicacao_id AS do_setor FROM conversas cv JOIN setores s ON s.id = cv.setor_id WHERE cv.id = ?`).get(conversaId);
+    if (!cv || cv.situacao !== 'aberta' || cv.responsavel_id || !cv.automacao_aplicacao_id) return null;
+    let motivo = null;
+    if (cv.do_setor !== cv.automacao_aplicacao_id
+        || !webhooks.aplicacaoPronta(this.db, { aplicacaoId: cv.automacao_aplicacao_id, empresaId: cv.empresa_id, canalId: cv.canal_id })) motivo = 'automacao_indisponivel';
+    else if (this._automacaoDoSetor(cv.id, cv.setor_id) !== cv.automacao_aplicacao_id) motivo = 'contato_nao_autorizado';
+    else if (this._semEntregaAlem(cv, agoraMs)) motivo = 'automacao_sem_resposta';
+    if (!motivo) return null;
+    this._trocarResponsavel(cv.id, { automacao: null, motivo });
+    const TEXTOS = {
+      automacao_indisponivel: 'A automação deixou de atender esta conversa (desligada ou sem autorização no canal): ela voltou para a fila do setor.',
+      contato_nao_autorizado: 'O contato não está mais autorizado para a automação deste setor: a conversa voltou para a fila do setor.',
+      automacao_sem_resposta: 'A automação não recebeu ou não respondeu a mensagem do cliente no prazo de contingência (serviço indisponível): a conversa voltou para a fila do setor.',
+    };
+    return repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA, texto: TEXTOS[motivo] });
+  }
+
+  // Contingência: alguma mensagem do cliente desta atribuição (mesma versão) está sem entrega à aplicação
+  // há mais que o prazo do setor? Prazo 0 (padrão) = desligada.
+  _semEntregaAlem(cv, agoraMs) {
+    const s = this.db.prepare('SELECT * FROM setores WHERE id = ?').get(cv.setor_id);
+    const min = s ? repo.onda1DoSetor(s, null, this.db).distribuicao?.automacao_contingencia_min || 0 : 0;
+    if (!min) return false;
+    const limite = new Date(agoraMs - min * 60_000).toISOString();
+    // Antes do aceite: a mensagem não chegou à aplicação (serviço fora do ar, recusa, esgotado).
+    // Depois do aceite (Jaade, piloto 1.0): a aplicação aceitou o evento (2xx) mas não respondeu nada na
+    // conversa desde então (falha no processamento, banco ou transporte). Qualquer resposta da automação
+    // aceita pelo Talk depois do evento conta como resposta, mesmo que o WhatsApp ainda não a tenha enviado.
+    return !!this.db.prepare(`SELECT 1 FROM webhook_eventos e WHERE e.conversa_id = ? AND e.aplicacao_id = ? AND e.tipo = 'mensagem.recebida'
+        AND e.criado_em <= ? AND json_extract(e.corpo, '$.dados.conversa.responsavel_versao') = ?
+        AND (e.situacao IN ('pendente', 'falhando', 'esgotado')
+          OR (e.situacao = 'entregue' AND NOT EXISTS (SELECT 1 FROM conversa_itens i WHERE i.conversa_id = e.conversa_id
+            AND i.categoria = 'mensagem' AND i.direcao = 'saida' AND i.autor_tipo = 'ia' AND i.em > e.criado_em)))
+        LIMIT 1`).get(cv.id, cv.automacao_aplicacao_id, limite, cv.responsavel_versao);
+  }
+
+  // Batimento (iniciarBatimentos → vencer; sem agendador próprio). @returns quantas voltaram para a fila.
+  soltarAutomacoesIndisponiveis(agoraMs = Date.now()) {
+    const ids = this.db.prepare("SELECT id FROM conversas WHERE situacao = 'aberta' AND responsavel_id IS NULL AND automacao_aplicacao_id IS NOT NULL").all();
+    let n = 0;
+    for (const { id } of ids) {
+      const it = this.db.transaction(() => this._soltarSeIndisponivel(id, agoraMs)).immediate();
+      if (!it) continue;
+      n++;
+      const cv = this.db.prepare('SELECT id, empresa_id FROM conversas WHERE id = ?').get(id);
+      this.aoItem(id, repo.paraItem(it));
+      this._avisar(cv);
+    }
+    if (n) this.webhooksDespachante?.acordar();
+    return n;
+  }
+
+  // Troca de quem responde. Chamar DEPOIS de gravar responsavel_id/situacao/setor na mesma transação.
+  // A versão sobe sempre (a automação descarta decisões antigas); as aplicações envolvidas (antes e
+  // depois) recebem conversa.responsavel_alterado.
+  _trocarResponsavel(conversaId, { automacao = null, motivo }) {
+    const antes = this.db.prepare('SELECT automacao_aplicacao_id FROM conversas WHERE id = ?').get(conversaId);
+    if (!antes) return;
+    this.db.prepare(`UPDATE conversas SET automacao_aplicacao_id = ?, automacao_ultima_aplicacao_id = COALESCE(?, automacao_ultima_aplicacao_id),
+        responsavel_versao = responsavel_versao + 1 WHERE id = ?`).run(automacao, automacao, conversaId);
+    const cv = this.db.prepare(`SELECT cv.id, cv.empresa_id, cv.protocolo, cv.canal_id, cv.situacao, cv.responsavel_id, cv.automacao_aplicacao_id,
+        cv.responsavel_versao, u.nome AS responsavel_nome, s.codigo AS setor_codigo, s.nome AS setor_nome
+        FROM conversas cv JOIN setores s ON s.id = cv.setor_id LEFT JOIN usuarios u ON u.id = cv.responsavel_id WHERE cv.id = ?`).get(conversaId);
+    const responsavel = cv.automacao_aplicacao_id ? { tipo: 'automacao', aplicacao_id: cv.automacao_aplicacao_id }
+      : cv.responsavel_id ? { tipo: 'pessoa', id: cv.responsavel_id, nome: cv.responsavel_nome } : { tipo: 'fila' };
+    // Transferência pedida pela automação em aberto (F06.2): ganhou pessoa → aceita (consultor efetivo =
+    // quem recebeu, pedido ou não); qualquer outra troca (encerrada, transferida a setor, voltou à
+    // automação) → cancelada com o motivo. A criação da própria transferência grava a linha depois.
+    // A aplicação que pediu a transferência em aberto também recebe a troca (ela já não é a automação
+    // da conversa, mas precisa saber quem assumiu). Primeiro a troca, depois a decisão da transferência.
+    const pendente = transferencias.aberta(this.db, cv.id);
+    for (const app of new Set([antes.automacao_aplicacao_id, automacao, pendente?.aplicacao_id].filter(Boolean))) {
+      webhooks.enfileirar(this.db, { aplicacaoId: app, empresaId: cv.empresa_id, tipo: 'conversa.responsavel_alterado',
+        chave: `responsavel:${cv.id}:${cv.responsavel_versao}`, conversaId: cv.id,
+        dados: { conversa: { id: cv.id, protocolo: cv.protocolo, canal: cv.canal_id, situacao: cv.situacao, setor: { codigo: cv.setor_codigo, nome: cv.setor_nome } },
+          responsavel, com_esta_aplicacao: cv.automacao_aplicacao_id === app, responsavel_versao: cv.responsavel_versao, motivo } });
+    }
+    if (pendente && cv.situacao === 'aberta' && cv.responsavel_id) transferencias.fechar(this.db, pendente, { situacao: 'aceita', efetivoId: cv.responsavel_id });
+    else if (pendente) transferencias.fechar(this.db, pendente, { situacao: 'cancelada', cancelamentoMotivo: motivo });
+  }
+
+  // mensagem.recebida para a automação que atende a conversa (nada se não houver). O telefone completo
+  // vai porque a identificação do solicitante (Jaade F02) depende dele; só para a aplicação da própria
+  // empresa, autorizada no canal, por webhook assinado. Mídia vai só como referência.
+  // textoReal: texto que a automação precisa receber quando o item guarda outro (código de verificação oculto
+  // ou credenciais protegidas, RC2).
+  _eventoMensagemRecebida(conversaId, item, { canalId, contato, idProvedor, midia, citada = null, textoReal = undefined }) {
+    const cv = this.db.prepare('SELECT id, empresa_id, protocolo, automacao_aplicacao_id, responsavel_versao FROM conversas WHERE id = ?').get(conversaId);
+    if (!cv?.automacao_aplicacao_id) return;
+    const texto = textoReal !== undefined ? textoReal : item.texto;
+    webhooks.enfileirar(this.db, { aplicacaoId: cv.automacao_aplicacao_id, empresaId: cv.empresa_id, tipo: 'mensagem.recebida',
+      chave: `mensagem:${canalId}:${idProvedor || item.id}`, conversaId: cv.id,
+      dados: {
+        conversa: { id: cv.id, protocolo: cv.protocolo, canal: canalId, responsavel_versao: cv.responsavel_versao },
+        contato: { id: contato.id, nome: contato.nome || null, telefone: contato.telefone },
+        mensagem: { id: item.id, tipo: item.tipo, texto: texto || null, em: item.em, citada, // { item_id, direcao } ou null (F07)
+          midia: midia?.id ? { id: midia.id, nome: midia.nome || null, mime: midia.mime || null } : null },
+      } });
+  }
+
+  // Resposta da automação à conversa (API v1). Só a aplicação que atende agora, com a versão que ela
+  // conhece; qualquer troca de responsável no meio → 409 responsavel_alterado (nada é enviado).
+  // Dentro da transação da rota (idempotência).
+  responderPelaAutomacao(app, id, { texto, versao } = {}) {
+    const cv = repo.buscarConversa(this.db, app.empresaId, id);
+    if (!cv) throw erro('nao_encontrado', 'Conversa não encontrada.');
+    const comEla = cv.automacao_aplicacao_id === app.aplicacaoId;
+    if (!comEla && cv.automacao_ultima_aplicacao_id !== app.aplicacaoId && !this.db.prepare('SELECT 1 FROM conversa_referencias WHERE conversa_id = ? AND aplicacao_id = ?').get(cv.id, app.aplicacaoId)) {
+      throw erro('nao_encontrado', 'Conversa não encontrada.');
+    }
+    exigirCampos({ texto, versao }, { texto: textoEntre('o texto', TEXTO_MAXIMO),
+      versao: (v) => (Number.isInteger(v) && v >= 0 ? null : 'Informe responsavel_versao (número inteiro).') });
+    if (!comEla || cv.situacao !== 'aberta' || cv.responsavel_id || cv.responsavel_versao !== versao) {
+      throw erro('conflito', 'A conversa não está mais com esta automação. Nada foi enviado.',
+        { detalhe: { motivo: 'responsavel_alterado', responsavel_versao: cv.responsavel_versao, situacao: cv.situacao } });
+    }
+    if (!this.db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.aplicacaoId, cv.canal_id)) {
+      throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
+    }
+    // Piloto restrito: contato fora da lista do setor (ou aplicação desligada) → a conversa não é mais dela.
+    // Não solta aqui (o 409 desfaria a transação da rota): a entrada e o batimento devolvem à fila.
+    if (!automacaoContatos.conversaAutorizada(this.db, cv.id, app.aplicacaoId)) {
+      throw erro('conflito', 'A conversa não está mais com esta automação. Nada foi enviado.',
+        { detalhe: { motivo: 'responsavel_alterado', responsavel_versao: cv.responsavel_versao, situacao: cv.situacao } });
+    }
+    const bloqueio = this.bloqueioDoCanal(cv);
+    if (bloqueio) throw erro(bloqueio.codigo, bloqueio.motivo);
+    const it = this._enviar(cv, String(texto).trim(), { autor: { tipo: 'ia', id: null, nome: app.nome || 'Automação' }, origem: 'api', aplicacaoId: app.aplicacaoId,
+      automacao: { aplicacao_id: app.aplicacaoId, responsavel_versao: cv.responsavel_versao } });
+    repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
+    return { item: repo.paraItem(it), conversa: cv };
+  }
+
+  // F06.1 — consulta de consultores pela automação (GET /v1/consultores): só a empresa da aplicação,
+  // telefone mascarado, disponibilidade "desconhecida" (sem presença real no servidor).
+  consultoresDaAutomacao(app, filtro = {}) {
+    return listarConsultores(this.db, app.empresaId, filtro);
+  }
+
+  // F06.1 — a automação pede atendimento humano (POST /v1/conversas/:id/transferir). A conversa sai
+  // da automação e entra na fila do setor pedido (resultado "aguardando"); quem assume é decidido no
+  // Talk (aceite = assumir, F06.2). Com consultor: ele precisa estar no setor e poder atender pelo
+  // número, e recebe UMA notificação individual pelo mesmo canal, só com cliente, protocolo, setor e
+  // motivo (sem telefone do cliente, sem link de login). Se o canal não puder enviar a ele (modo de
+  // teste, envio desligado, sem telefone), a contingência é a própria fila: a resposta diz por quê.
+  // Mesmas travas de responderPelaAutomacao (versão, canal autorizado). Dentro da transação da rota.
+  transferirPelaAutomacao(app, id, { setor, consultor = null, motivo, versao, chave } = {}) {
+    // Idempotência (C1 da auditoria): a chave identifica o pedido; repetir com o mesmo conteúdo devolve a
+    // transferência original (sem novo efeito nem novo aviso); com outro conteúdo, conflito. A autorização
+    // (empresa, canal) é conferida ANTES de reconhecer a repetição.
+    const impressao = idempotencia.impressaoDoPedido({ conversa: String(id), responsavel_versao: versao, setor: typeof setor === 'string' ? setor.trim() : setor,
+      consultor: typeof consultor === 'string' ? consultor.trim() : consultor, motivo: typeof motivo === 'string' ? motivo.trim() : motivo });
+    const anterior = transferencias.porChave(this.db, app.aplicacaoId, chave);
+    if (anterior) {
+      const cvAnt = repo.buscarConversa(this.db, app.empresaId, anterior.conversa_id);
+      if (!cvAnt || anterior.empresa_id !== app.empresaId) throw erro('nao_encontrado', 'Conversa não encontrada.');
+      if (!this.db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.aplicacaoId, cvAnt.canal_id)) {
+        throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
+      }
+      if (anterior.impressao !== impressao) throw erro('idempotencia_conflito', 'Esta Idempotency-Key já foi usada com outro pedido de transferência.');
+      return { repetido: true, transferencia: anterior, conversa: cvAnt };
+    }
+    const cv = repo.buscarConversa(this.db, app.empresaId, id);
+    if (!cv) throw erro('nao_encontrado', 'Conversa não encontrada.');
+    const comEla = cv.automacao_aplicacao_id === app.aplicacaoId;
+    if (!comEla && cv.automacao_ultima_aplicacao_id !== app.aplicacaoId) throw erro('nao_encontrado', 'Conversa não encontrada.');
+    exigirCampos({ setor, motivo, versao }, {
+      setor: (v) => (typeof v === 'string' && v.trim() ? null : 'Informe o setor (código ou id).'),
+      motivo: textoEntre('o motivo', MOTIVO_TRANSFERENCIA_MAXIMO),
+      versao: (v) => (Number.isInteger(v) && v >= 0 ? null : 'Informe responsavel_versao (número inteiro).') });
+    if (consultor !== null && (typeof consultor !== 'string' || !consultor.trim())) throw invalido({ consultor: 'Informe o id do consultor ou deixe em branco.' });
+    const versaoAlterada = () => erro('conflito', 'A conversa não está mais com esta automação. Nada foi transferido.',
+      { detalhe: { motivo: 'responsavel_alterado', responsavel_versao: cv.responsavel_versao, situacao: cv.situacao } });
+    if (!comEla || cv.situacao !== 'aberta' || cv.responsavel_id || cv.responsavel_versao !== versao) throw versaoAlterada();
+    if (!this.db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.aplicacaoId, cv.canal_id)) {
+      throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
+    }
+    const destino = repo.setorPorCodigo(this.db, cv.empresa_id, setor.trim()) || repo.buscarSetor(this.db, cv.empresa_id, setor.trim());
+    if (!destino) throw invalido({ setor: 'Setor não encontrado.' });
+    if (destino.situacao !== 'ativo') throw invalido({ setor: 'Este setor está inativo.' });
+    if (!atuacao.setorNoCanal(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, setorId: destino.id })) {
+      throw invalido({ setor: `O setor ${destino.nome} não atende por este número.` });
+    }
+    // Transferir para um setor que a própria automação atende não é atendimento humano.
+    if (destino.automacao_aplicacao_id) throw invalido({ setor: `O setor ${destino.nome} é atendido por automação. Escolha um setor atendido por pessoas.` });
+    let pessoa = null;
+    if (consultor) {
+      try { pessoa = this._conferirPessoaDestino(cv, destino, consultor.trim()); } catch (e) {
+        if (e.codigo === 'requisicao_invalida') throw invalido({ consultor: e.campos?.responsavel_id || 'Consultor não permitido.' });
+        throw e;
+      }
+    }
+    const texto = String(motivo).trim();
+    // Grava só se nada mudou desde a conferência (mesma versão, ainda com esta automação, sem pessoa).
+    const r = this.db.prepare(`UPDATE conversas SET setor_id = ?, triagem_desde = NULL, triagem_tentativas = 0, atualizada_em = ?
+        WHERE id = ? AND situacao = 'aberta' AND responsavel_id IS NULL AND automacao_aplicacao_id = ? AND responsavel_versao = ?`)
+      .run(destino.id, agora(), cv.id, app.aplicacaoId, versao);
+    if (!r.changes) throw versaoAlterada();
+    if (pessoa) this._conferirPessoaDestino(cv, destino, pessoa.id); // inativado na corrida: desfaz tudo
+    repo.registrarRetornos(this.db, cv, 'conversa.transferida', { setor: { codigo: destino.codigo, nome: destino.nome }, responsavel: null });
+    this._trocarResponsavel(cv.id, { automacao: null, motivo: 'transferida_pela_automacao' });
+    const nova = this._recarregar(cv);
+    let t = transferencias.registrar(this.db, { empresaId: cv.empresa_id, aplicacaoId: app.aplicacaoId, conversaId: cv.id, chave, impressao,
+      versaoOrigem: versao, versaoTransferencia: nova.responsavel_versao, setor: destino, consultorId: pessoa?.id || null, motivo: texto });
+    const reserva = t.reservada ? ` Reservada para ${pessoa.nome} por ${transferencias.prazoDoSetorMin(this.db, destino)} min.` : '';
+    this._evento(cv, `${app.nome || 'Automação'} pediu atendimento humano: setor ${destino.nome}${pessoa ? ` (consultor pedido: ${pessoa.nome})` : ''}. Motivo: ${texto}.${reserva}`);
+    const notificacao = pessoa ? this._notificarConsultor(nova, destino, pessoa, texto, app, t) : { situacao: 'sem_consultor' };
+    transferencias.anotarNotificacao(this.db, t.id, notificacao);
+    t = this.db.prepare('SELECT * FROM transferencias_automacao WHERE id = ?').get(t.id);
+    this.webhooksDespachante?.acordar();
+    this._avisar(nova, cv);
+    return { repetido: false, transferencia: t, conversa: nova };
+  }
+
+  // F06.2 — o consultor pedido (ou a supervisão) recusa a transferência reservada a ele. A conversa
+  // continua na fila do setor, agora para todos (redirecionamento); a aplicação recebe
+  // transferencia.recusada (o escalonamento é da F09). Motivo obrigatório (indicadores).
+  recusarTransferencia(acesso, id, { motivo } = {}) {
+    const cv = this.conversa(acesso, id);
+    exigirCampos({ motivo }, { motivo: textoEntre('o motivo da recusa', transferencias.RECUSA_MAXIMA) });
+    const quem = this._quem(acesso);
+    const t = this.db.transaction(() => {
+      const aberta = transferencias.aberta(this.db, cv.id);
+      if (!aberta || !aberta.consultor_solicitado_id) throw erro('conflito', 'Não há transferência aguardando a sua resposta nesta conversa.');
+      if (aberta.consultor_solicitado_id !== acesso.usuarioId && !acesso.veTudo) {
+        throw erro('sem_permissao', 'Só o consultor pedido ou a supervisão pode recusar esta transferência.');
+      }
+      const feita = transferencias.fechar(this.db, aberta, { situacao: 'recusada', recusaMotivo: String(motivo).trim(), recusadaPorId: quem.id });
+      if (!feita) throw erro('conflito', 'A transferência já foi decidida. Recarregue a conversa.');
+      return feita;
+    }).immediate();
+    this.webhooksDespachante?.acordar();
+    this._evento(cv, `${quem.nome} recusou a transferência. Motivo: ${String(motivo).trim()}. A conversa está na fila do setor ${cv.setor_nome}.`);
+    const nova = this._recarregar(cv);
+    this._avisar(nova, cv);
+    return { transferencia: transferencias.paraV1(this.db, t), conversa: nova };
+  }
+
+  // F06.2 — vencimento do prazo de aceite. Roda no ciclo de vencimento que já existe (iniciarBatimentos,
+  // junto de vencerTriagens); não há agendador próprio. Vencida → expirada, reserva desfeita (fila do
+  // setor para todos) e evento transferencia.expirada. Corrida com assumir/recusar: fechar() decide.
+  vencerTransferencias(agoraMs = Date.now()) {
+    let n = 0;
+    for (const t of transferencias.vencidas(this.db, agoraMs)) {
+      const feita = this.db.transaction(() => transferencias.fechar(this.db, t, { situacao: 'expirada' })).immediate();
+      if (!feita) continue;
+      n++;
+      const cv = this.db.prepare('SELECT * FROM conversas WHERE id = ?').get(t.conversa_id);
+      if (cv) {
+        this._evento(cv, 'Prazo para aceitar a transferência venceu. A conversa está na fila do setor para todos.');
+        this._avisar(repo.buscarConversa(this.db, cv.empresa_id, cv.id) || cv);
+      }
+    }
+    if (n) this.webhooksDespachante?.acordar();
+    return n;
+  }
+
+  // Transferência reservada a outra pessoa impede assumir (a supervisão pode). Usado em assumir.
+  _exigirSemReservaDeOutro(acesso, cv) {
+    const t = transferencias.aberta(this.db, cv.id);
+    if (t?.reservada && t.consultor_solicitado_id !== acesso.usuarioId && !acesso.veTudo) {
+      const nome = this.db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(t.consultor_solicitado_id)?.nome || 'o consultor pedido';
+      throw erro('conflito', `Esta conversa está reservada para ${nome} até o fim do prazo de aceite.`);
+    }
+  }
+
+  // API v1: transferência da aplicação (reconciliação).
+  transferenciaDaAutomacao(app, id) {
+    const t = transferencias.daAplicacao(this.db, app.aplicacaoId, id);
+    if (!t || t.empresa_id !== app.empresaId) throw erro('nao_encontrado', 'Transferência não encontrada.');
+    return transferencias.paraV1(this.db, t);
+  }
+
+  // Notificação individual de transferência (F06.1). Vai pelo canal da conversa ao telefone do
+  // consultor, com origem automática; metadados.notificacao faz o despachante descartá-la se a
+  // conversa mudar de responsável antes do envio (alguém já assumiu, encerrou ou devolveu à automação).
+  // Nunca lança: falha vira { situacao: 'nao_enviada', motivo } e a conversa segue na fila.
+  _notificarConsultor(cv, destino, pessoa, motivo, app, t = null) {
+    const tel = this.db.prepare('SELECT telefone FROM usuarios WHERE id = ?').get(pessoa.id)?.telefone || null;
+    if (!tel || !telefone.valido(tel)) {
+      this._evento(cv, `Aviso a ${pessoa.nome} não enviado: sem telefone válido no cadastro. A conversa está na fila do setor.`);
+      return { situacao: 'nao_enviada', motivo: 'sem_telefone' };
+    }
+    const texto = [`*${app.nome || 'Automação'}* — atendimento transferido para você.`, `Cliente: ${cv.contato_nome || 'não informado'}`,
+      `Protocolo: ${cv.protocolo}`, `Setor: ${destino.nome}`, `Motivo: ${motivo}`,
+      ...(t?.reservada ? [`Reservada para você por ${transferencias.prazoDoSetorMin(this.db, destino)} min; depois vai para a fila do setor.`] : []),
+      'Abra o portal do IA Talk para assumir ou recusar a conversa.'].join('\n');
+    try {
+      const m = aceitarEnvio(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, para: tel, texto, origem: 'automatica',
+        aplicacaoId: app.aplicacaoId, metadados: { notificacao: { tipo: 'transferencia', conversa_id: cv.id, responsavel_versao: cv.responsavel_versao } } });
+      this.despachante?.acordar();
+      this._evento(cv, `Aviso de transferência enviado a ${pessoa.nome} pelo WhatsApp.`);
+      return { situacao: 'enfileirada', mensagem_id: m.id }; // aceita pela fila de envio (não é aceite da transferência)
+    } catch (e) {
+      if (!e?.codigo) throw e;
+      this._evento(cv, `Aviso a ${pessoa.nome} não enviado (${e.message || e.codigo}). A conversa está na fila do setor.`);
+      return { situacao: 'nao_enviada', motivo: e.codigo };
+    }
+  }
+
+  // ── Intermediação pelo WhatsApp do consultor (Jaade F07; atendimento/intermediacao.js) ──────
+  // Desligada por padrão: distribuicao.intermediacao_whatsapp no setor (herda da política da empresa).
+  // Segurança: nada vai ao cliente sem identificar a conversa por citação ou código; só o responsável
+  // atual, na mesma empresa e no mesmo canal; anexos do cliente não vão ao celular; o cliente sempre
+  // recebe pelo número da empresa (o telefone do consultor nunca aparece para ele).
+
+  _intermediacaoNoSetor(setorId) {
+    const s = this.db.prepare('SELECT * FROM setores WHERE id = ?').get(setorId);
+    return !!s && s.situacao === 'ativo' && repo.onda1DoSetor(s, null, this.db).distribuicao?.intermediacao_whatsapp === true;
+  }
+
+  _intermediacaoNaEmpresa(empresaId) {
+    if (!empresaId) return false;
+    return this.db.prepare("SELECT * FROM setores WHERE empresa_id = ? AND situacao = 'ativo'").all(empresaId)
+      .some(s => repo.onda1DoSetor(s, null, this.db).distribuicao?.intermediacao_whatsapp === true);
+  }
+
+  // Atendimentos abertos do consultor neste canal, em setor com a intermediação ligada (os únicos que ele
+  // pode tocar pelo WhatsApp). Mais recentes primeiro (só para a lista da ajuda; nunca para escolher).
+  _atendimentosDoConsultor(canalId, empresaId, usuarioId) {
+    return this.db.prepare(`SELECT cv.id, cv.protocolo, cv.setor_id, cv.responsavel_versao, ct.nome AS contato_nome FROM conversas cv JOIN contatos ct ON ct.id = cv.contato_id
+        WHERE cv.canal_id = ? AND cv.empresa_id = ? AND cv.situacao = 'aberta' AND cv.responsavel_id = ? ORDER BY cv.atualizada_em DESC`)
+      .all(canalId, empresaId, usuarioId).filter(c => this._intermediacaoNoSetor(c.setor_id));
+  }
+
+  // Mensagem do Talk citada pelo consultor: precisa ter saído por ESTE canal, para o telefone DELE.
+  // Compara pelo ID final do WhatsApp (o completo pode trazer @c.us num lado e @lid no outro).
+  _citadaDoConsultor(canalId, empresaId, telConsultor, citada) {
+    if (!citada?.id) return null;
+    const sufixo = `_${citada.id}`;
+    const linhas = this.db.prepare(`SELECT id, destino, metadados FROM mensagens WHERE canal_id = @canal AND empresa_id = @empresa
+        AND id_provedor IS NOT NULL AND (id_provedor = @completo OR substr(id_provedor, -@n) = @sufixo) LIMIT 3`)
+      .all({ canal: canalId, empresa: empresaId, completo: citada.id_provedor || '', n: sufixo.length, sufixo });
+    const variantes = new Set(telefone.variantesBrasil(telConsultor));
+    const deles = linhas.filter(l => variantes.has(l.destino));
+    if (deles.length !== 1) return null;
+    try { return JSON.parse(deles[0].metadados || '{}'); } catch (_) { return null; }
+  }
+
+  // Consultor que ainda serve a empresa (usuário e vínculo ativos) e o telefone dele hoje; null se não.
+  _consultorAtivo(empresaId, usuarioId) {
+    if (!usuarioId) return null;
+    return this.db.prepare(`SELECT u.id, u.nome, u.telefone FROM usuarios u JOIN membros mb ON mb.usuario_id = u.id
+        WHERE u.id = ? AND mb.empresa_id = ? AND u.situacao = 'ativo' AND mb.situacao = 'ativo'`).get(usuarioId, empresaId) || null;
+  }
+
+  // Mensagem ao próprio consultor (ajuda, bloqueio, confirmação de nota). Nunca lança.
+  // conversas: atendimentos citados no texto (id + versão da atribuição); o despachante descarta o
+  // aviso se algum deles mudou de responsável antes de sair (auditoria C7.5: dados de atendimentos).
+  _avisarConsultor(canalId, empresaId, tel, texto, consultorId, conversas = []) {
+    try {
+      const versoes = conversas.map(c => ({ id: c.id,
+        versao: c.responsavel_versao ?? this.db.prepare('SELECT responsavel_versao FROM conversas WHERE id = ?').get(c.id)?.responsavel_versao }));
+      aceitarEnvio(this.db, { empresaId, canalId, para: tel, texto, origem: 'automatica',
+        metadados: { intermediacao_aviso: { consultor_id: consultorId, conversas: versoes } } });
+      this.despachante?.acordar();
+    } catch (e) {
+      if (!e?.codigo) throw e;
+      this.aoAviso(canalId, `Aviso ao consultor pelo WhatsApp não saiu (${e.codigo}).`);
+    }
+  }
+
+  // Encaminha ao WhatsApp do responsável uma mensagem do cliente (ou o início do atendimento). O
+  // despachante descarta o encaminhamento se, antes de sair, o responsável mudar ou a conversa fechar.
+  _encaminharAoConsultor(conversaId, item, tipo = 'cliente') {
+    const cv = this.db.prepare(`${repo.SELECT_CONVERSA} WHERE cv.id = ?`).get(conversaId);
+    if (!cv || cv.situacao !== 'aberta' || !cv.responsavel_id || !this._intermediacaoNoSetor(cv.setor_id)) return null;
+    const tel = this._consultorAtivo(cv.empresa_id, cv.responsavel_id)?.telefone;
+    if (!tel || !telefone.valido(tel)) return null;
+    const texto = tipo === 'inicio' ? intermediacao.textoInicio({ protocolo: cv.protocolo, nome: cv.contato_nome })
+      : intermediacao.textoEncaminhado({ protocolo: cv.protocolo, nome: cv.contato_nome, texto: item.texto, tipo: item.tipo });
+    try {
+      const m = aceitarEnvio(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, para: tel, texto, origem: 'automatica', correlacaoId: cv.protocolo,
+        metadados: { intermediacao: { conversa_id: cv.id, item_id: item?.id || null, consultor_id: cv.responsavel_id,
+          responsavel_versao: cv.responsavel_versao, tipo } } });
+      this.despachante?.acordar();
+      return m;
+    } catch (e) {
+      if (!e?.codigo) throw e;
+      this.aoAviso(cv.canal_id, `Encaminhamento ao WhatsApp do consultor não saiu (${e.codigo}). Ele atende pelo portal.`);
+      return null;
+    }
+  }
+
+  // Ao receber a conversa (assumir, transferência para a pessoa): início + as 3 últimas mensagens do cliente.
+  _iniciarIntermediacao(conversaId) {
+    const cv = this.db.prepare('SELECT id, setor_id, responsavel_id, situacao FROM conversas WHERE id = ?').get(conversaId);
+    if (!cv?.responsavel_id || cv.situacao !== 'aberta' || !this._intermediacaoNoSetor(cv.setor_id)) return;
+    if (!this._encaminharAoConsultor(cv.id, null, 'inicio')) return;
+    const ultimas = this.db.prepare(`SELECT id, tipo, texto FROM conversa_itens WHERE conversa_id = ? AND categoria = 'mensagem' AND direcao = 'entrada'
+        ORDER BY em DESC, rowid DESC LIMIT 3`).all(cv.id).reverse();
+    for (const it of ultimas) this._encaminharAoConsultor(cv.id, it, 'cliente');
+  }
+
+  // Mensagem de um consultor da empresa no número da empresa, com a intermediação ligada. Nunca vira
+  // conversa de cliente. Resultado: resposta ao cliente, nota interna ou bloqueio (com ajuda ao consultor).
+  _mensagemDoConsultor(canal, m, consultor) {
+    const canalId = canal.id;
+    const empresaId = canal.atendimento_empresa_id;
+    const tel = m.de.valor;
+    const meus = this._atendimentosDoConsultor(canalId, empresaId, consultor.usuario_id);
+    const bloquear = (motivo, codigo) => {
+      this._avisarConsultor(canalId, empresaId, tel, intermediacao.textoBloqueio(motivo, meus), consultor.usuario_id,
+        meus.slice(0, intermediacao.LISTA_MAXIMA));
+      this.aoAviso(canalId, `Mensagem do consultor ${consultor.nome} pelo WhatsApp não foi ao cliente (${codigo}).`);
+      return { consultor: true, intermediacao: 'bloqueada', motivo: codigo };
+    };
+    const p = intermediacao.interpretar(m.texto);
+    // Sem citação, sem código e sem atendimentos: conversa à toa com o número (silêncio, como a regra J1).
+    if (!m.citada && !p.codigo && !meus.length) {
+      this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) sem atendimento pelo WhatsApp: não virou conversa de cliente.`);
+      return { consultor: true, intermediacao: 'ignorada' };
+    }
+    if (m.tipo !== 'texto') return bloquear('arquivos e áudios do seu WhatsApp não são repassados. Envie pelo portal do IA Talk.', 'midia');
+    // C7.2: marcador fora do formato nunca é ignorado em favor da citação (podia ser outro atendimento).
+    if (p.malformado) {
+      return bloquear('o código no começo da mensagem não está no formato certo. Use # ou ! e o número, com espaço antes do texto (ex.: #123 Bom dia).',
+        'marcador_invalido');
+    }
+    let alvoId = null;
+    let nota = p.marca === '!';
+    if (m.citada) {
+      const meta = this._citadaDoConsultor(canalId, empresaId, tel, m.citada);
+      let citouAviso = false;
+      if (meta?.intermediacao?.consultor_id === consultor.usuario_id && meta.intermediacao.conversa_id) {
+        alvoId = meta.intermediacao.conversa_id;
+        citouAviso = (meta.intermediacao.tipo || 'cliente') !== 'cliente'; // C7.1: aviso de início não é mensagem do cliente
+      } else if (meta?.notificacao?.conversa_id) { alvoId = meta.notificacao.conversa_id; citouAviso = true; } // aviso de transferência
+      else return bloquear('a mensagem citada não é de um atendimento seu encaminhado por aqui.', 'citacao_invalida');
+      // Aviso do IA Talk (início, transferência) nunca autoriza resposta ao cliente: vira nota interna;
+      // com "#" explícito os sinais conflitam (responder x citar aviso) → bloqueia.
+      if (citouAviso && p.marca === '#') {
+        return bloquear('a mensagem citada é um aviso do IA Talk, não do cliente. Para responder, cite a mensagem do cliente ou envie #protocolo e o texto sem citar.',
+          'citacao_de_aviso');
+      }
+      if (citouAviso) nota = true;
+      if (p.codigo) {
+        const proto = this.db.prepare('SELECT protocolo FROM conversas WHERE id = ?').get(alvoId)?.protocolo;
+        if (!intermediacao.protocoloConfere(proto, p.codigo)) return bloquear(`o código #${p.codigo} não é o da mensagem citada.`, 'codigo_divergente');
+      }
+    } else if (p.codigo) {
+      const achados = meus.filter(c => intermediacao.protocoloConfere(c.protocolo, p.codigo));
+      if (!achados.length) return bloquear(`#${p.codigo} não é um atendimento seu aberto pelo WhatsApp.`, 'codigo_desconhecido');
+      if (achados.length > 1) return bloquear(`#${p.codigo} corresponde a mais de um atendimento. Use o protocolo completo (ex.: #${achados[0].protocolo}).`, 'codigo_ambiguo');
+      alvoId = achados[0].id;
+    } else {
+      return bloquear('não identifiquei para qual atendimento é a mensagem.', 'sem_identificacao');
+    }
+    // Revalida no momento de usar: ainda dele, aberta, mesmo canal, intermediação ligada no setor.
+    const alvo = meus.find(c => c.id === alvoId);
+    if (!alvo) return bloquear('você não é o responsável por esse atendimento agora (ou ele foi encerrado).', 'sem_responsabilidade');
+    if (!p.corpo) return bloquear('a mensagem está vazia.', 'vazia');
+    const acesso = { empresaId, usuarioId: consultor.usuario_id, veTudo: false, rotinas: [] };
+    try {
+      if (nota) {
+        this.nota(acesso, alvo.id, p.corpo);
+        this._avisarConsultor(canalId, empresaId, tel, `📝 Nota interna registrada em #${intermediacao.curto(alvo.protocolo)}. Não foi ao cliente.`,
+          consultor.usuario_id, [alvo]);
+        return { consultor: true, intermediacao: 'nota', conversa_id: alvo.id };
+      }
+      this.responder(acesso, alvo.id, p.corpo, { via: 'whatsapp_consultor' });
+      return { consultor: true, intermediacao: 'resposta', conversa_id: alvo.id };
+    } catch (e) {
+      if (!e?.codigo) throw e;
+      return bloquear(`${e.message}`, e.codigo);
+    }
+  }
+
+  // ── F07: conferência na hora de sair (auditoria C7.3–C7.5) ────────────────
+  // Chamada pelo despachante da fila imediatamente antes de cada tentativa (inclusive novas tentativas),
+  // sem await no meio. Vale para: encaminhamento ao consultor (metadados.intermediacao), aviso ao
+  // consultor (intermediacao_aviso), resposta vinda do WhatsApp dele (via 'whatsapp_consultor') e aviso
+  // de transferência (notificacao, F06.1: só o destinatário). @returns {string|null} motivo do descarte.
+  conferirSaidaIntermediacao(m, meta) {
+    const canal = this.db.prepare('SELECT uso, atendimento_empresa_id FROM canais WHERE id = ?').get(m.canal_id);
+    if (!canal || !['atendimento', 'compartilhado'].includes(canal.uso) || canal.atendimento_empresa_id !== m.empresa_id) {
+      return 'o canal não atende mais esta empresa';
+    }
+    // Destino atual: o consultor segue ativo na empresa e o telefone de hoje é o mesmo do pedido.
+    const destino = (usuarioId) => {
+      const u = this._consultorAtivo(m.empresa_id, usuarioId);
+      if (!u) return 'o consultor não está mais ativo na empresa';
+      return u.telefone && telefone.variantesBrasil(u.telefone).includes(m.destino) ? null : 'o telefone do consultor mudou no cadastro';
+    };
+    const conversa = (conversaId, consultorId, versao) => {
+      const cv = this.db.prepare('SELECT situacao, canal_id, setor_id, responsavel_id, responsavel_versao FROM conversas WHERE id = ? AND empresa_id = ?')
+        .get(String(conversaId || ''), m.empresa_id);
+      if (!cv || cv.situacao !== 'aberta') return 'o atendimento foi encerrado';
+      if (cv.canal_id !== m.canal_id) return 'o atendimento é de outro canal';
+      if (!consultorId || cv.responsavel_id !== consultorId || cv.responsavel_versao !== versao) return 'o atendimento mudou de responsável';
+      if (!this._intermediacaoNoSetor(cv.setor_id)) return 'a intermediação pelo WhatsApp foi desligada no setor';
+      return null;
+    };
+    if (meta.intermediacao) {
+      const e = meta.intermediacao;
+      return conversa(e.conversa_id, e.consultor_id, e.responsavel_versao) || destino(e.consultor_id);
+    }
+    if (meta.via === 'whatsapp_consultor') {
+      const c = meta.consultor || {};
+      return conversa(meta.conversa_id, c.id, c.responsavel_versao) || (this._consultorAtivo(m.empresa_id, c.id) ? null : 'o consultor não está mais ativo na empresa');
+    }
+    if (meta.intermediacao_aviso) {
+      const a = meta.intermediacao_aviso;
+      if (!this._intermediacaoNaEmpresa(m.empresa_id)) return 'a intermediação pelo WhatsApp foi desligada';
+      for (const c of a.conversas || []) {
+        const r = conversa(c.id, a.consultor_id, c.versao);
+        if (r) return `um atendimento citado no aviso mudou (${r})`;
+      }
+      return destino(a.consultor_id);
+    }
+    if (meta.notificacao) {
+      const t = transferencias.aberta(this.db, String(meta.notificacao.conversa_id || ''));
+      return t?.consultor_solicitado_id ? destino(t.consultor_solicitado_id) : null; // sem transferência: o despachante já descarta
+    }
+    return null;
+  }
+
+  // Descartada na saída: a resposta do consultor fica registrada no histórico como não enviada, ele é
+  // avisado (se ainda puder receber) e o Terminal registra o fato, sem telefone e sem o texto.
+  aoDescarteIntermediacao(m, meta, motivo) {
+    const tipo = meta.via === 'whatsapp_consultor' ? 'resposta do consultor' : meta.intermediacao ? 'encaminhamento ao consultor'
+      : meta.notificacao ? 'aviso de transferência' : 'aviso ao consultor';
+    this.aoAviso(m.canal_id, `Intermediação pelo WhatsApp: ${tipo} descartado antes do envio (${motivo}).`);
+    if (meta.via !== 'whatsapp_consultor') return;
+    const cv = this.db.prepare('SELECT id, empresa_id, protocolo, canal_id FROM conversas WHERE id = ? AND empresa_id = ?').get(String(meta.conversa_id || ''), m.empresa_id);
+    if (!cv) return;
+    const autor = this._consultorAtivo(m.empresa_id, meta.consultor?.id) || this.db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(meta.consultor?.id || '');
+    const it = repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA,
+      texto: `Resposta de ${autor?.nome || 'consultor'} pelo WhatsApp não foi enviada ao cliente: ${motivo}.` });
+    this.aoItem(cv.id, repo.paraItem(it));
+    // Avisa o autor no WhatsApp (sem lista de atendimentos), só se a intermediação ainda vale para ele.
+    if (autor?.telefone && telefone.valido(autor.telefone) && this._intermediacaoNaEmpresa(m.empresa_id)) {
+      this._avisarConsultor(cv.canal_id, m.empresa_id, autor.telefone,
+        `⚠️ Sua resposta para #${intermediacao.curto(cv.protocolo)} não foi enviada ao cliente: ${motivo}. Se ainda for o caso, use o portal do IA Talk.`, autor.id);
+    }
+  }
+
+  // Item da própria conversa citado pelo cliente (mensagem.recebida.citada). Só com correspondência única.
+  _itemCitado(conversaId, citada) {
+    if (!citada?.id) return null;
+    const sufixo = `_${citada.id}`;
+    const p = { cv: conversaId, completo: citada.id_provedor || '', n: sufixo.length, sufixo };
+    const linhas = this.db.prepare(`SELECT i.id, i.direcao FROM conversa_itens i LEFT JOIN mensagens mg ON mg.id = i.mensagem_id
+        WHERE i.conversa_id = @cv AND i.categoria = 'mensagem' AND (i.id_provedor = @completo OR substr(i.id_provedor, -@n) = @sufixo
+          OR mg.id_provedor = @completo OR substr(mg.id_provedor, -@n) = @sufixo) LIMIT 2`).all(p);
+    return linhas.length === 1 ? { item_id: linhas[0].id, direcao: linhas[0].direcao } : null;
   }
 
   // ── Entrada (mensagem do WhatsApp num número em atendimento) ──────────────
@@ -269,7 +873,10 @@ class Atendimento {
     if (!canal || canal.uso !== 'compartilhado' || !canal.numero || !this.iaCommand) return null;
     this.db.prepare('UPDATE atendimento_entradas_pendentes SET ultima_tentativa_em = ?, tentativas = tentativas + 1 WHERE canal_id = ? AND mensagem_id = ?').run(agora(), canalId, mensagemId);
     let decisao;
-    try { decisao = await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, m.tipo === 'texto' ? m.texto : ''); } catch (_) { decisao = null; }
+    // O IA Command usa o texto só para as palavras fixas ("atendente", "voltar ao assistente"); código de
+    // verificação (6 dígitos) nunca é uma delas e não sai do Talk para lá.
+    const textoDecisao = m.tipo === 'texto' && !ehCodigoVerificacao(m.texto) ? m.texto : '';
+    try { decisao = await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, textoDecisao); } catch (_) { decisao = null; }
     if (decisao?.canal_encontrado && decisao.repassar_ligado === false) {
       this.db.prepare('DELETE FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').run(canalId, mensagemId);
       this._avisarUmaVez(canalId, 'chave_desligada');
@@ -332,6 +939,20 @@ class Atendimento {
         WHERE cv.canal_id = ? AND i.id_provedor = ?`).get(canalId, m.id_provedor)) { recebimento.resolver(this.db, canalId, chave); return null; } // repetida
     // Apagada pela limpeza manual: a recuperação não a traz de volta (só o hash do identificador ficou).
     if (chave && recebimento.foiApagada(this.db, empresaId, [chave])) { recebimento.resolver(this.db, canalId, chave, 'apagada'); return null; }
+    // Jaade (docs/continuidade-jaade-claude.md, J1): no número com setor atendido por automação, consultor
+    // da empresa nunca vira conversa de cliente nem vai à automação. Sem automação nada muda.
+    // F07: com a intermediação ligada em algum setor da empresa, a mensagem do consultor é tratada como
+    // resposta/nota de um atendimento dele (ou bloqueada) — nunca como conversa de cliente.
+    const comIntermediacao = this._intermediacaoNaEmpresa(empresaId);
+    if (comIntermediacao || this._automacaoNoCanal(canalId, empresaId)) {
+      const consultor = consultorDoRemetente(this.db, empresaId, m.de);
+      if (consultor) {
+        recebimento.resolver(this.db, canalId, chave, 'consultor');
+        if (comIntermediacao) return this._mensagemDoConsultor(canal, m, consultor);
+        this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) no número atendido pela automação: não virou conversa de cliente.`);
+        return { consultor: true };
+      }
+    }
     let enviouMenu = false;
     const guardadas = []; // arquivos gravados nesta entrada: saem do disco se a transação voltar
     const gravar = this.db.transaction(() => {
@@ -339,11 +960,25 @@ class Atendimento {
       let aberta = repo.conversaAbertaDoContato(this.db, canalId, contato.id);
       const itens = [];
       const entrada = () => {
+        // Reversão do piloto: automação desligada → a conversa volta para a fila antes de gravar a mensagem.
+        const solta = this._soltarSeIndisponivel(aberta.id);
+        if (solta) itens.push(solta);
         const md = this._midiaDaEntrada(empresaId, canalId, aberta.id, m);
         if (md?.caminho) guardadas.push(md);
-        itens.push(repo.adicionarItem(this.db, aberta.id, { categoria: 'mensagem', direcao: 'entrada', autor: { tipo: 'contato', id: contato.id, nome: contato.nome },
-          tipo: md?.caminho ? armazem.tipoDoMime(md.mime) : (m.tipo || 'texto'), texto: m.texto || null, idProvedor: m.id_provedor || null,
-          midiaId: md?.id || null, em: m.em || agora() }));
+        const tipo = md?.caminho ? armazem.tipoDoMime(md.mime) : (m.tipo || 'texto');
+        // Código de verificação (Jaade F02): com a conversa na automação, texto só com 6 dígitos vai à
+        // automação no webhook, mas o histórico guarda só o aviso (nem Central nem log mostram o código).
+        const comAutomacao = !!this.db.prepare('SELECT automacao_aplicacao_id FROM conversas WHERE id = ?').get(aberta.id)?.automacao_aplicacao_id;
+        const codigo = comAutomacao && tipo === 'texto' && ehCodigoVerificacao(m.texto);
+        // Credenciais (piloto 1.0, RC2): com a conversa na automação, o histórico guarda o texto protegido
+        // (lib/protecao-credenciais); a automação recebe o original no webhook. Sem automação, nada muda.
+        const protegido = comAutomacao && !codigo && typeof m.texto === 'string' ? protegerCredenciais(m.texto) : m.texto;
+        const item = repo.adicionarItem(this.db, aberta.id, { categoria: 'mensagem', direcao: 'entrada', autor: { tipo: 'contato', id: contato.id, nome: contato.nome },
+          tipo, texto: codigo ? TEXTO_CODIGO_OCULTO : (protegido || null), idProvedor: m.id_provedor || null,
+          midiaId: md?.id || null, em: m.em || agora() });
+        itens.push(item);
+        this._eventoMensagemRecebida(aberta.id, item, { canalId, contato, idProvedor: m.id_provedor, midia: md, citada: this._itemCitado(aberta.id, m.citada),
+          textoReal: codigo ? String(m.texto).trim() : protegido !== m.texto ? m.texto : undefined });
       };
       let triagem = false;
       if (!aberta) {
@@ -359,6 +994,7 @@ class Atendimento {
         if (triagem) repo.atualizarConversa(this.db, aberta.id, { triagem_desde: agora(), triagem_tentativas: 0 });
         itens.push(repo.adicionarItem(this.db, aberta.id, { categoria: 'evento', autor: SISTEMA, em: m.em || agora(),
           texto: triagem ? 'Conversa aberta: aguardando a escolha do setor no menu.' : `Conversa aberta no setor ${setor.nome}.` }));
+        if (!triagem) this._automacaoAoEntrarNoSetor(aberta.id, setor.id, 'conversa_aberta');
         entrada();
         if (triagem) { itens.push(this._enviarSistema(aberta.id, menu.texto)); enviouMenu = true; }
       } else if (aberta.triagem_desde) {
@@ -377,8 +1013,11 @@ class Atendimento {
     let cv;
     try { cv = gravar(); } catch (err) { guardadas.forEach(armazem.descartar); throw err; }
     if (!cv) return null;
+    this.webhooksDespachante?.acordar();
     // Avisos só depois de gravado (a tela nunca vê o que não está no banco).
     for (const it of cv.itens) this.aoItem(cv.id, repo.paraItem(it));
+    // F07: mensagem do cliente vai também ao WhatsApp do responsável (se a intermediação estiver ligada).
+    for (const it of cv.itens) if (it.categoria === 'mensagem' && it.direcao === 'entrada') this._encaminharAoConsultor(cv.id, it);
     if (enviouMenu) this.despachante?.acordar();
     if (!cv.triagem) this._avisoForaDoHorario(cv.id, cv.empresa_id, m.em || agora()); // no menu ainda não há setor
     this._avisar(cv);
@@ -503,6 +1142,7 @@ class Atendimento {
     const padrao = this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal?.setor_padrao_id)
       || this.db.prepare('SELECT id, nome FROM setores WHERE id = ?').get(cv.setor_id);
     repo.atualizarConversa(this.db, cv.id, { setor_id: padrao.id, triagem_desde: null, triagem_tentativas: 0 });
+    this._automacaoAoEntrarNoSetor(cv.id, padrao.id, 'setor_padrao');
     return repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA, texto: `${motivo}: setor padrão (${padrao.nome}).` });
   }
 
@@ -516,6 +1156,7 @@ class Atendimento {
       && this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND empresa_id = ? AND situacao = 'ativo'").get(r.setor_id, cv.empresa_id);
     if (escolhido) {
       repo.atualizarConversa(this.db, cv.id, { setor_id: escolhido.id, triagem_desde: null, triagem_tentativas: 0 });
+      this._automacaoAoEntrarNoSetor(cv.id, escolhido.id, 'menu');
       return { itens: [repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA, texto: `Escolheu o setor ${escolhido.nome}.` })], saiu: true, enviou: false };
     }
     const tentativas = (cv.triagem_tentativas || 0) + (r.ajuda ? 0 : 1); // "menu"/"0" só mostra de novo
@@ -607,6 +1248,7 @@ class Atendimento {
     if (cv.triagem_desde) throw erro('conflito', 'Esta conversa ainda está no menu de setores. Transfira para um setor para atender.');
     if (cv.responsavel_id === acesso.usuarioId) return cv; // repetir não muda nada
     const semNumero = this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv); // número individual ou grupo: só assume quem pode responder
+    this._exigirSemReservaDeOutro(acesso, cv); // transferência da automação reservada a outro consultor (F06.2)
     if (semNumero) throw erro('sem_permissao', semNumero);
     const quem = this._quem(acesso);
     // Disputa: só um UPDATE vence (responsavel_id ainda nulo). Quem assume é conferido na mesma
@@ -617,13 +1259,16 @@ class Atendimento {
         .run(quem.id, agora(), cv.id);
       if (!r.changes) return false;
       repo.registrarRetornos(this.db, cv, 'conversa.assumida', { responsavel: quem });
+      this._trocarResponsavel(cv.id, { automacao: null, motivo: 'assumida' }); // humano assumiu: automação para
       return true;
     }).immediate();
+    this.webhooksDespachante?.acordar();
     if (!ok) {
       const atual = this._recarregar(cv);
       throw erro('conflito', atual.responsavel_id ? `${atual.responsavel_nome} já assumiu esta conversa.` : 'A conversa mudou. Recarregue e tente de novo.');
     }
     this._evento(cv, `${quem.nome} assumiu a conversa.`);
+    this._iniciarIntermediacao(cv.id); // F07 (desligada por padrão): o atendimento segue também pelo WhatsApp dele
     const nova = this._recarregar(cv);
     this._avisar(nova);
     return nova;
@@ -637,11 +1282,38 @@ class Atendimento {
     this.db.transaction(() => {
       repo.atualizarConversa(this.db, cv.id, { responsavel_id: null });
       repo.registrarRetornos(this.db, cv, 'conversa.devolvida', { setor: this._setorPublico(cv.setor_id) });
+      // Devolver à fila não religa a automação: a volta à Jaade é explícita (transferir ao setor dela).
+      this._trocarResponsavel(cv.id, { automacao: null, motivo: 'devolvida' });
     })();
+    this.webhooksDespachante?.acordar();
     this._evento(cv, `${this._quem(acesso).nome} devolveu a conversa para a fila do setor ${cv.setor_nome}.`);
     const nova = this._recarregar(cv);
     this._avisar(nova, cv);
     return nova;
+  }
+
+  // Pessoa de destino de uma transferência: ativa, com vínculo ativo e no setor (ativo); em número
+  // individual ou grupo, já autorizada a atender por ele (transferir não concede). Conferir antes
+  // (erro rápido) e de novo na transação que grava: a inativação pode vencer a corrida entre as duas.
+  // Usada pela transferência humana e pela pedida pela automação (F06.1). Erro no campo responsavel_id.
+  _conferirPessoaDestino(cv, destino, usuarioId) {
+    // Só id e nome: o objeto vai para retornos/eventos (o telefone, quando preciso, é lido à parte).
+    const p = this.db.prepare(`SELECT u.id, u.nome FROM setor_membros sm JOIN usuarios u ON u.id = sm.usuario_id
+          JOIN membros mb ON mb.usuario_id = u.id AND mb.empresa_id = ? AND mb.situacao = 'ativo'
+          JOIN setores s ON s.id = sm.setor_id AND s.situacao = 'ativo'
+          WHERE sm.setor_id = ? AND u.id = ? AND u.situacao = 'ativo'`).get(cv.empresa_id, destino.id, String(usuarioId)) || null;
+    if (!p) throw invalido({ responsavel_id: `Escolha alguém do setor ${destino.nome} ou troque o setor.` });
+    if (!atuacao.podeContinuar(this.db, { ...cv, setor_id: destino.id }, p.id).ok) {
+      throw invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este número individual.' });
+    }
+    if (cv.conversa_whatsapp_id) {
+      const pode = gruposCorporativos.permissoes(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
+        conversaId: cv.conversa_whatsapp_id }).enviar
+        && gruposCorporativos.canaisDeEnvio(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
+          conversaId: cv.conversa_whatsapp_id }).some(c => c.id === cv.canal_id);
+      if (!pode) throw invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este grupo e número.' });
+    }
+    return p;
   }
 
   transferir(acesso, id, b = {}) {
@@ -656,28 +1328,7 @@ class Atendimento {
     if (!atuacao.setorNoCanal(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, setorId: destino.id })) {
       throw invalido({ setor_id: `O setor ${destino.nome} não atende por este número.` });
     }
-    // Pessoa de destino: ativa, com vínculo ativo e no setor (ativo). Conferida aqui (erro rápido no
-    // formulário) e de novo na transação que grava: a inativação pode vencer a corrida entre as duas.
-    const acharPessoa = () => this.db.prepare(`SELECT u.id, u.nome FROM setor_membros sm JOIN usuarios u ON u.id = sm.usuario_id
-          JOIN membros mb ON mb.usuario_id = u.id AND mb.empresa_id = ? AND mb.situacao = 'ativo'
-          JOIN setores s ON s.id = sm.setor_id AND s.situacao = 'ativo'
-          WHERE sm.setor_id = ? AND u.id = ? AND u.situacao = 'ativo'`).get(acesso.empresaId, destino.id, String(b.responsavel_id)) || null;
-    const foraDoSetor = () => invalido({ responsavel_id: `Escolha alguém do setor ${destino.nome} ou troque o setor.` });
-    // Número individual: a pessoa precisa JÁ ter autorização de ver e enviar nele (transferir não concede).
-    const semNumero = () => invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este número individual.' });
-    const conferirPessoa = () => {
-      const p = acharPessoa();
-      if (!p) throw foraDoSetor();
-      if (!atuacao.podeContinuar(this.db, { ...cv, setor_id: destino.id }, p.id).ok) throw semNumero();
-      if (cv.conversa_whatsapp_id) {
-        const pode = gruposCorporativos.permissoes(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
-          conversaId: cv.conversa_whatsapp_id }).enviar
-          && gruposCorporativos.canaisDeEnvio(this.db, { empresaId: cv.empresa_id, usuarioId: p.id,
-            conversaId: cv.conversa_whatsapp_id }).some(c => c.id === cv.canal_id);
-        if (!pode) throw invalido({ responsavel_id: 'Esta pessoa não tem autorização para atender por este grupo e número.' });
-      }
-      return p;
-    };
+    const conferirPessoa = () => this._conferirPessoaDestino(cv, destino, b.responsavel_id);
     let pessoa = null;
     if (b.responsavel_id) pessoa = conferirPessoa();
     if (b.nota !== undefined) exigirCampos(b, { nota: textoEntre('a nota', LIMITE_NOTA) });
@@ -690,9 +1341,13 @@ class Atendimento {
       // Transferir tira do menu de setores (só a supervisão vê conversas em triagem).
       repo.atualizarConversa(this.db, cv.id, { setor_id: destino.id, responsavel_id: pessoa?.id || null, triagem_desde: null, triagem_tentativas: 0 });
       repo.registrarRetornos(this.db, cv, 'conversa.transferida', { setor: { codigo: destino.codigo, nome: destino.nome }, responsavel: pessoa });
+      // Para uma pessoa: automação para. Para um setor atendido por automação (sem pessoa): ela volta (devolução explícita).
+      this._trocarResponsavel(cv.id, { automacao: pessoa ? null : this._automacaoDoSetor(cv.id, destino.id), motivo: 'transferida' });
     }).immediate();
+    this.webhooksDespachante?.acordar();
     this._evento(cv, pessoa ? `${quem.nome} transferiu para ${pessoa.nome} (${destino.nome}).` : `${quem.nome} transferiu para o setor ${destino.nome}.`);
     if (b.nota) this._item(cv, { categoria: 'nota', autor: { tipo: 'atendente', ...quem }, texto: String(b.nota).trim() });
+    if (pessoa) this._iniciarIntermediacao(cv.id); // F07: o novo responsável recebe pelo WhatsApp (se ligada)
     const nova = this._recarregar(cv);
     this._avisar(nova, cv);
     return nova;
@@ -717,7 +1372,9 @@ class Atendimento {
         nao_lidas: 0, encerrada_em: t, atualizada_em: t });
       repo.registrarRetornos(this.db, { ...cv, situacao: 'encerrada' }, 'conversa.encerrada', {
         motivo: m || null, responsavel: cv.responsavel_id ? { id: cv.responsavel_id, nome: cv.responsavel_nome } : quem, encerrada_em: t });
+      this._trocarResponsavel(cv.id, { automacao: null, motivo: 'encerrada' });
     })();
+    this.webhooksDespachante?.acordar();
     this._evento(cv, `${quem.nome} encerrou a conversa${m ? `: ${m}` : ''}.`);
     this.sincronizacao = this._desmarcarNoIaCommand(cv);
     const nova = this._recarregar(cv);
@@ -739,7 +1396,9 @@ class Atendimento {
       this._exigirQuePossaReceber(quem.id, cv.empresa_id, SEM_ACESSO_PROPRIO);
       repo.atualizarConversa(this.db, cv.id, { situacao: 'aberta', responsavel_id: quem.id, encerrada_em: null, motivo_encerramento: null });
       repo.registrarRetornos(this.db, { ...cv, situacao: 'aberta' }, 'conversa.reaberta', { responsavel: quem });
+      this._trocarResponsavel(cv.id, { automacao: null, motivo: 'reaberta' });
     }).immediate();
+    this.webhooksDespachante?.acordar();
     this._evento(cv, `${quem.nome} reabriu a conversa.`);
     const nova = this._recarregar(cv);
     this._avisar(nova);
@@ -776,11 +1435,14 @@ class Atendimento {
   }
 
   // Envio para o contato pela fila da C3 (mesmos estados, ritmo e regras do canal).
-  _enviar(cv, texto, { autor, origem, usuarioId = null, aplicacaoId = null, marcar = true, tipo = 'texto', midiaId = null }) {
+  // automacao = { aplicacao_id, responsavel_versao }: resposta da automação; o despachante da fila confere
+  // de novo, na hora de sair, se a conversa ainda está com ela nessa versão (senão descarta).
+  _enviar(cv, texto, { autor, origem, usuarioId = null, aplicacaoId = null, marcar = true, tipo = 'texto', midiaId = null, automacao = null, via = null }) {
     const grupo = cv.conversa_whatsapp_id ? this.db.prepare("SELECT grupo_ref FROM conversas_whatsapp WHERE id = ? AND tipo = 'grupo'").get(cv.conversa_whatsapp_id) : null;
     const para = grupo?.grupo_ref || cv.contato_telefone;
     const m = aceitarEnvio(this.db, { empresaId: cv.empresa_id, canalId: cv.canal_id, para, texto, origem,
-      usuarioId, aplicacaoId, correlacaoId: cv.protocolo, metadados: { conversa_id: cv.id }, tipo, midiaId,
+      usuarioId, aplicacaoId, correlacaoId: cv.protocolo, metadados: { conversa_id: cv.id, ...(automacao ? { automacao } : {}),
+        ...(via ? { via, consultor: { id: usuarioId, responsavel_versao: cv.responsavel_versao } } : {}) }, tipo, midiaId,
       ...(grupo ? { grupoRef: grupo.grupo_ref } : {}) });
     const it = this._item(cv, { categoria: 'mensagem', direcao: 'saida', autor, tipo, texto: m.conteudo, mensagemId: m.id, midiaId });
     if (marcar) this.sincronizacao = this._marcarNoIaCommand(cv);
@@ -895,7 +1557,11 @@ class Atendimento {
     const rodar = () => this.enviarBatimentos().catch(() => 0);
     const acertar = () => this.reconciliar().catch(() => null);
     const retomar = () => this.retomarPendentes().catch(() => null);
-    const vencer = () => { try { this.vencerTriagens(); } catch (err) { this.log?.error?.(`[IA Talk] Vencimento do menu de setores: ${err.message}`); } };
+    const vencer = () => {
+      try { this.vencerTriagens(); } catch (err) { this.log?.error?.(`[IA Talk] Vencimento do menu de setores: ${err.message}`); }
+      try { this.vencerTransferencias(); } catch (err) { this.log?.error?.(`[IA Talk] Vencimento das transferências da automação: ${err.message}`); }
+      try { this.soltarAutomacoesIndisponiveis(); } catch (err) { this.log?.error?.(`[IA Talk] Conversas de automação desligada: ${err.message}`); }
+    };
     rodar();
     acertar();
     retomar();
@@ -913,9 +1579,14 @@ class Atendimento {
     this._timerReconciliar = null;
   }
 
-  responder(acesso, id, texto) {
+  // opcoes.via (F07): 'whatsapp_consultor' quando veio do celular do consultor. Vai aos metadados com o
+  // consultor e a versão da atribuição: o despachante descarta se, antes de sair, a conversa mudou de
+  // responsável (inclusive ida e volta ao mesmo consultor), fechou ou a intermediação foi desligada (C7.4).
+  // Pelo WhatsApp nunca assume: só responde quem já é o responsável.
+  responder(acesso, id, texto, { via = null } = {}) {
     const cv = this.conversa(acesso, id);
     exigirCampos({ texto }, { texto: textoEntre('a resposta', TEXTO_MAXIMO) });
+    if (via && cv.responsavel_id !== acesso.usuarioId) throw erro('conflito', 'Você não é o responsável por este atendimento agora.');
     if (cv.situacao === 'encerrada' || (cv.responsavel_id && cv.responsavel_id !== acesso.usuarioId)) throw erro('conflito', this.envio(acesso, cv).motivo);
     const semNumero = this._bloqueioDoNumero(acesso, cv) || this._bloqueioDoGrupo(acesso, cv);
     if (semNumero) throw erro('sem_permissao', semNumero);
@@ -923,7 +1594,7 @@ class Atendimento {
     if (bloqueio) throw erro(bloqueio.codigo, bloqueio.motivo);
     const quem = this._quem(acesso);
     if (!cv.responsavel_id) this.assumir(acesso, id); // responder da fila já assume (ou 409 se alguém levou antes)
-    const it = this._enviar(cv, String(texto).trim(), { autor: { tipo: 'atendente', ...quem }, origem: 'atendimento', usuarioId: quem.id });
+    const it = this._enviar(cv, String(texto).trim(), { autor: { tipo: 'atendente', ...quem }, origem: 'atendimento', usuarioId: quem.id, via });
     this.db.transaction(() => {
       this.db.prepare("UPDATE conversa_itens SET grupo_nao_lida = 0 WHERE conversa_id = ? AND conversa_mensagem_id IS NOT NULL AND categoria = 'mensagem'").run(cv.id);
       repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });

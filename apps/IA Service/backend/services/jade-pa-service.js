@@ -69,6 +69,9 @@ const SQL_ELEGIVEIS = `
     AND NOT EXISTS (SELECT 1 FROM DYNITSM D2 WHERE D2.IDPROCESS = W.IDPROCESS AND D2.RESPONSAVEL IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM DYNITSMGRIDREGISTR G WHERE G.CHAMADO = W.IDPROCESS
       OR G.OIDABCA7HP6S55J0LV IN (SELECT D3.OID FROM DYNITSM D3 WHERE D3.IDPROCESS = W.IDPROCESS))
+    -- Chamado proativo do Radar (17/12/2026): segue ao Primeiro Atendimento sem a
+    -- Jaade pedir evidências ao cliente, que não abriu o chamado.
+    AND NOT EXISTS (SELECT 1 FROM DYNITSM D4 WHERE D4.IDPROCESS = W.IDPROCESS AND D4.TEXTO77 = 'IA-EMAIL')
     {{FILTRO}}
   GROUP BY W.IDPROCESS
   ORDER BY MIN(S.DHENABLED)
@@ -816,7 +819,8 @@ async function processarExecucao(cfg, fonte, exec) {
       descricao: _limitar(chamado.descricao, 4000),
     });
     // Checagem antes da análise: serviço marcado na tela segue direto como IA-RESPONDIDO.
-    const servicoDireto = servicosResponder.servicoMarcado(chamado.servico, cfg.servicosResponder);
+    // Protheus e SoftExpert: o chamado grava só o nome do serviço e nenhum nome se repete entre os produtos.
+    const servicoDireto = servicosResponder.servicoMarcado(chamado.servico, [...cfg.servicosResponder, ...cfg.servicosResponderSe]);
     if (servicoDireto) {
       _evento(exec, 'importacao', 'info', `Serviço "${chamado.servico}" marcado para ir direto como IA-RESPONDIDO: sem pedido de informação ao cliente.`);
     }
@@ -1342,6 +1346,27 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
         // Nunca expor respostas do IMAP, dados dos clientes ou credenciais nos avisos.
         resumo.radar = { falha: true };
       }
+      // Chamados dos e-mails novos do Radar no SoftExpert: opção do job + chave geral da empresa.
+      try {
+        const cfg = repo.getConfig(empresaId, fonteId);
+        if (cfg.ativo && cfg.aberturaEmail && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
+          resumo.aberturaEmail = await require('./radar-incidentes-service').abrirPendentesDoJob(empresaId, fonteId, {
+            continuar: () => { try { _verificarPosse(); return true; } catch { return false; } },
+          });
+        }
+      } catch {
+        resumo.aberturaEmail = { falha: true };
+      }
+      try {
+        const cfg = repo.getConfig(empresaId, fonteId);
+        if (cfg.ativo && cfg.modo === 'publicar' && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
+          resumo.aberturaWhatsapp = await require('./jaade-whatsapp-se').ciclo(empresaId, fonteId, () => {
+            try { _verificarPosse(); return true; } catch { return false; }
+          });
+        }
+      } catch {
+        resumo.aberturaWhatsapp = { falha: true };
+      }
     }
     resumo.fim = new Date().toISOString();
     resumo.duracaoMs = Date.parse(resumo.fim) - Date.parse(resumo.inicio);
@@ -1447,16 +1472,28 @@ function getConfig(empresaId, fonteId) {
   return repo.getConfig(empresaId, fonteId);
 }
 
+// Serviços direto como IA-RESPONDIDO por produto (decisão do usuário, 18/12/2026):
+// a lista gravada em servicosResponder é a do Protheus e servicosResponderSe a do SoftExpert.
+// A regra do PA olha as duas (o chamado só grava o nome e nenhum nome se repete entre
+// os produtos no cadastro), então separar não muda o que já está marcado.
+const PRODUTOS_SERVICO = { Protheus: 'servicosResponder', SoftExpert: 'servicosResponderSe' };
+function _campoServicos(produto) {
+  const campo = PRODUTOS_SERVICO[produto];
+  if (!campo) throw _erro(400, 'Produto inválido: use Protheus ou SoftExpert.');
+  return campo;
+}
+
 /**
- * Tela "Serviços direto como IA-RESPONDIDO": cadastro do SoftExpert
- * (DYNSERVICOS.SERVICO, só leitura) + quantos chamados da base têm cada um +
- * o que está marcado. SoftExpert fora do ar não impede a tela: segue com a
- * base histórica e avisa. Marcado que sumiu do cadastro continua listado.
+ * Tela "Serviços direto como IA-RESPONDIDO" de um produto: cadastro do SoftExpert
+ * (DYNSERVICOS.SERVICO do PRODUTO, só leitura) + quantos chamados da base têm cada um +
+ * o que está marcado. SoftExpert fora do ar não impede a tela: segue com os chamados
+ * da base desse produto e avisa. Marcado que sumiu do cadastro continua listado.
  */
-async function listarServicos(empresaId, fonteId) {
+async function listarServicos(empresaId, fonteId, produto = 'Protheus') {
   _fonteSoftExpert(empresaId, fonteId);
+  const campo = _campoServicos(produto);
   const { chaveServico } = servicosResponder;
-  const marcados = repo.getConfig(empresaId, fonteId).servicosResponder;
+  const cfg = repo.getConfig(empresaId, fonteId);
   const porChave = new Map();
   const item = (nome) => {
     const chave = chaveServico(nome);
@@ -1465,32 +1502,59 @@ async function listarServicos(empresaId, fonteId) {
     return porChave.get(chave);
   };
   let erroSoftExpert = null;
+  const doOutroProduto = new Set();
   try {
     const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
       // GROUP BY, não DISTINCT: o Agente Local injeta "TOP n" logo após o SELECT
       // (erp_executor.py) e "SELECT TOP n DISTINCT" é erro de sintaxe no SQL Server.
-      // Só serviços ativos (FGENABLED = 1). O mesmo nome pode existir em mais de
-      // um PRODUTO: o GROUP BY junta, porque o chamado só grava o nome.
-      sql: 'SELECT SERVICO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL AND FGENABLED = 1 GROUP BY SERVICO', params: {}, limit: 2000,
+      // Só serviços ativos (FGENABLED = 1), com o produto de cada um.
+      sql: 'SELECT SERVICO, PRODUTO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL AND FGENABLED = 1 GROUP BY SERVICO, PRODUTO', params: {}, limit: 2000,
     });
-    for (const r of rows || []) { const i = item(r.SERVICO ?? r.servico); if (i) i.noSoftExpert = true; }
+    for (const r of rows || []) {
+      const nome = r.SERVICO ?? r.servico;
+      if (String(r.PRODUTO ?? r.produto ?? '').trim().toUpperCase() === produto.toUpperCase()) { const i = item(nome); if (i) i.noSoftExpert = true; }
+      else { const c = chaveServico(nome); if (c) doOutroProduto.add(c); }
+    }
   } catch (err) {
     erroSoftExpert = err.message;
   }
   // A ligação com o chamado é pelo nome: DYNITSM.SERVICOS grava o texto (não há
   // coluna de ID do serviço — conferido no INFORMATION_SCHEMA em 2026-12-07).
-  // Com o cadastro lido, a lista é só o cadastro ativo + os marcados (para poder
-  // desmarcar o que saiu); nome que só existe em chamado (serviço renomeado ou
-  // desativado) não entra. Sem o cadastro, os chamados desde 2025 viram a lista
-  // de reserva, com aviso.
+  // Com o cadastro lido, a lista é o cadastro ativo do produto + os marcados desta lista
+  // (para poder desmarcar o que saiu). Marcado antes da separação, na lista do outro
+  // produto, mas que é deste produto no cadastro, aparece marcado aqui.
   const comCadastro = !erroSoftExpert;
+  const outroCampo = campo === 'servicosResponder' ? 'servicosResponderSe' : 'servicosResponder';
+  const marcados = [...cfg[campo].filter(n => !doOutroProduto.has(chaveServico(n))),
+    ...cfg[outroCampo].filter(n => comCadastro && porChave.has(chaveServico(n)))];
   for (const nome of marcados) { const i = item(nome); if (i) { i.marcado = true; i.nome = i.noSoftExpert ? i.nome : nome; } }
-  for (const r of repo.contarChamadosPorServico(empresaId, fonteId, SERVICOS_DESDE)) {
-    if (comCadastro && !porChave.has(servicosResponder.chaveServico(r.servico))) continue;
+  for (const r of repo.contarChamadosPorServico(empresaId, fonteId, SERVICOS_DESDE, comCadastro ? null : produto)) {
+    if (comCadastro && !porChave.has(chaveServico(r.servico))) continue;
     const i = item(r.servico); if (i) i.chamadosBase += r.total;
   }
   const servicos = [...porChave.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
-  return { servicos, marcados, erroSoftExpert, chamadosDesde: SERVICOS_DESDE, consultadoEm: new Date().toISOString() };
+  return { produto, servicos, marcados: servicos.filter(s => s.marcado).map(s => s.nome), erroSoftExpert, chamadosDesde: SERVICOS_DESDE, consultadoEm: new Date().toISOString() };
+}
+
+/**
+ * Salva a marcação de um produto. listados = todos os nomes que a janela mostrou: o que
+ * for deste produto sai da lista do outro (marcação antiga, de antes da separação),
+ * para desmarcar aqui valer de fato.
+ */
+async function salvarServicos(empresaId, fonteId, { produto, marcados, listados } = {}) {
+  _fonteSoftExpert(empresaId, fonteId);
+  const campo = _campoServicos(produto);
+  const outroCampo = campo === 'servicosResponder' ? 'servicosResponderSe' : 'servicosResponder';
+  const nomes = servicosResponder.validarServicos(Array.isArray(marcados) ? marcados : []);
+  const daJanela = new Set(servicosResponder.validarServicos(Array.isArray(listados) ? listados : []).map(servicosResponder.chaveServico));
+  const atual = repo.getConfig(empresaId, fonteId);
+  // O que estava gravado nesta lista e a janela não mostrou é do outro produto no cadastro
+  // (marcação de antes da separação): vai para a lista dele, nunca se perde.
+  const doOutro = atual[campo].filter(n => !daJanela.has(servicosResponder.chaveServico(n)));
+  return repo.salvarConfig(empresaId, fonteId, {
+    [campo]: nomes,
+    [outroCampo]: [...atual[outroCampo].filter(n => !daJanela.has(servicosResponder.chaveServico(n))), ...doOutro],
+  });
 }
 const SERVICOS_DESDE = '2025-01-01';
 
@@ -1500,6 +1564,12 @@ async function salvarConfig(empresaId, fonteId, dados = {}) {
   if (dados.coletarLogs === true && !atual.coletarLogs) {
     try { require('./radar-log-service').configuracao(empresaId, fonteId); }
     catch (err) { throw _erro(400, err.message); }
+  }
+  // Abertura de chamados pelo job: só com a chave geral (Parâmetros por Empresa) ligada.
+  if ((dados.aberturaEmail === true && !atual.aberturaEmail) || (dados.aberturaWhatsapp === true && !atual.aberturaWhatsapp)) {
+    if (!require('./softexpert-abertura-service').habilitada(empresaId)) {
+      throw _erro(400, 'Ative antes a abertura em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+    }
   }
   const modo = dados.modo ?? atual.modo;
   const usuario = dados.usuarioSoftexpert === undefined ? atual.usuarioSoftexpert : (String(dados.usuarioSoftexpert ?? '').trim() || null);
@@ -1676,7 +1746,7 @@ function iniciarAgendamento() {
 module.exports = {
   iniciarAgendamento, executarCiclo, executarAgora, executarAvulsa, JOB_ID_SERVICO, instanciaServico, processarExecucao, gerarTextoCliente, conferirStatus, verificarVazamento,
   normalizarTextoSoftExpert, padronizarAberturaEFecho, ABERTURA, FECHO, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
-  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
+  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, salvarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
   numerosDeReferencia, secaoArquivosNaoLidos, conferirIaTalk, entregaDoAviso,
   linhaCadastro,
   _test: { tick: _tick, inserirAntesDaAssinatura: _inserirAntesDaAssinatura, textoAnalise: _textoAnalise },

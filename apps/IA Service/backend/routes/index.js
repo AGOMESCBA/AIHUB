@@ -742,7 +742,17 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   // Serviços do SoftExpert (DYNSERVICOS) para marcar os que vão direto como IA-RESPONDIDO.
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/servicos', async (req, res) => {
     try {
-      res.json(await jadePaService.listarServicos(req.svcEmpresaId, req.params.id));
+      res.json(await jadePaService.listarServicos(req.svcEmpresaId, req.params.id, req.query.produto || 'Protheus'));
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  // Marcação de um produto (Protheus ou SoftExpert); listados = nomes que a janela mostrou.
+  app.put('/api/ia-service/base-historica/fontes/:id/jade-pa/servicos', async (req, res) => {
+    try {
+      const { produto, marcados, listados } = req.body || {};
+      res.json(await jadePaService.salvarServicos(req.svcEmpresaId, req.params.id, { produto, marcados, listados }));
     } catch (err) {
       _handleErro(res, err);
     }
@@ -780,11 +790,11 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.put('/api/ia-service/base-historica/fontes/:id/jade-pa', async (req, res) => {
     try {
       const {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       } = req.body || {};
       res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
       }));
     } catch (err) {

@@ -1,0 +1,48 @@
+JAADE IA | Anthropic | Coordenação v1 • 16/12/2026
+
+Decisão aprovada em 17/12 — Consulte docs/contrato-jaade-atendimento.md da principal. A conversa é em tempo real. Só apresente o protocolo local após a gravação confirmada pelo IA Service. Diferencie o registro local da futura abertura manual ou automática no SoftExpert, sem promessa de prazo. A prioridade imediata continua sendo P2.2.
+
+ORIENTAÇÃO VIGENTE — 17/12, após aceite local P2.1. Leia a seção “Passagem para auditoria independente” em C:/Apps/iahub/docs/continuidade-jaade-codex.md e o painel geral. Codex passa a auditar. Você assume jaade-conversa, testes do diálogo e a interface de Solicitações WhatsApp do IA Service. Abaixo desta orientação há histórico de tarefas e restrições de propriedade substituídas por esta divisão. Preserve as exigências de segurança e autorização.
+
+Primeira entrega: cobrir P2.2 do diário Codex, incluindo credenciais com símbolos, espaços e tokens longos, sem apagar documentos legítimos. Revalidar prévia, restauração e confirmação. Trabalhar sobre a interface já criada na principal, combinando com Claude a incorporação da base antes de editar. Não recriar base-historica.html a partir da versão antiga. Validar a grade e o detalhe em desktop e celular e os estados de espera, falha e encaminhamento humano, sem prometer transferência até o Talk confirmar. Não editar o consumidor, rotas, banco ou IA Talk. F09 e integração SE continuam desligadas. Registrar evidências e testes no próprio diário.
+
+HISTÓRICO
+
+RETORNO DO CODEX EM 17/12 — P1 e P3 aceitos em simulação. P2.1 em rascunho.js, sanearTextoLivre deve produzir o mesmo resultado quando reaplicada. Hoje a própria marca “[codigo protegido]” é interpretada como credencial. Testar sanearTextoLivre(sanearTextoLivre(texto)) igual a sanearTextoLivre(texto) e comparar o relato da prévia com o enviado ao adaptador ao restaurar e confirmar “Erro no Protheus em producao NF 987654 codigo 543210”. Não apagar NF. O Service já protege a entrada e o histórico, mas o módulo sozinho deve permanecer estável. Preservar contrato e repetir a suíte. Ver diário Codex, seção “Integração das três frentes”.
+
+RETORNO DA AUDITORIA DE 17/12 — Piloto local integrado em simulação pelo Codex. Priorizar P1–P3 na seção “Auditoria de retomada” de C:/Apps/iahub/docs/continuidade-jaade-codex.md. Preservar o contrato do adaptador local. Repetir jaade-conversa*.test.js, atualizar o diário e devolver para auditoria. Não habilitar F09 ou comunicação externa.
+
+PRIORIDADE DE 17/12/2026 — Antigravity • piloto restrito de conversa e registro local
+Esta orientação substitui a ordem anterior de tarefas. Ler na pasta C:/Apps/iahub/docs o painel continuidade-jaade-whatsapp.md, o contrato-jaade-atendimento.md e a seção de 17/12 do diário Codex. Atualizar apenas o diário da própria frente com alterações, comandos, resultados e pendências.
+Somente jaade-conversa e seus testes na worktree jaade/anthropic. A tela desta etapa pertence ao Codex. Priorize F03 para o registro local. Entregue interface explícita de exportação e restauração de rascunho versionado, sem segredos, telefone, código ou acesso ao banco. Documente os formatos no diário para o Codex. Nunca recupere estado de outra empresa, fonte, contato, conversa ou versão de responsável. Aceite o relógio confiável. Teste correção, retomada, cancelamento, expiração, nova intenção e confirmação antiga ou dupla.
+Use adaptador injetado para confirmar apenas o registro local, sem SOAP. Diferencie protocolo local de chamado SE. Nunca anuncie abertura no SE. Confirme o contrato com Codex antes de alterar o formato atual de abrirChamado. Em paralelo, mantenha F09 desligada e isolada. NOT5–NOT11 da sexta auditoria e F09.3 continuam pendentes e não devem atrasar a prova local. Não altere a fila do Service, rotas, interface, migrações, Talk ou Command.
+Tudo desligado por padrão. Usar somente dados sintéticos e serviços simulados. Sem escrita no SoftExpert, sem envio real, migração de produção, commit, push, pacote ou publicação. Observar o AGENTS.md. As tarefas seguintes são referência para depois do piloto.
+
+Você assume a frente de conversação, notificações, interface e testes integrados. Trabalhe na pasta C:/Apps/iahub-jaade-anthropic, branch jaade/anthropic. Confira git status -sb, git worktree list e git rev-parse --short HEAD. A base inicial é eb237ed1. Se houver divergência, confira a evolução antes de editar. Não troque de branch nem descarte alterações. Não execute o prompt geral inteiro.
+
+Leia AGENTS.md e as instruções aplicáveis, docs/prompt-jaade-whatsapp.txt, docs/contrato-jaade-atendimento.md, docs/continuidade-jaade-whatsapp.md e docs/continuidade-jaade-anthropic.md. Use a atribuição da seção 31 e confira sua última entrega. Uma tarefa concluída por evidência não deve ser reiniciada. Só aceite mudanças de escopo sincronizadas pelo coordenador ou pelo responsável do projeto.
+
+Primeira atividade se não houver registro posterior — F03.1 em simulação
+Mapeie os estados de abertura, consulta, complemento, transferência e cancelamento. Prepare testes de diálogo em texto com identidade e transporte simulados. Registre as dependências de F01 e F02 em aberto. Nenhuma integração real está implícita.
+
+Limites de edição
+Em apps/IA Service, reserve os novos módulos backend/services/jaade-conversa/, frontend/js/jaade-conversa/, frontend/css/jaade-conversa.css e testes tests/jaade-conversa*. Verifique o padrão existente antes de criar arquivos. Comunique ajustes de rotas, HTML central, persistência e inicialização ao Codex. Não altere o IA Talk, SOAP, Radar ou PA. Calcule eventos e escalonamento, sem enviar diretamente ao provedor.
+
+Tarefas exclusivas em ordem de referência
+F03.1 — Mapeie intenção, estado, dados já conhecidos, próximo passo e responsável. Diferencie abertura, consulta, complemento, resposta a aviso e pedido de humano. Desabilite ações externas ainda indisponíveis.
+F03.2 — Implemente rascunho versionado, pergunta mínima, resumo, correção, confirmação, expiração, cancelamento e retomada em texto simples. Garanta um responsável por conversa.
+F03.3 — Simule entrada completa, duas mensagens simultâneas, reinício, confirmação antiga e troca de assunto. Confirme que a Jaade não repete perguntas nem executa ação após cancelamento.
+F09.1 — Defina com os cadastros vigentes quais eventos notificam cliente, consultor ou coordenador. Mapeie horários, aceite, prazos e contingência sem presumir valores de SLA.
+F09.2 — Implemente entrega com rastreio, tentativas controladas, escalonamento e resposta vinculada ao chamado correto. Reaproveite os mecanismos de agendamento e filas existentes.
+F09.3 — Simule ausência, falha de canal, aviso duplicado, aceite tardio e resposta a notificação antiga. Confirme que uma resposta não abre novo chamado por engano.
+F10.1 — Consolide cadastros, grades, permissões, histórico e indicadores no padrão do IAHub. Valide desktop, celular, filtros, ações e navegação. Mostre o canal já configurado.
+F10.2 — Execute as regressões e o fluxo completo com ativação desligada e ligada em ambiente isolado. Registre efeito nas demais aplicações e teste o plano de retorno com pendências em fila.
+
+Critérios específicos
+Teste edição e invalidação da confirmação antiga, retomada, dois eventos simultâneos, suspensão para humano, notificação atrasada e acessibilidade da grade. Em F10.2, entregue ao Codex o roteiro e as evidências da regressão sobre as versões integradas. Sem integração, identifique o resultado como simulado.
+
+Na primeira devolutiva, informe o que encontrou, sua tarefa, impacto, arquivos previstos e dependências. Respeite os critérios completos da seção 31, testes da seção 32 e autorizações do projeto. Avance no que for independente, usando simulação quando faltar outra frente. Se houver alteração de contrato, registre a proposta e o impacto em seu diário. Não invente rota, campo, tabela ou dado obrigatório.
+
+Antes dos testes, valide isolamento, configuração local, dependências e portas. Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1. Não copie .env, bases, sessões ou segredos de outra worktree. Não conecte o número real, não envie mensagens reais e não abra chamados reais sem autorização. Preserve os dados das demais empresas. Não faça commit, push, pacote ou publicação sem pedido explícito.
+
+Atualize docs/continuidade-jaade-anthropic.md a cada entrega, redução de contexto ou troca de ferramenta. Registre evidências e deixe uma próxima ação executável. O plano, o painel e o contrato aqui são cópias de referência. Apenas o Codex os consolida na pasta principal. Não os inclua em commits desta frente.

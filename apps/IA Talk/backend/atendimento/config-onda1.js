@@ -23,7 +23,16 @@ const BLOCOS_HERDAVEIS = Object.freeze(['distribuicao', 'alertas', 'sla', 'inati
 function padroesDoSetor(ordem = 1) {
   return {
     menu: { aparece: true, ordem, texto: null },
-    distribuicao: { modo: 'fila_livre', limite_por_atendente: 5, tempo_aceite_min: 3 },
+    // transferencia_aceite_min (Jaade F06.2): prazo para aceitar a transferência pedida pela automação;
+    // 0 = sem prazo, sem reserva ao consultor pedido e sem expiração (padrão, desligado).
+    // intermediacao_whatsapp (Jaade F07): o responsável atende pelo próprio WhatsApp via número da empresa
+    // (atendimento/intermediacao.js). false = desligado (padrão).
+    // automacao_contingencia_min (Jaade, 17/12): mensagem do cliente sem entrega à automação por mais que
+    // isto (IA Service fora do ar) → a conversa volta à fila humana do setor. 0 = desligada (padrão).
+    // A lista de contatos autorizados da automação (automacao_contatos) NÃO é bloco herdável nem campo da
+    // API: fica só na coluna do setor (automacao-contatos.js).
+    distribuicao: { modo: 'fila_livre', limite_por_atendente: 5, tempo_aceite_min: 3, transferencia_aceite_min: 0, intermediacao_whatsapp: false,
+      automacao_contingencia_min: 0 },
     alertas: { whatsapp_ligado: false, espera_min: 5, escalonar_min: 15, escalonar_para: [] },
     sla: {
       primeira_resposta_min: 10, proxima_resposta_min: 0, resolucao_horas: 0, atencao_pct: 80,
@@ -50,7 +59,10 @@ const REGRAS = {
       : m.texto !== null && (typeof m.texto !== 'string' || m.texto.trim().length > 60) ? 'texto até 60 caracteres.' : null),
   distribuicao: (d) => (!['fila_livre', 'rodizio'].includes(d.modo) ? 'modo: fila_livre ou rodizio.'
     : !inteiro(d.limite_por_atendente, 1, 50) ? 'limite por atendente de 1 a 50.'
-      : !inteiro(d.tempo_aceite_min, 1, 30) ? 'tempo para aceitar de 1 a 30 minutos.' : null),
+      : !inteiro(d.tempo_aceite_min, 1, 30) ? 'tempo para aceitar de 1 a 30 minutos.'
+        : !inteiro(d.transferencia_aceite_min, 0, 1440) ? 'prazo para aceitar a transferência da automação de 0 a 1440 minutos (0 = sem prazo).'
+          : !bool(d.intermediacao_whatsapp) ? 'intermediacao_whatsapp deve ser verdadeiro ou falso.'
+            : !inteiro(d.automacao_contingencia_min, 0, 1440) ? 'contingência da automação de 0 a 1440 minutos (0 = desligada).' : null),
   alertas: (a) => (!bool(a.whatsapp_ligado) ? 'whatsapp_ligado deve ser verdadeiro ou falso.'
     : !inteiro(a.espera_min, 1, 120) ? 'espera de 1 a 120 minutos.'
       : !inteiro(a.escalonar_min, 0, 240) ? 'escalonar de 0 a 240 minutos (0 = não escalona).'
@@ -96,7 +108,15 @@ function conferirBlocos(b, atual, nomes, { permitirHerdar = false } = {}) {
     if (b[nome] === undefined) continue;
     if (b[nome] === null && permitirHerdar && BLOCOS_HERDAVEIS.includes(nome)) { valores[nome] = null; continue; }
     if (!ehObjeto(b[nome])) { campos[nome] = 'Informe um objeto.'; continue; }
-    const junto = juntar(nome, atual[nome], b[nome]);
+    let parcial = b[nome];
+    if (nome === 'distribuicao') {
+      // Lista de contatos da automação: nunca pela API (procedimento do piloto); a quantidade que a leitura
+      // devolve (automacao_contatos_total / automacao_contatos_invalida) é ignorada se voltar no pedido.
+      if ('automacao_contatos' in parcial) { campos[nome] = 'automacao_contatos não é alterável por aqui.'; continue; }
+      const { automacao_contatos_total: _total, automacao_contatos_invalida: _inv, ...resto } = parcial;
+      parcial = resto;
+    }
+    const junto = juntar(nome, atual[nome], parcial);
     const msg = REGRAS[nome](junto);
     if (msg) campos[nome] = msg; else valores[nome] = junto;
   }

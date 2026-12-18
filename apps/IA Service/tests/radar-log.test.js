@@ -193,7 +193,7 @@ test('metadados de sessão ficam na ocorrência correta e o trecho omite dumps e
   assert.equal(a.meta['service name'],'Protheus-A');
   assert.equal(a.meta.revisao,'abcdef1234');
   assert.equal(a.pilha[0].dataFonte,'09/12/2026 10:16:37');
-  assert.equal(a.meta.NPORT,undefined);
+  assert.equal(a.meta.NPORT,'1234'); // porta do serviço entra na descrição do chamado
   assert.equal(b.meta.CSERVERIP,undefined);
   assert.equal(b.meta.CUSERNAME,undefined);
   assert.doesNotMatch(JSON.stringify(a),/segredo-interno/);

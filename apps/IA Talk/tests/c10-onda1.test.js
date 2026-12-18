@@ -57,7 +57,8 @@ test('configuração do setor: validação de cada bloco e campos parciais', asy
   assert.ok(erro.corpo.erro.campos.distribuicao && erro.corpo.erro.campos.menu);
   const ok = await api(`/setores/${s.id}`, { metodo: 'PUT', corpo: { versao: s.versao, distribuicao: { modo: 'rodizio' }, pesquisa: { ligada: true } } });
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.corpo.distribuicao, { modo: 'rodizio', limite_por_atendente: 5, tempo_aceite_min: 3 }, 'parcial mantém o resto');
+  // transferencia_aceite_min: prazo de aceite da transferência pedida pela automação (Jaade F06.2), padrão 0 = sem prazo.
+  assert.deepEqual(ok.corpo.distribuicao, { modo: 'rodizio', limite_por_atendente: 5, tempo_aceite_min: 3, transferencia_aceite_min: 0, intermediacao_whatsapp: false, automacao_contingencia_min: 0 }, 'parcial mantém o resto');
   assert.equal(ok.corpo.pesquisa.ligada, true);
   const novo = await api('/setores', { metodo: 'POST', corpo: { nome: 'Fiscal', sla: { primeira_resposta_min: 30 } } });
   assert.equal(novo.status, 201);

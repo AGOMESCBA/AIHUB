@@ -73,7 +73,8 @@ class ProvedorSimulado extends ProvedorBase {
     return { id_provedor, aceito_em: new Date().toISOString() };
   }
 
-  simularRecebimento({ de = '5565999990000', texto = 'Olá', tipo = 'texto', arquivo, nome = null } = {}) {
+  // citada (Jaade F07, testes): { id, id_provedor, de_mim } como o provedor real entrega.
+  simularRecebimento({ de = '5565999990000', texto = 'Olá', tipo = 'texto', arquivo, nome = null, citada = null } = {}) {
     const k = crypto.randomBytes(6).toString('hex').toUpperCase();
     const msg = {
       id_provedor: `false_${de}@c.us_${k}`,
@@ -85,6 +86,7 @@ class ProvedorSimulado extends ProvedorBase {
       em: new Date().toISOString(),
     };
     if (arquivo) msg.arquivo = arquivo;
+    if (citada) msg.citada = citada;
     this.emit('mensagem', msg);
     return msg;
   }

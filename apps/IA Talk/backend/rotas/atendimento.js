@@ -116,7 +116,12 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
     const p = {};
     const onde = [atendimento.filtroVisivel(req.acesso, p)];
     if (visao === 'minhas') { onde.push("cv.situacao = 'aberta' AND cv.responsavel_id = @eu"); p.eu = req.acesso.usuarioId; }
-    if (visao === 'fila') onde.push("cv.situacao = 'aberta' AND cv.responsavel_id IS NULL AND cv.triagem_desde IS NULL");
+    // Conversa com a automação (Jaade, migração 26) não é fila: continua em Abertas, e a supervisão pode assumir.
+    // Transferência da automação reservada a um consultor (F06.2): só ele a vê na Fila até decidir ou vencer.
+    if (visao === 'fila') {
+      onde.push("cv.situacao = 'aberta' AND cv.responsavel_id IS NULL AND cv.triagem_desde IS NULL AND cv.automacao_aplicacao_id IS NULL AND NOT EXISTS (SELECT 1 FROM transferencias_automacao ta WHERE ta.conversa_id = cv.id AND ta.situacao = 'aguardando' AND ta.reservada = 1 AND ta.consultor_solicitado_id <> @eu)");
+      p.eu = req.acesso.usuarioId;
+    }
     if (visao === 'abertas') onde.push("cv.situacao = 'aberta' AND cv.triagem_desde IS NULL");
     if (visao === 'encerradas') onde.push("cv.situacao = 'encerrada'");
     // Menu de setores (§9.3): só a supervisão vê (filtroVisivel já tira a triagem de quem não vê tudo).
@@ -172,6 +177,12 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
     (cv) => `Assumiu a conversa ${cv.protocolo}`));
   r.post('/conversas/:id/devolver', central, acao('conversa.devolvida', (req) => atendimento.devolver(req.acesso, req.params.id),
     (cv) => `Devolveu a conversa ${cv.protocolo} para a fila do setor ${cv.setor_nome}`));
+  // Jaade F06.2: o consultor pedido recusa a transferência da automação (motivo obrigatório). Aceitar = assumir.
+  r.post('/conversas/:id/transferencia/recusar', central, (req, res) => {
+    const { conversa: cv, transferencia } = atendimento.recusarTransferencia(req.acesso, req.params.id, req.body || {});
+    auditar(req, 'conversa.transferencia_recusada', 'conversa', cv.id, `Recusou a transferência da conversa ${cv.protocolo}`);
+    res.json({ ...detalhe(req, cv), transferencia });
+  });
   r.post('/conversas/:id/transferir', central, (req, res) => {
     const cv = atendimento.transferir(req.acesso, req.params.id, req.body || {});
     auditar(req, 'conversa.transferida', 'conversa', cv.id, `Transferiu a conversa ${cv.protocolo} para ${cv.responsavel_nome || `o setor ${cv.setor_nome}`}`);

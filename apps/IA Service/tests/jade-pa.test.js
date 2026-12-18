@@ -45,7 +45,7 @@ stub('../backend/services/agente-local-service', {
     if (sql.includes('FROM DYNSERVICOS')) {
       if (origem.servicosErro) throw new Error(origem.servicosErro);
       assert.match(sql, /FGENABLED = 1/);
-      return (origem.servicos || []).map(s => ({ SERVICO: s }));
+      return (origem.servicos || []).map(s => typeof s === 'string' ? { SERVICO: s, PRODUTO: 'Protheus' } : { SERVICO: s.nome, PRODUTO: s.produto });
     }
     if (sql.includes('FROM ADUSER')) {
       return params.cdUser === '995' ? [{ CDUSER: 995, NMUSER: 'Jaade', IDUSER: '10677535000155', FGUSERENABLED: origem.usuarioAtivo ? 1 : 0 }] : [];
@@ -1424,7 +1424,10 @@ test('transporte: só o processo ITSM-02-I.A-P.A e a ATV-01 / ação 1 passam pe
   for (const xml of [exec.replace('ATV-01', 'ATV-02'), exec.replace('<urn:ActionSequence>1<', '<urn:ActionSequence>6<')]) {
     await assert.rejects(enviarReal({ xml }), /Movimentação de workflow não permitida/);
   }
-  await assert.rejects(enviarReal({ xml: abre.replace('ITSM-02-I.A-P.A', 'ITSM-02'), operacao: 'newWorkflowEditData' }), /Abertura de workflow não permitida/);
+  // ITSM-02 passou a ser aceito só para a abertura do Radar (17/12/2026); outros processos seguem recusados.
+  for (const outro of ['ITSM-03', 'ITSM-02-X', 'CRE-001']) {
+    await assert.rejects(enviarReal({ xml: abre.replace('ITSM-02-I.A-P.A', outro), operacao: 'newWorkflowEditData' }), /Abertura de workflow não permitida/);
+  }
   assert.throws(() => soapReal.montarAberturaWorkflowJade({ titulo: 'x', userId: '1', campos: {} }), /não pode ir vazio/);
   assert.throws(() => jade.montarAtributosPosicionamento({ contrato: CONTRATO, chamado: { numero: '1' }, jade: { codigo: '995', nome: 'J' }, texto: 'x' }), /Decisão da Jaade ausente/);
   // Os envelopes permitidos passam da validação e só falham no transporte (host inexistente).
@@ -2014,5 +2017,63 @@ test('lista de serviços: só ativos do DYNSERVICOS + marcados; nome só de cham
     jadeRepo.contarChamadosPorServico = original;
     delete origem.servicos; delete origem.servicosErro;
     await ligar({ servicosResponder: [] });
+  }
+});
+
+// ── Serviços direto como IA-RESPONDIDO por produto (2026-12-18) ──
+test('serviço marcado na lista do SoftExpert também segue direto como IA-RESPONDIDO', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'Erro Crítico ' });
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: [], servicosResponderSe: ['Erro Crítico'] });
+    chamadoNaOrigem('037611');
+    respostasIA = [DEVOLVER, RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    const exec = execs()[0];
+    assert.equal(exec.decisao, 'responder');
+    const eventos = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos;
+    assert.ok(eventos.some(e => e.etapa === 'importacao' && /marcado para ir direto como IA-RESPONDIDO/.test(e.resumo || e.mensagem || '')));
+  } finally {
+    chamadoRepo.getChamadoPorNumero = original;
+    await ligar({ servicosResponder: [], servicosResponderSe: [] });
+  }
+});
+
+test('lista por produto: cadastro filtrado pelo PRODUTO, marcação antiga aparece no produto certo e salvar separa', async () => {
+  try {
+    origem.servicos = [{ nome: 'Apoio nas Rotinas Padrões', produto: 'Protheus' }, { nome: 'Dúvidas Sistêmicas', produto: 'Protheus' },
+      { nome: 'Erro Crítico', produto: 'SoftExpert' }, { nome: 'Melhoria SE', produto: 'SoftExpert' }];
+    // Antes da separação tudo era gravado numa lista só (hoje a do Protheus).
+    await ligar({ servicosResponder: ['Dúvidas Sistêmicas', 'Erro Crítico'], servicosResponderSe: [] });
+    const p = await jade.listarServicos(EMPRESA, fonte.id, 'Protheus');
+    assert.deepEqual(p.servicos.map(s => s.nome), ['Apoio nas Rotinas Padrões', 'Dúvidas Sistêmicas']);
+    assert.deepEqual(p.marcados, ['Dúvidas Sistêmicas']);
+    const se = await jade.listarServicos(EMPRESA, fonte.id, 'SoftExpert');
+    assert.deepEqual(se.servicos.map(s => s.nome), ['Erro Crítico', 'Melhoria SE']);
+    assert.deepEqual(se.marcados, ['Erro Crítico']);
+    await assert.rejects(jade.listarServicos(EMPRESA, fonte.id, 'Outro'), /Produto inválido/);
+    // Desmarcar no SoftExpert tira também da lista antiga; o Protheus fica como estava.
+    let c = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'SoftExpert', marcados: ['Melhoria SE'], listados: se.servicos.map(s => s.nome) });
+    assert.deepEqual(c.servicosResponder, ['Dúvidas Sistêmicas']);
+    assert.deepEqual(c.servicosResponderSe, ['Melhoria SE']);
+    c = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'Protheus', marcados: [], listados: p.servicos.map(s => s.nome) });
+    assert.deepEqual([c.servicosResponder, c.servicosResponderSe], [[], ['Melhoria SE']]);
+  } finally {
+    delete origem.servicos;
+    await ligar({ servicosResponder: [], servicosResponderSe: [] });
+  }
+});
+
+test('lista por produto: salvar o Protheus primeiro não perde o serviço do SoftExpert marcado antes da separação', async () => {
+  try {
+    origem.servicos = [{ nome: 'Dúvidas Sistêmicas', produto: 'Protheus' }, { nome: 'Erro Crítico', produto: 'SoftExpert' }];
+    await ligar({ servicosResponder: ['Dúvidas Sistêmicas', 'Erro Crítico'], servicosResponderSe: [] });
+    const p = await jade.listarServicos(EMPRESA, fonte.id, 'Protheus');
+    const c = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'Protheus', marcados: ['Dúvidas Sistêmicas'], listados: p.servicos.map(s => s.nome) });
+    assert.deepEqual([c.servicosResponder, c.servicosResponderSe], [['Dúvidas Sistêmicas'], ['Erro Crítico']]);
+    assert.deepEqual((await jade.listarServicos(EMPRESA, fonte.id, 'SoftExpert')).marcados, ['Erro Crítico']);
+  } finally {
+    delete origem.servicos;
+    await ligar({ servicosResponder: [], servicosResponderSe: [] });
   }
 });

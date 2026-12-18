@@ -10,7 +10,9 @@ const congelar = (lista) => Object.freeze([...lista]);
 const PAPEIS = congelar(['admin_empresa', 'supervisor', 'atendente', 'auditor']);
 
 // conversas:* (C8 §8.9): o sistema de origem abre conversa a partir de um chamado e lê os retornos.
-const ESCOPOS_APLICACAO = congelar(['mensagens:enviar', 'mensagens:ler', 'eventos:ler', 'canais:ler', 'conversas:criar', 'conversas:ler']);
+// atendimento:transferir (Jaade F06.1): consultar consultores e pedir atendimento humano. Nenhuma
+// aplicação recebe por padrão; a administração marca na tela de aplicações.
+const ESCOPOS_APLICACAO = congelar(['mensagens:enviar', 'mensagens:ler', 'eventos:ler', 'canais:ler', 'conversas:criar', 'conversas:ler', 'atendimento:transferir']);
 
 const PROVEDORES = congelar(['wweb', 'meta']);
 

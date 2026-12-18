@@ -12,6 +12,10 @@ const dossieContextService = require('../backend/services/dossie-context-service
 const pesquisaService = require('../backend/services/technical-research-service');
 const contextEngine = require('../backend/services/context-engine');
 const safeFetch = require('../backend/services/safe-web-fetch-service');
+// Com IA_SERVICE_BLOQUEAR_TDN=1 (ambiente local) a pesquisa descarta URLs do TDN antes do fetch. Os casos
+// com fetch simulado testam reutilização, refresh e isolamento entre empresas, não o TDN: nesse modo usam
+// outro host técnico, sem desligar o bloqueio. Sem a variável (como em produção) seguem com o TDN. J2A Consultoria.
+const HOST_TECNICO = safeFetch.isTdnBloqueadoLocalmente?.() ? 'https://centraldeatendimento.totvs.com' : 'https://tdn.totvs.com';
 
 function dbTmp() {
   return path.join(os.tmpdir(), `ia-service-etapa3d1-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
@@ -239,7 +243,7 @@ async function testarUrlErroFetchERefresh() {
     status: 'concluido',
     pesquisa: {
       consultas: ['MATA460 FWFormModel X5_FILIAL'],
-      paginasLidas: [{ url: 'https://tdn.totvs.com/kb/mata460', status: 'erro_fetch', erro: 'timeout antigo' }],
+      paginasLidas: [{ url: HOST_TECNICO + '/kb/mata460', status: 'erro_fetch', erro: 'timeout antigo' }],
     },
   });
 
@@ -257,7 +261,7 @@ async function testarUrlErroFetchERefresh() {
       texto: 'MATA460 FWFormModel X5_FILIAL',
       dossieOperacional: memoria(empresaId, at, 'MATA460 FWFormModel X5_FILIAL'),
     }, {
-      buscarSerper: async () => [{ titulo: 'MATA460', url: 'https://tdn.totvs.com/kb/mata460', trecho: 'MATA460', fonte: 'Serper/Google', consulta: 'q' }],
+      buscarSerper: async () => [{ titulo: 'MATA460', url: HOST_TECNICO + '/kb/mata460', trecho: 'MATA460', fonte: 'Serper/Google', consulta: 'q' }],
       buscarBing: async () => [],
     });
     assert.ok(fetches > 0, 'erro_fetch historico deve permitir novo fetch');
@@ -268,7 +272,7 @@ async function testarUrlErroFetchERefresh() {
       status: 'concluido',
       pesquisa: {
         consultas: ['MATA460 X5_FILIAL 12.1.2410'],
-        paginasLidas: [{ url: 'https://tdn.totvs.com/kb/mata460-refresh', status: 'lida', trecho: 'conteudo 12.1.2410' }],
+        paginasLidas: [{ url: HOST_TECNICO + '/kb/mata460-refresh', status: 'lida', trecho: 'conteudo 12.1.2410' }],
       },
     });
     const antes = fetches;
@@ -279,7 +283,7 @@ async function testarUrlErroFetchERefresh() {
       texto: 'Na versao 12.1.2510 voltou em MATA460 X5_FILIAL.',
       dossieOperacional: memoria(empresaId, at, 'Na versao 12.1.2510 voltou em MATA460 X5_FILIAL.'),
     }, {
-      buscarSerper: async () => [{ titulo: 'MATA460 refresh', url: 'https://tdn.totvs.com/kb/mata460-refresh', trecho: '12.1.2510', fonte: 'Serper/Google', consulta: 'q' }],
+      buscarSerper: async () => [{ titulo: 'MATA460 refresh', url: HOST_TECNICO + '/kb/mata460-refresh', trecho: '12.1.2510', fonte: 'Serper/Google', consulta: 'q' }],
       buscarBing: async () => [],
     });
     assert.ok(fetches > antes, 'mudanca material de versao deve provocar refresh');
@@ -377,7 +381,7 @@ async function testarCrossTenantUrl() {
   execucaoRepo.salvarExecucao(empresaB, {
     atendimentoId: atB.id,
     status: 'concluido',
-    pesquisa: { paginasLidas: [{ url: 'https://tdn.totvs.com/cross', status: 'lida', trecho: 'empresa B' }] },
+    pesquisa: { paginasLidas: [{ url: HOST_TECNICO + '/cross', status: 'lida', trecho: 'empresa B' }] },
   });
   const oldFetch = safeFetch.fetchTextoSeguro;
   let fetches = 0;
@@ -393,7 +397,7 @@ async function testarCrossTenantUrl() {
       texto: 'MATA460 X5_FILIAL',
       dossieOperacional: memoria(empresaA, atA, 'MATA460 X5_FILIAL'),
     }, {
-      buscarSerper: async () => [{ titulo: 'Cross', url: 'https://tdn.totvs.com/cross', trecho: 'cross', fonte: 'Serper/Google', consulta: 'q' }],
+      buscarSerper: async () => [{ titulo: 'Cross', url: HOST_TECNICO + '/cross', trecho: 'cross', fonte: 'Serper/Google', consulta: 'q' }],
       buscarBing: async () => [],
     });
     assert.ok(fetches > 0);

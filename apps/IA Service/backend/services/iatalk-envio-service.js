@@ -43,8 +43,9 @@ function _credencial(empresaId) {
   return { token, canal: String(v['iatalk.envio.canal'] || '').trim() };
 }
 
-async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null } = {}) {
-  const podeRepetir429 = metodo === 'GET' || Boolean(chave);
+async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null, conversa = false } = {}) {
+  // Em conversa a fila controla o prazo. Não aguardar Retry-After dentro da reserva.
+  const podeRepetir429 = !conversa && (metodo === 'GET' || Boolean(chave));
   for (let tentativa = 0; tentativa <= (podeRepetir429 ? MAX_RETRY_429 : 0); tentativa++) {
     let r;
     try {
@@ -67,7 +68,7 @@ async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = n
       const mensagem=erro.mensagem || `IA Talk respondeu HTTP ${r.status}.`;
       throw _erro((mensagem+(campos?` Campos: ${campos}`:'' )).slice(0,2000), { status:r.status, codigo:erro.codigo || null, detalhe:erro.detalhe });
     }
-    return json;
+    return conversa ? {status:r.status, dados:json} : json;
   }
 }
 
@@ -220,4 +221,63 @@ function mascarar(telefone) {
   return `+${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 5)}••••-${d.slice(-4)}`;
 }
 
-module.exports = { listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };
+function criarTransporteJaade(escopo) {
+  const {empresa,aplicacao,canal,conversa}=escopo;
+  const identificador=v=>typeof v==='string' && /^[a-zA-Z0-9_-]{1,110}$/.test(v);
+  if (!identificador(conversa)) throw new Error('Conversa inválida.');
+  const url='/conversas/'+conversa;
+  async function executar(destino,entrada,corpo) {
+    const cfg=require('./jaade-talk-fila').configuracao(empresa);
+    if (!cfg || cfg.aplicacao!==aplicacao || cfg.canal!==canal || entrada.empresa!==empresa ||
+        (entrada.canal!=null && entrada.canal!==canal) || (entrada.conversa!=null && entrada.conversa!==conversa)) {
+      return {sucesso:false,motivo:'escopo_indisponivel'};
+    }
+    const opcoes={conversa:true};
+    if (corpo) {
+      if (entrada.conversa!==conversa || entrada.canal!==canal ||
+          typeof entrada.idempotencyKey!=='string' || !entrada.idempotencyKey.trim() ||
+          !Number.isSafeInteger(entrada.responsavel_versao) || entrada.responsavel_versao<0) {
+        return {sucesso:false,motivo:'pedido_incompleto'};
+      }
+      // A chave lógica do orquestrador contém ":" e pode exceder 128 caracteres.
+      opcoes.chave=require('node:crypto').createHash('sha256')
+        .update(JSON.stringify([empresa,aplicacao,canal,destino,entrada.idempotencyKey])).digest('hex');
+      opcoes.metodo='POST';
+      opcoes.corpo={...corpo,responsavel_versao:entrada.responsavel_versao};
+    }
+    try {
+      const {token}=_credencial(empresa);
+      const {status,dados}=await _chamar(token,destino,opcoes);
+      if (!dados || !Object.keys(dados).length) return {sucesso:false,resultadoIncerto:!!corpo};
+      return {...dados,status,sucesso:true};
+    } catch (e) {
+      const motivo=e.codigo==='idempotencia_conflito' ? e.codigo : e.detalhe?.motivo || e.codigo || 'indisponivel';
+      return {sucesso:false,status:e.status,motivo,erro:motivo,
+        resultadoIncerto:!!corpo && (e.indisponivel===true || e.status>=500 || e.status===408)};
+    }
+  }
+  return {
+    consultarConsultores:async entrada=>{
+      const query=new URLSearchParams();
+      if (entrada.setor) query.set('setor',entrada.setor);
+      // Apenas o nome extraído pode sair da conversa, nunca o relato integral.
+      const nome=entrada.nomeConsultor || String(entrada.nome||'').match(/\bconsultor(?:a)?\s+([\p{L} .'-]{2,70})[?!]?$/iu)?.[1];
+      if (entrada.nome && !nome) return {sucesso:true,itens:[]};
+      if (nome) query.set('nome',nome.trim());
+      const r=await executar('/consultores?'+query,entrada);
+      if (!r.sucesso || !Array.isArray(r.itens)) return {sucesso:false,itens:[]};
+      return {sucesso:true,itens:r.itens.map(({id,nome,setores,disponibilidade})=>({id,nome,setores,disponibilidade}))};
+    },
+    transferirHumano:entrada=>executar(url+'/transferir',entrada,
+      {setor:entrada.setor,consultor:entrada.consultor??null,motivo:entrada.motivo}),
+    enviarResposta:entrada=>executar(url+'/mensagens',entrada,{texto:entrada.texto}),
+    consultarTransferencia:async id=>{
+      if (!identificador(id)) return {sucesso:false};
+      const r=await executar('/transferencias/'+id,{empresa});
+      if (!r.sucesso || (r.transferencia||r).conversa!==conversa) return {sucesso:false};
+      return r;
+    }
+  };
+}
+
+module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };

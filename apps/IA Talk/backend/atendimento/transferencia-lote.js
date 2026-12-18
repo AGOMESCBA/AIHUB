@@ -166,6 +166,10 @@ function transferir(atd, acesso, origemId, b = {}, { auditar = () => {} } = {}) 
     const alvo = { id: destino.id, nome: destino.nome };
     if (b.conferir) return { conferido: true, transferidos: itens.map(i => resumo(atd, acesso, porId.get(i.id))), destino: alvo };
     const t = agora();
+    // Troca de responsável igual à transferência individual (Jaade, auditoria de 17/12): _trocarResponsavel
+    // sobe a versão da atribuição (respostas pendentes do responsável anterior — automação ou WhatsApp do
+    // consultor — são descartadas na saída, inclusive se o lote voltar à mesma pessoa), avisa as aplicações
+    // envolvidas (conversa.responsavel_alterado) e fecha transferência da automação em aberto.
     const atualizar = db.prepare(`UPDATE conversas SET responsavel_id = ?, triagem_desde = NULL, triagem_tentativas = 0, atualizada_em = ?
         WHERE id = ? AND empresa_id = ? AND situacao = 'aberta' AND responsavel_id = ?`);
     for (const { id } of itens) {
@@ -174,6 +178,7 @@ function transferir(atd, acesso, origemId, b = {}, { auditar = () => {} } = {}) 
       if (atualizar.run(destino.id, t, cv.id, empresaId, origem.id).changes !== 1) {
         throw erro('conflito', 'O lote mudou durante a gravação. Nada foi transferido; confira de novo.', { detalhe: { motivo: 'lote_alterado' } });
       }
+      atd._trocarResponsavel(cv.id, { automacao: null, motivo: 'transferida_em_lote' });
       repo.registrarRetornos(db, cv, 'conversa.transferida', { setor: { codigo: cv.setor_codigo, nome: cv.setor_nome }, responsavel: alvo });
       const it = repo.adicionarItem(db, cv.id, { categoria: 'evento', autor: SISTEMA,
         texto: `${quem.nome} transferiu de ${origem.nome} para ${destino.nome} (${cv.setor_nome}), em lote.` });
@@ -188,7 +193,9 @@ function transferir(atd, acesso, origemId, b = {}, { auditar = () => {} } = {}) 
   for (const { antes, item } of emitir) {
     atd.aoItem(antes.id, repo.paraItem(item));
     atd._avisar(repo.buscarConversa(db, empresaId, antes.id), antes);
+    atd._iniciarIntermediacao(antes.id); // F07 (desligada por padrão): o novo responsável recebe pelo WhatsApp, como na individual
   }
+  if (emitir.length) atd.webhooksDespachante?.acordar();
   return resultado;
 }
 

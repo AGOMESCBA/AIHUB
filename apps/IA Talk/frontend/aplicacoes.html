@@ -218,6 +218,7 @@
     { codigo: 'canais:ler', titulo: 'Consultar canais', desc: 'Permite verificar estado e capacidades dos canais autorizados.' },
     { codigo: 'conversas:criar', titulo: 'Abrir atendimento', desc: 'Permite POST /v1/conversas: um chamado do seu sistema entra na fila de atendimento.' },
     { codigo: 'conversas:ler', titulo: 'Acompanhar atendimento', desc: 'Permite consultar as conversas dos seus chamados e buscar/confirmar os retornos (GET /v1/retornos).' },
+    { codigo: 'atendimento:transferir', titulo: 'Pedir atendimento humano', desc: 'Para automação de atendimento: consulta os consultores (GET /v1/consultores, telefone mascarado) e transfere a conversa para um setor ou consultor (POST /v1/conversas/{id}/transferir).' },
   ];
 
   let tabela = null;

@@ -99,10 +99,7 @@ async function testar(c, enviar) {
       return { mensagem: 'Conexão IMAP e acesso à pasta confirmados.' };
     } finally { cliente.close(); }
   }
-  const ip = await resolverSmtp(c.smtp);
-  const smtp = nodemailer.createTransport({ host: ip, port: c.portaSmtp, secure: c.tls,
-    requireTLS: true, servername: c.smtp, tls: { servername: c.smtp, rejectUnauthorized: true, ca: autoridadesConfiaveis() },
-    auth: { user: c.email, pass: c.senha }, connectionTimeout: 6000, greetingTimeout: 5000, socketTimeout: 10000 });
+  const smtp = await transporte(c);
   try {
     const r = await smtp.sendMail({ from: c.email, to: c.email, subject: 'IA Service | Teste do Radar de Erros',
       text: 'Teste de envio da Jaade. Esta mensagem não requer resposta e não gera chamado.' });
@@ -124,4 +121,22 @@ async function testar(c, enviar) {
   } finally { smtp.close(); }
 }
 
-module.exports = { obter, ler, alterar, preparar, validar, testar, imap };
+async function transporte(c) {
+  const ip = await resolverSmtp(c.smtp);
+  return nodemailer.createTransport({ host: ip, port: c.portaSmtp, secure: c.tls,
+    requireTLS: true, servername: c.smtp, tls: { servername: c.smtp, rejectUnauthorized: true, ca: autoridadesConfiaveis() },
+    auth: { user: c.email, pass: c.senha }, connectionTimeout: 6000, greetingTimeout: 5000, socketTimeout: 10000 });
+}
+
+async function enviarCodigo(empresa,fonte,destino,codigo) {
+  const c=ler(empresa,fonte);
+  if (!c || !/^\d{6}$/.test(codigo) || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(destino)) erro('Verificação indisponível.');
+  const smtp=await transporte(c);
+  try {
+    const r=await smtp.sendMail({from:c.email,to:destino,subject:'Jaade | Confirmação de contato',
+      text:'Para confirmar o WhatsApp no atendimento da Jaade, use o código '+codigo+' em até 5 minutos. Se não solicitou, ignore esta mensagem e não compartilhe o código.'});
+    if (!r.accepted?.length) erro('Verificação indisponível.');
+  } finally { smtp.close(); }
+}
+
+module.exports = { obter, ler, alterar, preparar, validar, testar, imap, enviarCodigo };
