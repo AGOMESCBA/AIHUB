@@ -27,6 +27,12 @@
 //   instancias() pode trazer devidaDesde (fila justa: mais atrasado primeiro)
 //   e proximaEm (ISO, coluna "Próxima" da tela)
 //
+// Prioridade e reserva de capacidade (Jaade, 18/12/2026):
+//   prioridade         inteiro; maior é atendido antes na fila do mesmo ciclo (padrão 0)
+//   reservaCapacidade  true: cada instância deste job tem uma vaga do limite geral guardada
+//   cedeCapacidade     true: este job só ocupa vaga que não esteja guardada para os de
+//                      reservaCapacidade. Jobs sem a marca seguem como antes.
+//
 // O sistema do job é o prefixo do id ('ia-service.jade-pa' → 'ia-service'):
 // é por ele que a tela dentro de cada sistema filtra os seus jobs.
 const ID_VALIDO = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -39,6 +45,11 @@ function validarDefinicao(def) {
   if (def.idempotente !== true) erros.push('idempotente: true obrigatório');
   if (def.agendarNoModoSite !== undefined && typeof def.agendarNoModoSite !== 'boolean') erros.push('agendarNoModoSite precisa ser booleano');
   if (!Number.isInteger(def.timeoutMs) || def.timeoutMs < 1000) erros.push('timeoutMs inteiro >= 1000');
+  if (def.prioridade !== undefined && !Number.isInteger(def.prioridade)) erros.push('prioridade precisa ser inteiro');
+  for (const marca of ['reservaCapacidade', 'cedeCapacidade']) {
+    if (def[marca] !== undefined && typeof def[marca] !== 'boolean') erros.push(`${marca} precisa ser booleano`);
+  }
+  if (def.reservaCapacidade && def.cedeCapacidade) erros.push('reservaCapacidade e cedeCapacidade não combinam');
   for (const fn of ['instancias', 'instanciaValida', 'executar']) {
     if (typeof def[fn] !== 'function') erros.push(`${fn}() obrigatório`);
   }
@@ -73,6 +84,7 @@ function padrao() {
   if (!_padrao) {
     _padrao = montar([
       require('../../apps/IA Service/backend/jobs/jade-pa-job'),
+      ...require('../../apps/IA Service/backend/jobs/jaade-auxiliares-job'),
       require('../../apps/IA Service/backend/jobs/noticias-job'),
     ]);
   }

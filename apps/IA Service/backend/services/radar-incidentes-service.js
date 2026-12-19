@@ -310,6 +310,25 @@ function registrarNosEmails(empresa, fonte, abertura) {
     .run(String(abertura.protocolo), new Date().toISOString(), abertura.id, empresa, fonte, abertura.id, ...itens).changes;
 }
 
+/**
+ * Aberturas IA-EMAIL com número (inclusive as que a reconciliação do job confirmou) cujos
+ * e-mails ainda não mostram o chamado: grava o número neles (auditoria PA4). Lê do banco,
+ * então completa na próxima vez o que uma interrupção deixou pela metade. Só local.
+ */
+const SQL_CHAMADOS_SEM_EMAIL = `SELECT DISTINCT ab.id, ab.protocolo FROM softexpert_aberturas ab, json_each(ab.itens_json) j
+    JOIN radar_log_ocorrencias o ON o.id = CAST(j.value AS INTEGER)
+    JOIN radar_log_anexos a ON a.id = o.anexo_id
+    JOIN radar_log_emails m ON m.id = a.email_id AND m.empresa_id = ab.empresa_id AND m.fonte_id = ab.fonte_id
+    WHERE ab.empresa_id=? AND ab.fonte_id=? AND ab.canal='IA-EMAIL' AND ab.protocolo IS NOT NULL AND ab.estado<>'recusada'
+      AND m.chamado_softexpert IS NULL AND (m.chamado_abertura_id IS NULL OR m.chamado_abertura_id<=ab.id)`;
+function haChamadosSemEmail(empresa, fonte) { return !!getDB().prepare(SQL_CHAMADOS_SEM_EMAIL + ' LIMIT 1').get(empresa, fonte); }
+function sincronizarChamadosNosEmails(empresa, fonte) {
+  const aberturas = getDB().prepare(SQL_CHAMADOS_SEM_EMAIL + ' ORDER BY ab.id').all(empresa, fonte);
+  let emails = 0;
+  for (const ab of aberturas) emails += registrarNosEmails(empresa, fonte, ab);
+  return emails;
+}
+
 // ---------------------------------------------------------------------------
 // Chamado por e-mail (botão da grade e job da Jaade): um chamado por e-mail.
 // A ocorrência principal é a primeira do e-mail; os outros erros diferentes
@@ -524,4 +543,4 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
 }
 
 module.exports = { consultar, conferirAbertura, previaChamado, abrirChamado, retomarChamado, arquivoDaOcorrencia, nomeArquivo, _semInterno,
-  previaEmail, abrirEmail, vincularEmail, retomarEmail, chamadosDoEmail, registrarNosEmails, abrirPendentesDoJob };
+  previaEmail, abrirEmail, vincularEmail, retomarEmail, chamadosDoEmail, registrarNosEmails, sincronizarChamadosNosEmails, haChamadosSemEmail, abrirPendentesDoJob };

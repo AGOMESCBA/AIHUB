@@ -169,7 +169,7 @@ class Supervisor {
       this._podarSeHora(agora);
       this._reenviarPendentes(agora);
       await this._vigiarSite(agora);
-      this._atenderPedidos(agora, ctx);
+      await this._atenderPedidos(agora, ctx);
       const servico = this.modoServico();
       if (servico !== this._modoAntes) {
         this._info(servico ? 'Modo Serviço: agendando os jobs.' : 'Modo Site: o serviço atende pedidos e jobs sem agendador próprio no site.');
@@ -276,13 +276,27 @@ class Supervisor {
         candidatos.push({ def, instancia: inst.instancia, desde: inst.devidaDesde || '' });
       }
     }
-    candidatos.sort((a, b) => String(a.desde).localeCompare(String(b.desde)));
+    // Maior prioridade primeiro (o Primeiro Atendimento da Jaade); empate, o mais atrasado.
+    candidatos.sort((a, b) => (b.def.prioridade || 0) - (a.def.prioridade || 0) || String(a.desde).localeCompare(String(b.desde)));
     let esperando = 0;
+    let semVagaLivre = 0;
+    let prioritarioEsperando = 0;
     for (const c of candidatos) {
       if (this._parando) return;
+      // Reserva conferida antes do limite geral: o aviso da vaga guardada sai mesmo com o limite cheio.
+      if (!c.def.reservaCapacidade && !(await this._respeitaReserva(c.def, agora, ctx))) {
+        semVagaLivre++;
+        continue;
+      }
       const limiteJob = ctx.limiteJob(c.def.id);
       if (this.emCurso.size >= ctx.max || (limiteJob && this._emCursoDoJob(c.def.id) >= limiteJob)) {
         esperando++;
+        // Primeiro Atendimento na hora e sem vaga: um auxiliar cede a dele (sai no próximo item
+        // ou é encerrado, como no tempo máximo). O PA entra no próximo ciclo.
+        if (c.def.reservaCapacidade && this.emCurso.size >= ctx.max) {
+          prioritarioEsperando++;
+          this._cederVagaDeAuxiliar(c.def, c.instancia);
+        }
         continue;
       }
       this._iniciar(c.def, c.instancia, 'agendado', { agora });
@@ -291,9 +305,87 @@ class Supervisor {
       this._avisoUmaVez('limite', 'limite_atingido',
         `Limite de execuções atingido (geral ${ctx.max}${this.catalogo.listar().some(d => ctx.limiteJob(d.id)) ? ', ou o limite do job' : ''}): ${esperando} esperando vaga.`);
     }
+    if (prioritarioEsperando) {
+      this._avisoUmaVez('reserva-pa', 'reserva_sem_vaga',
+        `${prioritarioEsperando} execução(ões) do Primeiro Atendimento da Jaade aguardando vaga: o limite geral (${ctx.max}) está ocupado. Auxiliares em andamento cedem a vaga; outros jobs terminam no próprio tempo máximo.`);
+    }
+    if (semVagaLivre) this._avisarReserva(ctx, semVagaLivre);
   }
 
-  _atenderPedidos(agora, ctx) {
+  /** Encerra um auxiliar (cedeCapacidade) em andamento para liberar vaga ao job prioritário. Um por ciclo. */
+  _cederVagaDeAuxiliar(prioritario, instancia) {
+    if ([...this.emCurso.values()].some(r => r.motivoEncerramento === 'cedeu_vaga')) return false;
+    const aux = [...this.emCurso.values()].find(r => r.def.cedeCapacidade && !r.motivoEncerramento);
+    if (!aux) return false;
+    aux.motivoEncerramento = 'cedeu_vaga';
+    aux.cedeuPara = `${prioritario.id} ${instancia}`;
+    aux.filho.encerrar();
+    return true;
+  }
+
+  /**
+   * Vagas guardadas para os jobs de reservaCapacidade (uma por instância
+   * deles), calculadas uma vez por ciclo. Só no modo Serviço: no modo Site o
+   * Primeiro Atendimento roda no próprio site e não usa vaga do serviço.
+   */
+  async _reservados(agora, ctx) {
+    if (ctx.reservados) return ctx.reservados;
+    const chaves = new Set();
+    const devidas = new Set();
+    if (this.modoServico()) {
+      for (const def of this.catalogo.listar()) {
+        if (!def.reservaCapacidade || !this._preparar(def)) continue;
+        try {
+          for (const inst of (await def.instancias(agora)) || []) {
+            if (!inst?.instancia) continue;
+            chaves.add(this._chave(def.id, inst.instancia));
+            if (inst.devida && !ctx.pausado(def.id, inst.instancia)) devidas.add(this._chave(def.id, inst.instancia));
+          }
+        } catch (err) {
+          this._erroUmaVez(`instancias:${def.id}`, `${def.id}: não foi possível listar o que rodar — ${err.message}`);
+        }
+      }
+    }
+    ctx.reservados = chaves;
+    ctx.reservadosDevidos = devidas;
+    return chaves;
+  }
+
+  /** Depois deste job, sobra vaga para cada instância reservada que não está rodando? */
+  async _cabeForaDaReserva(agora, ctx) {
+    const reservados = await this._reservados(agora, ctx);
+    let livresGuardadas = 0;
+    for (const chave of reservados) if (!this.emCurso.has(chave)) livresGuardadas++;
+    return this.emCurso.size + 1 + livresGuardadas <= ctx.max;
+  }
+
+  /**
+   * Vaga para um job sem reserva (agendado ou Executar agora):
+   *  - auxiliar (cedeCapacidade): só fora das vagas guardadas;
+   *  - demais jobs: também fora das vagas guardadas. Se o limite geral não passa
+   *    das vagas guardadas (limitação física), entram só quando nenhuma instância
+   *    reservada está na hora — nunca ficam parados para sempre, e o PA na hora tem a vez.
+   */
+  async _respeitaReserva(def, agora, ctx) {
+    if (await this._cabeForaDaReserva(agora, ctx)) return true;
+    if (def.cedeCapacidade) return false;
+    // Limite geral cheio: quem decide é o limite (aviso de sempre), não a reserva.
+    if (this.emCurso.size >= ctx.max) return true;
+    if (ctx.max > ctx.reservados.size) return false;
+    for (const chave of ctx.reservadosDevidos) if (!this.emCurso.has(chave)) return false;
+    return true;
+  }
+
+  _avisarReserva(ctx, quantos) {
+    const guardadas = ctx.reservados?.size || 0;
+    const limitacao = ctx.max <= guardadas
+      ? ` O limite geral (${ctx.max}) não passa das vagas guardadas (${guardadas}): enquanto não for aumentado na tela Jobs, os auxiliares da Jaade não rodam no serviço e os demais jobs só rodam fora do horário do Primeiro Atendimento.`
+      : '';
+    this._avisoUmaVez('reserva', 'reserva_prioritaria',
+      `${quantos} execução(ões) aguardando vaga: ${guardadas} vaga(s) do limite geral ficam guardadas para o Primeiro Atendimento da Jaade.${limitacao}`);
+  }
+
+  async _atenderPedidos(agora, ctx) {
     for (const p of this.repo.listarPedidosAbertos()) {
       if (this._parando) return;
       if (p.tipo === 'encerrar') { this._atenderEncerrar(p, agora); continue; }
@@ -306,7 +398,14 @@ class Supervisor {
       if (!def.instanciaValida(p.instancia)) { recusar('instância inválida'); continue; }
       if (agora.getTime() - Date.parse(p.solicitadoEm) > this.cfg.pedidoExpiraMs) { recusar('expirado sem vaga para rodar'); continue; }
       // Pedido explícito roda mesmo com o job pausado; só espera vaga geral.
-      if (this.emCurso.has(this._chave(def.id, p.instancia)) || this.emCurso.size >= ctx.max) continue;
+      if (this.emCurso.has(this._chave(def.id, p.instancia))) continue;
+      if (this.emCurso.size >= ctx.max) {
+        // Executar agora do Primeiro Atendimento: um auxiliar cede a vaga; o pedido entra no próximo ciclo.
+        if (def.reservaCapacidade) this._cederVagaDeAuxiliar(def, p.instancia);
+        continue;
+      }
+      // Pedido dos demais jobs também respeita a vaga guardada ao Primeiro Atendimento.
+      if (!def.reservaCapacidade && !(await this._respeitaReserva(def, agora, ctx))) { this._avisarReserva(ctx, 1); continue; }
       if (!this._preparar(def)) continue;
       if (this._iniciar(def, p.instancia, p.origem, { agora, ignorarEspera: true, pedidoId: p.id }) && p.solicitadoPor) {
         this._evento('info', 'executar_agora', `Executar agora por ${p.solicitadoPor}.`, { jobId: def.id, instancia: p.instancia, usuario: p.solicitadoPor });
@@ -391,6 +490,9 @@ class Supervisor {
     } else if (motivo === 'tela') {
       resultado = 'interrompido';
       textoErro = `Encerrada pela tela Jobs${reg.encerradoPor ? ` por ${reg.encerradoPor}` : ''}.`;
+    } else if (motivo === 'cedeu_vaga') {
+      resultado = 'interrompido';
+      textoErro = `Vaga cedida ao Primeiro Atendimento da Jaade (${reg.cedeuPara}); continua na próxima execução.`;
     } else if (motivo === 'concessao_perdida') {
       resultado = 'interrompido';
       textoErro = 'Concessão assumida por outro processo: execução encerrada.';

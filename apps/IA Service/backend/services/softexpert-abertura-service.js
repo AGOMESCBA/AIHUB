@@ -133,6 +133,9 @@ function _atualizar(id, versao, mudancas, evento) {
     const eventos = JSON.parse(atual.eventos_json || '[]');
     if (evento) eventos.push({ em: new Date().toISOString(), ...evento });
     const campos = { ...mudancas, eventos_json: JSON.stringify(eventos.slice(-MAX_EVENTOS)), atualizado_em: new Date().toISOString(), versao: versao + 1 };
+    // Marca de trabalho do saneamento (PA4-G): conclusão gravada já com a prova sai da fila de
+    // verificação. Qualquer outra gravação muda a versão e a abertura volta a ser verificada.
+    if (conclusaoComprovada({ ...atual, ...campos })) campos.prova_versao = versao + 1;
     const chaves = Object.keys(campos);
     db.prepare(`UPDATE softexpert_aberturas SET ${chaves.map(k => k + '=?').join(',')} WHERE id=? AND versao=?`)
       .run(...chaves.map(k => campos[k]), id, versao);
@@ -224,12 +227,205 @@ async function conferir(empresaId, fonteId, protocolo) {
   const [w] = await agente.executarSelectNaFonte(empresaId, fonteId, { sql: SQL_CONFERIR, params: { protocolo }, limit: 1 });
   if (!w) return { existe: false };
   return { existe: true, protocolo: texto(w.IDPROCESS), idprocess: texto(w.FORM_IDPROCESS), ativo: String(w.FGSTATUS) === '1', canal: texto(w.TEXTO77), idslapa: texto(w.IDSLAPA),
-    coordenador: !!texto(w.TEXTO62), area: texto(w.AREASUPSOLI), anexos: Number(w.ANEXOS) || 0, aberto: Number(w.ABERTO) > 0, naAtv01: Number(w.NA_ATV01) > 0,
+    cduser: texto(w.CDUSER), coordenador: !!texto(w.TEXTO62), area: texto(w.AREASUPSOLI), anexos: Number(w.ANEXOS) || 0, aberto: Number(w.ABERTO) > 0, naAtv01: Number(w.NA_ATV01) > 0,
     atividades: texto(w.ATIVAS) };
 }
 
+// ── Critério único de conclusão (auditoria PA4-B, 18/12/2026) ──
+// Criação, retomada, reconciliação e os vínculos locais (WhatsApp, Radar) usam o mesmo
+// critério. Identidade: o workflow é o da abertura, o formulário está ligado a ele
+// (IDPROCESS) e é do mesmo solicitante (CDUSER) e canal. Conclusão: além da identidade,
+// "Abrir Chamado" executado, PA no IDSLAPA e anexo presente.
+function _cduserDa(r) {
+  if (r.cduser !== undefined) return texto(r.cduser);
+  try { return texto(JSON.parse(r.dados_json || '{}').cduser); } catch { return ''; }
+}
+/** Divergências de identidade. IDPROCESS vazio ainda não é divergência (preenchido depois da criação). */
+function divergenciasIdentidade(r, origem) {
+  if (!origem?.existe) return ['chamado não encontrado na origem'];
+  const d = [];
+  const protocolo = texto(r.protocolo), cduser = _cduserDa(r);
+  if (!protocolo || origem.protocolo !== protocolo) d.push('workflow');
+  if (origem.idprocess && origem.idprocess !== protocolo) d.push('IDPROCESS do formulário');
+  if (!cduser || origem.cduser !== cduser) d.push('solicitante do formulário');
+  if (origem.canal !== r.canal) d.push('canal');
+  return d;
+}
+/** Tudo o que falta para a abertura valer como concluída. Lista vazia = conclusão comprovada. */
+function divergenciasConclusao(r, origem) {
+  const d = divergenciasIdentidade(r, origem);
+  if (!origem?.existe) return d;
+  if (!origem.idprocess && !d.includes('IDPROCESS do formulário')) d.push('IDPROCESS do formulário');
+  if (origem.idslapa !== 'PA') d.push('Primeiro Atendimento');
+  if (!origem.aberto) d.push('Abrir Chamado');
+  if (!(Number(origem.anexos) > 0)) d.push('anexo');
+  return d;
+}
+/**
+ * Conclusão comprovada pelo histórico local: estado concluída e a última conferência na
+ * origem aprovada pelo critério único. Um "concluida" sem essa prova (registro antigo,
+ * gravação parcial) ou com divergência posterior não liga, não libera e não avisa.
+ */
+function conclusaoComprovada(r) {
+  if (!r || r.estado !== 'concluida' || !r.protocolo) return false;
+  let eventos = [];
+  try { eventos = JSON.parse(r.eventos_json || '[]'); } catch { return false; }
+  if (!Array.isArray(eventos)) return false;
+  const ultima = eventos.filter(e => e && e.etapa === 'conferencia').at(-1);
+  return ultima?.resultado === 'conferido' && divergenciasConclusao(r, ultima.origem).length === 0;
+}
+/**
+ * Recusa explícita da origem (critério único reprovado numa conferência feita fora do
+ * _prosseguir, por exemplo no vínculo do WhatsApp). Uma abertura concluída volta a
+ * aguardar a origem: o PA segura o chamado e a reconciliação só a conclui com nova prova.
+ * Nunca envia nada ao SoftExpert.
+ */
+function registrarDivergencia(empresaId, fonteId, canal, chave, origem, divergencias) {
+  const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND chave=?').get(empresaId, fonteId, canal, chave);
+  if (!r) return null;
+  const perdeu = r.estado === 'concluida';
+  return _linha(_atualizar(r.id, r.versao,
+    perdeu ? { estado: 'aguardando_automatica', ultimo_erro: 'Conclusão não confirmada na origem: ' + divergencias.join(', ') + '.' } : {},
+    { etapa: 'conferencia', resultado: 'divergente', divergencias, origem }));
+}
+
+/**
+ * Prova local exigida imediatamente antes de informar o número ao cliente (PA4-C, 19/12/2026):
+ * a abertura da mesma empresa, fonte, canal e chave, com o mesmo protocolo, do mesmo
+ * solicitante e com a conclusão comprovada. Ausente, divergente ou revogada: não envia.
+ * Só lê o banco local.
+ */
+function provaParaAviso(empresaId, fonteId, canal, chave, protocolo, cduser) {
+  const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND chave=?')
+    .get(Number(empresaId), fonteId, canal, chave);
+  if (!r) return { ok: false, motivo: 'abertura não encontrada' };
+  if (!texto(protocolo) || texto(r.protocolo) !== texto(protocolo)) return { ok: false, motivo: 'protocolo diferente da abertura' };
+  if (!texto(cduser) || _cduserDa(r) !== texto(cduser)) return { ok: false, motivo: 'solicitante diferente da abertura' };
+  if (!conclusaoComprovada(r)) return { ok: false, motivo: 'conclusão sem prova válida na origem' };
+  return { ok: true };
+}
+
+/**
+ * Aberturas já marcadas como concluídas, sem prova válida, entre os números informados
+ * (PA4-D). Usado pelo Primeiro Atendimento só com os números da própria seleção: a busca
+ * fica limitada aos elegíveis do ciclo e não percorre o histórico. Só local.
+ */
+function concluidasSemProva(empresaId, fonteId, protocolos) {
+  const lista = [...new Set((protocolos || []).map(texto).filter(Boolean))];
+  const achadas = [];
+  for (let i = 0; i < lista.length; i += 200) {
+    const parte = lista.slice(i, i + 200);
+    achadas.push(...getDB().prepare(`SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND estado='concluida'
+      AND protocolo IN (${parte.map(() => '?').join(',')}) ORDER BY id`).all(Number(empresaId), fonteId, ...parte));
+  }
+  return achadas.filter(r => !conclusaoComprovada(r)).map(r => ({ id: r.id, canal: r.canal, estado: r.estado, protocolo: r.protocolo,
+    referencia: r.referencia, criadoEm: r.criado_em, atualizadoEm: r.atualizado_em, semProva: true }));
+}
+
+// Histórico legível = JSON de lista. Fora disso nenhuma etapa consegue acrescentar evento.
+function _historicoLegivel(r) {
+  try { return Array.isArray(JSON.parse(r.eventos_json || '[]')); } catch { return false; }
+}
+function _eventosSeguros(r) {
+  try { const e = JSON.parse(r.eventos_json || '[]'); return Array.isArray(e) ? e.filter(x => x && typeof x === 'object') : []; } catch { return []; }
+}
+const MOTIVO_HISTORICO_ILEGIVEL = 'Histórico da abertura ilegível: o conteúdo original foi preservado para revisão humana e a abertura fica retida até nova conferência na origem.';
+/**
+ * Histórico ilegível (PA4-F): o texto original é guardado inteiro num evento novo, para revisão
+ * humana, e a abertura passa ao estado informado. Concluída vira aguardando_automatica: nunca
+ * libera o PA nem avisa o cliente sem nova prova. Não mexe em criado_em nem atualizado_em
+ * (prazos dos alertas e da reconciliação). Mesma versão lida, senão conflito.
+ */
+function _repararHistorico(r, estado) {
+  const eventos = [{ em: new Date().toISOString(), etapa: 'historico', resultado: 'ilegivel', historicoOriginal: String(r.eventos_json ?? '') }];
+  const res = getDB().prepare('UPDATE softexpert_aberturas SET estado=?, eventos_json=?, ultimo_erro=?, versao=versao+1 WHERE id=? AND versao=?')
+    .run(estado, JSON.stringify(eventos), MOTIVO_HISTORICO_ILEGIVEL, r.id, r.versao);
+  if (!res.changes) erro('A abertura foi alterada por outra operação.', { conflito: true });
+  console.warn(`[IA Service] Abertura ${r.id}: histórico ilegível preservado para revisão; abertura retida até nova conferência.`);
+}
+
+// Saneamento das concluídas sem prova (PA4-D, PA4-E, PA4-F, PA4-G). Toda conclusão gravada por
+// este serviço já leva a conferência aprovada, e uma recusa posterior rebaixa a abertura; então
+// só registros antigos, gravações parciais ou históricos corrompidos ficam "concluida" sem prova.
+// Fila de trabalho no próprio banco (migração 117): o índice parcial guarda só as concluídas
+// cuja versão ainda não foi verificada. Qualquer gravação muda a versão, então uma alteração
+// tardia (inclusive de id menor) volta à fila; o reinício e os processos filhos enxergam o mesmo
+// avanço; e o agendador sabe em uma consulta indexada se há trabalho. prova_versao nunca prova
+// nada: aviso, PA e vínculos continuam exigindo conclusaoComprovada no histórico.
+// Cada execução lê no máximo `leitura` registros da fila por canal (padrão 2000) e muda o estado
+// de no máximo `lote` (padrão 200). Metade da leitura vem do topo (ids mais novos, os que o PA
+// está segurando agora); a outra metade começa num ponto sorteado entre os demais e dá a volta,
+// para que uma falha persistente não segure o resto. Registro tratado sai da fila, então as
+// execuções seguintes não releem o que já foi visto.
+const LOTE_SANEAMENTO = 200;
+const LEITURA_SANEAMENTO = 2000;
+const _FILA = `FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND estado='concluida' AND (prova_versao IS NULL OR prova_versao<>versao)`;
+const _COLUNAS = 'SELECT id, empresa_id, fonte_id, canal, chave, estado, protocolo, versao, dados_json, eventos_json ';
+const SQL_FILA_TOPO = _COLUNAS + _FILA + ' ORDER BY id DESC LIMIT ?';
+const SQL_FILA_FAIXA = _COLUNAS + _FILA + ' AND id>=? AND id<? ORDER BY id LIMIT ?';
+const SQL_FILA_EXISTE = 'SELECT 1 ' + _FILA + ' LIMIT 1';
+const SQL_FILA_MENOR = 'SELECT MIN(id) menor ' + _FILA;
+const _canaisDe = canal => canal ? [canal] : CANAIS;
+
+/** Há concluída ainda não verificada? Uma consulta no índice parcial; igual em todos os processos. */
+function haConcluidasParaSanear(empresaId, fonteId, canal = null) {
+  const q = getDB().prepare(SQL_FILA_EXISTE);
+  return _canaisDe(canal).some(c => !!q.get(Number(empresaId), fonteId, c));
+}
+function _filaSaneamento(empresaId, fonteId, canal, leitura, inicio) {
+  const db = getDB(), e = Number(empresaId);
+  const topo = db.prepare(SQL_FILA_TOPO).all(e, fonteId, canal, Math.max(1, Math.ceil(leitura / 2)));
+  if (topo.length < Math.ceil(leitura / 2) || topo.length >= leitura) return topo;   // fila inteira já veio
+  const teto = topo.at(-1).id;                     // o restante fica abaixo do topo
+  const menor = db.prepare(SQL_FILA_MENOR).get(e, fonteId, canal)?.menor;
+  if (menor == null || menor >= teto) return topo;
+  const de = inicio == null ? menor + Math.floor(Math.random() * (teto - menor)) : Math.min(Math.max(Number(inicio), menor), teto - 1);
+  const q = db.prepare(SQL_FILA_FAIXA), resto = leitura - topo.length;
+  const linhas = q.all(e, fonteId, canal, de, teto, resto);
+  if (linhas.length < resto) linhas.push(...q.all(e, fonteId, canal, menor, de, resto - linhas.length));
+  return topo.concat(linhas);
+}
+/**
+ * Verifica a fila (por canal). Com prova: marca a versão verificada (sem mudar versão nem datas).
+ * Sem prova: volta a aguardar a origem. Histórico ilegível: preservado e retido. Falha ou
+ * conflito: fica na fila, contado em `falhas`, sem impedir as demais.
+ * Só o banco local; nunca escreve no SoftExpert.
+ */
+function sanearConcluidas(empresaId, fonteId, canal = null, { lote = LOTE_SANEAMENTO, leitura = LEITURA_SANEAMENTO, inicio = null } = {}) {
+  const r0 = { verificadas: 0, rebaixadas: 0, ilegiveis: 0, falhas: 0 };
+  const maxMudancas = Math.max(1, Number(lote) || LOTE_SANEAMENTO);
+  const maxLeitura = Math.max(2, Number(leitura) || LEITURA_SANEAMENTO);   // topo + ao menos um sorteado
+  const db = getDB();
+  const marcar = db.prepare('UPDATE softexpert_aberturas SET prova_versao=versao WHERE id=? AND versao=? AND estado=\'concluida\'');
+  for (const c of _canaisDe(canal)) {
+    const comprovadas = [];
+    let mudancas = 0;
+    for (const r of _filaSaneamento(empresaId, fonteId, c, maxLeitura, inicio)) {
+      if (mudancas >= maxMudancas) break;
+      try {
+        if (!_historicoLegivel(r)) { _repararHistorico(r, 'aguardando_automatica'); r0.ilegiveis++; r0.rebaixadas++; mudancas++; continue; }
+        if (conclusaoComprovada(r)) { comprovadas.push(r); continue; }
+        // Mesma versão avaliada: se outra operação mudou a abertura, o rebaixamento não acontece
+        // e a abertura continua na fila para a próxima execução.
+        _atualizar(r.id, r.versao, { estado: 'aguardando_automatica', ultimo_erro: 'Conclusão não confirmada na origem: conclusão sem conferência válida na origem.' },
+          { etapa: 'conferencia', resultado: 'divergente', divergencias: ['conclusão sem conferência válida na origem'], origem: null });
+        r0.rebaixadas++; mudancas++;
+      } catch { r0.falhas++; }
+    }
+    // Marcas numa transação só (uma gravação em disco). Versão diferente = outra operação mudou: fica na fila.
+    try { db.transaction(() => { for (const r of comprovadas) r0.verificadas += marcar.run(r.id, r.versao).changes; })(); }
+    catch { r0.falhas += comprovadas.length; }
+  }
+  if (r0.falhas) console.warn(`[IA Service] Saneamento das aberturas (empresa ${Number(empresaId)}): ${r0.falhas} registro(s) não puderam ser verificados agora; seguem na fila.`);
+  return r0;
+}
+/** Compatível com as chamadas anteriores: devolve só o número de rebaixadas. */
+function sanearConcluidasSemProva(empresaId, fonteId, canal = null, opcoes = {}) {
+  return sanearConcluidas(empresaId, fonteId, canal, opcoes).rebaixadas;
+}
+
 function _ultimoEnvio(r) {
-  const envios = JSON.parse(r.eventos_json || '[]').filter(e => e.etapa === 'criacao' && e.resultado === 'enviando');
+  const envios = _eventosSeguros(r).filter(e => e.etapa === 'criacao' && e.resultado === 'enviando');
   return Date.parse(envios.at(-1)?.em || r.atualizado_em);
 }
 
@@ -252,12 +448,22 @@ function nomeComChamado(nome, protocolo) {
 // para o formulário já nascer ligado ao workflow, como nos chamados da tela. Falha para e é retomável.
 async function _gravarIdProcesso(r, origem, transporte) {
   if (origem.idprocess === r.protocolo) return { r };
+  // Nunca sobrescreve um formulário ligado a outro workflow (PA4-B): só preenche o vazio.
+  if (origem.idprocess) erro('O formulário está ligado a outro IDPROCESS na origem. Confira no SoftExpert.');
   const { resposta, falha } = await _enviar(transporte, soap.montarIdProcessoAbertura({ workflowId: r.protocolo }), 'editEntityRecord');
   if (falha || resposta.Status !== 'SUCCESS' || String(resposta.Code) !== '1') {
     return { parar: true, r: _atualizar(r.id, r.versao, { ultimo_erro: 'ID Processo não gravado no formulário: ' + (falha?.message || texto(resposta?.Detail) || resposta?.Code) },
       { etapa: 'idprocess', resultado: 'erro', resposta: resposta ? _resumoResposta(resposta) : null }) };
   }
   return { r: _atualizar(r.id, r.versao, {}, { etapa: 'idprocess', resultado: 'gravado', resposta: _resumoResposta(resposta) }) };
+}
+
+/** Divergência de identidade antes de escrever no SoftExpert: registra e devolve a linha (nada é enviado). Sem divergência: null. */
+function _divergenteAntesDeEscrever(r, origem) {
+  const div = divergenciasIdentidade(r, origem);
+  if (!div.length) return null;
+  return _atualizar(r.id, r.versao, { ultimo_erro: 'Divergência na origem: ' + div.join(', ') + '. Nada foi enviado; confira no SoftExpert.' },
+    { etapa: 'conferencia', resultado: 'divergente', divergencias: div, origem });
 }
 
 /** Executa as etapas que faltam, a partir do estado gravado. Chamado ao abrir e ao retomar. */
@@ -308,6 +514,9 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
       r = _atualizar(r.id, r.versao, { ultimo_erro: 'Chamado ' + r.protocolo + ' ainda não aparece na origem.' }, { etapa: 'anexo', resultado: 'aguardando_origem' });
       return _linha(r);
     }
+    // Identidade antes de qualquer escrita (PA4-B): workflow, formulário, solicitante e canal.
+    const divergente = _divergenteAntesDeEscrever(r, origem);
+    if (divergente) return _linha(divergente);
     const idp = await _gravarIdProcesso(r, origem, transporte);
     r = idp.r;
     if (idp.parar) return _linha(r);
@@ -332,6 +541,8 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
     const antes = await conferir(empresaId, fonteId, r.protocolo);
     // Desde a rev. 5535 o chamado da integração pula a ATV-01: só executa "Abrir Chamado" se ela estiver ativa.
     if (!antes.aberto && antes.naAtv01) {
+      const divergente = _divergenteAntesDeEscrever(r, antes);
+      if (divergente) return _linha(divergente);
       // Retomada de abertura anterior a esta etapa: garante o ID Processo antes de "Abrir Chamado".
       const idp = await _gravarIdProcesso(r, antes, transporte);
       r = idp.r;
@@ -352,9 +563,12 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
 
   if (['anexada', 'aguardando_automatica', 'concluida'].includes(r.estado)) {
     const origem = await conferir(empresaId, fonteId, r.protocolo);
-    const pronto = origem.existe && origem.aberto && origem.canal === r.canal && origem.idslapa === 'PA' && origem.anexos > 0;
-    r = _atualizar(r.id, r.versao, { estado: pronto ? 'concluida' : r.estado, ultimo_erro: pronto ? null : r.ultimo_erro },
-      { etapa: 'conferencia', resultado: pronto ? 'conferido' : 'pendente', origem });
+    // Critério único (PA4-B). Uma abertura já concluída que deixa de passar volta a aguardar a origem.
+    const faltas = divergenciasConclusao(r, origem);
+    const pronto = !faltas.length, perdeu = !pronto && r.estado === 'concluida';
+    r = _atualizar(r.id, r.versao, { estado: pronto ? 'concluida' : perdeu ? 'aguardando_automatica' : r.estado,
+      ultimo_erro: pronto ? null : perdeu ? 'Conclusão não confirmada na origem: ' + faltas.join(', ') + '.' : r.ultimo_erro },
+      { etapa: 'conferencia', resultado: pronto ? 'conferido' : perdeu ? 'divergente' : 'pendente', ...(pronto ? {} : { divergencias: faltas }), origem });
   }
   return _linha(r);
 }
@@ -401,6 +615,12 @@ async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo
   if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE id=? AND empresa_id=? AND fonte_id=?').get(aberturaId, empresaId, fonteId);
   if (!r?.protocolo) erro('Chamado do problema indisponível.');
+  // Divergência registrada na última conferência (PA4-B): não escreve no chamado até nova prova válida.
+  let ultimaConf = null;
+  try { ultimaConf = JSON.parse(r.eventos_json || '[]').filter(e => e.etapa === 'conferencia').at(-1); } catch { ultimaConf = null; }
+  if (ultimaConf?.resultado === 'divergente') return { anexado: false, motivo: 'O chamado ' + r.protocolo + ' está com divergência na origem. Confira antes de anexar.' };
+  // Concluída sem prova válida (registro antigo): também espera a reconciliação (revisão PA4-D).
+  if (r.estado === 'concluida' && !conclusaoComprovada(r)) return { anexado: false, motivo: 'O chamado ' + r.protocolo + ' ainda não foi conferido na origem. Confira antes de anexar.' };
   const hoje = dataLocal();
   if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo)) return { anexado: false, motivo: 'Arquivo do e-mail indisponível para anexar.' };
   // Reserva o anexo do dia antes de enviar: botão e job ao mesmo tempo nunca anexam dois.
@@ -440,4 +660,99 @@ async function retomar({ empresaId, fonteId, canal, chave, arquivo }) {
   return _prosseguir({ empresaId, fonteId, registro, arquivo: arquivo ? { ...arquivo, sha256 } : null });
 }
 
-module.exports = { habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };
+// ── Aberturas pendentes e reconciliação (isolamento do Primeiro Atendimento, 18/12/2026) ──
+// Pendente = qualquer estado que não seja concluída nem recusada, inclusive os incertos
+// (reservada, enviando, indeterminada) e os que já têm número (criada, anexada,
+// aguardando_automatica). Tudo filtrado por empresa e fonte.
+
+function _pendentesBrutos(empresaId, fonteId, canal = null) {
+  return getDB().prepare(`SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND estado NOT IN ('concluida','recusada')
+    AND (? IS NULL OR canal=?) ORDER BY id`).all(Number(empresaId), fonteId, canal, canal);
+}
+
+/** Há abertura pendente? Uma consulta no índice parcial de pendentes (migração 117), sem ler o histórico. */
+function haPendentes(empresaId, fonteId, canal = null) {
+  const q = getDB().prepare(`SELECT 1 FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND estado NOT IN ('concluida','recusada') LIMIT 1`);
+  return _canaisDe(canal).some(c => !!q.get(Number(empresaId), fonteId, c));
+}
+
+function pendentes(empresaId, fonteId, canal = null) {
+  return _pendentesBrutos(empresaId, fonteId, canal).map(r => ({ id: r.id, canal: r.canal, estado: r.estado, protocolo: r.protocolo || null,
+    referencia: r.referencia, criadoEm: r.criado_em, atualizadoEm: r.atualizado_em }));
+}
+
+// Rodízio da reconciliação (auditoria PA3): cada abertura guarda no próprio histórico só a
+// marca da última conferência (uma por abertura, substituída a cada vez). A marca é gravada
+// antes da consulta à origem, sem mudar versão, atualizado_em nem criado_em: o relógio dos
+// alertas não reinicia, e uma consulta que falha, trava ou é encerrada também conta como vez.
+const ETAPA_CONFERENCIA = 'reconciliacao';
+function _ultimaConferencia(r) {
+  const marca = _eventosSeguros(r).find(e => e.etapa === ETAPA_CONFERENCIA);
+  return marca ? Date.parse(marca.em) || 0 : 0;
+}
+function _marcarConferencia(r, agora) {
+  const eventos = JSON.parse(r.eventos_json || '[]').filter(e => e.etapa !== ETAPA_CONFERENCIA);
+  eventos.push({ em: new Date(agora).toISOString(), etapa: ETAPA_CONFERENCIA, resultado: 'conferindo' });
+  // Mesma versão lida: se outra operação mudou a abertura, a marca fica para a próxima vez.
+  getDB().prepare('UPDATE softexpert_aberturas SET eventos_json=? WHERE id=? AND versao=?')
+    .run(JSON.stringify(eventos.slice(-MAX_EVENTOS)), r.id, r.versao);
+}
+
+/**
+ * Reconciliação das aberturas paradas há pelo menos 10 minutos desde o último envio:
+ * sem número, procura o chamado na origem pela referência; com número, confere a
+ * origem e só marca concluída com IDPROCESS, anexo, canal, PA e "Abrir Chamado"
+ * confirmados. Não envia nada ao SoftExpert (nunca repete a criação).
+ * Até `limite` por ciclo, primeiro as nunca conferidas e depois as conferidas há mais tempo.
+ */
+async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.now(), limite = 10, continuar = () => true } = {}) {
+  const resumo = { avaliadas: 0, correlacionadas: 0, concluidas: 0, falhas: 0, pendentes: 0 };
+  // Concluídas sem prova voltam à espera antes da seleção (PA4-D). Só local.
+  try {
+    const s = sanearConcluidas(empresaId, fonteId, canal);
+    resumo.rebaixadas = s.rebaixadas;
+    if (s.ilegiveis) resumo.historicosIlegiveis = s.ilegiveis;
+    if (s.falhas) resumo.falhasSaneamento = s.falhas;
+  } catch { resumo.rebaixadas = 0; resumo.falhasSaneamento = 1; }
+  // Pendente com histórico ilegível (PA4-F): preservado e retido no mesmo estado, fora deste
+  // ciclo, para não ocupar a vez das demais a cada rodada.
+  const todas = _pendentesBrutos(empresaId, fonteId, canal), legiveis = [];
+  for (const r of todas) {
+    if (_historicoLegivel(r)) { legiveis.push(r); continue; }
+    try { _repararHistorico(r, r.estado); resumo.historicosIlegiveis = (resumo.historicosIlegiveis || 0) + 1; } catch { resumo.falhasSaneamento = (resumo.falhasSaneamento || 0) + 1; }
+  }
+  const paradas = legiveis.filter(r => agora - _ultimoEnvio(r) >= ESPERA_RECONCILIAR_MS);
+  resumo.pendentes = paradas.length;
+  paradas.sort((a, b) => _ultimaConferencia(a) - _ultimaConferencia(b) || a.id - b.id);
+  for (const r of paradas.slice(0, limite)) {
+    if (!continuar()) break;
+    resumo.avaliadas++;
+    try {
+      _marcarConferencia(r, agora);
+      if (!r.protocolo) {
+        const achado = await _correlacionar(Number(empresaId), fonteId, r);
+        if (achado) {
+          _atualizar(r.id, r.versao, { estado: 'criada', protocolo: achado, ultimo_erro: null },
+            { etapa: 'criacao', resultado: 'conferido', detalhe: 'Reconciliação: chamado ' + achado + ' encontrado na origem pela referência.' });
+          resumo.correlacionadas++;
+        }
+        continue;
+      }
+      const origem = await conferir(Number(empresaId), fonteId, r.protocolo);
+      const pronto = divergenciasConclusao(r, origem).length === 0;   // critério único (PA4-B)
+      if (pronto) {
+        _atualizar(r.id, r.versao, { estado: 'concluida', ultimo_erro: null }, { etapa: 'conferencia', resultado: 'conferido', detalhe: 'Reconciliação na origem.', origem });
+        resumo.concluidas++;
+      }
+    } catch {
+      // Sem resposta bruta da origem no resumo. A abertura segue pendente.
+      resumo.falhas++;
+    }
+  }
+  return resumo;
+}
+
+module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,
+  divergenciasIdentidade, divergenciasConclusao, conclusaoComprovada, registrarDivergencia,
+  provaParaAviso, concluidasSemProva, haConcluidasParaSanear, sanearConcluidasSemProva, sanearConcluidas,
+  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };

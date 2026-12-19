@@ -63,13 +63,30 @@ async function preparar(e,f,id) {
   const previa={produto,modulo:modulo.nome,servico:servico.nome,assinatura:hash([e,f,chave,campos,r.versao])};
   return {previa,chave,arquivo,campos,p,d,r};
 }
+// PA4-C (19/12/2026): o número só vai ao cliente com a prova local da abertura (empresa,
+// fonte, canal, chave JA, protocolo e solicitante desta solicitação, conclusão comprovada).
+// Prova ausente, divergente ou revogada suspende o envio inicial e qualquer reenvio, inclusive
+// o manual: o aviso continua pendente (o número fica para auditoria e deduplicação) e só a
+// tentativa é registrada, para a fila girar. Com nova prova válida, o mesmo aviso é retomado
+// com a mesma chave de idempotência. A prova é conferida de novo imediatamente antes do envio,
+// depois de toda operação assíncrona.
+function _provaDoAviso(e,f,r,d) {
+  return se.provaParaAviso(e,f,canal,'JA-'+String(r.id).padStart(8,'0'),r.idprocess,d.solicitante?.id).ok;
+}
+function _suspenderAviso(e,f,id) {
+  getDB().prepare("UPDATE jaade_solicitacoes SET tentativa_em=? WHERE "+filtro+" AND aviso='pendente'").run(Date.now(),e,f,id);
+}
 async function avisar(e,f,id) {
   const {r,d}=ler(e,f,id);
   if (!r.idprocess || r.aviso!=='pendente') return;
+  if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
   const db=getDB();
   let aviso='pendente';
   try {
     await pessoa(e,f,d);
+    // Depois da consulta do solicitante: a solicitação e a abertura podem ter mudado.
+    const atual=ler(e,f,id).r;
+    if (atual.idprocess!==r.idprocess || atual.aviso!=='pendente') return;
     const {aplicacao,versaoDono}=d.rota;
     const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
       .get(e,aplicacao,d.canal,d.conversa);
@@ -78,6 +95,8 @@ async function avisar(e,f,id) {
       const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,
         idempotencyKey:'abertura-'+f+'-'+r.id,
         texto:'Seu chamado foi aberto no SoftExpert! O número é '+r.idprocess+'. Ele corresponde à solicitação JA-'+String(r.id).padStart(8,'0')+'.'};
+      // Última conferência local, sem nenhuma espera entre ela e o envio.
+      if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
       const a=await require('./iatalk-envio-service').criarTransporteJaade(x).enviarResposta(x);
       if (a?.sucesso && [200,202].includes(a.status)) aviso='enfileirado';
       else if (a?.status===409) aviso='revisar';
@@ -103,9 +122,14 @@ async function executar(e,f,id,op={}) {
     const a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
       await se.retomar(args):await se.abrir({...args,campos,autor:op.autor||null});
     if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
+    // Critério único de conclusão (PA4-B). Recusa explícita devolve a abertura à espera da
+    // origem: nada liga, libera para o PA ou avisa até uma nova conferência válida.
     const origem=await se.conferir(e,f,a.protocolo);
-    if (!origem.existe || origem.canal!==canal || origem.idprocess!==a.protocolo || origem.protocolo!==a.protocolo)
+    const faltas=se.divergenciasConclusao({protocolo:a.protocolo,canal,cduser:p.cduser},origem);
+    if (faltas.length) {
+      try { se.registrarDivergencia(e,f,canal,chave,origem,faltas); } catch { /* a reconciliação confere de novo */ }
       erro('IDPROCESS ainda sem confirmação.');
+    }
     db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',atualizado=? WHERE "+filtro+
       ' AND idprocess IS NULL').run(a.protocolo,Date.now(),e,f,id);
   } catch (err) {
@@ -114,8 +138,37 @@ async function executar(e,f,id,op={}) {
   }
   await avisar(e,f,id);
 }
+// Abertura concluída fora do executar (reconciliação do job, retomada): a solicitação recebe o
+// IDPROCESS e o aviso fica pendente. Só com a abertura concluída e conferida na origem pela
+// reconciliação (IDPROCESS, canal, PA, anexo). Idempotente e retomável: lê o estado do banco,
+// então uma interrupção entre as gravações é completada na próxima vez (auditoria PA4).
+// Só liga com a conclusão comprovada pelo critério único (PA4-B): um "concluida" sem a última
+// conferência aprovada, ou com divergência registrada depois, fica para a reconciliação.
+const SQL_CONCLUIDAS_SEM_VINCULO=`SELECT s.id,a.protocolo,a.estado,a.canal,a.dados_json,a.eventos_json FROM jaade_solicitacoes s JOIN softexpert_aberturas a
+    ON a.empresa_id=s.empresa AND a.fonte_id=s.fonte AND a.canal='${canal}' AND a.chave='JA-'||printf('%08d',s.id)
+    WHERE s.empresa=? AND s.fonte=? AND s.estado='confirmada' AND s.idprocess IS NULL
+      AND a.estado='concluida' AND a.protocolo IS NOT NULL`;
+function haParaSincronizar(e,f) { return !!getDB().prepare(SQL_CONCLUIDAS_SEM_VINCULO+' LIMIT 1').get(e,f); }
+function sincronizarConcluidas(e,f) {
+  const db=getDB();
+  const linhas=[];
+  for (const l of db.prepare(SQL_CONCLUIDAS_SEM_VINCULO).all(e,f)) {
+    if (se.conclusaoComprovada(l)) { linhas.push(l); continue; }
+    // Concluída sem prova válida (registro antigo, gravação parcial): volta a aguardar a
+    // origem, o PA segura o chamado e a reconciliação decide. Só grava no banco local.
+    try { se.registrarDivergencia(e,f,canal,'JA-'+String(l.id).padStart(8,'0'),null,['conclusão sem conferência válida na origem']); }
+    catch { /* tenta de novo no próximo ciclo */ }
+  }
+  let ligadas=0;
+  for (const l of linhas) {
+    ligadas+=db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',atualizado=? WHERE "+filtro+
+      ' AND idprocess IS NULL').run(String(l.protocolo),Date.now(),e,f,l.id).changes;
+  }
+  return ligadas;
+}
 async function ciclo(e,f,continuar) {
   const db=getDB(), resumo={processadas:0,falhas:0};
+  resumo.ligadas=sincronizarConcluidas(e,f);
   const auto=!!intervalo(e,f);
   const lote=db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
     "(aviso='pendente' OR (?=1 AND (integracao='fila' OR (integracao='abrindo' AND tentativa_em<?)))) "+
@@ -130,4 +183,4 @@ async function ciclo(e,f,continuar) {
   }
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo};
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar};

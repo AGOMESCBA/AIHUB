@@ -36,10 +36,12 @@ beforeEach(t=>{
   stub(clientes,'servicoPorOid',{oid:'servico',nome:'Serviço',horas:4,sla:'4h',nivel:'1'});
   stub(se,'habilitada',true);
   stub(se,'coordenador','coord');
-  origem={existe:true,protocolo:'000123',idprocess:'000123',canal:'IA-WHATSAPP'};
+  // Origem válida pelo critério único de conclusão (PA4-B): identidade, PA, "Abrir Chamado" e anexo.
+  origem={existe:true,protocolo:'000123',idprocess:'000123',canal:'IA-WHATSAPP',cduser:'3',idslapa:'PA',aberto:true,anexos:1};
   stub(se,'conferir',origem);
   avisos=[]; aberturas=[]; resposta={sucesso:true,status:202};
-  t.mock.method(se,'abrir',async x=>{aberturas.push(x);return {estado:'concluida',protocolo:'000123'};});
+  // Como o serviço real: a abertura concluída fica gravada com a conferência aprovada (prova do aviso, PA4-C).
+  t.mock.method(se,'abrir',async x=>{aberturas.push(x);aberturaParada(x.chave,'concluida');return {estado:'concluida',protocolo:'000123'};});
   stub(require('../backend/services/iatalk-envio-service'),'criarTransporteJaade',{enviarResposta:async x=>{
     assert.equal(ler().idprocess,'000123');
     avisos.push(x);return resposta;
@@ -95,4 +97,305 @@ test('em simulação e sem posse do ciclo não abre. Troca para humano bloqueia 
   await fila.ciclo(1,'f',()=>false);assert.equal(aberturas.length,0);
   db.exec("UPDATE jaade_talk_responsaveis SET dono='humano',versao=2");
   await ciclo();assert.equal(ler().aviso,'revisar');assert.equal(avisos.length,0);
+});
+
+// ── Isolamento do PA (18/12/2026): abertura e aviso fora da trava do PA ──
+const auxiliares=require('../backend/services/jaade-auxiliares');
+test('botão e job ao mesmo tempo: uma criação, número gravado antes do aviso e um aviso',async t=>{
+  await confirmar();
+  let soltar;const barreira=new Promise(r=>{soltar=r;});
+  t.mock.method(se,'abrir',async x=>{aberturas.push(x);await barreira;aberturaParada(x.chave,'concluida');return {estado:'concluida',protocolo:'000123'};});
+  const p=await fila.previa(1,'f',1);
+  const ambos=Promise.allSettled([ciclo(),fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura})]);
+  await new Promise(r=>setTimeout(r,20));
+  soltar();
+  const [rJob,rBotao]=await ambos;
+  assert.equal(rJob.status,'fulfilled');
+  assert.equal(aberturas.length,1);
+  assert.equal(avisos.length,1);
+  assert.equal(ler().idprocess,'000123');
+  assert.equal(ler().integracao,'aberta');
+  if (rBotao.status==='rejected') assert.match(rBotao.reason.message,/Abertura em andamento/);
+  await ciclo();
+  assert.equal(aberturas.length,1);assert.equal(avisos.length,1);
+});
+test('resposta SOAP perdida: não repete a criação; retomada reconcilia e só então avisa',async t=>{
+  await confirmar();
+  t.mock.method(se,'abrir',async x=>{aberturas.push(x);return {estado:'indeterminada',protocolo:null};});
+  await ciclo();
+  assert.equal(ler().integracao,'revisar');
+  assert.equal(ler().idprocess,null);
+  assert.equal(avisos.length,0);
+  await ciclo();
+  assert.equal(aberturas.length,1,'job não repete criação incerta');
+  t.mock.method(se,'consultar',()=>({estado:'indeterminada'}));
+  const retomar=t.mock.method(se,'retomar',async()=>{aberturaParada('JA-00000001','concluida');return {estado:'concluida',protocolo:'000123'};});
+  const p=await fila.previa(1,'f',1);
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(aberturas.length,1);
+  assert.equal(retomar.mock.callCount(),1);
+  assert.equal(ler().idprocess,'000123');
+  assert.equal(avisos.length,1);
+});
+test('reentrega do webhook de confirmação não duplica solicitação, abertura nem aviso',async()=>{
+  await confirmar();
+  const ctx={empresa:1,aplicacao:'a',canal:'c',conversa:'cv',contato:'ct',responsavel_versao:1,evento:'y',texto:'sim'};
+  const r={rascunhoVersao:1,dadosConhecidos:{sistema:'TOTVS Protheus',ambiente:'produção',relato:'Erro ao faturar'},respostaTexto:'Resumo',proximoPasso:'confirmar_registro_local'};
+  await solicitacoes.registrar(ctx,identidade,r).catch(()=>{});
+  await ciclo();await ciclo();
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM jaade_solicitacoes').get().n,1);
+  assert.equal(aberturas.length,1);
+  assert.equal(avisos.length,1);
+});
+test('falha ao notificar repete só o aviso, também pela tarefa auxiliar com a abertura automática desligada',async t=>{
+  cfg.aberturaWhatsapp=false;
+  await confirmar();
+  const p=await fila.previa(1,'f',1);
+  const transporte=t.mock.method(require('../backend/services/iatalk-envio-service'),'criarTransporteJaade',()=>({enviarResposta:async x=>{
+    assert.equal(ler().idprocess,'000123');avisos.push(x);throw new Error('Talk fora');}}));
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(ler().aviso,'pendente');
+  assert.equal(aberturas.length,1);
+  // A tarefa auxiliar do WhatsApp (modo Publicar) repete só o aviso.
+  transporte.mock.mockImplementation(()=>({enviarResposta:async x=>{avisos.push(x);return {sucesso:true,status:202};}}));
+  const tarefa=auxiliares.tarefa('ia-service.jaade-whatsapp-abertura');
+  const r=await auxiliares.executarTarefa(tarefa,1,'f',{continuar:()=>true});
+  assert.equal(r.resumo.whatsapp.processadas,1);
+  assert.equal(ler().aviso,'enfileirado');
+  assert.equal(aberturas.length,1,'aviso não reabre o processo');
+  assert.equal(avisos.length,2);
+  assert.equal(avisos[0].idempotencyKey,avisos[1].idempotencyKey);
+});
+
+// Auditoria PA4 (Codex, 18/12/2026): abertura concluída pela reconciliação chega à solicitação e ao aviso.
+// Como o serviço grava: o envio da criação (11 min atrás) e, numa conclusão real, a conferência
+// aprovada pelo critério único. `comprovada: false` simula um "concluida" sem essa prova.
+function aberturaParada(chave, estado = 'aguardando_automatica', protocolo = '000123', { comprovada = true } = {}) {
+  if (!db.prepare("SELECT 1 FROM fontes_historicas WHERE id='f'").get()) {
+    const fonte = require('../backend/repositories/agente-local-repository').criarFonte(1, { connectionKey: 'se', nome: 'SE', sistemaOrigem: 'softexpert', adapter: 'softexpert-sqlserver', ativo: true });
+    db.prepare("UPDATE fontes_historicas SET id='f' WHERE id=?").run(fonte.id);
+  }
+  if (db.prepare("SELECT 1 FROM softexpert_aberturas WHERE empresa_id=1 AND fonte_id='f' AND canal='IA-WHATSAPP' AND chave=?").get(chave)) return;
+  const old = new Date(Date.now() - 11 * 60000).toISOString();
+  const eventos = [{ em: old, etapa: 'criacao', resultado: 'enviando' }];
+  if (estado === 'concluida' && comprovada) eventos.push({ em: old, etapa: 'conferencia', resultado: 'conferido', origem: { ...origem } });
+  db.prepare("INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em) VALUES(1,'f','IA-WHATSAPP',?,'IAS-000000000001',?,?,'{\"cduser\":\"3\"}',?,?,?)")
+    .run(chave, estado, protocolo, JSON.stringify(eventos), old, old);
+}
+const linhaOrigem = (form = '000123') => [{ IDPROCESS: '000123', FORM_IDPROCESS: form, CDUSER: '3', TEXTO77: 'IA-WHATSAPP', IDSLAPA: 'PA', ANEXOS: 1, ABERTO: 1 }];
+const origemPronta = t => t.mock.method(require('../backend/services/agente-local-service'), 'executarSelectNaFonte', async () => linhaOrigem());
+const tarefaWhats = () => { const aux = require('../backend/services/jaade-auxiliares'); return aux.executarTarefa(aux.tarefa('ia-service.jaade-whatsapp-abertura'), 1, 'f', { continuar: () => true }); };
+
+test('PA4: reconciliação conclui a abertura → solicitação recebe o IDPROCESS e um único aviso, sem novo workflow', async t => {
+  await confirmar();
+  db.exec("UPDATE jaade_solicitacoes SET integracao='revisar'");
+  aberturaParada('JA-00000001');
+  origemPronta(t);
+  const r = await tarefaWhats();
+  assert.equal(se.consultar(1, 'f', 'IA-WHATSAPP', 'JA-00000001').estado, 'concluida');
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(ler().integracao, 'aberta');
+  assert.equal(avisos.length, 1);
+  assert.equal(r.resumo.ligadas, 1);
+  // Repetição: nada novo (idempotente) e nenhum workflow criado.
+  await tarefaWhats();
+  assert.equal(avisos.length, 1);
+  assert.equal(aberturas.length, 0);
+});
+
+test('PA4: interrupção entre gravações — abertura concluída sem vínculo é completada no ciclo seguinte; aviso com falha só reenvia o aviso', async t => {
+  await confirmar();
+  db.exec("UPDATE jaade_solicitacoes SET integracao='revisar'");
+  // Processo caiu depois de concluir a abertura e antes de ligar a solicitação.
+  aberturaParada('JA-00000001', 'concluida');
+  resposta = { sucesso: false, status: 503 };
+  await tarefaWhats();
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(ler().aviso, 'pendente', 'aviso falhou: segue pendente');
+  resposta = { sucesso: true, status: 202 };
+  await tarefaWhats();
+  assert.equal(ler().aviso, 'enfileirado');
+  assert.equal(avisos.length, 2, 'só o aviso foi repetido');
+  assert.equal(new Set(avisos.map(a => a.idempotencyKey)).size, 1, 'mesma chave de idempotência no IA Talk');
+  assert.equal(aberturas.length, 0, 'nenhum workflow novo');
+});
+
+test('PA4: responsável trocado — liga o IDPROCESS mas não avisa o cliente; vai para revisão da equipe', async t => {
+  await confirmar();
+  db.exec("UPDATE jaade_solicitacoes SET integracao='revisar'");
+  aberturaParada('JA-00000001');
+  origemPronta(t);
+  db.exec("UPDATE jaade_talk_responsaveis SET dono='humano', versao=2");
+  await tarefaWhats();
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(ler().aviso, 'revisar');
+  assert.equal(avisos.length, 0);
+});
+
+// Reauditoria PA4-B (Codex, 18/12/2026): divergência do IDPROCESS não pode ser contornada no ciclo
+// seguinte. Critério único de conclusão; recusa explícita exige nova prova válida antes de ligar,
+// liberar para o PA ou avisar. Sem novo workflow e com um único aviso.
+test('PA4-B: abertura gravada como concluída com IDPROCESS divergente — ciclos divergentes e origem fora não ligam; a correção liga com um aviso', async t => {
+  await confirmar();
+  origem.idprocess = '999999';
+  // Simula a gravação de "concluida" na abertura antes da conferência adicional (cenário do Codex).
+  se.abrir.mock.mockImplementation(async x => { aberturas.push(x); aberturaParada('JA-00000001', 'concluida'); return { estado: 'concluida', protocolo: '000123' }; });
+  const ab = () => se.consultar(1, 'f', 'IA-WHATSAPP', 'JA-00000001');
+  await ciclo();
+  assert.equal(ler().integracao, 'revisar');
+  assert.equal(ler().idprocess, null);
+  assert.equal(ab().estado, 'aguardando_automatica', 'recusa explícita devolve a abertura à espera da origem');
+  assert.equal(ab().eventos.at(-1).resultado, 'divergente');
+  assert.ok(se.pendentes(1, 'f').some(p => p.protocolo === '000123'), 'o PA segura o chamado');
+  let modo = 'divergente';
+  t.mock.method(require('../backend/services/agente-local-service'), 'executarSelectNaFonte', async () => {
+    if (modo === 'fora') throw new Error('origem fora');
+    return linhaOrigem(modo === 'divergente' ? '999999' : '000123');
+  });
+  // Vários ciclos com a origem ainda divergente e depois fora do ar.
+  for (const m of ['divergente', 'divergente', 'fora', 'fora']) {
+    modo = m;
+    await tarefaWhats(); await ciclo();
+    assert.equal(ler().idprocess, null, m);
+    assert.equal(avisos.length, 0, m);
+    assert.equal(ab().estado, 'aguardando_automatica', m);
+  }
+  // Origem corrigida: a reconciliação conclui com prova válida e só então liga e avisa.
+  modo = 'ok';
+  await tarefaWhats();
+  assert.equal(ab().estado, 'concluida');
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(ler().integracao, 'aberta');
+  assert.equal(avisos.length, 1);
+  await tarefaWhats(); await ciclo();
+  assert.equal(avisos.length, 1, 'um único aviso');
+  assert.equal(aberturas.length, 1, 'nenhum workflow novo');
+});
+
+test('PA4-B: registro antigo "concluida" sem conferência válida não liga nem avisa; volta à reconciliação e só liga com nova prova', async t => {
+  await confirmar();
+  db.exec("UPDATE jaade_solicitacoes SET integracao='revisar'");
+  aberturaParada('JA-00000001', 'concluida', '000123', { comprovada: false });
+  let fora = true;
+  t.mock.method(require('../backend/services/agente-local-service'), 'executarSelectNaFonte', async () => {
+    if (fora) throw new Error('origem fora');
+    return linhaOrigem();
+  });
+  await tarefaWhats();
+  assert.equal(ler().idprocess, null);
+  assert.equal(avisos.length, 0);
+  assert.equal(se.consultar(1, 'f', 'IA-WHATSAPP', 'JA-00000001').estado, 'aguardando_automatica');
+  await tarefaWhats();
+  assert.equal(ler().idprocess, null, 'origem fora: continua sem vínculo');
+  fora = false;
+  await tarefaWhats();
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(avisos.length, 1);
+  assert.equal(aberturas.length, 0);
+});
+
+test('PA4-B: conclusão com outro solicitante, canal ou sem anexo também é recusada no vínculo', async () => {
+  for (const [campo, valor] of [['cduser', '99'], ['canal', 'IA-EMAIL'], ['anexos', 0], ['idslapa', ''], ['aberto', false], ['protocolo', '000999']]) {
+    const div = se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, { ...origem, [campo]: valor });
+    assert.ok(div.length > 0, campo);
+  }
+  assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, origem), []);
+});
+
+// Reauditoria PA4-C (Codex, 19/12/2026): o número só vai ao cliente com a prova local da abertura,
+// conferida de novo imediatamente antes do envio. Ausente, divergente ou revogada: nem envio inicial
+// nem reenvio, inclusive manual. Com nova prova válida, retoma com a mesma chave de idempotência.
+test('PA4-C: aviso que falhou não é reenviado depois da divergência; origem fora segue suspenso; nova prova retoma com a mesma chave', async t => {
+  await confirmar();
+  aberturaParada('JA-00000001', 'concluida');
+  resposta = { sucesso: false, status: 503 };                    // WhatsApp indisponível no primeiro envio
+  await tarefaWhats();
+  assert.equal(ler().idprocess, '000123');
+  assert.equal(ler().aviso, 'pendente');
+  assert.equal(avisos.length, 1);
+  // Divergência registrada na origem; a reconciliação continua divergente.
+  se.registrarDivergencia(1, 'f', 'IA-WHATSAPP', 'JA-00000001', { ...origem, idprocess: '999999' }, ['IDPROCESS do formulário']);
+  let modo = 'divergente';
+  t.mock.method(require('../backend/services/agente-local-service'), 'executarSelectNaFonte', async () => {
+    if (modo === 'fora') throw new Error('origem fora');
+    return linhaOrigem(modo === 'divergente' ? '999999' : '000123');
+  });
+  resposta = { sucesso: true, status: 202 };                     // WhatsApp volta
+  const tentativa0 = ler().tentativa_em;
+  for (const m of ['divergente', 'divergente', 'fora']) {
+    modo = m;
+    await tarefaWhats(); await ciclo();
+    assert.equal(avisos.length, 1, 'nenhum reenvio: ' + m);
+    assert.equal(ler().aviso, 'pendente', 'aviso fica pendente: ' + m);
+    assert.equal(ler().idprocess, '000123', 'número preservado para auditoria e deduplicação');
+  }
+  assert.ok(ler().tentativa_em >= tentativa0, 'a tentativa suspensa gira a fila');
+  // Reenvio manual pela tela também é suspenso.
+  await fila.executar(1, 'f', 1, { confirmar: true });
+  assert.equal(avisos.length, 1, 'reenvio manual suspenso');
+  // Nova prova válida: a reconciliação conclui e o mesmo aviso é retomado com a mesma chave.
+  modo = 'ok';
+  await tarefaWhats();
+  assert.equal(se.consultar(1, 'f', 'IA-WHATSAPP', 'JA-00000001').estado, 'concluida');
+  assert.equal(ler().aviso, 'enfileirado');
+  assert.equal(avisos.length, 2);
+  assert.equal(new Set(avisos.map(a => a.idempotencyKey)).size, 1, 'mesma chave de idempotência');
+  await tarefaWhats(); await ciclo();
+  assert.equal(avisos.length, 2, 'um único aviso entregue');
+  assert.equal(aberturas.length, 0, 'nenhuma abertura nova');
+});
+
+test('PA4-C: divergência gravada durante a consulta do solicitante cancela o envio', async t => {
+  await confirmar();
+  aberturaParada('JA-00000001', 'concluida');
+  resposta = { sucesso: false, status: 503 };
+  await tarefaWhats();
+  assert.equal(avisos.length, 1);
+  resposta = { sucesso: true, status: 202 };
+  // A conferência paralela recusa a conclusão enquanto o aviso consulta o solicitante.
+  const pessoa = [{ cduser: '3', iduser: 'mat3', cddepartment: '7', solicitante: 'Ana', email: 'teste@example.org', cliente: 'Teste', documento: '123', area: '52' }];
+  clientes.buscar.mock.mockImplementation(async () => {
+    se.registrarDivergencia(1, 'f', 'IA-WHATSAPP', 'JA-00000001', { ...origem, canal: 'IA-EMAIL' }, ['canal']);
+    return pessoa;
+  });
+  await ciclo();
+  assert.equal(avisos.length, 1, 'nada enviado com a prova revogada no meio');
+  assert.equal(ler().aviso, 'pendente');
+});
+
+test('PA4-C: prova do aviso exige a mesma empresa, fonte, canal, chave, protocolo e solicitante', async () => {
+  await confirmar();
+  aberturaParada('JA-00000001', 'concluida');
+  const prova = (...a) => se.provaParaAviso(...a).ok;
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000001', '000123', '3'), true);
+  assert.equal(prova(2, 'f', 'IA-WHATSAPP', 'JA-00000001', '000123', '3'), false, 'empresa');
+  assert.equal(prova(1, 'g', 'IA-WHATSAPP', 'JA-00000001', '000123', '3'), false, 'fonte');
+  assert.equal(prova(1, 'f', 'IA-EMAIL', 'JA-00000001', '000123', '3'), false, 'canal');
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000002', '000123', '3'), false, 'chave');
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000001', '000999', '3'), false, 'protocolo');
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000001', '000123', '99'), false, 'solicitante');
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000001', '000123', ''), false, 'solicitante ausente');
+  // Prova revogada por divergência posterior.
+  se.registrarDivergencia(1, 'f', 'IA-WHATSAPP', 'JA-00000001', origem, ['anexo']);
+  assert.equal(prova(1, 'f', 'IA-WHATSAPP', 'JA-00000001', '000123', '3'), false, 'revogada');
+});
+
+test('PA4-C: solicitação já ligada a uma concluída antiga sem prova não avisa; o saneamento a devolve à reconciliação', async t => {
+  await confirmar();
+  aberturaParada('JA-00000001', 'concluida', '000123', { comprovada: false });
+  // Vínculo antigo já gravado (antes desta versão) e aviso pendente.
+  db.exec("UPDATE jaade_solicitacoes SET idprocess='000123', integracao='aberta', aviso='pendente'");
+  let fora = true;
+  t.mock.method(require('../backend/services/agente-local-service'), 'executarSelectNaFonte', async () => {
+    if (fora) throw new Error('origem fora');
+    return linhaOrigem();
+  });
+  const r = await tarefaWhats();
+  assert.equal(r.resumo.reconciliacao.rebaixadas, 1, 'já ligada, mas volta à reconciliação');
+  assert.equal(se.consultar(1, 'f', 'IA-WHATSAPP', 'JA-00000001').estado, 'aguardando_automatica');
+  assert.equal(avisos.length, 0);
+  fora = false;
+  await tarefaWhats();
+  assert.equal(avisos.length, 1, 'só depois da prova válida');
+  assert.equal(aberturas.length, 0);
 });

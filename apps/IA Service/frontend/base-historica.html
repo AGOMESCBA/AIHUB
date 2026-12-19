@@ -1672,7 +1672,7 @@
       pillServico.title = dicaServico;
       document.getElementById('jade-fonte-id').textContent = fonteId;
       atualizarTimerJade();
-      _resumoUltimaLeituraJade(config);
+      _resumoUltimaLeituraJade(config, painel.auxiliares);
       _desenharLotesJade(painel);
       const marca = document.getElementById('jade-atualizado');
       marca.textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR')} ·`;
@@ -1685,8 +1685,11 @@
     }
   }
 
-  function _resumoUltimaLeituraJade(config) {
+  function _resumoUltimaLeituraJade(config, auxiliares) {
     const r = config.ultimoCicloResumo;
+    // Coleta de Error.log roda em job próprio desde 18/12/2026; lotes anteriores ainda trazem r.radar.
+    const ultColeta = auxiliares?.coleta?.ultima;
+    const coletaAtual = ultColeta ? (ultColeta.resumo?.coleta || (['erro', 'timeout'].includes(ultColeta.resultado) ? { falha: true } : null)) : null;
     const itens = [];
     if (config.ultimoCicloEm) {
       // Leituras sem chamado não ficam na lista; o contador do dia mostra que o job rodou.
@@ -1698,8 +1701,8 @@
       itens.push(`<span>Última leitura <strong>${escapeHtml(formatarDataHora(config.ultimoCicloEm))}</strong></span>`);
       if (r) {
         itens.push(`<span><strong>${r.elegiveis ?? 0}</strong> elegível(is)</span>`);
-        if (r.radar) {
-          const c = r.radar;
+        if (coletaAtual || r.radar) {
+          const c = coletaAtual || r.radar;
           if (c.corposExcedidos) itens.push(`<span class="warn">Leitura do corpo incompleta por limite de tamanho em ${Number(c.corposExcedidos)} mensagem(ns). Confira a caixa IMAP.</span>`);
           itens.push(c.falha ? '<span class="warn">Falha na coleta de Error.log. Confira a caixa IMAP e o vínculo da fonte.</span>'
             : `<span>Error.log · ${Number(c.emails)} e-mail(s), ${Number(c.anexos)} anexo(s), ${Number(c.ocorrencias)} ocorrência(s), ${Number(c.rejeitados)} com ressalva${c.pendente ? ' · coleta pendente' : ''}</span>`);
@@ -1711,6 +1714,14 @@
         if (r.encavalou) itens.push('<span class="warn">A leitura passou do intervalo: aumente o intervalo ou os chamados ao mesmo tempo</span>');
         if (r.somenteChamados) itens.push(`<span class="warn">Só os chamados ${escapeHtml(r.somenteChamados.join(', '))}</span>`);
         if (r.limiteAtingido) itens.push('<span class="warn">Limite diário atingido</span>');
+        const aguardando = r.aguardandoAbertura || [];
+        const atrasadas = (r.aberturasPendentes || []).filter(a => a.nivel !== 'aguardando').length;
+        if (aguardando.length || atrasadas) {
+          const partes = [];
+          if (aguardando.length) partes.push(`Aguardando abertura: ${escapeHtml(aguardando.join(', '))}`);
+          if (atrasadas) partes.push(`${atrasadas} abertura(s) pendente(s) há mais de 30 min`);
+          itens.push(`<span class="warn" title="Chamados criados pelo e-mail ou WhatsApp cuja abertura no SoftExpert ainda não terminou (IDPROCESS, anexo e conferência). A Jaade atende assim que a abertura concluir; com mais de 60 min sai um alerta na tela Jobs.">${partes.join(' · ')}</span>`);
+        }
         if ((r.erros || []).length) itens.push(`<span class="warn">${escapeHtml(r.erros.join('; '))}</span>`);
         const av = _avisosWhatsJade(r);
         if (av) itens.push(`<span class="${av.destaque ? 'warn' : ''}">${escapeHtml(av.texto)}</span>`);
