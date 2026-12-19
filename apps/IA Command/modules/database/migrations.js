@@ -1890,4 +1890,17 @@ MIGRATIONS.push({
   },
 });
 
+// Jaade (J2A Consultoria): pessoa AUTORIZADA que manda só "suporte", "chamado" ou "abrir chamado"
+// passa ao IA Talk (atendimento da Jaade) como no "atendente". Nasce DESLIGADA (0) em todos os canais.
+MIGRATIONS.push({
+  version: 102,
+  descricao: 'IA Talk - numero compartilhado: palavras de suporte para quem e autorizado (nasce desligada)',
+  sql: '-- Coluna criada de forma idempotente em run.',
+  run(db) {
+    const existe = db.prepare('PRAGMA table_info(whatsapp_channels)').all()
+      .some(coluna => coluna.name === 'talk_suporte_autorizados');
+    if (!existe) db.exec('ALTER TABLE whatsapp_channels ADD COLUMN talk_suporte_autorizados INTEGER NOT NULL DEFAULT 0;');
+  },
+});
+
 module.exports = MIGRATIONS;

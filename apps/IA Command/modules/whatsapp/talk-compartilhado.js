@@ -38,9 +38,15 @@ const GATILHOS = new Set([
   'falar com humano', 'falar com uma pessoa', 'falar com alguem',
   'quero falar com atendente', 'quero falar com um atendente', 'quero falar com uma pessoa',
 ]);
+// Jaade (J2A Consultoria): palavras de suporte para quem é AUTORIZADO, só com a chave do canal
+// talk_suporte_autorizados ligada (nasce 0). Mesmo caminho do "atendente" (recibo, desfazer,
+// "voltar ao assistente"); muda só o texto. Quem não é autorizado já vai ao Talk sem palavra nenhuma.
+const SUPORTE = new Set(['suporte', 'chamado', 'abrir chamado']);
 const VOLTAR = new Set(['voltar ao assistente', 'voltar para o assistente', 'voltar assistente']);
 const TEXTOS = Object.freeze({
   passar: 'Certo! Vou te passar para o atendimento. Uma pessoa da equipe vai responder por aqui.\nPara voltar ao assistente, escreva *voltar ao assistente*.',
+  // Só avisa a passagem: quem conduz a conversa a partir daqui é a Jaade (ela cumprimenta e pede os dados).
+  suporte: 'Certo! Vou te passar para o suporte da J2A.\nPara voltar ao assistente, escreva *voltar ao assistente*.',
   voltar: 'Pronto, o assistente voltou. Pode perguntar.',
   indisponivel: 'O atendimento com a equipe não está disponível agora. O assistente continua por aqui; tente de novo em alguns minutos.',
 });
@@ -50,13 +56,16 @@ function normalizarTexto(texto) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 const pedeAtendimento = (texto) => GATILHOS.has(normalizarTexto(texto));
+// Palavra de suporte com a chave do canal ligada (c = linha do canal com a coluna "suporte").
+const pedeSuporte = (c, texto) => Number(c?.suporte) === 1 && SUPORTE.has(normalizarTexto(texto));
+const pedePassagem = (c, texto) => pedeAtendimento(texto) || pedeSuporte(c, texto);
 
 const telefoneResolvido = (sender) => /^\d{10,15}@c\.us$/.test(String(sender || ''));
 const digitos = (sender) => String(sender || '').split('@')[0].replace(/\D/g, '');
 
 function _canal(channelId) {
   if (!channelId) return null;
-  return db().prepare('SELECT repassar_nao_autorizados_talk AS chave, talk_batimento_em AS batimento FROM whatsapp_channels WHERE id = ?').get(String(channelId)) || null;
+  return db().prepare('SELECT repassar_nao_autorizados_talk AS chave, talk_suporte_autorizados AS suporte, talk_batimento_em AS batimento FROM whatsapp_channels WHERE id = ?').get(String(channelId)) || null;
 }
 const chaveLigada = (c) => Number(c?.chave) === 1;
 const talkVivo = (c, agoraMs = Date.now()) => !!c?.batimento && agoraMs - Date.parse(c.batimento) <= BATIMENTO_MS;
@@ -132,13 +141,14 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       // Já em atendimento (inclusive marcado pelo Talk, que recebeu a cópia primeiro): o aviso de
       // passagem sai do mesmo jeito, mas uma falha nele NÃO desfaz o atendimento que já existia.
       if (GATILHOS.has(t)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
+      if (pedeSuporte(c, t)) return { resposta: TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: false };
       // Silêncio só com o recibo do Talk (quem chama espera por ele; sem recibo, assistente).
       return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };
     }
-    if (GATILHOS.has(t)) {
+    if (GATILHOS.has(t) || pedeSuporte(c, t)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
-      return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
+      return { resposta: GATILHOS.has(t) ? TEXTOS.passar : TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: true };
     }
     return null;
   } catch (_) {
@@ -218,7 +228,7 @@ function desfazerPassagem(channelId, sender) {
 function canalPorNumero(numeroCanal) {
   const variantes = channelStore.variantesNumeroBrasil(numeroCanal);
   if (!variantes.length) return null;
-  return db().prepare(`SELECT id, repassar_nao_autorizados_talk AS chave, talk_batimento_em AS batimento FROM whatsapp_channels
+  return db().prepare(`SELECT id, repassar_nao_autorizados_talk AS chave, talk_suporte_autorizados AS suporte, talk_batimento_em AS batimento FROM whatsapp_channels
       WHERE ativo = 1 AND numero IN (${variantes.map(() => '?').join(', ')}) ORDER BY criado_em LIMIT 1`).get(...variantes) || null;
 }
 
@@ -234,7 +244,7 @@ function mensagemNoTalk(numeroCanal, numero, texto, { recibo = true, agoraMs = D
   const canal = canalPorNumero(numeroCanal);
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, autorizado: false, em_atendimento: false };
   const e = _estado(canal, numero, agoraMs);
-  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && pedeAtendimento(texto) && talkVivo(canal, agoraMs)) {
+  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && pedePassagem(canal, texto) && talkVivo(canal, agoraMs)) {
     e.em_atendimento = true;
   }
   return e;
@@ -247,7 +257,7 @@ function decidirMensagem(numeroCanal, numero, mensagemId, texto) {
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
   const desejado = VOLTAR.has(normalizarTexto(texto)) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
   let dono = escolherDono(canal.id, numero, mensagemId, desejado, { naoAutorizado: !estado.autorizado });
-  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && pedeAtendimento(texto)) iniciar(canal.id, digitos(numero));
+  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && pedePassagem(canal, texto)) iniciar(canal.id, digitos(numero));
   // O assistente ficou com a mensagem de quem NÃO é autorizado e ainda não respondeu: o Talk espera
   // (aguardar) e, passados alguns minutos sem resposta (IA Command caiu), assume — essa pessoa só
   // receberia o aviso de "não autorizado". Pergunta de usuário do ERP nunca é assumida pelo Talk.
@@ -304,7 +314,7 @@ function encerrarPorNumero(numeroCanal, numero) {
 }
 
 module.exports = {
-  VALIDADE_MS, BATIMENTO_MS, TEXTOS, normalizarTexto, pedeAtendimento,
+  VALIDADE_MS, BATIMENTO_MS, TEXTOS, normalizarTexto, pedeAtendimento, SUPORTE,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
   mensagemNoTalk, decidirMensagem, estadoDoNumero, registrarBatimento, iniciarPorNumero, encerrarPorNumero,
   _test: { emAtendimento, iniciar, encerrar, canalPorNumero, definirEsperaRecibo: (ms) => { esperaReciboMs = ms; } },

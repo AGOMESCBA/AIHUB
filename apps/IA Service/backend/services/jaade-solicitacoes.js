@@ -105,7 +105,7 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     const resumo=protegerRelato(resultado.respostaTexto||'');
     const resposta=confirmar ? 'Registrei sua solicitação para a equipe analisar.\nProtocolo local '+protocolo({...r,estado})+
       (minutos ? '\nO chamado no SoftExpert ainda não foi aberto. Sua solicitação entrou na fila, que verifico a cada '+minutos+' min. Assim que o chamado for aberto, aviso você por aqui com o número.'
-        : '\nGuarde esse número para acompanhar o atendimento. O chamado no SoftExpert ainda não foi aberto.')
+        : '\nGuarde esse número para acompanhar o atendimento. O chamado no SoftExpert ainda não foi aberto, mas em alguns minutos ele será criado e eu aviso você por aqui com o número.')
       : ofereceuFila ? resumo.replace('Esse registro não abre chamado no SoftExpert.','').trim()+
         '\nCom sua confirmação, vou colocar a solicitação na fila para abrir o chamado no SoftExpert.' : resumo;
     const historico=antigo?.historico||[];

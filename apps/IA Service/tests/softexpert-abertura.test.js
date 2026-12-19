@@ -10,8 +10,8 @@ const agente = require('../backend/services/agente-local-service');
 const soap = require('../backend/services/softexpert-soap-client');
 const retornoConfig = require('../backend/services/retorno-softexpert-config');
 const jadePa = require('../backend/services/jade-pa-service');
-const parametros = require('../../IAHUB/backend/parametros/store');
 const abertura = require('../backend/services/softexpert-abertura-service');
+const empresaConfig = require('../backend/services/jaade-empresa-config');
 
 let servidor, url, fonte, db, estado, fonteE2;
 const fonte2 = () => fonteE2;
@@ -45,7 +45,8 @@ const SERVICOS_SE = {
 function simular(t) {
   estado = { ligado:true, coordAtivo:true, regra:REGRA, envios:[], correlacao:[], anexos:0, aberto:false, existe:false, idprocess:null, servicosInativos:[],
     respostas:{}, consultas:[] };
-  t.mock.method(parametros,'valores',() => ({ [abertura.CHAVE_PARAMETRO]: estado.ligado }));
+  // Chave da empresa: desde 19/12/2026 nas Configurações da Jaade (jaade-empresa-config).
+  t.mock.method(empresaConfig,'aberturaHabilitada',() => estado.ligado);
   t.mock.method(retornoConfig,'resolver',() => ({ disponivel:true, transporte:{ origem:'https://se.invalid', apiKey:'k', authorizationMode:'bearer', encoding:'utf8' }, userId:'90001' }));
   t.mock.method(jadePa,'getConfig',() => ({ usuarioSoftexpert:'9' }));
   t.mock.method(agente,'executarSelectNaFonte',async (e,f,{ sql, params }) => {
@@ -837,7 +838,7 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   assert.equal(await incidentes.abrirPendentesDoJob(1,fonte),null);
   // Ligar exige a chave geral da empresa e o módulo padrão.
   estado.ligado = false;
-  await assert.rejects(jadePa.salvarConfig(1,fonte,{ aberturaEmail:true }),/Parâmetros por Empresa/);
+  await assert.rejects(jadePa.salvarConfig(1,fonte,{ aberturaEmail:true }),/Configurações/);
   estado.ligado = true;
   assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaEmail:true }),/módulo padrão/);
   jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
@@ -1041,4 +1042,78 @@ test('"gerar outro" avisa o chamado do problema em andamento e cita a reincidên
   assert.match(p.sugestao.descricao,/Reincidência: o mesmo erro deste cliente já gerou o chamado 037999/);
   assert.equal((await abrirEmail(970,{ confirmar:true, repetir:true, assinatura:p.assinatura })).status,200);
   assert.equal(criacoes(),2);
+});
+
+// ---------------------------------------------------------------------------
+// Aviso à equipe por WhatsApp dos chamados abertos pelo job do Radar (19/12/2026, J2A Consultoria)
+// ---------------------------------------------------------------------------
+const avisoRadar = require('../backend/services/radar-aviso-service');
+const avisoDoEmail = id => db.prepare('SELECT chamado_aviso tipo, chamado_aviso_em em, chamado_aviso_dados dados FROM radar_log_emails WHERE id=?').get(id);
+
+test('aviso do Radar: desligado não marca; ligado avisa aberto e repetição (1 por dia), sem repetir e tentando de novo na falha', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  incidente(980);
+  jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
+  assert.equal(jadeRepo.getConfig(1,fonte).avisoRadar,false,'nasce desligado');
+  incidente(981);
+  await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(avisoDoEmail(981).tipo,null,'desligado: nada marcado');
+  assert.deepEqual(await avisoRadar.avisarPendentes(1,fonte),{ enviados:0, agrupados:0, aguardando:0, erros:0, mensagens:[] });
+
+  jadeRepo.salvarConfig(1,fonte,{ avisoRadar:true, gruposAvisoRadar:['g-equipe'] });
+  incidente(982,{ assinatura:'erro-aviso' });
+  incidente(983,{ assinatura:'erro-aviso' });
+  incidente(984,{ assinatura:'erro-aviso' });
+  const r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.deepEqual(r.abertos.map(a => a.email),[982]);
+  assert.deepEqual(r.repeticoes.map(a => a.email),[983, 984]);
+  assert.deepEqual([avisoDoEmail(982).tipo, avisoDoEmail(983).tipo, avisoDoEmail(984).tipo],['aberto','repeticao','repeticao']);
+
+  const enviados = [];
+  let falhar = true;
+  const enviar = async (texto, chave) => { if (falhar) throw new Error('IA Command fora'); enviados.push({ texto, chave }); return { total:2, enviados:2 }; };
+  let a = await avisoRadar.avisarPendentes(1,fonte,{ enviar });
+  assert.equal(a.erros,1,'falha: fica para o próximo ciclo');
+  assert.equal(avisoDoEmail(982).em,null);
+  falhar = false;
+  a = await avisoRadar.avisarPendentes(1,fonte,{ enviar });
+  assert.deepEqual([a.enviados, a.agrupados],[2, 1],'aberto + 1 repetição; a 2ª repetição do dia é agrupada');
+  assert.match(enviados[0].texto,/^🚨 \*Chamado aberto automaticamente pelo Radar\*\n\*Chamado:\* 037999\n\*Cliente:\* Cliente Teste\n\*Erro:\* /);
+  assert.match(enviados[0].texto,/\*Classificação:\* Apoio nas Rotinas Padrões · Faturamento/);
+  assert.match(enviados[0].texto,/N1, confira a classificação/);
+  assert.match(enviados[1].texto,/^🔁 \*Erro repetido no Radar\*\n\*Chamado em andamento:\* 037999/);
+  assert.equal(avisoDoEmail(984).tipo,'agrupado');
+  assert.deepEqual(enviados.map(e => e.chave),['jaade-radar-1-982-aberto','jaade-radar-1-983-repeticao']);
+  // Nada de novo: nenhuma mensagem repetida.
+  a = await avisoRadar.avisarPendentes(1,fonte,{ enviar });
+  assert.equal(a.enviados,0);
+  assert.equal(enviados.length,2);
+
+  // E-mail que fica sem chamado (módulo padrão inativo): aviso de pendência, uma vez só.
+  jadeRepo.salvarConfig(1,fonte,{ aberturaModuloPadrao:{ nome:'Inexistente', familia:'X' } });
+  incidente(985,{ pilha:[{ funcao:'U_XPTO', fonte:'XPTO.PRW', linha:3 }] });
+  await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(avisoDoEmail(985).tipo,'pendencia');
+  a = await avisoRadar.avisarPendentes(1,fonte,{ enviar });
+  assert.equal(a.enviados,1);
+  assert.match(enviados.at(-1).texto,/^⚠️ \*E-mail do Radar sem chamado\*[\s\S]*\*Motivo:\* O módulo padrão do job \(Inexistente\)/);
+  // Ligado sem destino: não envia e diz por quê.
+  jadeRepo.salvarConfig(1,fonte,{ gruposAvisoRadar:[] });
+  a = await avisoRadar.avisarPendentes(1,fonte,{ enviar });
+  assert.match(a.mensagens[0],/sem grupos escolhidos/);
+});
+
+test('aviso do Radar em Simulação: mensagem marcada como simulação, nada gravado no SoftExpert', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  incidente(990);
+  jadeRepo.salvarConfig(1,fonte,{ aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' }, avisoRadar:true, gruposAvisoRadar:['g-equipe'] });
+  incidente(991);
+  await incidentes.abrirPendentesDoJob(1,fonte);
+  const enviados = [];
+  await avisoRadar.avisarPendentes(1,fonte,{ enviar: async texto => { enviados.push(texto); return { total:1, enviados:1 }; } });
+  assert.equal(enviados.length,1);
+  assert.match(enviados[0],/^🧪 \*SIMULAÇÃO · Radar\*[\s\S]*O job abriria o chamado \(Apoio nas Rotinas Padrões · Faturamento\)\.[\s\S]*nada foi gravado no SoftExpert/);
+  assert.equal(estado.envios.length,0);
 });

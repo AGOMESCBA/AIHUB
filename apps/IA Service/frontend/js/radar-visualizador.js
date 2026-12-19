@@ -100,6 +100,7 @@
         aviso.textContent = r.erro || 'Envie a mensagem do erro, a pilha e as versões técnicas para a IA configurada nesta empresa. Esta ação não abre chamado.';
         const acao = no('button',r.erro ? 'Tentar novamente' : 'Analisar com IA','btn btn-primary');
         acao.type = 'button';
+        acao.title = 'Envia a mensagem do erro, a pilha e as versões técnicas para a IA desta empresa e mostra o diagnóstico. Não abre chamado.';
         acao.onclick = () => diagnostico(i, ++sequencia, true);
         painel.append(acao);
       } catch (e) {
@@ -111,6 +112,7 @@
       const resultado = no('div','');
       const aviso = no('p','A conferência consulta o solicitante ativo e seu departamento padrão.','log-contexto');
       botao.type = 'button';
+      botao.title = 'Consulta no SoftExpert se o solicitante está ativo e qual é o departamento padrão dele.';
       botao.onclick = async () => {
         botao.disabled = true;
         resultado.replaceChildren();
@@ -189,6 +191,7 @@
         if (!['concluida','recusada'].includes(situacao.estado)) {
           const retomar = no('button','Conferir e retomar','btn btn-secondary');
           retomar.type = 'button';
+          retomar.title = 'Confere no SoftExpert a abertura que não terminou e continua de onde parou, sem criar outro chamado.';
           retomar.onclick = async () => {
             retomar.disabled = true;
             try { await api('/ocorrencias/'+ocorrencia+'/chamado/retomar','POST',{}); } catch (e) { linha.textContent = e.message; }
@@ -205,7 +208,7 @@
       const abrir = no('button','Abrir chamado no SoftExpert','btn btn-primary');
       abrir.type = 'button';
       abrir.disabled = !p.pode;
-      abrir.title = p.pode ? 'Cria um único chamado para este incidente' : 'Resolva as pendências para habilitar';
+      abrir.title = p.pode ? 'Cria um único chamado no SoftExpert para este incidente, depois de confirmar.' : 'Cria um único chamado no SoftExpert para este incidente. Resolva as pendências acima para liberar.';
       const resultado = no('p','','log-contexto');
       abrir.onclick = async () => {
         if (!confirm('Abrir o chamado no SoftExpert para '+p.cliente+'?\n\nSerá criado um único chamado em Primeiro Atendimento, com o arquivo '+p.arquivo.nome+
@@ -244,6 +247,7 @@
             if (!v && email.remetente) {
               const b = no('button','Vincular cliente','btn btn-primary');
               b.type = 'button';
+              b.title = 'Liga o remetente deste e-mail ao cliente, para os próximos e-mails dele chegarem identificados.';
               b.onclick = () => vincular(email,i.ambiente);
               painel.append(b);
             }
@@ -331,6 +335,7 @@
       for (const i of filtrados) {
         const btn = no('button','');
         btn.type = 'button';
+        btn.title = 'Abre esta ocorrência.';
         btn.append(no('small',data(i.ocorrido_em_local)),no('strong',i.mensagem),
           no('small',[i.pilha[0]?.funcao,i.ambiente || 'Sem ambiente'].filter(Boolean).join(' · ')));
         btn.onclick = ()=>selecionar(i);

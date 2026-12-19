@@ -177,7 +177,7 @@ async function _previa(empresa, fonte, id, selecao, unidade) {
   const base = await conferirAbertura(empresa,fonte,id);
   const { inc, existente } = unidade;
   const bloqueios = [];
-  if (!abertura.habilitada(empresa)) bloqueios.push('Abertura desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+  if (!abertura.habilitada(empresa)) bloqueios.push('Abertura desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
   bloqueios.push(...unidade.bloqueios);
   let coordenador = null;
   try { coordenador = await abertura.coordenador(empresa,fonte,base.area); }
@@ -510,12 +510,16 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
   const resumo = { modo:simulacao ? 'simulacao' : 'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 };
   const marcar = (id, pendencia) => db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=?, chamado_pendencia=? WHERE id=?')
     .run(new Date().toISOString(), pendencia ? String(pendencia).slice(0, 500) : null, id);
+  // Aviso à equipe por WhatsApp (radar-aviso-service.js): só marca com o aviso ligado; nunca derruba o job.
+  const aviso = require('./radar-aviso-service');
+  const avisar = (id, tipo, dados) => { try { aviso.marcar(empresa, fonte, id, tipo, dados); } catch (e) { console.warn('[IA Service] Radar: aviso não marcado:', e.message); } };
   for (const id of emails) {
     if (!continuar()) break;
     resumo.avaliados++;
+    let p = null;
     try {
       // Módulo padrão do job só vale quando nem o fonte nem o módulo em execução indicam o módulo.
-      const p = await previaEmail(empresa, fonte, id, padrao ? { modulo:padrao.nome, familia:padrao.familia, padrao:true } : {});
+      p = await previaEmail(empresa, fonte, id, padrao ? { modulo:padrao.nome, familia:padrao.familia, padrao:true } : {});
       // Jaade em Simulação: nada é gravado no SoftExpert; a grade mostra o que o job faria.
       // O e-mail simulado não é aberto depois automaticamente (fica para o botão).
       if (simulacao) {
@@ -523,20 +527,32 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
           : p.mesmoProblema ? 'ligaria ao chamado ' + p.mesmoProblema.protocolo + ' (mesmo problema em andamento) e anexaria o log.'
             : p.pode ? 'abriria o chamado (' + [p.servico?.nome, p.modulo?.nome, p.reincidenciaDe ? 'reincidência do ' + p.reincidenciaDe : ''].filter(Boolean).join(' · ') + ').'
               : 'não abriria: ' + p.bloqueios.join(' ');
-        if (acao) { resumo.simulados++; marcar(id, 'Simulação: ' + acao); } else marcar(id, null);
+        if (acao) { resumo.simulados++; marcar(id, 'Simulação: ' + acao); avisar(id, 'simulacao', aviso.dadosDaPrevia(p, { acao })); } else marcar(id, null);
         continue;
       }
       if (p.jaGerado.length) { marcar(id, null); continue; }
       // Mesmo problema com chamado em andamento: liga e anexa, nunca abre outro.
-      if (p.mesmoProblema) { marcar(id, null); const v = await _ligarRepeticao(empresa, fonte, p); resumo.repeticoes.push({ email:id, chamado:v.chamado, anexado:v.anexo.anexado }); continue; }
-      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); continue; }
+      if (p.mesmoProblema) {
+        marcar(id, null);
+        const v = await _ligarRepeticao(empresa, fonte, p);
+        resumo.repeticoes.push({ email:id, chamado:v.chamado, anexado:v.anexo.anexado });
+        avisar(id, 'repeticao', aviso.dadosDaPrevia(p, { anexado:v.anexo.anexado === true }));
+        continue;
+      }
+      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); avisar(id, 'pendencia', aviso.dadosDaPrevia(p, { motivo:p.bloqueios.join(' ') })); continue; }
       marcar(id, null);
       const r = await _abrirDaPrevia(empresa, fonte, p, {}, null);
       resumo.abertos.push({ email:id, chamado:r.protocolo || null, estado:r.estado });
+      // Sem número ainda (abertura em conferência): o aviso espera o número gravado no e-mail.
+      avisar(id, 'aberto', aviso.dadosDaPrevia(p));
     } catch (e) {
       resumo.erros++;
       // Só mensagens próprias (sem resposta bruta do SoftExpert nem dados do log).
-      marcar(id, e.radar ? e.message : 'Falha ao abrir o chamado. Use o botão da grade para conferir.');
+      const motivo = e.radar ? e.message : 'Falha ao abrir o chamado. Use o botão da grade para conferir.';
+      marcar(id, motivo);
+      // Falha depois de criar (anexo, conferência) já tem número no e-mail: avisa como aberto.
+      const comNumero = !!db.prepare('SELECT chamado_softexpert FROM radar_log_emails WHERE id=?').get(id)?.chamado_softexpert;
+      avisar(id, comNumero && p ? 'aberto' : 'pendencia', aviso.dadosDaPrevia(p, comNumero ? {} : { motivo }));
     }
   }
   return resumo;

@@ -6,7 +6,8 @@ const { getDB } = require('../database');
 const servicosResponder = require('../services/jade-pa-servicos');
 
 const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], servicosResponderSe: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
-  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], aberturaEmail: false, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null };
+  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], aberturaEmail: false, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null,
+  avisoRadar: false, gruposAvisoRadar: [], destinatariosAvisoRadar: [] };
 
 // Módulo do chamado quando o error.log não identifica o módulo: { nome, familia } como em DYNITSM01.
 function _moduloPadrao(valor) {
@@ -84,6 +85,8 @@ function _config(row, empresaId, fonteId) {
     gruposAvisoFalha: _listaGrupos(row.grupos_aviso_falha), gruposAvisoSucesso: _listaGrupos(row.grupos_aviso_sucesso),
     canalAviso: CANAIS_AVISO.includes(row.canal_aviso) ? row.canal_aviso : PADRAO.canalAviso,
     destinatariosAvisoFalha: _listaDestinatarios(row.destinatarios_aviso_falha), destinatariosAvisoSucesso: _listaDestinatarios(row.destinatarios_aviso_sucesso),
+    // Aviso à equipe dos chamados abertos pelo job do Radar (e-mail), pelo mesmo canal do aviso do PA (mig. 119).
+    avisoRadar: row.aviso_radar === 1, gruposAvisoRadar: _listaGrupos(row.grupos_aviso_radar), destinatariosAvisoRadar: _listaDestinatarios(row.destinatarios_aviso_radar),
   };
 }
 
@@ -122,6 +125,9 @@ function salvarConfig(empresaId, fonteId, dados) {
     aberturaWhatsapp: dados.aberturaWhatsapp === undefined ? atual.aberturaWhatsapp : dados.aberturaWhatsapp === true,
     aberturaModuloPadrao: dados.aberturaModuloPadrao === undefined ? atual.aberturaModuloPadrao : _moduloPadrao(dados.aberturaModuloPadrao),
     aberturaModuloPadraoSe: dados.aberturaModuloPadraoSe === undefined ? atual.aberturaModuloPadraoSe : _moduloPadrao(dados.aberturaModuloPadraoSe),
+    avisoRadar: dados.avisoRadar === undefined ? atual.avisoRadar : dados.avisoRadar === true,
+    gruposAvisoRadar: dados.gruposAvisoRadar === undefined ? atual.gruposAvisoRadar : _listaGrupos(dados.gruposAvisoRadar),
+    destinatariosAvisoRadar: dados.destinatariosAvisoRadar === undefined ? atual.destinatariosAvisoRadar : _validarDestinatarios(dados.destinatariosAvisoRadar, 'Radar'),
   };
   for (const m of [novo.aberturaModuloPadrao, novo.aberturaModuloPadraoSe]) {
     if (m && (m.nome.length > 100 || m.familia.length > 100)) throw Object.assign(new Error('Módulo padrão inválido.'), { status: 400 });
@@ -144,12 +150,13 @@ function salvarConfig(empresaId, fonteId, dados) {
   if (novo.somenteChamados.length > 20 || novo.somenteChamados.some(n => !/^\d{1,10}$/.test(n))) {
     throw Object.assign(new Error('Chamados permitidos: informe até 20 números, separados por vírgula.'), { status: 400 });
   }
-  for (const grupos of [novo.gruposAvisoFalha, novo.gruposAvisoSucesso]) {
+  for (const grupos of [novo.gruposAvisoFalha, novo.gruposAvisoSucesso, novo.gruposAvisoRadar]) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
   getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
-      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, servicos_responder_se)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, servicos_responder_se,
+      aviso_radar, grupos_aviso_radar, destinatarios_aviso_radar)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
       referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo, coletar_logs = excluded.coletar_logs,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
@@ -160,7 +167,8 @@ function salvarConfig(empresaId, fonteId, dados) {
       destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso, servicos_responder = excluded.servicos_responder,
       abertura_email = excluded.abertura_email, abertura_whatsapp = excluded.abertura_whatsapp, abertura_email_desde_id = excluded.abertura_email_desde_id,
       abertura_modulo_padrao = excluded.abertura_modulo_padrao, abertura_modulo_padrao_se = excluded.abertura_modulo_padrao_se,
-      servicos_responder_se = excluded.servicos_responder_se`)
+      servicos_responder_se = excluded.servicos_responder_se, aviso_radar = excluded.aviso_radar,
+      grupos_aviso_radar = excluded.grupos_aviso_radar, destinatarios_aviso_radar = excluded.destinatarios_aviso_radar`)
     .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
@@ -172,7 +180,9 @@ function salvarConfig(empresaId, fonteId, dados) {
       novo.aberturaEmail ? 1 : 0, novo.aberturaWhatsapp ? 1 : 0, novo.aberturaEmailDesdeId,
       novo.aberturaModuloPadrao ? JSON.stringify(novo.aberturaModuloPadrao) : null,
       novo.aberturaModuloPadraoSe ? JSON.stringify(novo.aberturaModuloPadraoSe) : null,
-      novo.servicosResponderSe.length ? JSON.stringify(novo.servicosResponderSe) : null);
+      novo.servicosResponderSe.length ? JSON.stringify(novo.servicosResponderSe) : null,
+      novo.avisoRadar ? 1 : 0, novo.gruposAvisoRadar.length ? JSON.stringify(novo.gruposAvisoRadar) : null,
+      novo.destinatariosAvisoRadar.length ? JSON.stringify(novo.destinatariosAvisoRadar) : null);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos

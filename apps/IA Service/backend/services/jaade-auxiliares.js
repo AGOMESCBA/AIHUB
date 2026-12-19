@@ -104,7 +104,11 @@ const TAREFAS = [
           throw _falha('Falha na abertura de chamados dos e-mails do Radar. Confira a grade do Radar.');
         }
       }
-      return _resultado(resumo, { aviso: !!(resumo.reconciliacao.falhas || resumo.abertura?.erros) });
+      // Aviso à equipe por WhatsApp dos chamados do Radar (desligado por padrão; nunca lança).
+      if (repo.getConfig(e, f).avisoRadar && continuar()) {
+        resumo.avisoRadar = await require('./radar-aviso-service').avisarPendentes(e, f, { continuar });
+      }
+      return _resultado(resumo, { aviso: !!(resumo.reconciliacao.falhas || resumo.abertura?.erros || resumo.avisoRadar?.erros) });
     },
   },
   {

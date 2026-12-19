@@ -95,7 +95,15 @@ function _channelFromRow(row) {
     service_slug: row.service_slug || null,
     // IA Talk (número compartilhado): 1 = quem não é autorizado fica com o atendimento do Talk.
     repassar_nao_autorizados_talk: row.repassar_nao_autorizados_talk ? 1 : 0,
+    // Jaade: 1 = autorizado que manda só "suporte", "chamado" ou "abrir chamado" vai para o Talk.
+    talk_suporte_autorizados: row.talk_suporte_autorizados ? 1 : 0,
   };
+}
+
+// Chave das palavras de suporte (nasce 0). Só tem efeito com repassar_nao_autorizados_talk ligada.
+function definirSuporteTalk(channelId, valor) {
+  getDB().prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = ?, atualizado_em = ? WHERE id = ?')
+    .run(Number(valor) === 1 ? 1 : 0, agora(), channelId);
 }
 
 // Chave do canal para o IA Talk (nasce 0). Separada de atualizarCanal para não mexer no que já existe.
@@ -468,4 +476,5 @@ module.exports = {
   listarTodosCanais,
   atualizarCanalWindowsService,
   definirRepassarTalk,
+  definirSuporteTalk,
 };

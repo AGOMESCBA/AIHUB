@@ -29,15 +29,8 @@ const GRUPOS = [
       { id: 'telegram', titulo: 'Telegram', descricao: 'Mensagem por um bot do Telegram. Opcional, para quem acompanha o Telegram.', teste: 'telegram' },
     ],
   },
-  {
-    id: 'iaservice',
-    titulo: 'IA Service · Abertura no SoftExpert',
-    icone: '🎫',
-    descricao: 'Abertura manual de chamados no SoftExpert (processo ITSM-02) pela Jaade. Começa desligada: enquanto estiver assim, a prévia funciona e nenhum chamado é criado.',
-    secoes: [
-      { id: 'abertura', titulo: 'Abertura de chamados', descricao: 'Liga o botão de abertura depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.' },
-    ],
-  },
+  // IA Service · Abertura no SoftExpert: desde 19/12/2026 a chave fica nas Configurações da Jaade
+  // (tabela jaade_empresa_config do IA Service). O valor antigo segue gravado em platform_parametros.
   {
     id: 'iatalk',
     titulo: 'Envio pelo IA Talk',
@@ -166,12 +159,6 @@ const PARAMETROS = [
       'Procure "chat":{"id": ... } — esse número (com o sinal de menos, se tiver) é o chat.',
     ],
     validar: (v) => (/^-?\d{3,20}$/.test(v) ? null : 'Só números (com "-" na frente para grupos).'),
-  },
-
-  // ── IA Service · Abertura no SoftExpert ──────────────────────────────────
-  {
-    chave: 'iaservice.abertura.softexpert', grupo: 'iaservice', secao: 'abertura', titulo: 'Abrir chamados pelo Radar de Erros', tipo: 'booleano', padrao: false,
-    descricao: 'Ligado, um administrador pode confirmar na prévia a abertura de um chamado no SoftExpert para um incidente do Radar por e-mail. Desligado, a prévia continua disponível e nada é enviado. A abertura é sempre manual, um chamado por incidente.',
   },
 
   // ── IA Talk ────────────────────────────────────────────────────────────

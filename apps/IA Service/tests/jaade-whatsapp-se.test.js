@@ -13,7 +13,7 @@ const ciclo=()=>fila.ciclo(1,'f',()=>true);
 const identidade={status:'verificado',fonte:'f',cliente:'Teste',solicitante:{id:'3',iduser:'mat3',cddepartment:'7',nome:'Ana'}};
 async function confirmar(antesDeConfirmar=()=>{}) {
   const ctx={empresa:1,aplicacao:'a',canal:'c',conversa:'cv',contato:'ct',responsavel_versao:1,evento:'x',texto:'Erro em produção'};
-  const r={rascunhoVersao:1,dadosConhecidos:{sistema:'TOTVS Protheus',ambiente:'produção',relato:'Erro ao faturar'},respostaTexto:'Resumo',proximoPasso:'apresentar_previa_para_confirmacao'};
+  const r={rascunhoVersao:1,dadosConhecidos:{sistema:'TOTVS Protheus',ambiente:'producao',relato:'Erro ao faturar'},respostaTexto:'Resumo',proximoPasso:'apresentar_previa_para_confirmacao'};
   const previa=await solicitacoes.registrar(ctx,identidade,r);
   if (cfg.aberturaWhatsapp) assert.match(previa,/fila para abrir/);
   antesDeConfirmar();
@@ -67,6 +67,7 @@ test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=
   assert.equal(aberturas[0].campos.matrilogado,'mat3');
   assert.equal(aberturas[0].campos.cdusat,'mat3');
   assert.match(aberturas[0].arquivo.conteudo.toString(),/Erro ao faturar/);
+  assert.match(aberturas[0].arquivo.conteudo.toString(),/Protheus · produção\n/,'ambiente com acento na descrição');
   assert.equal(avisos.length,2);
   assert.equal(avisos[0].idempotencyKey,avisos[1].idempotencyKey);
   assert.match(avisos[0].texto,/000123/);

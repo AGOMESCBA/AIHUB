@@ -182,11 +182,20 @@
       botao.dataset.iasvcCampo = campo;
       botao.draggable = true;
       botao.setAttribute('aria-pressed', String(ativo));
+      dicaCampo(botao, ativo);
       return botao;
+    }
+    function dicaCampo(botao, ativo) {
+      const nome = nomes.get(botao.dataset.iasvcCampo);
+      botao.title = ativo ? `Tira "${nome}" do agrupamento` : `Agrupa as linhas por "${nome}" (também dá para arrastar)`;
     }
 
     function desenharSelecao() {
-      for (const botao of alternativas.children) botao.setAttribute('aria-pressed', String(ativos.includes(botao.dataset.iasvcCampo)));
+      for (const botao of alternativas.children) {
+        const ativo = ativos.includes(botao.dataset.iasvcCampo);
+        botao.setAttribute('aria-pressed', String(ativo));
+        dicaCampo(botao, ativo);
+      }
       destino.replaceChildren(...(ativos.length ? ativos.map((campo) => botaoCampo(campo, true)) : ['Solte um campo aqui para agrupar']));
       limpar.disabled = !ativos.length;
     }
@@ -198,6 +207,7 @@
     }
 
     limpar.type = 'button';
+    limpar.title = 'Tira todos os agrupamentos e volta à lista simples';
     alternativas.append(...Array.from(nomes.keys(), (campo) => botaoCampo(campo)));
     opcoes.append(alternativas, limpar, destino);
     const resumo = elemento('summary', 'btn btn-ghost');
@@ -244,7 +254,31 @@
       camposAtivos.splice(indice < 0 ? camposAtivos.length : indice, 0, campo);
       mudar(camposAtivos);
     });
+    // Grade Tabulator: arrastar o título move a coluna (movableColumns, como no
+    // IA Command). Com o painel aberto, soltar a coluna sobre o destino agrupa.
+    const colunaMovendo = () => grade.querySelector('.tabulator-moving[tabulator-field]');
+    const sobreDestino = (evento) => {
+      const r = destino.getBoundingClientRect();
+      return detalhes.open && r.width > 0 && evento.clientX >= r.left && evento.clientX <= r.right && evento.clientY >= r.top && evento.clientY <= r.bottom;
+    };
+    document.addEventListener('mousemove', (evento) => {
+      if ((evento.buttons & 1) && detalhes.open && colunaMovendo()) destino.classList.toggle('sobre', sobreDestino(evento));
+    }, { passive: true });
+    document.addEventListener('mouseup', (evento) => {
+      const campo = colunaMovendo()?.getAttribute('tabulator-field');
+      destino.classList.remove('sobre');
+      if (!nomes.has(campo) || !sobreDestino(evento) || ativos.includes(campo)) return;
+      mudar([...ativos, campo]);
+    }, true);
   }
+
+  // Título de grade Tabulator: o arrasto nativo (usado para agrupar nas tabelas
+  // HTML) impediria o Tabulator de mover a coluna (o Chrome segura os movimentos do
+  // mouse mesmo cancelando o dragstart); nele, o arrasto move a coluna.
+  document.addEventListener('mousedown', (evento) => {
+    const titulo = evento.target?.closest?.('.tabulator-col [draggable="true"][data-iasvc-campo], .tabulator-col[draggable="true"][data-iasvc-campo]');
+    if (titulo) titulo.draggable = false;
+  }, true);
 
   function campoArrastavel(el, campo) {
     if (!el) return;

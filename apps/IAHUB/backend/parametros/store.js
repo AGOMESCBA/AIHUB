@@ -80,6 +80,18 @@ function _ler(def, linha) {
   }
 }
 
+/**
+ * Valor gravado de uma chave que já saiu do catálogo (só leitura, nunca segredo).
+ * Usado para copiar uma chave que mudou de lugar sem perder o que a empresa tinha.
+ * undefined = a empresa nunca gravou a chave.
+ */
+function valorGravadoForaDoCatalogo(empresaId, chave) {
+  if (catalogo.PARAMETROS.some(d => d.chave === chave)) throw _erro(400, 'Chave ainda está no catálogo: use valores().');
+  const linha = _db().prepare('SELECT valor FROM platform_parametros WHERE empresa_id = ? AND chave = ?').get(Number(empresaId), String(chave));
+  if (!linha || linha.valor == null) return undefined;
+  try { return JSON.parse(linha.valor); } catch (_) { return undefined; }
+}
+
 /** Valores efetivos (com padrão) para uso interno — segredos decifrados. */
 function valores(empresaId) {
   const linhas = empresaId ? _linhas(empresaId) : new Map();
@@ -221,4 +233,4 @@ function historico(empresaId, { chave = null, limite = 100 } = {}) {
   return _db().prepare(sql).all(...p).map(h => ({ ...h, titulo: catalogo.definicao(h.chave)?.titulo || h.chave }));
 }
 
-module.exports = { valores, paraTela, salvar, historico, _cifrar, _decifrar };
+module.exports = { valores, valorGravadoForaDoCatalogo, paraTela, salvar, historico, _cifrar, _decifrar };

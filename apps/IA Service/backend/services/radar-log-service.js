@@ -10,6 +10,7 @@ const repo = require('../repositories/radar-log-repository');
 const { getDB } = require('../database');
 
 const LIMITE = 5 * 1024 * 1024;
+const POR_LEITURA = 25;
 const hash = valor => createHash('sha256').update(valor).digest('hex');
 
 function configuracao(empresaId, fonteId, env) {
@@ -286,25 +287,44 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
     const validade = String(pasta.uidValidity);
     const proximo = pasta.uidNext;
     conferir();
-    let anterior = repo.abrirCaixa(db, cfg, validade, proximo);
-    const fim = Math.min(proximo - 1, anterior + 25);
-    if (fim > anterior) {
+    repo.abrirCaixa(db, cfg, validade, proximo);
+    // Só os NÃO LIDOS (decisão do usuário, 19/12/2026): e-mail já lido nunca é buscado.
+    // O que gera ocorrência é marcado como lido; o resto fica registrado para não reler.
+    // imapflow devolve false quando a busca falha: nunca tratar como "nada a ler".
+    const naoLidas = await client.search({ seen: false }, { uid: true });
+    if (!Array.isArray(naoLidas)) throw new Error('Busca de e-mails não lidos sem resposta do servidor.');
+    conferir();
+    const { uids, restantes } = repo.naoRegistrados(db, cfg, validade, naoLidas, POR_LEITURA);
+    if (uids.length) {
+      const pedidos = new Set(uids);
       // Terminar o FETCH antes de solicitar downloads na mesma conexão.
-      const mensagens = await client.fetchAll((anterior + 1) + ':' + fim,
+      const mensagens = await client.fetchAll(uids.join(','),
         { uid: true, envelope: true, internalDate: true, bodyStructure: true }, { uid: true });
-      for (const msg of mensagens.sort((a, b) => a.uid - b.uid)) {
-        if (!Number.isSafeInteger(msg.uid) || msg.uid <= anterior || msg.uid > fim || !msg.bodyStructure) {
-          throw new Error('Metadados IMAP incompletos.');
+      let ultimaFalha;
+      // Do mais novo para o mais antigo: o erro recente não espera o acervo antigo.
+      for (const msg of mensagens.sort((a, b) => b.uid - a.uid)) {
+        if (!Number.isSafeInteger(msg.uid) || !pedidos.has(msg.uid)) throw new Error('Metadados IMAP incompletos.');
+        conferir();
+        let email;
+        try {
+          if (!msg.bodyStructure) throw new Error('Metadados IMAP incompletos.');
+          email = await lerEmail(client, msg);
+        } catch (e) {
+          // Um e-mail com defeito não trava os demais: fica sem registro e volta no
+          // próximo ciclo. Tempo esgotado ou conexão perdida interrompem a leitura.
+          if (expirou || !client.usable) throw e;
+          ultimaFalha = e;
+          resumo.falhasLeitura = (resumo.falhasLeitura || 0) + 1;
+          continue;
         }
         conferir();
-        const email = await lerEmail(client, msg);
-        conferir();
-        // Em caixa compartilhada, mensagens alheias ao Radar não entram no banco.
-        const ignorar = email.motivo === 'sem_log';
-        const r = repo.gravar(db, cfg, validade, anterior, msg.uid, ignorar ? null : email);
-        anterior = msg.uid;
+        // Sem log de erro do Protheus (corpo ou anexo): não é do Radar. Fica só a marca
+        // de conferido, sem conteúdo, e o e-mail continua não lido para quem usa a caixa.
+        if (email.motivo === 'sem_log') email.foraDoRadar = true;
+        const r = repo.gravar(db, cfg, validade, msg.uid, email);
+        if (!r) continue; // outro leitor (site ou serviço de jobs) registrou primeiro
         if (email.corpoExcedido) resumo.corposExcedidos = (resumo.corposExcedidos || 0) + 1;
-        if (ignorar) continue;
+        if (email.foraDoRadar) { resumo.foraDoRadar = (resumo.foraDoRadar || 0) + 1; continue; }
         await marcarLida(client, msg.uid, email, r, resumo);
         resumo.emails++;
         resumo.anexos += r.salvos - r.corpos;
@@ -313,9 +333,10 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
         if (email.motivo) resumo.rejeitados++;
       }
       conferir();
-      if (anterior < fim) repo.gravar(db, cfg, validade, anterior, fim, null);
+      // Nada lido e só falhas: o ciclo aparece como erro, não como "sem novidade".
+      if (ultimaFalha && resumo.falhasLeitura === mensagens.length) throw ultimaFalha;
     }
-    resumo.pendente = fim < proximo - 1;
+    resumo.pendente = restantes > 0 || !!resumo.falhasLeitura;
     return resumo;
   } finally {
     clearTimeout(timer);

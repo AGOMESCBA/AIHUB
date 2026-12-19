@@ -177,18 +177,73 @@
     .jade-pill.pub { background:var(--accent-glow); color:var(--accent); }
     .jade-pill.erro { background:color-mix(in srgb, var(--error) 18%, transparent); color:var(--error-text); }
     .jade-intro { font-size:12.5px; color:var(--text-lo); margin:0 0 10px; }
-    .jade-grupos { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
-    .jade-grupo { border:1px solid var(--border); border-radius:8px; background:var(--bg-base); padding:12px 14px; display:flex; flex-direction:column; gap:12px; }
-    .jade-grupo h3 { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); margin:0; }
-    .jade-grupos { align-items:stretch; }
-    .jade-grupo-toggle { display:flex; align-items:center; gap:6px; width:100%; border:none; background:none; padding:0; cursor:pointer; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; }
-    .jade-grupo-toggle:hover { color:var(--text-hi); }
-    .jade-grupo-seta { flex-shrink:0; transition:transform .15s; }
-    .jade-grupo.recolhido .jade-grupo-seta { transform:rotate(-90deg); }
-    .jade-grupo.recolhido > :not(h3):not(.jade-grupo-resumo) { display:none; }
-    .jade-grupo-resumo { display:none; font-size:12.5px; color:var(--text-md); line-height:1.5; }
-    .jade-grupo.recolhido .jade-grupo-resumo { display:block; }
-    .jade-grupo .form-field { min-width:0; flex:none; }
+    /* Configurações da Jaade: grupos em uma coluna, recolhíveis como as Fontes de Notícias (nascem recolhidos). */
+    .jade-oculto { display:none !important; }
+    .jade-modo-linha { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 14px; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); }
+    .jade-modo-rot { font-weight:700; color:var(--text-hi); }
+    .jade-segmento { display:inline-flex; border:1px solid var(--border-hi); border-radius:8px; overflow:hidden; }
+    .jade-segmento button { font:inherit; font-size:13px; font-weight:700; border:0; background:none; color:var(--text-md); padding:6px 14px; cursor:pointer; }
+    .jade-segmento button:hover { color:var(--text-hi); }
+    .jade-segmento button[data-modo="simulacao"][aria-pressed=true] { background:color-mix(in srgb, var(--warning) 18%, transparent); color:var(--warning-text); }
+    .jade-segmento button[data-modo="publicar"][aria-pressed=true] { background:color-mix(in srgb, var(--success) 18%, transparent); color:var(--success-text); }
+    .jade-modo-desc { font-size:12.5px; color:var(--text-md); }
+    .jade-aviso-somente { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; padding:8px 14px; border-radius:8px; font-size:13px; background:color-mix(in srgb, var(--warning) 14%, transparent); border:1px solid color-mix(in srgb, var(--warning) 40%, transparent); color:var(--warning-text); }
+    .jade-aviso-somente[hidden] { display:none; }
+    .jade-aviso-somente .btn { margin-left:auto; padding:4px 10px; font-size:12px; }
+    .jade-cfg-barra { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:16px 0 8px; }
+    .jade-cfg-barra h2 { font-size:15px; margin:0; color:var(--text-hi); }
+    .jade-grupos { display:flex; flex-direction:column; gap:10px; }
+    .jade-grupo { border:1px solid var(--border); border-radius:var(--radius, 10px); background:var(--bg-card); box-shadow:var(--shadow-sm); overflow:hidden; }
+    .jade-grupo:not(.recolhido) { border-color:var(--border-hi); }
+    .jade-grupo-cab { display:grid; grid-template-columns:34px minmax(0,1fr) auto 26px; align-items:center; gap:14px; width:100%; padding:12px 16px; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+    .jade-grupo-cab:hover { background:var(--bg-hover); }
+    .jade-grupo-ico { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--accent-glow); color:var(--accent); font-size:16px; }
+    .jade-grupo-txt { display:flex; flex-direction:column; min-width:0; }
+    .jade-grupo-tit { font-weight:700; font-size:14px; color:var(--text-hi); }
+    .jade-grupo-resumo, .jade-grupo-desc { font-size:12.5px; color:var(--text-md); margin-top:2px; }
+    .jade-grupo-resumo { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .jade-grupo-desc { display:none; }
+    .jade-grupo:not(.recolhido) .jade-grupo-resumo { display:none; }
+    .jade-grupo:not(.recolhido) .jade-grupo-desc { display:block; }
+    .jade-grupo-seta { width:26px; height:26px; border-radius:7px; display:grid; place-items:center; border:1px solid var(--border); color:var(--text-md); font-size:16px; transition:transform .15s; }
+    .jade-grupo:not(.recolhido) .jade-grupo-seta { transform:rotate(90deg); color:var(--accent); border-color:var(--accent); }
+    .jade-grupo-corpo { border-top:1px solid var(--border); padding:4px 0 6px; }
+    .jade-grupo.recolhido .jade-grupo-corpo { display:none; }
+    .jade-selo { font-size:11px; font-weight:800; padding:3px 9px; border-radius:20px; white-space:nowrap; background:var(--bg-hover); color:var(--text-lo); }
+    .jade-selo:empty { display:none; }
+    .jade-selo.ok { background:color-mix(in srgb, var(--success) 18%, transparent); color:var(--success-text); }
+    .jade-selo.aviso { background:color-mix(in srgb, var(--warning) 18%, transparent); color:var(--warning-text); }
+    .jade-sub { margin:10px 16px 0 64px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--text-lo); }
+    .jade-linha { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px, 340px); gap:20px; align-items:center; padding:11px 16px 11px 64px; border-bottom:1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+    .jade-linha:last-child, .jade-linha:has(+ .jade-sub), .jade-linha:has(+ div:not(.jade-linha)) { border-bottom:0; }
+    .jade-rot { display:block; font-weight:600; font-size:13px; color:var(--text-hi); }
+    .jade-desc { font-size:12.5px; color:var(--text-md); margin-top:2px; line-height:1.45; }
+    .jade-ctl { display:flex; justify-content:flex-end; align-items:center; gap:8px; min-width:0; }
+    .jade-ctl > .form-control { width:100%; }
+    .jade-ctl .jade-num { width:100px; text-align:right; }
+    .jade-ctl .jade-curto { width:120px; text-align:right; }
+    .jade-ctl code { color:var(--text-md); word-break:break-all; }
+    .jade-un { font-size:12px; color:var(--text-lo); min-width:70px; }
+    .jade-bloco { padding:10px 16px 12px 64px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+    .jade-bloco .jade-aviso-lista { width:100%; max-width:640px; }
+    .jade-sw-txt { font-size:12px; color:var(--text-md); min-width:62px; text-align:right; }
+    .jade-sw { position:relative; width:42px; height:24px; flex:none; cursor:pointer; }
+    .jade-sw input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; }
+    .jade-sw span { position:absolute; inset:0; background:var(--border-hi); border-radius:20px; transition:background .2s; pointer-events:none; }
+    .jade-sw span::after { content:""; position:absolute; width:18px; height:18px; left:3px; top:3px; background:#fff; border-radius:50%; transition:transform .2s; }
+    .jade-sw input:checked + span { background:var(--accent); }
+    .jade-sw input:checked + span::after { transform:translateX(18px); }
+    .jade-sw input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+    .jade-rodape-salvar { position:sticky; bottom:0; z-index:5; display:flex; align-items:center; gap:10px; justify-content:flex-end; margin-top:12px; padding:10px 14px; border:1px solid var(--border-hi); border-radius:8px; background:var(--bg-card); box-shadow:0 -6px 18px rgba(0,0,0,.25); }
+    .jade-rodape-salvar[hidden] { display:none; }
+    .jade-rodape-msg { margin-right:auto; font-weight:700; color:var(--warning-text); }
+    @media (max-width:860px) {
+      .jade-linha { grid-template-columns:1fr; padding-left:16px; gap:8px; }
+      .jade-ctl { justify-content:flex-start; }
+      .jade-sub, .jade-bloco { margin-left:16px; padding-left:0; }
+      .jade-grupo-cab { grid-template-columns:30px minmax(0,1fr) 26px; }
+      .jade-grupo-cab .jade-selo { display:none; }
+    }
     .jade-ciclo { font-size:12px; color:var(--text-lo); display:flex; flex-wrap:wrap; gap:4px 12px; }
     .jade-ciclo strong { color:var(--text-hi); }
     .jade-ciclo .warn { color:var(--warning-text); font-weight:800; }
@@ -196,7 +251,7 @@
     /* Uma linha por grupo, com uma coluna para cada mensagem (sem PA / com PA). */
     .jade-aviso-lista { border:1px solid var(--border); border-radius:8px; background:var(--bg-card); overflow:hidden; }
     .jade-aviso-lista #jade-grupos-aviso { max-height:240px; overflow-y:auto; }
-    .jade-aviso-cab, .jade-aviso-item { display:grid; grid-template-columns:minmax(0,1fr) 54px 54px; align-items:center; gap:6px; padding:5px 10px; }
+    .jade-aviso-cab, .jade-aviso-item { display:grid; grid-template-columns:minmax(0,1fr) 54px 54px 54px; align-items:center; gap:6px; padding:5px 10px; }
     .jade-aviso-cab { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.03em; color:var(--text-lo); background:var(--bg-base); border-bottom:1px solid var(--border); }
     .jade-aviso-cab span:not(:first-child), .jade-aviso-item input { justify-self:center; }
     .jade-aviso-item { border-bottom:1px solid var(--border); font-size:13px; }
@@ -331,6 +386,7 @@
     .jade-serv-card { border:1px solid var(--border); border-radius:8px; background:var(--bg-card); padding:12px; display:flex; flex-direction:column; gap:10px; }
     .jade-serv-qtd { display:flex; align-items:baseline; gap:8px; font-size:12.5px; color:var(--text-md); }
     .jade-serv-qtd strong { font-size:22px; font-weight:800; color:var(--text-hi); line-height:1; }
+    .jade-linha .jd-chips { margin-top:6px; }
     .jade-serv-card .jd-chip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .jade-serv-card .btn { align-self:flex-start; }
     .jade-serv-btn { display:inline-flex; align-items:center; gap:7px; color:var(--accent); background:var(--bg-active); border-color:color-mix(in srgb, var(--accent) 30%, var(--border)); font-weight:600; transition:background .18s ease, color .18s ease, border-color .18s ease; }
@@ -468,12 +524,12 @@
       </div>
 
       <nav class="jade-abas" hidden aria-label="Áreas da Jaade">
-        <button type="button" data-vista="agenda">Agendamento</button>
-        <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
-        <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
-        <button type="button" data-vista="radar" hidden>Radar de Erros</button>
-        <button type="button" data-vista="whatsapp" hidden>Solicitações WhatsApp</button>
-        <button type="button" data-vista="clientes" hidden>Clientes e remetentes</button>
+        <button type="button" data-vista="agenda" data-dica="Regras da Jaade: conexão, ciclo de leitura, primeiro retorno, abertura de chamados e avisos.">Configurações</button>
+        <button type="button" data-vista="email" data-dica="Caixa de e-mail de onde o Radar lê os Error.log (IMAP) e por onde envia testes (SMTP)." hidden>Configuração de e-mail</button>
+        <button type="button" data-vista="pa" data-dica="Chamados tratados pela Jaade no Primeiro Atendimento, com leituras, lotes e auditoria." aria-pressed="true">Primeiro Atendimento</button>
+        <button type="button" data-vista="radar" data-dica="E-mails de Error.log coletados: ocorrências, prévia e abertura de chamados." hidden>Radar de Erros</button>
+        <button type="button" data-vista="whatsapp" data-dica="Solicitações recebidas pelo WhatsApp e integração delas com o SoftExpert." hidden>Solicitações WhatsApp</button>
+        <button type="button" data-vista="clientes" data-dica="Remetentes de e-mail ligados a clientes e solicitantes do SoftExpert." hidden>Clientes e remetentes</button>
       </nav>
       <div id="tab-jade-pa" class="tab-panel" data-vista="pa">
         <section id="jw" hidden>
@@ -494,7 +550,7 @@
                   <button type="button" class="btn btn-ghost" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis">Colunas</button>
                   <div id="jw-colunas-painel" class="jw-colunas-painel" hidden role="dialog" aria-label="Personalizar colunas"></div>
                 </div>
-                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar>↻ Atualizar</button>
+                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar data-dica="Recarrega a lista de solicitações recebidas pelo WhatsApp.">↻ Atualizar</button>
               </div>
             </header>
             <div id="jw-status" class="jw-status" role="status" hidden></div>
@@ -520,7 +576,7 @@
                   <span id="jw-det-canal"></span>
                 </div>
               </div>
-              <button type="button" class="btn btn-ghost" id="jw-voltar">← Voltar à lista</button>
+              <button type="button" class="btn btn-ghost" id="jw-voltar" data-dica="Fecha a solicitação e volta para a lista.">← Voltar à lista</button>
             </header>
 
             <div class="jw-paineis">
@@ -561,7 +617,7 @@
                   <p id="jw-orientacao" class="jw-se-aviso"></p>
                   <dl id="jw-registro"></dl>
                   <div class="jw-se-rodape">
-                    <button type="button" class="btn btn-primary" id="jw-btn-integrar-se" disabled>Integrar SE</button>
+                    <button type="button" class="btn btn-primary" id="jw-btn-integrar-se" disabled data-dica="Abre o chamado desta solicitação no SoftExpert, em Primeiro Atendimento, depois de você conferir e confirmar. Se o chamado já existe, reenvia o aviso ao cliente." data-dica-bloqueado="Disponível quando a solicitação está confirmada e o cliente está vinculado.">Integrar SE</button>
                   </div>
                 </article>
               </aside>
@@ -577,8 +633,8 @@
         <h3>Como vincular</h3><p>Informe o remetente do Protheus e selecione o solicitante do cliente no SoftExpert. A caixa de monitoramento continua a mesma.</p>
         <h3>Ambientes</h3><p>Deixe em branco para todos os ambientes do remetente ou crie um vínculo por ambiente. Mensagens sem correspondência ficam pendentes para conferência.</p>
       </div></details>
-      <button type="button" class="btn btn-ghost" id="rc-atualizar">Atualizar</button>
-      <button type="button" class="btn btn-primary" id="rc-novo">Novo vínculo</button>
+      <button type="button" class="btn btn-ghost" id="rc-atualizar" data-dica="Recarrega a lista de vínculos entre remetentes de e-mail e clientes.">Atualizar</button>
+      <button type="button" class="btn btn-primary" id="rc-novo" data-dica="Cadastra um vínculo novo: remetente de e-mail ligado ao cliente e ao solicitante do SoftExpert.">Novo vínculo</button>
     </div>
   </header>
   <div class="aviso" role="status" id="rc-status"></div>
@@ -589,7 +645,7 @@
 </section>
 <form id="rc-form" class="editor-shell" hidden autocomplete="off">
   <div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="rc-titulo"></strong><span id="rc-sub"></span></div>
-    <div class="editor-actions"><button class="btn btn-ghost" type="button" id="rc-voltar">← Voltar à lista</button><button class="btn btn-primary" type="submit">Salvar</button></div>
+    <div class="editor-actions"><button class="btn btn-ghost" type="button" id="rc-voltar" data-dica="Fecha o cadastro sem salvar e volta para a lista.">← Voltar à lista</button><button class="btn btn-primary" type="submit" data-dica="Grava o vínculo do remetente com o cliente e o solicitante.">Salvar</button></div>
   </div>
   <div id="rc-feedback" class="aviso" role="status"></div>
   <div class="editor-grid editor-grid-wide"><main class="editor-main">
@@ -604,7 +660,7 @@
     </section>
     <section class="form-section"><div class="form-section-header"><div class="form-section-title">Cliente e solicitante no SoftExpert</div></div>
       <div class="form-section-body">
-        <div class="rc-pesquisa"><input id="rc-termo" class="form-control" aria-label="Buscar cliente ou solicitante" placeholder="Empresa, nome, e-mail, domínio ou CDUSER" maxlength="100"><button class="btn btn-ghost" type="button" id="rc-buscar">Buscar no SE</button></div>
+        <div class="rc-pesquisa"><input id="rc-termo" class="form-control" aria-label="Buscar cliente ou solicitante" placeholder="Empresa, nome, e-mail, domínio ou CDUSER" maxlength="100"><button class="btn btn-ghost" type="button" id="rc-buscar" data-dica="Procura no SoftExpert o cliente ou o solicitante pelo texto digitado (empresa, nome, e-mail, domínio ou CDUSER).">Buscar no SE</button></div>
         <label for="rc-pessoa">Solicitante do chamado</label><select class="form-control" id="rc-pessoa" required></select>
         <dl class="log-dados" id="rc-dados"></dl>
       </div>
@@ -618,13 +674,13 @@
 <div class="titulo"><h1 class="page-title">E-mails de Error.log</h1><span class="orientacao" id="nome-fonte-radar"></span></div>
 <div class="acoes">
 <details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas leem logs anexados ou no corpo da mensagem. Use Clientes e remetentes para associar o solicitante. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
-<button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
-<button class="btn btn-ghost" id="ler">Ler agora</button>
-<button type="button" class="btn btn-ghost" id="rc-vincular" disabled title="Selecione um e-mail com remetente ou use o lápis na linha">Vincular cliente</button>
-<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail com erros para conferir os dados sem enviar">Prévia do chamado</button>
-<button type="button" class="btn btn-ghost" id="radar-chamado" disabled title="Marque um ou mais e-mails com erros para abrir chamado no SoftExpert">Abrir chamado</button>
-<button type="button" class="btn btn-ghost" id="radar-excluir" disabled title="Marque um ou mais e-mails para excluir">Excluir</button>
-<button class="btn btn-primary" id="configurar">Configurar e-mail</button>
+<button class="btn btn-ghost" id="btn-atualizar" data-dica="Recarrega a lista de e-mails já coletados (não busca e-mails novos na caixa).">↻ Atualizar</button>
+<button class="btn btn-ghost" id="ler" data-dica="Busca agora os e-mails novos da caixa configurada, sem esperar o ciclo e sem abrir chamados.">Ler agora</button>
+<button type="button" class="btn btn-ghost" id="rc-vincular" disabled data-dica="Liga o remetente do e-mail selecionado a um cliente, para os próximos e-mails dele chegarem identificados." data-dica-bloqueado="Selecione um único e-mail com remetente (ou use o lápis na linha).">Vincular cliente</button>
+<button type="button" class="btn btn-ghost" id="integrar-se" disabled data-dica="Mostra como o chamado ficaria no SoftExpert, sem enviar nada." data-dica-bloqueado="Selecione um único e-mail que tenha erros.">Prévia do chamado</button>
+<button type="button" class="btn btn-ghost" id="radar-chamado" disabled data-dica="Abre chamado no SoftExpert para os e-mails marcados, depois de confirmar (em Simulação só mostra o que faria)." data-dica-bloqueado="Marque um ou mais e-mails com erros.">Abrir chamado</button>
+<button type="button" class="btn btn-ghost" id="radar-excluir" disabled data-dica="Apaga do IA Service os e-mails marcados, com logs, anexos e ocorrências. A caixa de e-mail não é alterada." data-dica-bloqueado="Marque um ou mais e-mails.">Excluir</button>
+<button class="btn btn-primary" id="configurar" data-dica="Abre a configuração da caixa de e-mail (IMAP e SMTP) de onde o Radar lê os Error.log.">Configurar e-mail</button>
 </div></header>
 <div class="aviso" id="status" role="status"></div>
 <section class="card" id="cartao" data-sem-tela-cheia>
@@ -634,7 +690,7 @@
 </section>
 <form class="editor-shell" id="editor" hidden autocomplete="off">
 <div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="titulo">Configurar e-mail</strong><span id="sub"></span></div>
-<div class="editor-actions"><button type="button" class="btn btn-ghost" id="voltar">← Voltar à lista</button><button type="button" class="btn btn-ghost" id="excluir">Excluir configuração</button><button class="btn btn-primary" type="submit">Salvar</button></div></div>
+<div class="editor-actions"><button type="button" class="btn btn-ghost" id="voltar" data-dica="Fecha a configuração sem salvar e volta para a lista.">← Voltar à lista</button><button type="button" class="btn btn-ghost" id="excluir" data-dica="Apaga a configuração da caixa de e-mail desta fonte. Os e-mails já coletados continuam no Radar.">Excluir configuração</button><button class="btn btn-primary" type="submit" data-dica="Grava a configuração da caixa de e-mail.">Salvar</button></div></div>
 <div class="aviso" role="status" id="feedback"></div>
 <div class="editor-grid editor-grid-wide"><main class="editor-main">
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Conta de monitoramento</div></div>
@@ -649,16 +705,16 @@
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Recebimento por IMAP</div><div class="form-section-subtitle">Conexão segura com validação do certificado</div></div>
 <div class="form-section-body"><div class="campos">
 <label>Servidor IMAP<input class="form-control" id="imap" required></label><label>Porta e segurança<select class="form-control" id="portaImap"><option value="993">993 · TLS</option><option value="143">143 · STARTTLS</option></select></label><label>Pasta de leitura<input class="form-control" id="pasta" required></label>
-</div><div class="testes"><button class="btn btn-ghost" type="button" id="testar">Testar IMAP</button><span class="aviso" role="status" id="resultado-testar"></span></div></div></section>
+</div><div class="testes"><button class="btn btn-ghost" type="button" id="testar" data-dica="Testa a conexão IMAP com os dados preenchidos, sem salvar e sem ler e-mails.">Testar IMAP</button><span class="aviso" role="status" id="resultado-testar"></span></div></div></section>
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Envio por SMTP</div></div>
 <div class="form-section-body"><div class="campos">
 <label>Servidor SMTP<input class="form-control" id="smtp" required></label>
 <label>Porta e segurança<select class="form-control" id="portaSmtp"><option value="465">465 · TLS</option><option value="587">587 · STARTTLS</option></select></label>
-</div><div class="testes"><button class="btn btn-ghost" id="enviar" type="button">Enviar teste para a própria conta</button><span class="aviso" role="status" id="resultado-enviar"></span></div></div></section>
+</div><div class="testes"><button class="btn btn-ghost" id="enviar" type="button" data-dica="Envia um e-mail de teste pelo SMTP para a própria conta configurada.">Enviar teste para a própria conta</button><span class="aviso" role="status" id="resultado-enviar"></span></div></div></section>
 </main><aside class="editor-side"><section class="form-section"><div class="form-section-header"><div class="form-section-title">Como iniciar</div></div>
-<div class="form-section-body orientacao"><p id="origem"></p><p>Prefira uma pasta exclusiva para os logs. A primeira coleta marca o início da leitura e preserva as mensagens anteriores.</p><p>Use <b>Ler agora</b> para coletar sem executar o PA. Para automatizar, habilite a coleta em <b>Agendamento → Ritmo</b>.</p></div></section></aside></div>
+<div class="form-section-body orientacao"><p id="origem"></p><p>Prefira uma pasta exclusiva para os logs. A primeira coleta marca o início da leitura e preserva as mensagens anteriores.</p><p>Use <b>Ler agora</b> para coletar sem executar o PA. Para automatizar, ligue a coleta em <b>Configurações → Coleta e abertura automática de chamados</b>.</p></div></section></aside></div>
 </form>
-<section class="editor-shell" id="detalhes" hidden><div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="assunto"></strong><span id="remetente"></span></div><button class="btn btn-ghost" id="fechar">← Voltar à lista</button></div><div id="conteudo" class="card"></div></section>
+<section class="editor-shell" id="detalhes" hidden><div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="assunto"></strong><span id="remetente"></span></div><button class="btn btn-ghost" id="fechar" data-dica="Fecha o e-mail e volta para a lista.">← Voltar à lista</button></div><div id="conteudo" class="card"></div></section>
         </div>
         <section class="jade-barra" aria-label="Controle da Jaade">
           <div class="jade-barra-esq">
@@ -672,8 +728,7 @@
             <span id="jade-pill-servico" class="jade-pill erro" hidden></span>
           </div>
           <div class="jade-barra-dir">
-            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" onclick="salvarJadePa()">Salvar</button>
-            <button class="btn btn-ghost btn-icon" type="button" id="btn-jade-atualizar" onclick="atualizarJadePa()">
+            <button class="btn btn-ghost btn-icon" type="button" id="btn-jade-atualizar" onclick="atualizarJadePa()" data-dica="Recarrega a situação do job, a próxima leitura e os dados da tela. Na aba Configurações, descarta o que não foi salvo.">
               <svg class="jade-giro" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
               <span id="jade-atualizar-rotulo">Atualizar</span>
             </button>
@@ -689,146 +744,227 @@
           </div>
         </section>
 
-        <section class="jade-parametros" id="jade-parametros" aria-label="Parâmetros da Jaade">
+        <section class="jade-parametros" id="jade-parametros" aria-label="Configurações da Jaade">
           <p class="jade-intro">A Jaade analisa, uma única vez, cada chamado que entra em "Aguardar Retorno JAADE" (antes do Primeiro Atendimento) sem responsável e sem posicionamento, e escreve o primeiro retorno ao cliente.</p>
+
+          <div class="jade-modo-linha">
+            <span class="jade-modo-rot">Modo</span>
+            <div class="jade-segmento" role="group" aria-label="Modo da Jaade">
+              <button type="button" data-modo="simulacao" onclick="escolherModoJade('simulacao')" title="Gera o retorno só aqui no IA Service, sem gravar nada no SoftExpert">Simulação</button>
+              <button type="button" data-modo="publicar" onclick="escolherModoJade('publicar')" title="Grava os retornos no SoftExpert de verdade">Produção</button>
+            </div>
+            <select id="jade-modo" class="jade-oculto" tabindex="-1" aria-hidden="true">
+              <option value="simulacao">Simulação</option>
+              <option value="publicar">Produção</option>
+            </select>
+            <span class="jade-modo-desc" id="jade-modo-desc"></span>
+          </div>
+          <div class="jade-aviso-somente" id="jade-aviso-somente" hidden>
+            <span>⚠ Modo restrito: a Jaade só atua nos chamados <b id="jade-aviso-somente-lista"></b>.</span>
+            <button type="button" class="btn btn-ghost" onclick="liberarTodosJade()" title="Esvazia &quot;Somente estes chamados&quot;: depois de salvar, a Jaade volta a atuar em todos os chamados">Liberar todos</button>
+          </div>
+
+          <div class="jade-cfg-barra">
+            <h2>Configurações</h2>
+            <button type="button" class="btn btn-ghost" id="jade-cfg-alternar" onclick="alternarTodosGruposJade()" aria-expanded="false" title="Abre ou fecha todos os grupos de configuração de uma vez">▸ Expandir grupos</button>
+          </div>
+
         <div class="jade-grupos" id="jade-grupos">
-          <section class="jade-grupo" data-grupo="funcionamento">
-            <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('funcionamento')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Funcionamento</span></button></h3>
-            <div class="jade-grupo-resumo" id="jade-resumo-funcionamento"></div>
-            <div class="form-field">
-              <label>Modo</label>
-              <select id="jade-modo" class="form-control">
-                <option value="simulacao">Simulação</option>
-                <option value="publicar">Produção</option>
-              </select>
-              <div class="form-hint">Simulação gera o retorno só aqui, sem gravar no SoftExpert.</div>
-            </div>
-            <div class="form-field">
-              <label>Pedido de informação</label>
-              <select id="jade-devolucao" class="form-control"><option value="1">Sim, marca IA-INFORMACAO</option><option value="0">Não, não publicar pedidos de informação</option></select>
-              <div class="form-hint">Quando ativado, pedidos de evidências seguem como IA-INFORMACAO. Quando desativado, esses pedidos não são publicados e ficam para a triagem.</div>
-            </div>
-            <div class="form-field">
-              <label>Chamado de referência</label>
-              <select id="jade-referencia" class="form-control"><option value="1">Sim, usar o chamado informado pelo cliente</option><option value="0">Não usar</option></select>
-              <div class="form-hint">Usa o chamado do campo "Chamado de referência" ou citado no texto (só do mesmo cliente): o histórico entra na análise e o retorno diz o que já foi feito nele.</div>
-            </div>
-            <div class="form-field">
-              <label>Arquivos não lidos</label>
-              <select id="jade-aviso-arquivos" class="form-control"><option value="1">Sim, avisar o cliente no retorno</option><option value="0">Não avisar</option></select>
-              <div class="form-hint">Quando a IA não consegue ler um anexo, o retorno ganha uma seção dizendo qual arquivo, o motivo e como enviar de novo.</div>
+          <!-- 1. Conexão com o SoftExpert -->
+          <section class="jade-grupo recolhido" data-grupo="conexao">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('conexao')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">⇄</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Conexão com o SoftExpert</span><span class="jade-grupo-resumo" id="jade-resumo-conexao"></span><span class="jade-grupo-desc">Onde a Jaade lê e grava os chamados, e com qual usuário.</span></span>
+              <span class="jade-selo" id="jade-selo-conexao"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-sub">Ambiente</div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-fonte">Fonte SoftExpert</label><div class="jade-desc">Ambiente onde a Jaade lê e grava os chamados.</div></div>
+                <div class="jade-ctl"><select id="jade-fonte" class="form-control" onchange="carregarJadePa()"></select></div>
+              </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-usuario">Usuário da Jaade no SoftExpert (CDUSER)</label><div class="jade-desc">Usuário que aparece como autor dos retornos.</div></div>
+                <div class="jade-ctl"><input type="text" id="jade-usuario" class="form-control jade-curto" inputmode="numeric" placeholder="ex.: 995"></div>
+              </div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">ID da fonte</span><div class="jade-desc">Somente leitura, para suporte.</div></div>
+                <div class="jade-ctl"><code id="jade-fonte-id">—</code></div>
+              </div>
+              <div class="jade-sub">Restrição para testes</div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-somente">Somente estes chamados</label><div class="jade-desc">Preenchido, a Jaade só atua nesses chamados. Esvazie para liberar todos.</div></div>
+                <div class="jade-ctl"><input type="text" id="jade-somente" class="form-control" placeholder="vazio = todos · ex.: 037100, 037101"></div>
+              </div>
             </div>
           </section>
 
-          <section class="jade-grupo" data-grupo="ritmo">
-            <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('ritmo')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Ritmo</span></button></h3>
-            <div class="jade-grupo-resumo" id="jade-resumo-ritmo"></div>
-            <div class="form-field">
-              <label>Intervalo entre leituras (minutos)</label>
-              <input type="number" id="jade-intervalo" class="form-control" min="1" max="60" step="1">
-              <div class="form-hint">De quanto em quanto tempo a Jaade procura chamados novos.</div>
-            </div>
-            <div class="form-field">
-              <label for="jade-coletar-logs">Coletar Error.log por e-mail</label>
-              <select id="jade-coletar-logs" class="form-control"><option value="0">Não coletar</option><option value="1">Salvar ocorrências e anexos</option></select>
-              <div class="form-hint">Usa a caixa IMAP configurada no servidor nos ciclos agendados, inclusive em simulação. Por padrão, começa após a primeira conexão. Não abre chamados.</div>
-            </div>
-            <div class="form-field" id="jade-previa-se" hidden>
-              <label for="jade-abertura-email">Abrir chamado no SoftExpert — Error.log por e-mail</label>
-              <select id="jade-abertura-email" class="form-control"><option value="0">Não abrir</option><option value="1">Abrir nos ciclos agendados</option></select>
-              <div class="form-hint">Só para e-mails que chegarem depois de ligar (os atuais, pelo botão da grade do Radar). Segue o modo da Jaade: em Simulação não grava nada e a grade mostra o que faria; só em Publicar abre chamados. Um por problema do cliente, até 5 e-mails por ciclo; o que precisar de decisão fica pendente na grade. Exige a chave IA Service · Abertura no SoftExpert em Parâmetros por Empresa.</div>
-              <label for="jade-abertura-whatsapp" style="margin-top:10px">Abrir chamado no SoftExpert — WhatsApp</label>
-              <select id="jade-abertura-whatsapp" class="form-control"><option value="0">Não abrir</option><option value="1">Abrir nos ciclos agendados</option></select>
-              <div class="form-hint">Em produção, novas confirmações entram na fila quando a abertura da empresa está ativa. Até 5 itens por ciclo. Para abrir manualmente, use Integrar SE em Solicitações WhatsApp.</div>
-              <label for="jade-abertura-modulo" style="margin-top:10px">Módulo padrão do Protheus</label>
-              <select id="jade-abertura-modulo" class="form-control"><option value="">Carregando módulos…</option></select>
-              <div class="form-hint">Usado no e-mail e no WhatsApp quando o chamado é do Protheus e o módulo não é identificado (no Error.log: nem pelo fonte do erro nem pelo módulo em execução). A descrição pede ao N1 para reclassificar. Obrigatório para abrir pelo job.</div>
-              <label for="jade-abertura-modulo-se" style="margin-top:10px">Módulo padrão do SoftExpert</label>
-              <select id="jade-abertura-modulo-se" class="form-control"><option value="">Carregando módulos…</option></select>
-              <div class="form-hint">Usado no WhatsApp quando o chamado é do SoftExpert e o módulo não é identificado na conversa. Obrigatório para ligar a abertura pelo WhatsApp.</div>
-            </div>
-            <div class="form-field">
-              <label>Limite de chamados por dia</label>
-              <input type="number" id="jade-limite" class="form-control" min="0" max="1000000" step="1">
-              <div class="form-hint">Máximo de chamados novos analisados no dia (zera à meia-noite); 0 = sem limite. Os excedentes ficam para a triagem.</div>
-            </div>
-            <div class="form-field">
-              <label>Chamados analisados ao mesmo tempo</label>
-              <input type="number" id="jade-paralelo" class="form-control" min="1" max="10" step="1">
-              <div class="form-hint">Cada leitura trata todos os chamados da fila, este tanto de cada vez (1 a 10). Aumente se a leitura passar do intervalo.</div>
+          <!-- 2. Ciclo de leitura -->
+          <section class="jade-grupo recolhido" data-grupo="ciclo">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('ciclo')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">⟳</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Ciclo de leitura</span><span class="jade-grupo-resumo" id="jade-resumo-ciclo"></span><span class="jade-grupo-desc">De quanto em quanto tempo a Jaade procura chamados e quantos ela trata.</span></span>
+              <span class="jade-selo" id="jade-selo-ciclo"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-intervalo">Intervalo entre leituras</label><div class="jade-desc">De quanto em quanto tempo a Jaade procura chamados novos.</div></div>
+                <div class="jade-ctl"><input type="number" id="jade-intervalo" class="form-control jade-num" min="1" max="60" step="1"><span class="jade-un">minutos</span></div>
+              </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-limite">Limite de chamados por dia</label><div class="jade-desc">Máximo de chamados novos analisados no dia (zera à meia-noite); 0 = sem limite. Os excedentes ficam para a triagem.</div></div>
+                <div class="jade-ctl"><input type="number" id="jade-limite" class="form-control jade-num" min="0" max="1000000" step="1"><span class="jade-un">por dia</span></div>
+              </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-paralelo">Chamados analisados ao mesmo tempo</label><div class="jade-desc">Cada leitura trata todos os chamados da fila, este tanto de cada vez (1 a 10). Aumente se a leitura passar do intervalo.</div></div>
+                <div class="jade-ctl"><input type="number" id="jade-paralelo" class="form-control jade-num" min="1" max="10" step="1"><span class="jade-un">simultâneos</span></div>
+              </div>
             </div>
           </section>
 
-          <section class="jade-grupo" data-grupo="integracao">
-            <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('integracao')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Integração e teste</span></button></h3>
-            <div class="jade-grupo-resumo" id="jade-resumo-integracao"></div>
-            <div class="form-field"><label>Fonte SoftExpert</label><select id="jade-fonte" class="form-control" onchange="carregarJadePa()"></select></div>
-            <div class="form-field">
-              <label>Usuário da Jaade no SoftExpert (CDUSER)</label>
-              <input type="text" id="jade-usuario" class="form-control" inputmode="numeric" placeholder="ex.: 995">
-            </div>
-            <div class="form-field">
-              <label>Somente estes chamados</label>
-              <input type="text" id="jade-somente" class="form-control" placeholder="vazio = todos · ex.: 037100, 037101">
-              <div class="form-hint">Preenchido, a Jaade só atua nesses chamados. Esvazie para liberar todos.</div>
-            </div>
-            <div class="form-field">
-              <label>Serviços direto como IA-RESPONDIDO — Protheus</label>
-              <div class="jade-serv-card">
-                <div class="jade-serv-qtd"><strong id="jade-serv-qtd">0</strong><span id="jade-serv-qtd-rot">serviços marcados</span></div>
-                <div class="jd-chips" id="jade-serv-chips"></div>
-                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('Protheus')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
+          <!-- 3. Primeiro retorno ao cliente -->
+          <section class="jade-grupo recolhido" data-grupo="retorno">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('retorno')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">✎</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Primeiro retorno ao cliente</span><span class="jade-grupo-resumo" id="jade-resumo-retorno"></span><span class="jade-grupo-desc">Como a Jaade escreve e classifica o primeiro retorno.</span></span>
+              <span class="jade-selo" id="jade-selo-retorno"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-sub">Conteúdo do retorno</div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Pedir informação ao cliente</span><div class="jade-desc">Ligado: pedidos de evidências seguem como IA-INFORMACAO. Desligado: esses pedidos não são publicados e ficam para a triagem.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga o pedido de informação ao cliente (IA-INFORMACAO)"><input type="checkbox" data-espelho="jade-devolucao" aria-label="Pedir informação ao cliente"><span></span></label>
+                  <select id="jade-devolucao" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
               </div>
-              <div class="form-hint">Chamado com um serviço marcado recebe a orientação da Jaade direto como IA-RESPONDIDO, sem pedido de informação ao cliente.</div>
-            </div>
-            <div class="form-field">
-              <label>Serviços direto como IA-RESPONDIDO — SoftExpert</label>
-              <div class="jade-serv-card">
-                <div class="jade-serv-qtd"><strong id="jade-serv-qtd-se">0</strong><span id="jade-serv-qtd-rot-se">serviços marcados</span></div>
-                <div class="jd-chips" id="jade-serv-chips-se"></div>
-                <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('SoftExpert')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Usar chamado de referência</span><div class="jade-desc">Usa o chamado do campo "Chamado de referência" ou citado no texto (só do mesmo cliente): o histórico entra na análise e o retorno diz o que já foi feito nele.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga o uso do chamado de referência informado pelo cliente"><input type="checkbox" data-espelho="jade-referencia" aria-label="Usar chamado de referência"><span></span></label>
+                  <select id="jade-referencia" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
               </div>
-              <div class="form-hint">Os mesmos critérios, para os serviços do produto SoftExpert.</div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Avisar arquivos não lidos</span><div class="jade-desc">Quando a IA não consegue ler um anexo, o retorno ganha uma seção dizendo qual arquivo, o motivo e como enviar de novo.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga o aviso ao cliente sobre anexos que a IA não conseguiu ler"><input type="checkbox" data-espelho="jade-aviso-arquivos" aria-label="Avisar arquivos não lidos"><span></span></label>
+                  <select id="jade-aviso-arquivos" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
+              </div>
+              <div class="jade-sub">Responder direto como IA-RESPONDIDO</div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Serviços Protheus</span><div class="jade-desc">Chamado com um serviço marcado recebe a orientação da Jaade direto como IA-RESPONDIDO, sem pedido de informação ao cliente.</div><div class="jd-chips" id="jade-serv-chips"></div></div>
+                <div class="jade-ctl"><span class="jade-serv-qtd"><strong id="jade-serv-qtd">0</strong><span id="jade-serv-qtd-rot">serviços marcados</span></span>
+                  <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('Protheus')" title="Abre a lista de serviços do Protheus para marcar quais recebem a orientação direto, sem pedir informação ao cliente"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button></div>
+              </div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Serviços SoftExpert</span><div class="jade-desc">Os mesmos critérios, para os serviços do produto SoftExpert.</div><div class="jd-chips" id="jade-serv-chips-se"></div></div>
+                <div class="jade-ctl"><span class="jade-serv-qtd"><strong id="jade-serv-qtd-se">0</strong><span id="jade-serv-qtd-rot-se">serviços marcados</span></span>
+                  <button class="btn jade-serv-btn" type="button" onclick="abrirServicosJade('SoftExpert')" title="Abre a lista de serviços do SoftExpert para marcar quais recebem a orientação direto, sem pedir informação ao cliente"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Escolher serviços</span></button></div>
+              </div>
             </div>
           </section>
 
-          <section class="jade-grupo" data-grupo="avisos">
-            <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('avisos')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Avisos por WhatsApp</span></button></h3>
-            <div class="jade-grupo-resumo" id="jade-resumo-avisos"></div>
-            <div class="form-field">
-              <label for="jade-canal-aviso">Enviar o aviso por</label>
-              <select id="jade-canal-aviso" class="form-control" onchange="mostrarCanalAvisoJade()">
-                <option value="iacommand">IA Command — grupos cadastrados lá</option>
-                <option value="iatalk">IA Talk — pessoas desta lista</option>
-              </select>
-              <div class="form-hint">Pelo IA Talk o aviso sai pelo número conectado no próprio IA Talk, sem passar pelo IA Command, e a auditoria mostra quem recebeu. Token em IA Gestão › Parâmetros por Empresa › Envio pelo IA Talk.</div>
+          <!-- 4. Coleta e abertura automática de chamados -->
+          <section class="jade-grupo recolhido" data-grupo="abertura">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('abertura')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">＋</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Coleta e abertura automática de chamados</span><span class="jade-grupo-resumo" id="jade-resumo-abertura"></span><span class="jade-grupo-desc">Error.log por e-mail (Radar de Erros) e Solicitações WhatsApp. Segue o Modo: em Simulação não grava nada no SoftExpert.</span></span>
+              <span class="jade-selo" id="jade-selo-abertura"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-sub">Error.log por e-mail — coleta</div>
+              <div class="jade-linha">
+                <div><span class="jade-rot">Coletar Error.log</span><div class="jade-desc">Salva ocorrências e anexos usando a caixa IMAP configurada no servidor, nos ciclos agendados, inclusive em simulação. Por padrão, começa após a primeira conexão. Não abre chamados.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga a coleta dos e-mails de Error.log nos ciclos agendados"><input type="checkbox" data-espelho="jade-coletar-logs" aria-label="Coletar Error.log"><span></span></label>
+                  <select id="jade-coletar-logs" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
+              </div>
+              <div id="jade-previa-se" hidden>
+                <div class="jade-sub">Chave da empresa</div>
+                <div class="jade-linha">
+                  <div><span class="jade-rot">Abertura de chamados no SoftExpert</span><div class="jade-desc">Chave geral da empresa: desligada, nenhum chamado é criado no SoftExpert (Radar manual, e-mail e WhatsApp); a prévia continua funcionando. Só administradores alteram. Ligue depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.</div><div class="jade-desc" id="jade-abertura-chave-info"></div></div>
+                  <div class="jade-ctl"><span class="jade-sw-txt" id="jade-abertura-chave-txt"></span><label class="jade-sw" title="Liga ou desliga, para toda a empresa, a criação de chamados no SoftExpert pela Jaade"><input type="checkbox" id="jade-abertura-chave" aria-label="Abertura de chamados no SoftExpert (chave da empresa)"><span></span></label></div>
+                </div>
+                <div class="jade-sub">Error.log por e-mail — abertura</div>
+                <div class="jade-linha">
+                  <div><span class="jade-rot">Abrir chamado no SoftExpert</span><div class="jade-desc">Só para e-mails que chegarem depois de ligar (os atuais, pelo botão da grade do Radar). Um por problema do cliente, até 5 e-mails por ciclo; o que precisar de decisão fica pendente na grade. Exige a chave da empresa ligada, acima.</div></div>
+                  <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga a abertura de chamados no SoftExpert a partir dos e-mails de Error.log"><input type="checkbox" data-espelho="jade-abertura-email" aria-label="Abrir chamado no SoftExpert pelo e-mail"><span></span></label>
+                    <select id="jade-abertura-email" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
+                </div>
+                <div class="jade-sub">WhatsApp</div>
+                <div class="jade-linha">
+                  <div><span class="jade-rot">Abrir chamado no SoftExpert</span><div class="jade-desc">Em produção, novas confirmações entram na fila quando a abertura da empresa está ativa. Até 5 itens por ciclo. Para abrir manualmente, use Integrar SE em Solicitações WhatsApp.</div></div>
+                  <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga a abertura de chamados no SoftExpert a partir das solicitações do WhatsApp"><input type="checkbox" data-espelho="jade-abertura-whatsapp" aria-label="Abrir chamado no SoftExpert pelo WhatsApp"><span></span></label>
+                    <select id="jade-abertura-whatsapp" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
+                </div>
+                <div class="jade-sub">Módulo padrão (quando não identificado)</div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-modulo">Módulo padrão do Protheus</label><div class="jade-desc">Usado no e-mail e no WhatsApp quando o chamado é do Protheus e o módulo não é identificado (no Error.log: nem pelo fonte do erro nem pelo módulo em execução). A descrição pede ao N1 para reclassificar. Obrigatório para ligar qualquer abertura.</div></div>
+                  <div class="jade-ctl"><select id="jade-abertura-modulo" class="form-control"><option value="">Carregando módulos…</option></select></div>
+                </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-modulo-se">Módulo padrão do SoftExpert</label><div class="jade-desc">Usado no WhatsApp quando o chamado é do SoftExpert e o módulo não é identificado na conversa. Obrigatório para ligar a abertura pelo WhatsApp.</div></div>
+                  <div class="jade-ctl"><select id="jade-abertura-modulo-se" class="form-control"><option value="">Carregando módulos…</option></select></div>
+                </div>
+              </div>
             </div>
-            <div id="jade-aviso-iatalk" hidden>
-              <div class="form-field">
-                <label for="jade-dest-falha">Sem PA — quem recebe</label>
-                <textarea id="jade-dest-falha" class="form-control" rows="3" placeholder="Ana Souza; 65 99999-0000"></textarea>
+          </section>
+
+          <!-- 5. Avisos por WhatsApp -->
+          <section class="jade-grupo recolhido" data-grupo="avisos">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('avisos')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">✆</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Avisos por WhatsApp</span><span class="jade-grupo-resumo" id="jade-resumo-avisos"></span><span class="jade-grupo-desc"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade. <b>Radar</b>: chamado aberto pelo e-mail do Radar.</span></span>
+              <span class="jade-selo" id="jade-selo-avisos"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-linha">
+                <div><span class="jade-rot">Avisar chamados do Radar</span><div class="jade-desc">Quando o job abre um chamado pelo e-mail do Radar (Error.log), avisa a equipe com o número, o cliente e o erro. Também avisa erro repetido anexado a um chamado em andamento (uma vez por dia) e e-mail que ficou sem chamado. Só para a equipe, nunca para o cliente.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga o aviso à equipe dos chamados abertos pelo Radar"><input type="checkbox" data-espelho="jade-aviso-radar" aria-label="Avisar chamados do Radar"><span></span></label>
+                  <select id="jade-aviso-radar" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
               </div>
-              <div class="form-field">
-                <label for="jade-dest-sucesso">Com PA — quem recebe</label>
-                <textarea id="jade-dest-sucesso" class="form-control" rows="3" placeholder="Bruno Lima; 65 98888-0000"></textarea>
-                <div class="form-hint">Uma pessoa por linha: nome; telefone com DDD (até 20). <b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-canal-aviso">Enviar o aviso por</label><div class="jade-desc">Pelo IA Talk o aviso sai pelo número conectado no próprio IA Talk, sem passar pelo IA Command, e a auditoria mostra quem recebeu. Token em IA Gestão › Parâmetros por Empresa › Envio pelo IA Talk.</div></div>
+                <div class="jade-ctl">
+                  <select id="jade-canal-aviso" class="form-control" onchange="mostrarCanalAvisoJade()">
+                    <option value="iacommand">IA Command — grupos cadastrados lá</option>
+                    <option value="iatalk">IA Talk — pessoas desta lista</option>
+                  </select>
+                </div>
               </div>
-              <div><button type="button" class="btn btn-ghost" onclick="conferirIaTalkJade()">Conferir IA Talk</button></div>
-              <div id="jade-iatalk-canais" class="form-hint"></div>
-            </div>
-            <div class="form-field" id="jade-aviso-iacommand">
-              <div class="jade-aviso-lista">
-                <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span></div>
-                <div id="jade-grupos-aviso"></div>
+              <div id="jade-aviso-iatalk" hidden>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-dest-falha">Sem PA — quem recebe</label><div class="jade-desc">Uma pessoa por linha: nome; telefone com DDD (até 20).</div></div>
+                  <div class="jade-ctl"><textarea id="jade-dest-falha" class="form-control" rows="3" placeholder="Ana Souza; 65 99999-0000"></textarea></div>
+                </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-dest-sucesso">Com PA — quem recebe</label><div class="jade-desc">Mesmo formato: nome; telefone com DDD.</div></div>
+                  <div class="jade-ctl"><textarea id="jade-dest-sucesso" class="form-control" rows="3" placeholder="Bruno Lima; 65 98888-0000"></textarea></div>
+                </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-dest-radar">Radar — quem recebe</label><div class="jade-desc">Chamados abertos pelo e-mail do Radar. Mesmo formato: nome; telefone com DDD.</div></div>
+                  <div class="jade-ctl"><textarea id="jade-dest-radar" class="form-control" rows="3" placeholder="Carla Dias; 65 97777-0000"></textarea></div>
+                </div>
+                <div class="jade-bloco">
+                  <button type="button" class="btn btn-ghost" onclick="conferirIaTalkJade()" title="Testa o token do IA Talk e mostra os canais (números) que vão enviar os avisos">Conferir IA Talk</button>
+                  <div id="jade-iatalk-canais" class="form-hint"></div>
+                </div>
               </div>
-              <div class="form-hint"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
-              <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()">Atualizar grupos</button></div>
+              <div class="jade-bloco" id="jade-aviso-iacommand">
+                <div class="jade-aviso-lista">
+                  <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span><span title="Chamado aberto pelo e-mail do Radar">Radar</span></div>
+                  <div id="jade-grupos-aviso"></div>
+                </div>
+                <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()" title="Busca de novo os grupos de WhatsApp cadastrados no IA Command">Atualizar grupos</button></div>
+              </div>
             </div>
           </section>
         </div>
 
-          <div class="jade-param-rodape">
-            <span class="form-hint">ID da fonte: <code id="jade-fonte-id">—</code></span>
+          <div class="jade-rodape-salvar" id="jade-rodape-salvar" hidden>
+            <span class="jade-rodape-msg">● Alterações não salvas</span>
+            <button type="button" class="btn btn-ghost" onclick="descartarJadePa()" title="Desfaz o que não foi salvo e volta aos valores gravados">Descartar</button>
+            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" onclick="salvarJadePa()" title="Grava as configurações da Jaade; valem a partir da próxima leitura">Salvar</button>
           </div>
         </section>
 
@@ -868,7 +1004,7 @@
                 <div class="jade-serv-stat"><strong id="jade-serv-st-cham">—</strong><span>chamados desde 2025</span><em id="jade-serv-st-cham-sub"></em></div>
               </div>
               <div class="jade-modal-acoes">
-                <button class="jade-modal-fechar" type="button" onclick="fecharServicosJade()" aria-label="Fechar">&times;</button>
+                <button class="jade-modal-fechar" type="button" onclick="fecharServicosJade()" aria-label="Fechar" data-dica="Fecha a janela de serviços.">&times;</button>
               </div>
             </div>
             <div class="jade-serv-aviso" id="jade-serv-aviso" hidden></div>
@@ -878,12 +1014,12 @@
                 <input type="search" id="jade-serv-busca" class="form-control" placeholder="Buscar serviço · ex.: duvida, melhoria, aplicacao (acento não importa)" oninput="desenharServicosJade()">
               </div>
               <div class="jade-serv-filtro" role="group" aria-label="Mostrar">
-                <button type="button" data-filtro="todos" class="ativo" onclick="filtrarServicosJade('todos')">Todos</button>
-                <button type="button" data-filtro="marcados" onclick="filtrarServicosJade('marcados')">Marcados</button>
-                <button type="button" data-filtro="desmarcados" onclick="filtrarServicosJade('desmarcados')">Não marcados</button>
+                <button type="button" data-filtro="todos" class="ativo" onclick="filtrarServicosJade('todos')" data-dica="Mostra todos os serviços.">Todos</button>
+                <button type="button" data-filtro="marcados" onclick="filtrarServicosJade('marcados')" data-dica="Mostra só os serviços marcados.">Marcados</button>
+                <button type="button" data-filtro="desmarcados" onclick="filtrarServicosJade('desmarcados')" data-dica="Mostra só os serviços desmarcados.">Não marcados</button>
               </div>
-              <button class="btn btn-ghost" type="button" onclick="marcarVisiveisJade(true)">Marcar os listados</button>
-              <button class="btn btn-ghost" type="button" onclick="marcarVisiveisJade(false)">Desmarcar os listados</button>
+              <button class="btn btn-ghost" type="button" onclick="marcarVisiveisJade(true)" data-dica="Marca todos os serviços que estão aparecendo na lista (respeita o filtro e a busca).">Marcar os listados</button>
+              <button class="btn btn-ghost" type="button" onclick="marcarVisiveisJade(false)" data-dica="Desmarca todos os serviços que estão aparecendo na lista (respeita o filtro e a busca).">Desmarcar os listados</button>
             </div>
             <div class="jade-serv-lista">
               <table class="jade-serv-tab">
@@ -894,8 +1030,8 @@
             <div class="jade-serv-rodape">
               <span class="jade-serv-pendente" id="jade-serv-pendente" hidden>Alterações não salvas</span>
               <span class="jade-serv-erro" id="jade-serv-erro" hidden></span>
-              <button class="btn btn-ghost" type="button" onclick="fecharServicosJade()">Cancelar</button>
-              <button class="btn btn-primary" type="button" id="btn-jade-serv-salvar" onclick="salvarServicosJade()">Salvar marcação</button>
+              <button class="btn btn-ghost" type="button" onclick="fecharServicosJade()" data-dica="Fecha sem salvar a marcação dos serviços.">Cancelar</button>
+              <button class="btn btn-primary" type="button" id="btn-jade-serv-salvar" onclick="salvarServicosJade()" data-dica="Grava a marcação dos serviços. Vale a partir da próxima leitura da Jaade.">Salvar marcação</button>
             </div>
           </div>
         </div>
@@ -904,7 +1040,7 @@
           <div class="jade-dlg" role="dialog" aria-modal="true" aria-labelledby="jade-limpar-titulo">
             <div class="jade-modal-topo">
               <div class="jade-modal-titulo" id="jade-limpar-titulo">Limpar logs da Jaade</div>
-              <button class="jade-modal-fechar" type="button" onclick="fecharLimparJade()" aria-label="Fechar">&times;</button>
+              <button class="jade-modal-fechar" type="button" onclick="fecharLimparJade()" aria-label="Fechar" data-dica="Fecha sem apagar nada.">&times;</button>
             </div>
             <div class="jade-dlg-corpo">
               <p class="jade-dlg-texto">Apaga os <b>lotes</b> e a <b>auditoria</b> da Jaade guardados no IA Service. <b>Nada é apagado nem alterado no SoftExpert</b>: os posicionamentos gravados e as atividades dos chamados continuam como estão.</p>
@@ -920,8 +1056,8 @@
               <div class="jade-dlg-aviso">Não pode ser desfeito. Os chamados do período são <b>liberados</b>: os que ainda estão no Primeiro Atendimento <b>sem posicionamento</b> no SoftExpert (simulados, descartados, com falha) voltam a ser analisados pela Jaade na próxima leitura. Os que já receberam retorno da Jaade no SoftExpert não voltam. A limpeza fica registrada na auditoria com o seu usuário.</div>
             </div>
             <div class="jade-dlg-acoes">
-              <button class="btn btn-ghost" type="button" onclick="fecharLimparJade()">Cancelar</button>
-              <button class="btn jade-btn-perigo" type="button" id="btn-jade-limpar-ok" onclick="confirmarLimparJade()">Limpar definitivamente</button>
+              <button class="btn btn-ghost" type="button" onclick="fecharLimparJade()" data-dica="Fecha sem apagar nada.">Cancelar</button>
+              <button class="btn jade-btn-perigo" type="button" id="btn-jade-limpar-ok" onclick="confirmarLimparJade()" data-dica="Apaga do IA Service os lotes e a auditoria do período escolhido. O SoftExpert não é alterado.">Limpar definitivamente</button>
             </div>
           </div>
         </div>
@@ -937,11 +1073,11 @@
                 <div class="jade-modal-sub" id="jade-modal-sub"></div>
               </div>
               <div class="jade-modal-acoes">
-                <button class="btn btn-ghost btn-icon" type="button" id="btn-jade-aud-atualizar" onclick="atualizarAuditoriaJade()">
+                <button class="btn btn-ghost btn-icon" type="button" id="btn-jade-aud-atualizar" onclick="atualizarAuditoriaJade()" data-dica="Recarrega a auditoria deste chamado.">
                   <svg class="jade-giro" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
                   <span id="jade-aud-atualizar-rotulo">Atualizar</span>
                 </button>
-                <button class="jade-modal-fechar" type="button" onclick="fecharAuditoriaJade()" aria-label="Fechar">&times;</button>
+                <button class="jade-modal-fechar" type="button" onclick="fecharAuditoriaJade()" aria-label="Fechar" data-dica="Fecha a auditoria.">&times;</button>
               </div>
             </div>
             <div class="jade-fluxo-legenda">
@@ -1051,31 +1187,31 @@
     <div class="log-leitor" data-log="leitor">
       <div class="log-faixa log-comandos">
         <div class="log-nav">
-          <button type="button" class="btn btn-ghost" data-log="anterior" aria-label="Ocorrência anterior">←</button>
+          <button type="button" class="btn btn-ghost" data-log="anterior" aria-label="Ocorrência anterior" data-dica="Vai para a ocorrência anterior.">←</button>
           <span data-log="posicao"></span>
-          <button type="button" class="btn btn-ghost" data-log="proxima" aria-label="Próxima ocorrência">→</button>
+          <button type="button" class="btn btn-ghost" data-log="proxima" aria-label="Próxima ocorrência" data-dica="Vai para a próxima ocorrência.">→</button>
         </div>
-        <button class="btn btn-ghost" type="button" data-log="copiar">Copiar resumo</button>
-        <a class="btn btn-primary" data-log="baixar">Baixar original</a>
+        <button class="btn btn-ghost" type="button" data-log="copiar" data-dica="Copia para a área de transferência o resumo da ocorrência (erro, fonte, linha e ambiente).">Copiar resumo</button>
+        <a class="btn btn-primary" data-log="baixar" data-dica="Baixa o arquivo de log original, como chegou no e-mail.">Baixar original</a>
       </div>
       <div data-log="corpo" class="log-corpo">
         <div class="log-contexto" data-log="contexto"></div>
         <h3 data-log="erro"></h3>
         <dl class="log-dados" data-log="dados"></dl>
         <div class="log-abas" role="group" aria-label="Informações da ocorrência">
-          <button type="button" data-log="pilha">Pilha de chamadas</button>
-          <button type="button" data-log="meta">Ambiente</button>
-          <button type="button" data-log="trecho">Trecho do log</button>
-          <button type="button" data-log="incidente">Recorrências</button>
-          <button type="button" data-log="ia">Diagnóstico por IA</button>
-          <button type="button" data-log="previa">Prévia do chamado</button>
+          <button type="button" data-log="pilha" data-dica="Mostra a pilha de chamadas (funções e fontes) até o erro.">Pilha de chamadas</button>
+          <button type="button" data-log="meta" data-dica="Mostra o ambiente: servidor, build, empresa, filial e usuário.">Ambiente</button>
+          <button type="button" data-log="trecho" data-dica="Mostra o trecho original do log onde está esta ocorrência.">Trecho do log</button>
+          <button type="button" data-log="incidente" data-dica="Mostra quantas vezes este mesmo erro já apareceu e em quais e-mails.">Recorrências</button>
+          <button type="button" data-log="ia" data-dica="Pede à IA um diagnóstico desta ocorrência. Não abre chamado.">Diagnóstico por IA</button>
+          <button type="button" data-log="previa" data-dica="Mostra como o chamado desta ocorrência ficaria no SoftExpert, sem enviar nada.">Prévia do chamado</button>
         </div>
         <div data-log="painel"></div>
       </div>
     </div>
   </div>
 </template>
-<script src="/app/ia-service/js/radar-visualizador.js?v=20261218-2"></script>
+<script src="/app/ia-service/js/radar-visualizador.js?v=20261219-1"></script>
 <script src="/app/ia-service/js/radar-clientes.js?v=20261217-1"></script>
 <script src="/app/ia-service/js/radar-email.js?v=20261218-4"></script>
 <script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261218-1"></script>
@@ -1131,6 +1267,27 @@
   function showInfo(msg) { const el = document.getElementById('info-banner'); el.textContent = msg; el.style.display = 'block'; }
   function hideInfo() { document.getElementById('info-banner').style.display = 'none'; }
   function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+
+  // Hints dos botões (pedido do usuário, 19/12/2026): data-dica diz o que o botão faz e
+  // data-dica-bloqueado, o que falta para liberar quando ele está desabilitado. O observador
+  // remonta o title sempre que o botão muda de estado ou um script troca o title.
+  function _aplicarDica(el) {
+    const dica = el.dataset?.dica;
+    if (!dica) return;
+    const texto = el.disabled && el.dataset.dicaBloqueado ? `${dica} ${el.dataset.dicaBloqueado}` : dica;
+    if (el.title !== texto) el.title = texto;
+  }
+  document.querySelectorAll('[data-dica]').forEach(_aplicarDica);
+  new MutationObserver((mudancas) => {
+    for (const m of mudancas) {
+      if (m.type === 'attributes') { _aplicarDica(m.target); continue; }
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        _aplicarDica(n);
+        n.querySelectorAll?.('[data-dica]').forEach(_aplicarDica);
+      }
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'title', 'data-dica'] });
 
   async function api(path, opts = {}) {
     const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -1457,12 +1614,16 @@
     _resumoServicosJade(config.servicosResponderSe, 'SoftExpert');
     jadeAvisoSel.falha = new Set((config.gruposAvisoFalha || []).map(String));
     jadeAvisoSel.sucesso = new Set((config.gruposAvisoSucesso || []).map(String));
+    jadeAvisoSel.radar = new Set((config.gruposAvisoRadar || []).map(String));
+    document.getElementById('jade-aviso-radar').value = config.avisoRadar ? '1' : '0';
+    document.getElementById('jade-dest-radar').value = _textoDestinatariosJade(config.destinatariosAvisoRadar);
     document.getElementById('jade-canal-aviso').value = config.canalAviso === 'iatalk' ? 'iatalk' : 'iacommand';
     document.getElementById('jade-dest-falha').value = _textoDestinatariosJade(config.destinatariosAvisoFalha);
     document.getElementById('jade-dest-sucesso').value = _textoDestinatariosJade(config.destinatariosAvisoSucesso);
     document.getElementById('jade-iatalk-canais').innerHTML = '';
     mostrarCanalAvisoJade();
     _desenharGruposAvisoJade();
+    _marcarAlteradoJade(false);
   }
 
   // Pessoas do aviso pelo IA Talk: "nome; telefone", uma por linha (o servidor valida e põe o 55).
@@ -1502,7 +1663,7 @@
   // Avisos por WhatsApp: grupos do IA Command (lidos pelo servidor) e os marcados em cada mensagem.
   let jadeGruposAviso = null;
   let jadeGruposAvisoErro = null;
-  const jadeAvisoSel = { falha: new Set(), sucesso: new Set() };
+  const jadeAvisoSel = { falha: new Set(), sucesso: new Set(), radar: new Set() };
 
   async function carregarGruposAvisoJade() {
     const fonteId = document.getElementById('jade-fonte').value;
@@ -1526,12 +1687,12 @@
     else {
       const conhecidos = new Set(jadeGruposAviso.map(g => String(g.id)));
       // Marcado aqui, mas inativado ou excluído no IA Command: aparece para poder desmarcar.
-      const sumidos = [...new Set([...jadeAvisoSel.falha, ...jadeAvisoSel.sucesso])].filter(id => !conhecidos.has(id));
-      const caixa = (tipo, id, nome) => `<input type="checkbox" value="${escapeHtml(id)}" aria-label="${tipo === 'falha' ? 'Sem PA' : 'Com PA'}: ${escapeHtml(nome)}" ${jadeAvisoSel[tipo].has(String(id)) ? 'checked' : ''} onchange="marcarGrupoAvisoJade('${tipo}', this)">`;
+      const sumidos = [...new Set([...jadeAvisoSel.falha, ...jadeAvisoSel.sucesso, ...jadeAvisoSel.radar])].filter(id => !conhecidos.has(id));
+      const caixa = (tipo, id, nome) => `<input type="checkbox" value="${escapeHtml(id)}" aria-label="${({ falha: 'Sem PA', sucesso: 'Com PA', radar: 'Radar' })[tipo]}: ${escapeHtml(nome)}" ${jadeAvisoSel[tipo].has(String(id)) ? 'checked' : ''} onchange="marcarGrupoAvisoJade('${tipo}', this)">`;
       const linha = (id, nome, meta, classe = '') => `
         <div class="jade-aviso-item ${classe}">
           <span class="jade-aviso-nome" title="${escapeHtml(nome)}">${escapeHtml(nome)} <span class="jade-aviso-meta">· ${meta}</span></span>
-          ${caixa('falha', id, nome)}${caixa('sucesso', id, nome)}
+          ${caixa('falha', id, nome)}${caixa('sucesso', id, nome)}${caixa('radar', id, nome)}
         </div>`;
       el.innerHTML = !jadeGruposAviso.length && !sumidos.length
         ? '<div class="form-hint">Nenhum grupo ativo. Cadastre em IA Command › Grupos.</div>'
@@ -1631,6 +1792,7 @@
       jadeDifRelogio = Date.parse(painel.agora) - Date.now();
       const { config } = painel;
       if (!manterFormulario) {
+        _definirChaveAberturaJade(painel.aberturaSoftexpert);
         _preencherFormularioJade(config);
         carregarGruposAvisoJade();
       }
@@ -1756,7 +1918,7 @@
         <td><span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>${ex.alerta ? ' <span class="warn" title="Precisa da triagem">⚠</span>' : ''}</td>
         <td>${ex.decisao === 'devolver' ? 'Devolver ao cliente' : ex.decisao === 'responder' ? 'Responder' : '—'}</td>
         <td><div class="jade-ultimo ${neste.situacao === 'erro' ? 'erro' : ''}"><span class="jade-sit ${neste.situacao}"></span>${escapeHtml(neste.texto || '—')}</div></td>
-        <td><button class="btn btn-ghost" type="button">Auditoria</button></td>
+        <td><button class="btn btn-ghost" type="button" data-dica="Abre a auditoria deste chamado: cada etapa da Jaade, o retorno e o que foi gravado no SoftExpert.">Auditoria</button></td>
       </tr>`;
   }
 
@@ -1916,6 +2078,7 @@
   function _iniciarTabulatorJade(linhas, primeiroGrupoValor) {
     if (jadeTabulator) return jadeTabulator;
     jadeTabulator = new Tabulator('#jade-tabulator', {
+      movableColumns: true,
       data: linhas,
       layout: 'fitColumns',
       height: gradeJade.classList.contains('iasvc-em-tela-cheia') ? '100%' : '520px',
@@ -1981,7 +2144,7 @@
         },
         {
           title: 'Ações', field: 'id', width: 110, headerSort: false, hozAlign: 'left', frozen: true,
-          formatter: (cell) => cell.getRow().getData()._vazioLote ? '' : '<button class="btn btn-ghost" type="button">Auditoria</button>',
+          formatter: (cell) => cell.getRow().getData()._vazioLote ? '' : '<button class="btn btn-ghost" type="button" data-dica="Abre a auditoria deste chamado: cada etapa da Jaade, o retorno e o que foi gravado no SoftExpert.">Auditoria</button>',
         },
       ],
     });
@@ -2018,38 +2181,147 @@
     return ids.map(id => (jadeGruposAviso || []).find(g => String(g.id) === id)?.nome || 'grupo indisponível').join(', ');
   }
 
+  // Chaves liga/desliga e botões de Modo apenas espelham os <select> ocultos (mesmos ids e valores),
+  // então carregar e salvar continuam lendo os selects como antes.
+  function _sincronizarEspelhosJade() {
+    document.querySelectorAll('#jade-parametros input[data-espelho]').forEach((chk) => {
+      const sel = document.getElementById(chk.dataset.espelho);
+      chk.checked = sel.value === '1';
+      const txt = chk.closest('.jade-ctl')?.querySelector('.jade-sw-txt');
+      if (txt) txt.textContent = chk.checked ? 'Ligado' : 'Desligado';
+    });
+    const modo = document.getElementById('jade-modo').value;
+    document.querySelectorAll('.jade-segmento button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
+    document.getElementById('jade-modo-desc').textContent = modo === 'publicar'
+      ? 'Grava os retornos no SoftExpert.' : 'Gera o retorno só aqui, sem gravar no SoftExpert.';
+  }
+  // Captura: o select recebe o valor antes de resumirGruposJade (que ressincroniza as chaves).
+  // 'input' chega antes de 'change' no checkbox, por isso os dois.
+  for (const tipo of ['input', 'change']) {
+    document.getElementById('jade-parametros').addEventListener(tipo, (ev) => {
+      const chk = ev.target.closest?.('input[data-espelho]');
+      if (chk) document.getElementById(chk.dataset.espelho).value = chk.checked ? '1' : '0';
+    }, true);
+  }
+
+  // Chave da empresa "Abertura no SoftExpert" (antes em Parâmetros por Empresa; só administrador).
+  function _definirChaveAberturaJade(situacao) {
+    const chk = document.getElementById('jade-abertura-chave');
+    chk.checked = situacao?.ligada === true;
+    const info = document.getElementById('jade-abertura-chave-info');
+    info.textContent = situacao?.atualizadoEm
+      ? (situacao.origem === 'copia_parametros' ? 'Valor trazido de Parâmetros por Empresa.' : `Alterada em ${formatarDataHora(situacao.atualizadoEm)}.`)
+      : '';
+  }
+  document.getElementById('jade-abertura-chave').addEventListener('change', (ev) => {
+    if (ev.target.checked && !confirm('Ligar a abertura de chamados no SoftExpert para toda a empresa?\n\nCom ela ligada, a Jaade passa a poder criar chamados reais no SoftExpert (Radar, e-mail e WhatsApp, conforme as opções abaixo e o Modo). A mudança vale depois de Salvar.')) {
+      ev.target.checked = false;
+    }
+  });
+
+  function escolherModoJade(modo) {
+    const sel = document.getElementById('jade-modo');
+    if (sel.value === modo) return;
+    sel.value = modo;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function liberarTodosJade() {
+    const campo = document.getElementById('jade-somente');
+    campo.value = '';
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // Alterações não salvas: a barra de salvar só aparece quando o formulário difere do que foi carregado.
+  var jadeAlterado = false; // var: _preencherFormularioJade pode rodar antes desta linha
+  function _marcarAlteradoJade(alterado) {
+    jadeAlterado = alterado;
+    document.getElementById('jade-rodape-salvar').hidden = !alterado;
+  }
+  document.getElementById('jade-parametros').addEventListener('input', () => _marcarAlteradoJade(true));
+  document.getElementById('jade-parametros').addEventListener('change', (ev) => { if (ev.target.id !== 'jade-fonte') _marcarAlteradoJade(true); });
+  async function descartarJadePa() {
+    await carregarJadePa();
+  }
+
   function resumirGruposJade() {
+    _sincronizarEspelhosJade();
     const val = (id) => document.getElementById(id);
     const texto = (id) => val(id).options[val(id).selectedIndex]?.text || '';
+    const liga = (id) => val(id)?.value === '1';
     const limite = Number(val('jade-limite').value);
     const somente = val('jade-somente').value.trim();
+    const admin = !val('jade-previa-se').hidden;
+    const qtdP = Number(val('jade-serv-qtd').textContent) || 0;
+    const qtdS = Number(val('jade-serv-qtd-se').textContent) || 0;
+    const talk = val('jade-canal-aviso').value === 'iatalk';
+    const qtdFalha = talk ? _lerDestinatariosJade('jade-dest-falha').length : jadeAvisoSel.falha.size;
+    const qtdSucesso = talk ? _lerDestinatariosJade('jade-dest-sucesso').length : jadeAvisoSel.sucesso.size;
+    const qtdRadar = talk ? _lerDestinatariosJade('jade-dest-radar').length : jadeAvisoSel.radar.size;
+    const radarLigado = liga('jade-aviso-radar');
+    const abreAlgo = admin && (liga('jade-abertura-email') || liga('jade-abertura-whatsapp'));
+    const chaveLigada = val('jade-abertura-chave').checked;
+    val('jade-abertura-chave-txt').textContent = chaveLigada ? 'Ligada' : 'Desligada';
+    const faltaModulo = admin && ((abreAlgo && !val('jade-abertura-modulo').value) || (liga('jade-abertura-whatsapp') && !val('jade-abertura-modulo-se').value));
     const resumos = {
-      funcionamento: [texto('jade-modo'), val('jade-devolucao').value === '1' ? 'Marca IA-INFORMACAO se faltar informação' : 'Não publica pedidos de informação',
-        val('jade-referencia').value === '1' ? 'Usa chamado de referência' : '', val('jade-aviso-arquivos').value === '1' ? 'Avisa arquivos não lidos' : ''],
-      ritmo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'Sem limite diário' : `Até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`, val('jade-coletar-logs').value === '1' ? 'Coleta de Error.log' : '', val('jade-abertura-email')?.value === '1' ? 'Abre chamados do e-mail' : ''],
-      integracao: [texto('jade-fonte'), `CDUSER ${val('jade-usuario').value || '—'}`, somente ? `Só: ${somente}` : 'Todos os chamados',
-        jadeServicosMarcados.length ? `Direto IA-RESPONDIDO: ${jadeServicosMarcados.length} serviço(s)` : ''],
-      avisos: val('jade-canal-aviso').value === 'iatalk'
-        ? ['Pelo IA Talk', `Sem PA: ${_lerDestinatariosJade('jade-dest-falha').length || 'ninguém'}`, `Com PA: ${_lerDestinatariosJade('jade-dest-sucesso').length || 'ninguém'}`]
-        : [`Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`],
+      conexao: [texto('jade-fonte'), `usuário ${val('jade-usuario').value || '—'}`, somente ? `só ${somente}` : 'todos os chamados'],
+      ciclo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
+      retorno: [liga('jade-devolucao') ? 'Pede informação (IA-INFORMACAO)' : 'Não publica pedidos de informação',
+        liga('jade-referencia') ? 'usa chamado de referência' : 'sem chamado de referência',
+        liga('jade-aviso-arquivos') ? 'avisa arquivos não lidos' : 'não avisa arquivos não lidos',
+        `direto IA-RESPONDIDO: Protheus ${qtdP} · SoftExpert ${qtdS}`],
+      abertura: [admin ? (chaveLigada ? 'Chave da empresa ligada' : 'Chave da empresa desligada') : '', liga('jade-coletar-logs') ? 'coleta Error.log' : 'não coleta Error.log',
+        admin ? (liga('jade-abertura-email') ? 'abre pelo e-mail' : 'não abre pelo e-mail') : '',
+        admin ? (liga('jade-abertura-whatsapp') ? 'abre pelo WhatsApp' : 'não abre pelo WhatsApp') : ''],
+      avisos: talk
+        ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado']
+        : ['Pelo IA Command', `Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`, radarLigado ? `Radar: ${_nomesGruposAvisoJade('radar')}` : 'Radar desligado'],
     };
-    for (const [id, partes] of Object.entries(resumos)) document.getElementById(`jade-resumo-${id}`).textContent = partes.filter(Boolean).join(' · ');
+    for (const [id, partes] of Object.entries(resumos)) val(`jade-resumo-${id}`).textContent = partes.filter(Boolean).join(' · ');
+    const selos = {
+      conexao: somente ? ['Restrito', 'aviso'] : (val('jade-fonte').value ? ['Configurada', 'ok'] : ['Sem fonte', 'aviso']),
+      ciclo: ['', ''],
+      retorno: ['', ''],
+      abertura: abreAlgo && !chaveLigada ? ['Chave da empresa desligada', 'aviso'] : faltaModulo ? ['Falta módulo padrão', 'aviso'] : (abreAlgo || liga('jade-coletar-logs') ? ['Ligada', 'ok'] : ['Desligada', '']),
+      avisos: radarLigado && !qtdRadar ? ['Radar sem destino', 'aviso'] : !qtdFalha && !qtdSucesso && !qtdRadar ? ['Ninguém recebe', 'aviso'] : ['Ativo', 'ok'],
+    };
+    for (const [id, [rot, tipo]] of Object.entries(selos)) {
+      const el = val(`jade-selo-${id}`);
+      el.textContent = rot;
+      el.className = 'jade-selo' + (tipo ? ' ' + tipo : '');
+    }
+    val('jade-aviso-somente').hidden = !somente;
+    val('jade-aviso-somente-lista').textContent = somente;
   }
   document.getElementById('jade-parametros').addEventListener('input', resumirGruposJade);
   document.getElementById('jade-parametros').addEventListener('change', resumirGruposJade);
 
-  // Cada bloco de parâmetros recolhe sozinho; a escolha fica neste navegador.
+  // Grupos recolhíveis como as Fontes de Notícias: nascem recolhidos e o navegador lembra os abertos.
+  const JADE_GRUPOS_CFG = ['conexao', 'ciclo', 'retorno', 'abertura', 'avisos'];
+  function _atualizarBotaoGruposJade() {
+    const grupos = [...document.querySelectorAll('#jade-grupos .jade-grupo')];
+    const abertos = grupos.length > 0 && grupos.every(g => !g.classList.contains('recolhido'));
+    const botao = document.getElementById('jade-cfg-alternar');
+    botao.textContent = abertos ? '▾ Recolher grupos' : '▸ Expandir grupos';
+    botao.setAttribute('aria-expanded', String(abertos));
+  }
   function alternarGrupoJade(id, recolher) {
-    const grupo = document.querySelector(`.jade-grupo[data-grupo="${id}"]`);
+    const grupo = document.querySelector(`#jade-grupos .jade-grupo[data-grupo="${id}"]`);
     if (!grupo) return;
     const recolhido = typeof recolher === 'boolean' ? recolher : !grupo.classList.contains('recolhido');
     grupo.classList.toggle('recolhido', recolhido);
-    grupo.querySelector('.jade-grupo-toggle').setAttribute('aria-expanded', String(!recolhido));
-    try { localStorage.setItem(`jade-pa-grupo-${id}`, recolhido ? '1' : '0'); } catch (_) { /* só conveniência */ }
+    grupo.querySelector('.jade-grupo-cab').setAttribute('aria-expanded', String(!recolhido));
+    try { localStorage.setItem(`jade-cfg-grupo-${id}`, recolhido ? '0' : '1'); } catch (_) { /* só conveniência */ }
+    _atualizarBotaoGruposJade();
   }
-  for (const id of ['funcionamento', 'ritmo', 'integracao', 'avisos']) {
-    try { if (localStorage.getItem(`jade-pa-grupo-${id}`) === '1') alternarGrupoJade(id, true); } catch (_) { /* só conveniência */ }
+  function alternarTodosGruposJade() {
+    const abrir = [...document.querySelectorAll('#jade-grupos .jade-grupo')].some(g => g.classList.contains('recolhido'));
+    for (const id of JADE_GRUPOS_CFG) alternarGrupoJade(id, !abrir);
   }
+  for (const id of JADE_GRUPOS_CFG) {
+    try { if (localStorage.getItem(`jade-cfg-grupo-${id}`) === '1') alternarGrupoJade(id, false); } catch (_) { /* só conveniência */ }
+  }
+  _atualizarBotaoGruposJade();
 
   // Parâmetros recolhíveis; a escolha fica neste navegador.
   function alternarParametrosJade(recolher) {
@@ -2089,7 +2361,7 @@
     { id: 'workflow', rotulo: 'Gerando Workflow ITSM-02-I.A-P.A', desc: 'Abertura de uma instância do processo ITSM-02-I.A-P.A com o mesmo registro da grade e execução da ATV-01. O SoftExpert segue pelo TEXTO4 (IA-RESPONDIDO: atendimento com analista; IA-INFORMACAO: volta ao cliente) e envia os e-mails.' },
     { id: 'notificacao', rotulo: 'E-mail ao cliente (antigo)', desc: 'Ação 6 do Primeiro Atendimento, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
     { id: 'devolucao', rotulo: 'Devolução ao cliente (antiga)', desc: 'ATV-02, ação 1 → Retorno do Usuário, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
-    { id: 'situacao', rotulo: 'Situação Atual no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade.' },
+    { id: 'situacao', rotulo: 'Situação Atual no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade e quem está alocado (analista ou, sem analista, a equipe). O SoftExpert só tira o chamado de "Aguardar Retorno JAADE" quando a atividade de sistema SIS-RET-JAADE roda (até uns 15 min); enquanto isso fica "Com aviso" e a Jaade confere de novo nos próximos ciclos.' },
     { id: 'aviso', rotulo: 'Aviso por WhatsApp', desc: 'Mensagem do fim da leitura aos grupos escolhidos: chamados sem PA ou com PA pela Jaade. Recebe todo membro dos grupos com acesso à empresa. Em Simulação sai marcada como teste. Não aparece sem grupo escolhido ou quando a triagem atendeu antes.' },
   ];
   const JADE_ICONE = { ok: '✓', aviso: '!', erro: '✕', info: 'i', pendente: '' };
@@ -2123,7 +2395,7 @@
   const JADE_ROTULOS = {
     titulo: 'Título', assunto: 'Assunto', produto: 'Produto', familia: 'Família', modulo: 'Módulo', servico: 'Serviço', tipo: 'Tipo', decisao: 'Decisão', motivo: 'Motivo', modelo: 'Modelo de IA',
     usuario: 'Usuário no SoftExpert', atividade: 'Atividade', acao: 'Ação', destino: 'Destino',
-    atividadeAtual: 'Atividade atual', atividadeEsperada: 'Atividade esperada', posicionamentoJade: 'Posicionamento da Jaade', responsavel: 'Responsável',
+    atividadeAtual: 'Atividade atual', atividadeEsperada: 'Destino esperado', posicionamentoJade: 'Posicionamento da Jaade', responsavel: 'Responsável', erroExecutor: 'Analista / equipe',
     mensagem: 'Mensagem', tipo: 'Tipo', etapa: 'Etapa', operacao: 'Operação', code: 'Código', status: 'Status',
     codigoTransporte: 'Código de transporte', resultadoIndeterminado: 'Resultado indeterminado',
     enviados: 'Números que receberam', total: 'Números nos grupos', falhas: 'Falhas no envio',
@@ -2494,7 +2766,9 @@
     const pegar = (k) => { usados.add(k); return d[k]; };
     let html = '';
     html += _kv(['titulo', 'assunto', 'produto', 'familia', 'modulo', 'servico', 'tipo', 'decisao', 'motivo', 'modelo', 'usuario', 'atividade', 'acao', 'destino',
-      'atividadeAtual', 'atividadeEsperada', 'posicionamentoJade', 'responsavel'].map(k => [JADE_ROTULOS[k], pegar(k)]));
+      'atividadeAtual', 'atividadeEsperada', 'posicionamentoJade', 'responsavel', 'erroExecutor'].map(k => [JADE_ROTULOS[k], pegar(k)]));
+    // Marcas internas da reconferência da situação (não são informação para a tela).
+    pegar('aguardandoSe'); pegar('aguardandoDesde');
     if (pegar('erroTecnico')) {
       const { pilha, ...resto } = d.erroTecnico;
       html += _bloco('Detalhe técnico do erro', `<div class="jd-tecnico">${_kv(Object.entries(resto).map(([k, v]) => [JADE_ROTULOS[k] || k, v]))}
@@ -2542,7 +2816,7 @@
         const s = (p.mensagemId && atual[p.mensagemId]) || { estado: p.estado, erro: p.erro };
         return `<li>${escapeHtml(p.nome)} · ${escapeHtml(p.telefone)} · <b>${escapeHtml(JADE_ENTREGA[s.estado] || s.estado || '—')}</b>${s.erro ? ` — ${escapeHtml(s.erro)}` : ''}</li>`;
       }).join('')}</ul>
-        <button type="button" class="btn btn-ghost" onclick="conferirEntregaJade()">Conferir entrega no IA Talk</button>
+        <button type="button" class="btn btn-ghost" onclick="conferirEntregaJade()" data-dica="Consulta no IA Talk se o aviso desta leitura foi entregue a cada pessoa.">Conferir entrega no IA Talk</button>
         ${jadeEntrega?.erro && jadeEntrega.execucaoId === jadeAuditoria?.execucaoId ? `<div class="form-hint">${escapeHtml(jadeEntrega.erro)}</div>` : ''}`);
     }
     if (pegar('resposta')) html += _bloco('Resposta do SoftExpert', _kv(Object.entries(d.resposta).map(([k, v]) => [JADE_ROTULOS[k] || k, v])) || '<div class="jd-vazio">Sem resposta.</div>');
@@ -2715,6 +2989,7 @@
             aberturaWhatsapp: document.getElementById('jade-abertura-whatsapp').value === '1',
             aberturaModuloPadrao: document.getElementById('jade-abertura-modulo').value ? JSON.parse(document.getElementById('jade-abertura-modulo').value) : null,
             aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,
+            aberturaSoftexpert: document.getElementById('jade-abertura-chave').checked,
           }),
           intervaloMinutos: Number(document.getElementById('jade-intervalo').value),
           limiteDiario: Number(document.getElementById('jade-limite').value),
@@ -2722,13 +2997,14 @@
           usuarioSoftexpert: document.getElementById('jade-usuario').value.trim(),
           somenteChamados: document.getElementById('jade-somente').value,
           canalAviso: document.getElementById('jade-canal-aviso').value,
+          avisoRadar: document.getElementById('jade-aviso-radar').value === '1',
           // Listas só com o IA Talk escolhido: a área escondida nunca impede salvar.
           ...(document.getElementById('jade-canal-aviso').value === 'iatalk'
-            ? { destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'), destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso') }
+            ? { destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'), destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso'), destinatariosAvisoRadar: _lerDestinatariosJade('jade-dest-radar') }
             : {}),
           // Sem a lista de grupos (IA Command fora), mantém os grupos já gravados.
           ...(jadeGruposAviso && !jadeGruposAvisoErro
-            ? { gruposAvisoFalha: [...jadeAvisoSel.falha], gruposAvisoSucesso: [...jadeAvisoSel.sucesso] }
+            ? { gruposAvisoFalha: [...jadeAvisoSel.falha], gruposAvisoSucesso: [...jadeAvisoSel.sucesso], gruposAvisoRadar: [...jadeAvisoSel.radar] }
             : {}),
         }),
       });

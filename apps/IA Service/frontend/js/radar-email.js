@@ -173,6 +173,7 @@
       ['ambientes','Ambientes',155],['anexos','Anexos',95],['erros','Erros',85],['chamado','Chamado SE',120],['situacao','Situação',190],['motivo','Observação',175]];
     fecharGrade = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : 'max(320px, calc(100dvh - 174px))'));
     grade = new Tabulator('#grade', {
+      movableColumns: true,
       selectableRows: true, selectableRowsPersistence: false,
       rowFormatter: row => {
         const caixa = row.getElement().querySelector('.radar-marcar input');

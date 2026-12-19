@@ -2192,6 +2192,29 @@ const MIGRATIONS = [
     CREATE INDEX softexpert_aberturas_pendentes ON softexpert_aberturas(empresa_id, fonte_id, canal, id)
       WHERE estado NOT IN ('concluida','recusada');`,
   },
+  {
+    version: 118,
+    descricao: 'Jaade: chave da empresa "Abertura no SoftExpert" sai de IA Gestão › Parâmetros por Empresa para as Configurações da Jaade (decisão do usuário, 19/12/2026, migração autorizada). O valor antigo é copiado na primeira leitura de cada empresa e fica preservado no IAHub para retorno.',
+    sql: `CREATE TABLE IF NOT EXISTS jaade_empresa_config (
+      empresa_id INTEGER PRIMARY KEY,
+      abertura_softexpert INTEGER NOT NULL DEFAULT 0 CHECK (abertura_softexpert IN (0, 1)),
+      origem TEXT NOT NULL DEFAULT 'tela' CHECK (origem IN ('tela', 'copia_parametros')),
+      atualizado_em TEXT NOT NULL,
+      atualizado_por INTEGER
+    );`,
+  },
+  {
+    version: 119,
+    descricao: 'Jaade: aviso por WhatsApp à equipe quando o job abre chamado pelo e-mail do Radar (nasce desligado; mesmo canal do aviso do PA). Situação do aviso por e-mail do Radar, com os dados do chamado guardados no momento da abertura.',
+    sql: `ALTER TABLE jade_pa_config ADD COLUMN aviso_radar INTEGER NOT NULL DEFAULT 0 CHECK (aviso_radar IN (0, 1));
+    ALTER TABLE jade_pa_config ADD COLUMN grupos_aviso_radar TEXT;
+    ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_radar TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso TEXT CHECK (chamado_aviso IS NULL OR chamado_aviso IN ('aberto', 'repeticao', 'pendencia', 'simulacao', 'agrupado'));
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso_dados TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso_em TEXT;
+    CREATE INDEX IF NOT EXISTS radar_log_emails_aviso_pendente ON radar_log_emails(empresa_id, fonte_id, id)
+      WHERE chamado_aviso IS NOT NULL AND chamado_aviso_em IS NULL;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

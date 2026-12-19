@@ -518,6 +518,54 @@ test('consulta do analista, isolamento entre empresas e nenhuma escrita no SoftE
   assert.deepEqual(saidasExternas, [], 'nenhuma chamada externa (SOAP/HTTPS) ao SoftExpert ou a outro serviço');
 });
 
+// Opção C (J2A Consultoria): usuário do ERP abre chamado pela Jaade com "suporte", "chamado" ou "abrir chamado".
+test('autorizado no IA Command: "suporte" com a chave ligada passa à Jaade, que conduz até o protocolo; a palavra não entra no relato', async () => {
+  const canalIac = () => iacDb.prepare("SELECT talk_suporte_autorizados AS v FROM whatsapp_channels WHERE id = 'ch_j2a'").get().v;
+  assert.equal(canalIac(), 0, 'chave nasce desligada');
+  const desligada = await fala(AUTORIZADO, 'suporte');
+  assert.equal(desligada.assistente, true, 'desligada: assistente do ERP, como hoje');
+  assert.equal(conversaDe(AUTORIZADO), undefined);
+  iacDb.prepare("UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE id = 'ch_j2a'").run();
+  talkDb.prepare('UPDATE setores SET distribuicao = ? WHERE id = ?').run(JSON.stringify({ automacao_contatos: [PILOTO, PILOTO2, AUTORIZADO] }), ids.teste);
+  const antes = solicitacoesDoBanco().length;
+  try {
+    const r = await fala(AUTORIZADO, 'Abrir chamado');
+    assert.equal(r.assistente, false, 'assistente do ERP não responde');
+    assert.deepEqual(r.iaCommandEnviou, [require(path.join(IAC, 'modules/whatsapp/talk-compartilhado')).TEXTOS.suporte]);
+    const cv = conversaDe(AUTORIZADO);
+    assert.equal(cv.automacao_aplicacao_id, ids.app, 'conversa com a Jaade');
+    assert.match(respostas(cv).at(-1), /Sou a Jaade/);
+    const relato = 'Erro na emissão de boletos do Protheus em produção';
+    const r2 = await fala(AUTORIZADO, relato);
+    assert.equal(r2.assistente, false, 'relato fica com a Jaade, não com o assistente');
+    // Outro cadastro fictício: o mesmo e-mail há menos de 1 min não recebe novo código (regra da Jaade).
+    const usuario2 = { ...usuario, CDUSER: 5, IDUSER: '00077', NMUSER: 'Pessoa ERP', DSUSEREMAIL: 'erp@example.org' };
+    const leituraOriginal = agente.executarSelectNaFonte;
+    agente.executarSelectNaFonte = async (e, f, q) => (q.params.email === usuario2.DSUSEREMAIL || q.params.termo === '5' ? [usuario2] : leituraOriginal(e, f, q));
+    try {
+      const nCod = codigos.length;
+      await fala(AUTORIZADO, usuario2.DSUSEREMAIL);
+      assert.equal(codigos.length, nCod + 1, 'código enviado por e-mail (simulado)');
+      await fala(AUTORIZADO, codigos.at(-1));
+      assert.match(respostas(cv).at(-1), /tudo certo/i);
+      await fala(AUTORIZADO, 'sim');
+      assert.match(respostas(cv).at(-1), /JA-\d{8}/);
+    } finally { agente.executarSelectNaFonte = leituraOriginal; }
+    const nova = solicitacoesDoBanco().slice(antes);
+    assert.equal(nova.length, 1);
+    const dados = conteudo(nova[0]).dados;
+    assert.match(dados.relato, /boletos/);
+    assert.doesNotMatch(dados.relato, /chamado|suporte/i, 'a palavra de entrada não é relato');
+    encerrar(cv);
+    await new Promise((res) => setTimeout(res, 50));
+    const depois = await fala(AUTORIZADO, 'faturamento de hoje');
+    assert.equal(depois.assistente, true, 'encerrada a conversa, o assistente do ERP volta');
+  } finally {
+    iacDb.prepare("UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = 'ch_j2a'").run();
+    talkDb.prepare('UPDATE setores SET distribuicao = ? WHERE id = ?').run(JSON.stringify({ automacao_contatos: [PILOTO, PILOTO2] }), ids.teste);
+  }
+});
+
 test('desligamento e reversão do piloto: conversas voltam à fila humana e nada é apagado', async () => {
   await fala(PILOTO, 'Erro de novo no Protheus em produção');
   const cv = conversaDe(PILOTO);

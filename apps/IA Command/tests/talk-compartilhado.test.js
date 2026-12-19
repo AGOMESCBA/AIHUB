@@ -563,3 +563,86 @@ test('migração 101 roda de novo sem erro', () => {
   const cols = db.prepare('PRAGMA table_info(talk_decisoes_mensagem)').all().map(c => c.name);
   assert.ok(cols.includes('nao_autorizado') && cols.includes('respondida_em'));
 });
+
+// Jaade (J2A Consultoria): palavras de suporte para quem é AUTORIZADO, com chave própria (nasce desligada).
+const ligarSuporte = (v) => db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = ? WHERE id = ?').run(v, CANAL);
+
+test('suporte: chave nasce desligada e, desligada, "suporte"/"chamado" do autorizado seguem com o assistente', async () => {
+  limparEstado();
+  ligarChave(1);
+  assert.equal(db.prepare('SELECT talk_suporte_autorizados AS v FROM whatsapp_channels WHERE id = ?').get(CANAL).v, 0);
+  for (const body of ['suporte', 'chamado', 'Abrir chamado']) {
+    const s = servico();
+    const m = mensagem({ from: '5565999995116@c.us', body });
+    reciboDoTalk('5565999995116', m.msg);
+    await s._handleMessage(m.msg);
+    assert.deepEqual(s.assistente, [['texto', '5565999995116@c.us']], `${body}: assistente, como hoje`);
+    assert.deepEqual(m.enviados, []);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM talk_atendimentos').get().n, 0);
+});
+
+test('suporte ligado: autorizado que manda só "suporte", "chamado" ou "abrir chamado" passa ao Talk; frase com a palavra não', async () => {
+  ligarChave(1);
+  ligarSuporte(1);
+  try {
+    for (const body of ['suporte', ' CHAMADO ', 'Abrir chamado!']) {
+      limparEstado();
+      const from = '5565999995116@c.us';
+      const s = servico();
+      const m = mensagem({ from, body });
+      const d = reciboDoTalk('5565999995116', m.msg);
+      assert.equal(d.dono, 'talk', `${body}: decisão do Talk`);
+      await s._handleMessage(m.msg);
+      assert.deepEqual(m.enviados, [talk.TEXTOS.suporte], `${body}: aviso de passagem ao suporte`);
+      assert.equal(s.assistente.length, 0);
+      assert.equal(talk.estadoDoNumero(NUMERO_CANAL, '5565999995116').em_atendimento, true);
+    }
+    // Já com o suporte: o relato fica com o Talk, sem resposta do assistente.
+    const s2 = servico();
+    const relato = mensagem({ from: '5565999995116@c.us', body: 'Erro no faturamento do Protheus' });
+    reciboDoTalk('5565999995116', relato.msg);
+    await s2._handleMessage(relato.msg);
+    assert.equal(s2.assistente.length, 0);
+    assert.deepEqual(relato.enviados, []);
+    // "voltar ao assistente" continua valendo.
+    const s3 = servico();
+    const volta = mensagem({ from: '5565999995116@c.us', body: 'voltar ao assistente' });
+    await s3._handleMessage(volta.msg);
+    assert.deepEqual(volta.enviados, [talk.TEXTOS.voltar]);
+    // Pergunta ao ERP que contém a palavra não é pedido de suporte.
+    for (const body of ['quantos chamados abertos hoje?', 'suporte do faturamento de hoje']) {
+      const s = servico();
+      const m = mensagem({ from: '5565999995116@c.us', body });
+      await s._handleMessage(m.msg);
+      assert.deepEqual(s.assistente, [['texto', '5565999995116@c.us']], body);
+      assert.deepEqual(m.enviados, []);
+    }
+    // Talk fora do ar: o autorizado recebe "indisponível" e segue com o assistente.
+    limparEstado();
+    ligarChave(1, { talkNoAr: false });
+    const s4 = servico();
+    const fora = mensagem({ from: '5565999995116@c.us', body: 'suporte' });
+    await s4._handleMessage(fora.msg);
+    assert.deepEqual(fora.enviados, [talk.TEXTOS.indisponivel]);
+    assert.equal(talk.estadoDoNumero(NUMERO_CANAL, '5565999995116').em_atendimento, false);
+    // Chave do Talk desligada: a de suporte sozinha não faz nada.
+    ligarChave(0);
+    const s5 = servico();
+    const sem = mensagem({ from: '5565999995116@c.us', body: 'suporte' });
+    await s5._handleMessage(sem.msg);
+    assert.deepEqual(s5.assistente, [['texto', '5565999995116@c.us']]);
+    assert.deepEqual(sem.enviados, []);
+  } finally {
+    ligarSuporte(0);
+    ligarChave(0);
+    limparEstado();
+  }
+});
+
+test('migração 102 roda de novo sem erro e nasce desligada', () => {
+  const m102 = MIGRACOES.find((m) => m.version === 102);
+  m102.run(db);
+  m102.run(db);
+  assert.ok(db.prepare('PRAGMA table_info(whatsapp_channels)').all().some((c) => c.name === 'talk_suporte_autorizados' && String(c.dflt_value) === '0'));
+});

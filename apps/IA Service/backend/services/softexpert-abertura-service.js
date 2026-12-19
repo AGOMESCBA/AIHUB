@@ -11,10 +11,8 @@ const { getDB } = require('../database');
 const agente = require('./agente-local-service');
 const soap = require('./softexpert-soap-client');
 const retornoConfig = require('./retorno-softexpert-config');
-const parametros = require('../../../IAHUB/backend/parametros/store');
 const classificacao = require('./softexpert-classificacao');
 
-const CHAVE_PARAMETRO = 'iaservice.abertura.softexpert';
 const CANAIS = ['IA-EMAIL', 'IA-WHATSAPP'];
 const PRODUTOS = ['Protheus', 'SoftExpert'];
 const AREAS = { 52: 'SISTEMA S', 53: 'SETOR PRIVADO' };
@@ -25,8 +23,9 @@ const FINAIS = ['concluida'];
 const erro = (mensagem, extra = {}) => { throw Object.assign(new Error(mensagem), { radar: true, ...extra }); };
 const texto = v => v == null ? '' : String(v).trim();
 
+// Chave da empresa: desde 19/12/2026 nas Configurações da Jaade (jaade-empresa-config).
 function habilitada(empresaId) {
-  try { return parametros.valores(empresaId)[CHAVE_PARAMETRO] === true; } catch { return false; }
+  return require('./jaade-empresa-config').aberturaHabilitada(empresaId);
 }
 
 // TEXTO62 (Coordenador) é preenchido pela regra "0 - Carregar" do formulário itsm-02:
@@ -579,7 +578,7 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
  * garante unicidade, ordem das etapas e conferência na origem.
  */
 async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
   if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo)) erro('Arquivo da abertura ausente.');
   const sha256 = crypto.createHash('sha256').update(arquivo.conteudo).digest('hex');
   _transporte(empresaId, fonteId);
@@ -755,4 +754,4 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
 module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,
   divergenciasIdentidade, divergenciasConclusao, conclusaoComprovada, registrarDivergencia,
   provaParaAviso, concluidasSemProva, haConcluidasParaSanear, sanearConcluidasSemProva, sanearConcluidas,
-  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };
+  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, dataLocal, AREAS, FINAIS };

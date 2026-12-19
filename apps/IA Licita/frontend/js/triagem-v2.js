@@ -386,6 +386,7 @@
     }
 
     tabela = new Tabulator('#gradeMatches', {
+      movableColumns: true,
       data: itens,
       layout: 'fitColumns',
       height: '100%',

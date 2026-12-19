@@ -38,10 +38,22 @@ class Caixa extends EventEmitter {
     assert.equal(opcoes.readOnly,false);
     return { uidValidity: this.validade, uidNext: Math.max(0, ...this.uids) + 1 };
   }
+  // Leitura pelos não lidos (19/12/2026): this.lidas guarda os UIDs já lidos na caixa.
+  async search(criterio, opts) {
+    assert.deepEqual(criterio, { seen: false });
+    assert.equal(opts.uid, true);
+    (this.buscas ||= []).push(criterio);
+    return this.uids.filter(n => !this.lidas?.has(n));
+  }
   async fetchAll(range, query, opts) {
     assert.ok(opts.uid && query.bodyStructure);
-    const [a,b] = range.split(':').map(Number);
-    return this.uids.filter(n => n >= a && n <= b).map(uid => ({
+    // coletar pede a lista de UIDs não lidos; reprocessar pede um UID (n:n).
+    const pedidos = new Set(range.split(',').flatMap(p => {
+      const [a, b = a] = p.split(':').map(Number);
+      assert.ok(Number.isSafeInteger(a) && Number.isSafeInteger(b) && b - a < 100, 'FETCH inesperado: ' + range);
+      return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    }));
+    return this.uids.filter(n => pedidos.has(n)).map(uid => ({
       uid, flags: new Set(['\\Seen']), envelope: { from: [{ address: 'erp@example.org' }], messageId: 'id1' },
       internalDate: new Date(), bodyStructure: { childNodes: [
         { part: '1', type: 'text/plain' }, { part: '2', type: 'text/plain', disposition: 'attachment',
@@ -59,6 +71,7 @@ class Caixa extends EventEmitter {
     assert.deepEqual(flags,['\\Seen']);
     assert.equal(opts.uid,true);
     (this.marcadas ||= []).push(uid);
+    (this.lidas ||= new Set()).add(uid);
     return true;
   }
   close() { this.fechou = true; }
@@ -135,7 +148,10 @@ test('corpo acima do limite gera aviso sem arquivar e-mail alheio nem marcar lei
     assert.equal(r.corposExcedidos,1);
     assert.equal(caixa.marcadas,undefined);
     assert.equal(r.ocorrencias,Number(comAnexo));
-    assert.deepEqual(db.prepare('SELECT motivo FROM radar_log_emails').pluck().all(),comAnexo ? ['limite_de_bytes'] : []);
+    assert.deepEqual(db.prepare("SELECT motivo FROM radar_log_emails WHERE situacao<>'fora_radar'").pluck().all(),comAnexo ? ['limite_de_bytes'] : []);
+    // Sem log: fica só a marca de conferido, sem remetente nem assunto.
+    assert.deepEqual(db.prepare("SELECT remetente, assunto, message_id FROM radar_log_emails WHERE situacao='fora_radar'").all(),
+      comAnexo ? [] : [{ remetente:null, assunto:null, message_id:null }]);
   }
 });
 
@@ -232,10 +248,15 @@ test('IMAP exige vínculo explícito com empresa e fonte e usa TLS', () => {
   assert.ok(cfg.opcoes.secure && cfg.opcoes.tls.rejectUnauthorized);
 });
 
-test('início sem acervo, e-mail já lido, bytes originais, duas threads e reentrega', async t => {
+test('e-mail já lido não é buscado, bytes originais, duas threads e reentrega', async t => {
   const db = banco(t);
-  assert.equal((await ler(db, new Caixa([8]))).emails, 0);
+  const lida = new Caixa([8]);
+  lida.lidas = new Set([8]);
+  lida.fetchAll = async () => { throw Error('Não deve buscar e-mail já lido'); };
+  assert.equal((await ler(db, lida)).emails, 0);
+  assert.deepEqual(lida.buscas, [{ seen: false }]);
   const caixa = new Caixa([10, 8, 9]);
+  caixa.lidas = new Set([8]);
   assert.deepEqual(await ler(db, caixa), { emails: 2, anexos: 1, ocorrencias: 2, rejeitados: 0, pendente: false });
   assert.ok(caixa.fechou);
   assert.equal((await ler(db, caixa)).emails, 0);
@@ -250,8 +271,14 @@ test('início sem acervo, e-mail já lido, bytes originais, duas threads e reent
   assert.equal(JSON.parse(rows[0].pilha_json)[0].linha, 290);
   assert.equal(rows[0].assinatura, rows[1].assinatura);
   await assert.rejects(ler(db, caixa, { ...cfg, empresaId: 2 }));
+  // Pasta recriada no servidor (UIDVALIDITY novo): recomeça pelos não lidos sem duplicar.
   caixa.validade = 16n;
-  await assert.rejects(ler(db, caixa));
+  const relida = await ler(db, caixa);
+  assert.equal(relida.ocorrencias, 0);
+  assert.deepEqual(db.prepare('SELECT validade, ultimo_uid FROM radar_log_caixas').get(), { validade:'16', ultimo_uid:9 });
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias').get().n, 2);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_anexos').get().n, 1);
+  assert.deepEqual(db.prepare("SELECT uid, situacao FROM radar_log_emails WHERE validade='16'").all(), [{ uid:9, situacao:'duplicado' }]);
 });
 
 test('transação falha sem avanço do cursor, depois recupera e isola binário', async t => {
@@ -271,7 +298,9 @@ test('duas leituras concorrentes não duplicam dados', async t => {
   const db = banco(t);
   const opcoes = { ...cfg, uidInicial: 1 };
   const rs = await Promise.allSettled([ler(db, new Caixa([1]), opcoes), ler(db, new Caixa([1]), opcoes)]);
-  assert.equal(rs.filter(r => r.status === 'fulfilled').length, 1);
+  assert.ok(rs.every(r => r.status === 'fulfilled'));
+  assert.equal(rs.reduce((n, r) => n + r.value.emails, 0), 1);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_emails').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias').get().n, 2);
 });
 
@@ -284,11 +313,44 @@ test('falha de download fecha a conexão e preserva o UID para nova tentativa', 
   assert.equal((await ler(db, new Caixa([1]))).ocorrencias, 2);
 });
 
-test('lote limitado continua após lacunas de UID', async t => {
+test('lê 25 não lidos por vez, do mais novo, e continua na próxima leitura', async t => {
   const db = banco(t);
-  const caixa = new Caixa([29]);
-  assert.ok((await ler(db, caixa, { ...cfg, uidInicial: 1 })).pendente);
-  assert.equal((await ler(db, caixa)).ocorrencias, 2);
+  const caixa = new Caixa([...Array.from({ length: 30 }, (_, i) => 40 - i), 5]);
+  caixa.lidas = new Set([5, 39]);
+  assert.ok((await ler(db, caixa)).pendente);
+  assert.deepEqual(db.prepare('SELECT uid FROM radar_log_emails ORDER BY id').pluck().all(),
+    [40, ...Array.from({ length: 24 }, (_, i) => 38 - i)]);
+  assert.equal((await ler(db, caixa)).pendente, false);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_emails').get().n, 29);
+  assert.equal((await ler(db, caixa)).emails, 0);
+});
+
+test('busca de não lidos que falha aparece como erro, não como caixa vazia', async t => {
+  const db = banco(t);
+  const caixa = new Caixa([1]);
+  caixa.search = async () => false;
+  await assert.rejects(ler(db, caixa), /não lidos/);
+  assert.ok(caixa.fechou);
+});
+
+test('e-mail com defeito não trava os demais e volta no próximo ciclo', async t => {
+  const db = banco(t);
+  const caixa = new Caixa([1, 2, 3]);
+  caixa.usable = true;
+  const baixar = caixa.download.bind(caixa);
+  caixa.download = async (uid, ...resto) => { if (uid === 2) throw new Error('parte ilegível'); return baixar(uid, ...resto); };
+  const r = await ler(db, caixa);
+  assert.equal(r.falhasLeitura, 1);
+  assert.equal(r.pendente, true);
+  assert.deepEqual(db.prepare('SELECT uid FROM radar_log_emails ORDER BY uid').pluck().all(), [1, 3]);
+  caixa.download = baixar;
+  assert.equal((await ler(db, caixa)).falhasLeitura, undefined);
+  assert.deepEqual(db.prepare('SELECT uid FROM radar_log_emails ORDER BY uid').pluck().all(), [1, 2, 3]);
+  // Só falhas no ciclo: erro visível.
+  const sozinha = new Caixa([7]);
+  sozinha.usable = true;
+  sozinha.download = async () => { throw new Error('parte ilegível'); };
+  await assert.rejects(ler(db, sozinha), /parte ilegível/);
 });
 
 test('a caixa compartilhada não grava remetente, assunto ou arquivos sem log', async t => {
@@ -296,7 +358,14 @@ test('a caixa compartilhada não grava remetente, assunto ou arquivos sem log', 
   const caixa = new Caixa([1]);
   caixa.fetchAll = async () => [{ uid:1, envelope:{ subject:'Assunto particular' },
     bodyStructure:{ type:'application/pdf', dispositionParameters:{ filename:'arquivo.pdf' } } }];
-  assert.equal((await ler(db, caixa, { ...cfg, uidInicial:1 })).emails, 0);
-  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_emails').get().n, 0);
+  const r = await ler(db, caixa, { ...cfg, uidInicial:1 });
+  assert.equal(r.emails, 0);
+  assert.equal(r.foraDoRadar, 1);
+  assert.equal(caixa.marcadas, undefined); // continua não lido para quem usa a caixa
+  assert.deepEqual(db.prepare('SELECT situacao, motivo, remetente, assunto, message_id, recebido_em FROM radar_log_emails').all(),
+    [{ situacao:'fora_radar', motivo:'sem_log', remetente:null, assunto:null, message_id:null, recebido_em:null }]);
+  assert.equal(db.prepare('SELECT count(*) n FROM radar_log_anexos').get().n, 0);
   assert.equal(db.prepare('SELECT ultimo_uid FROM radar_log_caixas').get().ultimo_uid, 1);
+  caixa.fetchAll = async () => { throw Error('Não deve reler e-mail alheio já conferido'); };
+  assert.equal((await ler(db, caixa)).emails, 0);
 });

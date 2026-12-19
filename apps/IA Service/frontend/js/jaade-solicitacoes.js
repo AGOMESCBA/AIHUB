@@ -460,6 +460,7 @@
     sairTelaCheia = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : altura));
 
     grade = new Tabulator('#jw-grade', {
+      movableColumns: true,
       layout: 'fitDataStretch',
       height: altura,
       placeholder: 'Nenhuma solicitação nesta fonte.',

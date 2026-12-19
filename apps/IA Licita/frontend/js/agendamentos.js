@@ -106,6 +106,7 @@
     }
 
     tabela = new Tabulator('#gradeAgendamentos', {
+      movableColumns: true,
       data: filtrados,
       layout: 'fitColumns',
       height: '64vh',
@@ -306,6 +307,7 @@
       return;
     }
     tabelaHist = new Tabulator('#gradeHistoricoRuns', {
+      movableColumns: true,
       data: filtrados,
       layout: 'fitColumns',
       height: '60vh',
@@ -370,6 +372,7 @@
       return;
     }
     tabelaDetalhe = new Tabulator('#gradeDetalheRun', {
+      movableColumns: true,
       data: detalhes,
       layout: 'fitColumns',
       height: '62vh',

@@ -55,7 +55,9 @@ async function preparar(e,f,id) {
   const servico=await clientes.servicoPorOid(e,f,oid,produto);
   const coordenador=await se.coordenador(e,f,p.area);
   const chave='JA-'+String(r.id).padStart(8,'0');
-  const descricao=[chave+' · WhatsApp',produto+' · '+d.dados.ambiente,relato,
+  // Ambiente gravado como código interno (producao/homologacao): na descrição vai o nome com acento.
+  const ambiente={producao:'produção',homologacao:'homologação'}[d.dados.ambiente]||d.dados.ambiente;
+  const descricao=[chave+' · WhatsApp',produto+' · '+ambiente,relato,
     'N1, confira a classificação e o módulo padrão antes de prosseguir.'].join('\n');
   const arquivo={nome:chave+'.txt',conteudo:Buffer.from(descricao)};
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},

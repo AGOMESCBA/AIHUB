@@ -2185,6 +2185,7 @@ function showExecResult(result, ok) {
 // ════════════════════════════════════════════════════════════════════════════
 function initHistoricoGrid() {
   _histTable = new Tabulator('#historico-grid', {
+    movableColumns: true,
     data:          [],
     layout:        'fitDataFill',
     height:        520,

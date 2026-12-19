@@ -475,6 +475,7 @@
     }
 
     tabela = new Tabulator('#gradeFontes', {
+      movableColumns: true,
       data: filtradas,
       layout: 'fitColumns',
       height: '66vh',
@@ -767,6 +768,7 @@
     }
 
     tabelaLogs = new Tabulator('#gradeHistoricoColetas', {
+      movableColumns: true,
       data: filtrados,
       layout: 'fitColumns',
       height: '60vh',
@@ -969,6 +971,7 @@
     }
 
     tabelaEditaisLog = new Tabulator('#gradeEditaisLog', {
+      movableColumns: true,
       data: filtrados,
       layout: 'fitColumns',
       height: '58vh',

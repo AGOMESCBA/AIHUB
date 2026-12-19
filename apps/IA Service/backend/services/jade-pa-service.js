@@ -1575,10 +1575,10 @@ async function salvarConfig(empresaId, fonteId, dados = {}) {
     try { require('./radar-log-service').configuracao(empresaId, fonteId); }
     catch (err) { throw _erro(400, err.message); }
   }
-  // Abertura de chamados pelo job: só com a chave geral (Parâmetros por Empresa) ligada.
+  // Abertura de chamados pelo job: só com a chave da empresa (Configurações da Jaade) ligada.
   if ((dados.aberturaEmail === true && !atual.aberturaEmail) || (dados.aberturaWhatsapp === true && !atual.aberturaWhatsapp)) {
     if (!require('./softexpert-abertura-service').habilitada(empresaId)) {
-      throw _erro(400, 'Ative antes a abertura em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+      throw _erro(400, 'Ligue antes a chave "Abertura de chamados no SoftExpert" da empresa em Jaade › Configurações › Coleta e abertura automática de chamados.');
     }
   }
   const modo = dados.modo ?? atual.modo;

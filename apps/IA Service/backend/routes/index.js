@@ -733,7 +733,9 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   // ── Jaade no Primeiro Atendimento (configuração por fonte) ────────────────
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa', (req, res) => {
     try {
-      res.json(jadePaService.getPainel(req.svcEmpresaId, req.params.id));
+      const painel = jadePaService.getPainel(req.svcEmpresaId, req.params.id);
+      // Chave da empresa "Abertura no SoftExpert" (Configurações da Jaade, desde 19/12/2026).
+      res.json({ ...painel, aberturaSoftexpert: require('../services/jaade-empresa-config').situacaoAbertura(req.svcEmpresaId) });
     } catch (err) {
       _handleErro(res, err);
     }
@@ -791,12 +793,18 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     try {
       const {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
-        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
+        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, aberturaSoftexpert,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
       } = req.body || {};
-      res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
+      // Chave da empresa "Abertura no SoftExpert" (antes em Parâmetros por Empresa): só administrador.
+      const salvo = await require('../services/jaade-empresa-config').salvarComChave({
+        empresaId: req.svcEmpresaId, usuarioId: req.session?.user_id, papel: req.session?.role, alvo: req.params.id, aberturaSoftexpert,
+      }, () => jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
       }));
+      res.json(salvo);
     } catch (err) {
       _handleErro(res, err);
     }

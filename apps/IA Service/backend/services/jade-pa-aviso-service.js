@@ -271,4 +271,11 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
   return resultado;
 }
 
-module.exports = { avisarLote, listarGrupos, classificar, montarMensagem, linhaDoChamado };
+// Mesmo envio a grupos do IA Command, para outros avisos da Jaade (radar-aviso-service.js).
+function enviarParaGruposIaCommand(empresaId, grupoIds, texto, { finalidade, referencia = '' }) {
+  return _iaCommand('/api/ia-command/whatsapp/enviar-grupo-servico-externo', {
+    corpo: { empresaId: Number(empresaId), grupoIds, texto, finalidadeEnvio: finalidade, referencia },
+  });
+}
+
+module.exports = { avisarLote, listarGrupos, classificar, montarMensagem, linhaDoChamado, enviarParaGruposIaCommand };

@@ -382,6 +382,9 @@ test('corpo vira texto .LOG com vínculo atual, sem atribuir arquivo misto a um 
 test('grade, detalhes, arquivos e diagnóstico respeitam empresa e fonte', async t => {
   db.prepare("INSERT INTO radar_log_caixas VALUES ('c',1,?,'1',1,'agora')").run(fonte);
   db.prepare("INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,processado_em,situacao) VALUES (1,1,?,'c','1',1,'agora','identificacao_pendente')").run(fonte);
+  // Marca de e-mail alheio já conferido (leitura pelos não lidos): nunca aparece na grade.
+  db.prepare("INSERT INTO radar_log_emails (id,empresa_id,fonte_id,caixa,validade,uid,processado_em,situacao,motivo) VALUES (900,1,?,'c','1',900,'agora','fora_radar','sem_log')").run(fonte);
+  t.after(() => db.prepare('DELETE FROM radar_log_emails WHERE id=900').run());
   const original = 'THREAD ERROR ([123], job, host) 15/12/2026 14:48:25\nFalha';
   db.prepare("INSERT INTO radar_log_anexos VALUES (1,1,'1','error.log','hash',?)").run(Buffer.from(original));
   db.exec("INSERT INTO radar_log_ocorrencias (anexo_id,linha,mensagem,assinatura,pilha_json,metadados_json) VALUES (1,1,'falha','hash','[]','{}')");

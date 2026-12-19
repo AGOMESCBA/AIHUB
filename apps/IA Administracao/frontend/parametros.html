@@ -676,6 +676,7 @@
       const linhas = historico.map(h => ({ ...h, quando: dataHora(h.momento) }));
       if (!tabelaHist) {
         tabelaHist = new Tabulator('#tabela-hist', {
+          movableColumns: true,
           data: linhas, layout: 'fitColumns', height: '60vh', placeholder: '<div style="padding:30px">Nenhuma alteração registrada.</div>',
           columns: [
             { title: 'Quando', field: 'quando', width: 140 },

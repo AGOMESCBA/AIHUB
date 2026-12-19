@@ -8,6 +8,11 @@ const {pedidoDeAtendimento,identificarIntencao,INTENCOES}=require('./jaade-conve
 // Mensagem de identificação (formato aceito em jaade-talk-contatos: e-mail sozinho ou "e-mail | empresa").
 // Um relato que só cita um e-mail no meio do texto não é identificação e é guardado (protegido).
 const ehIdentificacao=texto=>/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(String(texto||'').split('|')[0].trim());
+// Palavra de entrada (J2A Consultoria): "suporte", "chamado" ou "abrir chamado" sozinha é só o pedido para
+// falar com o suporte (o IA Command usa as mesmas palavras para passar o autorizado ao Talk). A Jaade
+// cumprimenta normalmente, mas a palavra não entra no relato do problema.
+const ehPalavraSuporte=texto=>/^(?:suporte|chamado|abrir chamado)$/.test(String(texto||'').normalize('NFD')
+  .replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
 
 // Identidade inconclusiva (piloto 1.0): depois deste número de tentativas de identificação sem sucesso
 // (e-mail ou código), ou quando a fonte é ambígua, a conversa vai para a equipe (setor humano configurado).
@@ -90,7 +95,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         return responder('Não consegui validar esse código. Pode conferir o e-mail mais recente e me enviar os seis números?');
       if (id.status==='codigo_solicitado' || id.status==='aguardando_codigo')
         return responder('Se houver um único cadastro, você receberá um código por e-mail. Pode me enviar os seis números?\n\nSe não chegar, confira a pasta de spam ou envie o e-mail junto com a empresa, assim: nome@empresa.com.br | Nome da empresa.');
-      if (ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && id.status==='verificacao_necessaria' &&
+      if (ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && !ehPalavraSuporte(ctx.texto) && id.status==='verificacao_necessaria' &&
           identificarIntencao({texto:ctx.texto}).intencao!==INTENCOES.SAUDACAO) {
         const trecho=protegerTexto(ctx.texto).trim();
         if (trecho && !s.relato?.texto.split('\n').includes(trecho))

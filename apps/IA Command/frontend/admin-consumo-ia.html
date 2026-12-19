@@ -176,6 +176,7 @@
   function renderResumo(rows) {
     if (gridResumo) { gridResumo.replaceData(rows); return; }
     gridResumo = new Tabulator('#grid-resumo', {
+      movableColumns: true,
       data: rows,
       layout: 'fitColumns',
       height: '260px',
@@ -195,6 +196,7 @@
     if (gridEventos) { gridEventos.replaceData(rows); return; }
     gpEventos = createGroupPanel({ chipsRowId:'gp-chips-row', dropZoneId:'dz', storageKey:'iac_admin_consumo_ia_group', getTable:()=>gridEventos });
     gridEventos = new Tabulator('#grid-eventos', {
+      movableColumns: true,
       data: rows,
       layout: 'fitColumns',
       height: 'calc(100vh - 620px)',

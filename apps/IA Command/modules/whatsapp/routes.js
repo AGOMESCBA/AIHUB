@@ -150,6 +150,10 @@ module.exports = function registrarRotasWhatsApp(app, { requireAuth, requireIaCo
     if (req.body?.repassar_nao_autorizados_talk !== undefined) {
       channels.definirRepassarTalk(req.params.id, req.body.repassar_nao_autorizados_talk);
     }
+    // Jaade: palavras de suporte para quem é autorizado (só muda quando a tela manda o campo).
+    if (req.body?.talk_suporte_autorizados !== undefined) {
+      channels.definirSuporteTalk(req.params.id, req.body.talk_suporte_autorizados);
+    }
     if (existing.empresas.some(e => Number(e.empresa_id) === Number(empresaId))) {
       channels.vincularEmpresa(req.params.id, empresaId, {
         aliases: req.body?.aliases ?? existing.aliases,
