@@ -7,6 +7,7 @@ const talk = require('./iatalk-envio-service');
 const crypto = require('crypto');
 const numerosAutorizados = require('../../../IAHUB/backend/platform-numeros-ia-service');
 const { formatarPublicacao } = require('./noticias-data-publicacao');
+const { resumoCartao } = require('./noticias-texto-artigo');
 const selecao = require('./noticias-agenda-fontes');
 const listasService = require('./listas-destinatarios-service');
 
@@ -145,12 +146,13 @@ function diagnosticarFalha(e,tipo) {
   else if(e?.indisponivel||!status) orientacao='Confira a disponibilidade e o histórico do serviço. Se o resultado estiver incerto, verifique o destino antes de repetir.';
   return `${origem}: ${motivo} ${orientacao}`.slice(0,2000);
 }
-function resumoNoticia(conteudo) {
-  const trecho = String(conteudo || '').trim().replace(/\s+/g, ' ');
-  return trecho ? (trecho.length > 210 ? `${trecho.slice(0, 207).trimEnd()}…` : trecho) : '';
+// Mesmo resumo do cartão da Central de Notícias: sem o menu/navegação da página
+// de origem (ex.: Central de Atendimento TOTVS) e cortado em frase inteira.
+function resumoNoticia(conteudo, titulo = '') {
+  return resumoCartao(conteudo, titulo);
 }
 function textoNoticia(titulo, conteudo, url, { sistema, fonteNome, publicadaEm, publicadaDataHora } = {}) {
-  const resumo = resumoNoticia(conteudo);
+  const resumo = resumoNoticia(conteudo, titulo);
   const dataFmt = formatarPublicacao(publicadaEm, publicadaDataHora);
   const meta = [sistema, fonteNome ? `Fonte: ${fonteNome}` : '', dataFmt ? `Publicado em ${dataFmt}` : ''].filter(Boolean).join(' · ');
   return `📰 *Notícia de sistema*${meta ? `\n_${meta}_` : ''}\n\n*${titulo}*${resumo ? `\n${resumo}` : ''}\n\n${url}`;
@@ -197,7 +199,7 @@ async function executar(empresa,id, deps={}) {
       if(p.tipo==='pessoa'&&pessoa) { try { pessoaAtiva=listarPessoas(empresa).some(x=>x.telefone===p.destino && (!pessoa.id || x.id===String(pessoa.id))); } catch(e) { erros.push(`Não foi possível verificar os números autorizados para ${p.nome||'o destinatário'}: ${e.message}. O envio continua pendente.`); break; } }
       const chave=[empresa,id,p.registro_id,p.hash,p.tipo,p.destino]; if(!claim.run(new Date().toISOString(),...chave).changes) continue;
       const texto=textoNoticia(p.titulo,p.conteudo,p.url,{sistema:p.sistema,fonteNome:p.fonte_nome,publicadaEm:p.publicada_em,publicadaDataHora:p.publicada_data_hora});
-      const resumo=resumoNoticia(p.conteudo);
+      const resumo=resumoNoticia(p.conteudo,p.titulo);
       const detalheId=iniciarDetalhe(db,empresa,id,exec,p.registro_id,p.titulo,origens.length?'pessoa_lista':p.tipo,origens.length?`${p.nome||p.destino} · ${origens.map(x=>x.nome).join(', ')}`:(p.nome||p.destino),!a.talkModelo?texto:null);
       const assuntoAtual = verificarAssunto.get(empresa,p.registro_id)?.assunto;
       if (!selecao.incluiNoticia(a, p.fonte_id, assuntoAtual)) { const motivo = selecao.incluiFonte(a,p.fonte_id) ? 'O assunto desta notícia não corresponde ao agendamento.' : 'A fonte desta notícia não está selecionada neste agendamento.'; fim.run('cancelado',null,motivo,new Date().toISOString(),...chave); finalizarDetalhe(db,empresa,detalheId,'cancelado',null,motivo); observacoes.push(`${p.titulo}: ${motivo}`); _registrarNoticia(p,'canceladas'); continue; }
@@ -292,7 +294,7 @@ async function testarNoticia(empresa,id,registroId,deps={}) {
   const noticia=db.prepare('SELECT r.id,r.fonte_id,r.titulo,r.conteudo,r.url,r.publicada_em,r.publicada_data_hora,r.assunto,f.sistema,f.nome AS fonte_nome FROM noticias_registros r JOIN noticias_fontes f ON f.empresa_id=r.empresa_id AND f.id=r.fonte_id WHERE r.empresa_id=? AND r.id=? AND r.ativa=1').get(empresa,registroId);
   if (!noticia) throw Object.assign(new Error('Notícia ativa não encontrada nesta empresa.'),{status:404});
   noticia.sistema = fontes.catalogoSistemas(empresa).normalizar(noticia.sistema);
-  noticia.resumo = resumoNoticia(noticia.conteudo);
+  noticia.resumo = resumoNoticia(noticia.conteudo, noticia.titulo);
   noticia.fonteNome = noticia.fonte_nome;
   noticia.publicadaEm = noticia.publicada_em;
   noticia.publicadaDataHora = noticia.publicada_data_hora;
