@@ -536,16 +536,17 @@
           <div id="jw-lista">
             <header class="listagem-cabecalho">
               <div class="jw-titulo-wrap">
-                <h1 class="page-title">Solicitações WhatsApp</h1>
+                <h1 class="page-title">Solicitações WhatsApp</h1><span class="orientacao" id="jw-fonte-nome" data-dica="Ambiente SoftExpert da lista e do Integrar SE. Para trocar, use Configurações › Conexão com o SoftExpert."></span>
                 <span class="jw-subtitulo">Atendimentos recebidos pelo canal e registrados localmente</span>
               </div>
               <div class="jw-acoes">
                 <details class="listagem-ajuda" data-guia="/iaservice/guia#jaade-whatsapp"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
-                  <h3>O que é esta tela</h3><p>Acompanhe as solicitações locais da fonte selecionada. Abra uma linha para conferir o relato, a identificação, a conversa em estilo WhatsApp e o status de integração com o SoftExpert.</p>
+                  <h3>O que é esta tela</h3><p>Acompanhe as solicitações locais da fonte escolhida em Configurações › Conexão com o SoftExpert. Abra uma linha para conferir o relato, a identificação, a conversa em estilo WhatsApp e o status de integração com o SoftExpert.</p>
                   <h3>Triagem e SoftExpert</h3><p>O protocolo JA é gerado após a confirmação do cliente. Use Integrar SE para conferir os dados e abrir em PA. No modo automático, a fila recebe as novas solicitações confirmadas com essa opção ativa. O número oficial aparece após a conferência no SoftExpert. Um aviso aceito pelo IA Talk ainda pode estar aguardando entrega.</p>
                   <h3>Colunas e filtros</h3><p>Use os filtros por coluna, arraste títulos para agrupar ou clique em Colunas para personalizar a grade.</p>
                 </div></details>
-                <select class="form-control" id="jw-fonte" aria-label="Fonte de atendimento"></select>
+                <!-- Fonte vem de Configurações › Conexão com o SoftExpert (como no Radar e em Clientes); o select oculto só guarda a cópia. -->
+                <select class="form-control" id="jw-fonte" aria-label="Fonte de atendimento" hidden></select>
                 <div class="jw-colunas-wrap">
                   <button type="button" class="btn btn-ghost" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis">Colunas</button>
                   <div id="jw-colunas-painel" class="jw-colunas-painel" hidden role="dialog" aria-label="Personalizar colunas"></div>
@@ -881,8 +882,8 @@
               <div id="jade-previa-se" hidden>
                 <div class="jade-sub">Chave da empresa</div>
                 <div class="jade-linha">
-                  <div><span class="jade-rot">Abertura de chamados no SoftExpert</span><div class="jade-desc">Chave geral da empresa: desligada, nenhum chamado é criado no SoftExpert (Radar manual, e-mail e WhatsApp); a prévia continua funcionando. Só administradores alteram. Ligue depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.</div><div class="jade-desc" id="jade-abertura-chave-info"></div></div>
-                  <div class="jade-ctl"><span class="jade-sw-txt" id="jade-abertura-chave-txt"></span><label class="jade-sw" title="Liga ou desliga, para toda a empresa, a criação de chamados no SoftExpert pela Jaade"><input type="checkbox" id="jade-abertura-chave" aria-label="Abertura de chamados no SoftExpert (chave da empresa)"><span></span></label></div>
+                  <div><span class="jade-rot">Abertura automática de chamados no SoftExpert</span><div class="jade-desc">Chave geral da empresa para o agendamento: desligada, a Jaade não cria chamados sozinha (e-mail e WhatsApp). Os botões manuais (Abrir chamado no Radar e Integrar SE no WhatsApp) funcionam sempre, com prévia e confirmação do administrador. Só administradores alteram. Ligue depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.</div><div class="jade-desc" id="jade-abertura-chave-info"></div></div>
+                  <div class="jade-ctl"><span class="jade-sw-txt" id="jade-abertura-chave-txt"></span><label class="jade-sw" title="Liga ou desliga, para toda a empresa, a criação automática de chamados no SoftExpert pela Jaade"><input type="checkbox" id="jade-abertura-chave" aria-label="Abertura automática de chamados no SoftExpert (chave da empresa)"><span></span></label></div>
                 </div>
                 <div class="jade-sub">Error.log por e-mail — abertura</div>
                 <div class="jade-linha">
@@ -1214,7 +1215,7 @@
 <script src="/app/ia-service/js/radar-visualizador.js?v=20261219-1"></script>
 <script src="/app/ia-service/js/radar-clientes.js?v=20261217-1"></script>
 <script src="/app/ia-service/js/radar-email.js?v=20261218-4"></script>
-<script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261218-1"></script>
+<script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261219-1"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -2214,7 +2215,7 @@
       : '';
   }
   document.getElementById('jade-abertura-chave').addEventListener('change', (ev) => {
-    if (ev.target.checked && !confirm('Ligar a abertura de chamados no SoftExpert para toda a empresa?\n\nCom ela ligada, a Jaade passa a poder criar chamados reais no SoftExpert (Radar, e-mail e WhatsApp, conforme as opções abaixo e o Modo). A mudança vale depois de Salvar.')) {
+    if (ev.target.checked && !confirm('Ligar a abertura automática de chamados no SoftExpert para toda a empresa?\n\nCom ela ligada, o agendamento da Jaade passa a poder criar chamados reais no SoftExpert sozinho (e-mail e WhatsApp, conforme as opções abaixo e o Modo). Os botões manuais não dependem desta chave. A mudança vale depois de Salvar.')) {
       ev.target.checked = false;
     }
   });

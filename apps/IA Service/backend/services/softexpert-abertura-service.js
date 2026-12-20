@@ -577,8 +577,9 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
  * bytes e hash conferidos. Revalide no servidor antes de chamar: aqui só se
  * garante unicidade, ordem das etapas e conferência na origem.
  */
-async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
+async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null, manual = false }) {
+  // A chave da empresa governa só a abertura automática (job); o botão do administrador abre sem ela.
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
   if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo)) erro('Arquivo da abertura ausente.');
   const sha256 = crypto.createHash('sha256').update(arquivo.conteudo).digest('hex');
   _transporte(empresaId, fonteId);
@@ -610,8 +611,8 @@ async function situacaoChamado(empresaId, fonteId, protocolo) {
  * Documentos" do chamado aberto, no máximo um por dia por chamado. Falha no anexo não
  * desfaz a ligação do e-mail: devolve o motivo para a tela/registro.
  */
-async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
+async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo, manual = false }) {
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE id=? AND empresa_id=? AND fonte_id=?').get(aberturaId, empresaId, fonteId);
   if (!r?.protocolo) erro('Chamado do problema indisponível.');
   // Divergência registrada na última conferência (PA4-B): não escreve no chamado até nova prova válida.
@@ -644,8 +645,8 @@ async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo
   return ok ? { anexado: true, nome } : { anexado: false, motivo: 'Anexo da repetição não confirmado no SoftExpert.' };
 }
 /** Retoma só a etapa pendente (ou concilia uma criação sem confirmação). */
-async function retomar({ empresaId, fonteId, canal, chave, arquivo }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
+async function retomar({ empresaId, fonteId, canal, chave, arquivo, manual = false }) {
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND chave=?').get(empresaId, fonteId, canal, chave);
   if (!r) erro('Nenhuma abertura registrada para este incidente.');
   if (r.estado === 'recusada') erro('A última tentativa foi recusada. Revise a prévia e confirme uma nova abertura.');

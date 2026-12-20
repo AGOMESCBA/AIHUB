@@ -158,7 +158,7 @@ module.exports = function registrar(app) {
   // Chamado por e-mail (botão da grade): prévia só leitura; o POST exige confirmar=true e a
   // assinatura da prévia. E-mail que já gerou chamado só abre outro com repetir=true.
   rota('get', '/emails/:id/chamado', async (e,f,req) =>
-    incidentes._semInterno(await incidentes.previaEmail(e,f,req.params.id,req.query,{ repetir:req.query.repetir === '1' })));
+    incidentes._semInterno(await incidentes.previaEmail(e,f,req.params.id,req.query,{ repetir:req.query.repetir === '1', manual:true })));
   rota('post', '/emails/:id/chamado', async (e,f,req,res) => {
     try { return await incidentes.abrirEmail(e,f,req.params.id,req.body,Number(req.session.user_id) || null); }
     catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }

@@ -450,6 +450,7 @@
     if (origem && $('fonte')) {
       $('fonte').replaceChildren(...[...origem.options].map(op => op.cloneNode(true)));
       $('fonte').value = origem.value;
+      $('fonte-nome').textContent = origem.selectedOptions[0]?.textContent || '';
     }
     limparEstado();
     if (grade) return carregar();

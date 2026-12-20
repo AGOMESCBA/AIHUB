@@ -34,8 +34,9 @@ async function pessoa(e,f,d) {
       !contatos.vigente(e,f,d.rota.ref,p)) erro('Confira o vínculo e o cadastro do solicitante.');
   return p;
 }
-async function preparar(e,f,id) {
-  if (!se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
+// A chave da empresa governa só o job; o botão Integrar SE (manual, administrador) abre sem ela.
+async function preparar(e,f,id,{manual=false}={}) {
+  if (!manual && !se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
   const {r,d}=ler(e,f,id);
   if (r.idprocess) erro('Esta solicitação já possui chamado.');
   const p=await pessoa(e,f,d);
@@ -109,7 +110,7 @@ async function avisar(e,f,id) {
 async function executar(e,f,id,op={}) {
   const db=getDB();
   if (ler(e,f,id).r.idprocess) return avisar(e,f,id);
-  const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id);
+  const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id,{manual:!op.job});
   if (op.job) {
     if (!op.continuar() || !intervalo(e,f) || !['fila','abrindo'].includes(r.integracao)) return;
   } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
@@ -118,7 +119,7 @@ async function executar(e,f,id,op={}) {
   const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
     " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
   if (!ok.changes) erro('Abertura em andamento. Atualize a tela.');
-  const args={empresaId:e,fonteId:f,canal,chave,arquivo};
+  const args={empresaId:e,fonteId:f,canal,chave,arquivo,manual:!op.job};
   try {
     const anterior=se.consultar(e,f,canal,chave);
     const a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
@@ -185,4 +186,4 @@ async function ciclo(e,f,continuar) {
   }
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar};
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar};

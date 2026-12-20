@@ -154,14 +154,13 @@ test('TEXTO62 segue a regra publicada do formulário e recusa coordenador inativ
   await assert.rejects(abertura.coordenador(1,fonte,'54'), /fora de 52/);
 });
 
-test('prévia não escreve; abertura exige ligar, confirmar e a assinatura vigente; um chamado por incidente', async t => {
+test('prévia não escreve; abertura exige confirmar e a assinatura vigente; um chamado por incidente', async t => {
   simular(t);
   incidente(501);
+  // Botão manual: a chave da empresa (só do job) desligada não bloqueia a prévia.
   estado.ligado = false;
   let p = await (await previa(501)).json();
-  assert.equal(p.pode,false);
-  assert.ok(p.bloqueios.some(b => /Abertura desligada/.test(b)));
-  assert.equal((await confirmar(501,{ ...p, confirmar:true, servico:'oid-1', modulo:'Faturamento', familia:'Comercial' })).status,400);
+  assert.ok(!p.bloqueios.some(b => /Abertura desligada/.test(b)));
   estado.ligado = true;
   // Sem escolha nenhuma: serviço e módulo saem do fonte do erro (MATA410 = rotina padrão, Faturamento).
   p = await (await previa(501,'')).json();
@@ -1116,4 +1115,26 @@ test('aviso do Radar em Simulação: mensagem marcada como simulação, nada gra
   assert.equal(enviados.length,1);
   assert.match(enviados[0],/^🧪 \*SIMULAÇÃO · Radar\*[\s\S]*O job abriria o chamado \(Apoio nas Rotinas Padrões · Faturamento\)\.[\s\S]*nada foi gravado no SoftExpert/);
   assert.equal(estado.envios.length,0);
+});
+
+test('botão "Abrir chamado" do e-mail independe do job: abre com a abertura automática desligada e a Jaade em Simulação', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  jadeRepo.salvarConfig(1,fonte,{ modo:'simulacao', aberturaEmail:false });
+  incidente(995);
+  assert.equal(await incidentes.abrirPendentesDoJob(1,fonte),null,'job desligado');
+  const p = await (await previaEmail(995)).json();
+  assert.deepEqual(p.bloqueios,[]);
+  assert.equal((await abrirEmail(995,{ confirmar:true, assinatura:p.assinatura })).status,200);
+  assert.equal((await linhaEmail(995)).chamado,'037999');
+  // Sem a chave da empresa: o botão continua abrindo; o job, mesmo com a abertura por e-mail ligada, não.
+  estado.ligado = false;
+  incidente(996);
+  const q = await (await previaEmail(996)).json();
+  assert.ok(!q.bloqueios.some(b => /Abertura desligada/.test(b)));
+  jadeRepo.salvarConfig(1,fonte,{ modo:'simulacao', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
+  assert.equal(await incidentes.abrirPendentesDoJob(1,fonte),null,'job exige a chave da empresa');
+  assert.equal((await abrirEmail(996,{ confirmar:true, assinatura:q.assinatura })).status,200);
+  assert.ok((await linhaEmail(996)).chamado,'botão abriu sem a chave');
+  await assert.rejects(abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-EMAIL', chave:'x', itens:[], campos:{}, arquivo:{ nome:'a.txt', conteudo:Buffer.from('a') } }), /desligada/, 'sem manual o motor segue exigindo a chave');
 });

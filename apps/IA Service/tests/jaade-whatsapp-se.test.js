@@ -400,3 +400,29 @@ test('PA4-C: solicitação já ligada a uma concluída antiga sem prova não avi
   assert.equal(avisos.length, 1, 'só depois da prova válida');
   assert.equal(aberturas.length, 0);
 });
+
+// Botão "Integrar SE" independe do job (decisão do usuário, 19/12/2026): só a chave da empresa e o módulo padrão.
+test('botão manual abre e avisa com o job de abertura desligado e a Jaade em Simulação',async()=>{
+  cfg.aberturaWhatsapp=false;cfg.modo='simulacao';cfg.ativo=false;cfg.intervaloMinutos=0;
+  await confirmar();
+  await ciclo();
+  assert.equal(aberturas.length,0,'job não abre');
+  const p=await fila.previa(1,'f',1);
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(aberturas.length,1,'botão abre');
+  assert.equal(ler().idprocess,'000123');
+  assert.equal(avisos.length,1,'número enviado ao cliente');
+});
+test('botão Integrar SE abre com a chave da empresa desligada; o job, não',async()=>{
+  se.habilitada.mock.mockImplementation(()=>false);
+  // Sem a chave, a confirmação do cliente já sai no texto do modo manual (sem "fila para abrir").
+  const msg=await (async()=>{cfg.aberturaWhatsapp=false;try{return await confirmar();}finally{cfg.aberturaWhatsapp=true;}})();
+  assert.match(String(msg),/ainda não foi aberto/);
+  await ciclo();
+  assert.equal(aberturas.length,0,'job não abre');
+  const p=await fila.previa(1,'f',1);
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(aberturas.length,1,'botão abre sem a chave');
+  assert.equal(aberturas[0].manual,true,'motor recebe o modo manual');
+  assert.equal(ler().idprocess,'000123');
+});
