@@ -42,8 +42,10 @@ function mascararEmail(email) {
 }
 
 function normalizarDigitosTel(v) {
-  const d = String(v || '').replace(/\D/g, '');
-  return d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  if (d.startsWith('0') && d.length >= 11) d = d.slice(1);
+  return d;
 }
 
 async function localizarPorTelefone(empresa, fonte, telefone) {
@@ -51,9 +53,10 @@ async function localizarPorTelefone(empresa, fonte, telefone) {
   if (semDdi.length < 10) return [];
   const ddd = semDdi.slice(0, 2);
   const ultimos8 = semDdi.slice(-8);
-  const sql = "SELECT TOP 2 CDUSER, DSUSEREMAIL, IDPHONE FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL IS NOT NULL " +
-    "AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(IDPHONE,''),' ',''),'-',''),'(',''),')',''),'+','') LIKE @tel";
-  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { tel: `%${ddd}%${ultimos8}` }, limit: 2 });
+  if (/^0+$/.test(ultimos8)) return [];
+  const sql = "SELECT TOP 5 CDUSER, DSUSEREMAIL, IDPHONE FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL IS NOT NULL " +
+    "AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(IDPHONE,''),' ',''),'-',''),'(',''),')',''),'+',''),'.','') LIKE @tel";
+  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { tel: `%${ddd}%${ultimos8}` }, limit: 5 });
   return rows.filter(r => {
     const d = normalizarDigitosTel(r.IDPHONE);
     return d.length >= 10 && d.slice(0, 2) === ddd && d.slice(-8) === ultimos8;
