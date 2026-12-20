@@ -122,7 +122,7 @@ function obterGrupo(valor) {
 const LIMITES_CONTEUDO = Object.freeze({
   chamada: 180,
   titulo: 180,
-  destaque: 40,
+  destaque: 220,
   destaqueRotulo: 50,
   bloco1Titulo: 60,
   bloco1Texto: 480,

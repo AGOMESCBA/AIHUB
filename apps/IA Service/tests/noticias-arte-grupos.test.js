@@ -112,10 +112,10 @@ test('chaves antigas de perfil e estilo viram grupos', () => {
 });
 
 test('normalizarConteudoArte descarta campos desconhecidos e corta nos limites', () => {
-  const c = arteGrupos.normalizarConteudoArte({ grupo: 'urgente', titulo: 'x'.repeat(500), destaque: 'y'.repeat(99), hack: '<script>' });
+  const c = arteGrupos.normalizarConteudoArte({ grupo: 'urgente', titulo: 'x'.repeat(500), destaque: 'y'.repeat(300), hack: '<script>' });
   assert.equal(c.grupo, 'alerta');
   assert.equal(c.titulo.length, 180);
-  assert.equal(c.destaque.length, 40);
+  assert.equal(c.destaque.length, 220);
   assert.equal(c.hack, undefined);
   assert.equal(arteGrupos.normalizarConteudoArte('texto'), null);
 });
@@ -214,4 +214,21 @@ test('Atualização: texto corrido não vira lista de checks; múltiplas linhas 
     conteudo: { bloco1Texto: 'Novidade um\nNovidade dois' },
   });
   assert.ok(lista.includes('<ul class="lista-itens"><li>Novidade um</li><li>Novidade dois</li></ul>'));
+});
+
+test('Alerta & Prazo: destaque curto mantém fonte padrão; destaque longo reduz automaticamente', () => {
+  const curto = postService.montarHtmlCard({ ...base, grupo: 'alerta', tema: 'escuro', conteudo: { destaque: '17/12/2026' } });
+  assert.ok(!curto.includes('id="estilo-destaque-longo"'));
+
+  const longo = postService.montarHtmlCard({
+    ...base,
+    grupo: 'alerta',
+    tema: 'escuro',
+    conteudo: {
+      destaqueRotulo: 'MENSAGEM DE ERRO',
+      destaque: 'Ao acessar o Painel Esocial no TAF: "The request requires authentication. The server might return this response for a page behind a login."',
+    },
+  });
+  assert.ok(longo.includes('id="estilo-destaque-longo"'));
+  assert.ok(longo.includes('--fs-prazo: 26px !important'));
 });

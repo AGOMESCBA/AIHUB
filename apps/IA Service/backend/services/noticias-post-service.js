@@ -497,12 +497,25 @@ function montarHtmlTemplateArquivo(templateId, { sistema, perfilPost, chamada = 
 }
 
 // Regra de densidade dos layouts por grupo: o título conta em dobro (sugestão do guia dos layouts).
-function calcularDensidadeGrupo(titulo, b1, b2) {
-  const total = (titulo.length * 2) + b1.length + b2.length;
-  const quebras = (b1.match(/\n/g) || []).length + (b2.match(/\n/g) || []).length;
+function calcularDensidadeGrupo(titulo, b1, b2, destaque = '') {
+  const extraDestaque = destaque.length > 25 ? destaque.length : 0;
+  const total = (titulo.length * 2) + b1.length + b2.length + extraDestaque;
+  const quebras = (b1.match(/\n/g) || []).length + (b2.match(/\n/g) || []).length + (destaque.match(/\n/g) || []).length;
   if (total > 620 || quebras >= 5) return 'densidade-alta';
   if (total > 380 || quebras >= 3) return 'densidade-media';
   return '';
+}
+
+function gerarCssDestaqueLongo(destaque) {
+  const len = String(destaque || '').trim().length;
+  if (len <= 20) return '';
+  if (len <= 55) {
+    return '<style id="estilo-destaque-longo">body { --fs-prazo: 48px !important; } .prazo-data { line-height: 1.15 !important; letter-spacing: -0.01em !important; } .faixa-valor, .quando-valor { font-size: 32px !important; line-height: 1.2 !important; }</style>';
+  }
+  if (len <= 120) {
+    return '<style id="estilo-destaque-longo">body { --fs-prazo: 34px !important; } .prazo-data { line-height: 1.22 !important; letter-spacing: -0.01em !important; font-weight: 700 !important; } .faixa-valor, .quando-valor, .chip-valor { font-size: 24px !important; line-height: 1.25 !important; }</style>';
+  }
+  return '<style id="estilo-destaque-longo">body { --fs-prazo: 26px !important; } .prazo-data { line-height: 1.28 !important; letter-spacing: normal !important; font-weight: 700 !important; } .faixa-valor, .quando-valor, .chip-valor { font-size: 21px !important; line-height: 1.28 !important; }</style>';
 }
 
 // Monta a arte de um dos 7 grupos. Todo texto visível vem de `conteudo` (editável pelo usuário);
@@ -605,7 +618,7 @@ function montarHtmlGrupo({ grupo, tema, sistema, conteudo = {}, titulo = '', res
 
   const substituicoes = {
     '{{classeTema}}': ehEscuro ? 'tema-escuro' : 'tema-claro',
-    '{{classeDensidade}}': calcularDensidadeGrupo(tituloFinal, b1, b2),
+    '{{classeDensidade}}': calcularDensidadeGrupo(tituloFinal, b1, b2, destaque),
     '{{classeSistema}}': mostrarSistema ? (ehSoftExpert ? 'softexpert' : 'protheus') : 'institucional',
     '{{classeBloco2}}': b2 ? '' : 'oculto',
     '{{classeGrid}}': b2 ? '' : 'so-bloco1',
@@ -649,6 +662,10 @@ function montarHtmlGrupo({ grupo, tema, sistema, conteudo = {}, titulo = '', res
   if (cor) {
     const css = `<style>body.tema-claro, body.tema-escuro { --cor-grupo: ${cor} !important; --cor-grupo-texto: ${cor} !important; --cor-grupo-preenchido: ${cor} !important; --cor-grupo-suave: color-mix(in srgb, ${cor} 12%, transparent) !important; --cor-grupo-borda: color-mix(in srgb, ${cor} 40%, transparent) !important; }</style>`;
     html = html.replace('</head>', `${css}\n</head>`);
+  }
+  const cssDestaqueLongo = gerarCssDestaqueLongo(destaque);
+  if (cssDestaqueLongo) {
+    html = html.replace('</head>', `${cssDestaqueLongo}\n</head>`);
   }
   const cssTags = gerarCssEstilosTags(c.estilos);
   if (cssTags) {
