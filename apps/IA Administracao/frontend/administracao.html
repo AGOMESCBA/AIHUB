@@ -453,6 +453,7 @@
           <button class="tab-btn"        id="adm-btn-platform" onclick="mudarAbaAdmin('platform', this)">⚙ IAHub Platform</button>
           <button class="tab-btn"        id="adm-btn-parametros" onclick="mudarAbaAdmin('parametros', this)">🎛 Parâmetros</button>
           <button class="tab-btn"        id="adm-btn-jobs"      onclick="mudarAbaAdmin('jobs',      this)">⏱ Jobs</button>
+          <button class="tab-btn"        id="adm-btn-console"   onclick="mudarAbaAdmin('console',   this)">🖥 Console do Servidor</button>
           <button class="tab-btn"        id="adm-btn-reset"     onclick="mudarAbaAdmin('reset',     this)">🗑 Reset de Dados</button>
         </div>
 
@@ -1218,6 +1219,18 @@
           </div>
         </div>
 
+        <!-- ── Aba: Console do Servidor ──────────────────────────────────────── -->
+        <div id="adm-tab-console" class="adm-tab-content">
+          <div class="platform-frame-wrap">
+            <iframe
+              id="adm-console-frame"
+              class="platform-frame"
+              title="Console do Servidor"
+              data-src="/iahub/console-servidor?embedded=1">
+            </iframe>
+          </div>
+        </div>
+
         <!-- ── Aba: Reset de Dados ───────────────────────────────────────────── -->
         <div id="adm-tab-reset" class="adm-tab-content">
           <div class="reset-layout">
@@ -1582,6 +1595,7 @@ const INI_GRUPOS = [
   ] },
   { code: 'controle', titulo: 'Controle', icone: '📋', desc: 'Rastreabilidade e manutenção de dados.', itens: [
     ['auditoria', 'Auditoria', '📋', 'Quem fez o quê e quando: acessos, trocas de empresa e alterações.'],
+    ['console', 'Console do Servidor', '🖥', 'Logs em tempo real (stdout/stderr) do servidor Node.js.'],
     ['reset', 'Reset de Dados', '🗑', 'Apaga dados por tipo e empresa (use com cuidado).'],
   ] },
 ];
@@ -1712,6 +1726,7 @@ function mudarAbaAdmin(aba, btn) {
     else if (aba === 'sistemas')  admSisCarregar();
     else if (aba === 'platform')  admPlatformCarregar();
     else if (aba === 'jobs')      admJobsCarregar();
+    else if (aba === 'console')   admConsoleCarregar();
     else if (aba === 'parametros') admParametrosCarregar();
     else if (aba === 'sistema')   sisCarregarConfig();
     else if (aba === 'reset')     rstInicializar();
@@ -1727,6 +1742,11 @@ function admParametrosCarregar() {
 // Tela Jobs (serviço IAHub-Jobs): mesma página do menu Jobs dentro dos sistemas.
 function admJobsCarregar() {
   const frame = document.getElementById('adm-jobs-frame');
+  if (frame && !frame.src) frame.src = frame.dataset.src;
+}
+
+function admConsoleCarregar() {
+  const frame = document.getElementById('adm-console-frame');
   if (frame && !frame.src) frame.src = frame.dataset.src;
 }
 

@@ -694,6 +694,9 @@ app.get('/iahub/guia-jobs', requireAdminPage, (_req, res) => {
 app.get('/iahub/parametros', requireAdminPage, (_req, res) => {
   res.sendFile(path.join(__dirname, 'apps', 'IA Administracao', 'frontend', 'parametros.html'));
 });
+app.get('/iahub/console-servidor', requireAdminPage, (_req, res) => {
+  res.sendFile(path.join(__dirname, 'apps', 'IA Administracao', 'frontend', 'console-servidor.html'));
+});
 require('./apps/IAHUB/backend/parametros/routes').registrar(app, { requireAuth, requireAdmin });
 require('./modules/jobs/vigia').iniciar();
 

@@ -261,7 +261,7 @@
     try {
       const sessao = await TalkApi.get('/sessao');
       window._talkSessao = sessao;
-      TalkMenu.iniciar(sessao.rotinas);
+      TalkMenu.iniciar(sessao.rotinas, !!sessao.usuario?.administrador_plataforma);
       montarEmpresa(sessao);
       $('shell-usuario').textContent = sessao.usuario?.nome ? ` - ${sessao.usuario.nome}` : '';
       // Voltar ao IAHub / Seletor de sistemas: só para quem entrou pelo card (cliente externo não tem IAHub).

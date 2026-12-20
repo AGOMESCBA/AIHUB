@@ -15,6 +15,7 @@
         { id: 'talk-canais', label: 'Canais', href: `${B}/canais.html`, icon: '📱', etapa: null },
         // Atalho para o monitor (como o WhatsApp Services do IA Command): mesma tela e mesma rotina de Canais.
         { id: 'talk-terminal', rotina: 'talk-canais', label: 'Monitor de WhatsApp', href: `${B}/canais.html?vista=terminal`, icon: '🖥', etapa: null },
+        { id: 'talk-console-servidor', label: 'Console do Servidor', href: '/iahub/console-servidor?embedded=1', icon: '🖥', etapa: null, somenteAdmin: true },
         { id: 'talk-mensagens', label: 'Histórico de mensagens', href: `${B}/mensagens.html`, icon: '💬', etapa: null },
         { id: 'talk-eventos', label: 'Eventos e webhooks', href: `${B}/eventos.html`, icon: '🔔', etapa: 'G3' },
       ],
@@ -44,9 +45,13 @@
     return item.etapa ? `${B}/em-breve.html?tela=${encodeURIComponent(item.label)}&etapa=${item.etapa}` : item.href;
   }
 
-  function filtrarMenu(rotinas) {
+  function filtrarMenu(rotinas, ehAdmin) {
     // item.rotina: atalho que depende da rotina de outro item (ex.: Monitor de WhatsApp = talk-canais).
-    return MENU.map(s => ({ ...s, items: s.items.filter(i => rotinas.includes(i.rotina || i.id)) })).filter(s => s.items.length);
+    // item.somenteAdmin: exclusivo para administrador da plataforma IAHub.
+    return MENU.map(s => ({
+      ...s,
+      items: s.items.filter(i => (i.somenteAdmin ? !!ehAdmin : rotinas.includes(i.rotina || i.id))),
+    })).filter(s => s.items.length);
   }
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -69,10 +74,10 @@
       <div class="nav-section-body${cls}" id="section-${section.id}">${section.items.map(navItemHtml).join('')}</div>`;
   }
 
-  function construir(rotinas) {
+  function construir(rotinas, ehAdmin) {
     const nav = document.querySelector('.sidebar-nav');
     if (!nav) return;
-    const menu = filtrarMenu(rotinas || []);
+    const menu = filtrarMenu(rotinas || [], ehAdmin);
     if (!menu.length) {
       nav.innerHTML = `<div style="padding:24px 16px;text-align:center;color:var(--text-lo);font-size:12px;line-height:1.6">
         <div style="font-size:28px;margin-bottom:8px" aria-hidden="true">🔒</div>Sem acesso às rotinas.<br>Fale com o administrador da empresa.</div>`;
@@ -119,8 +124,8 @@
     try { localStorage.setItem(PIN_KEY, fixa ? '1' : '0'); } catch (_) { /* sem localStorage */ }
   }
 
-  function iniciar(rotinas) {
-    construir(rotinas);
+  function iniciar(rotinas, ehAdmin) {
+    construir(rotinas, ehAdmin);
     const sb = sidebar();
     if (sb && !sb.querySelector('.sidebar-pin-btn')) {
       const btn = document.createElement('button');

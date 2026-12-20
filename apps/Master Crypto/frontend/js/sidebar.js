@@ -35,6 +35,7 @@
       id: 'configuracao', label: 'Configuracao', icon: 'settings', defaultOpen: false,
       items: [
         { id: 'mc-configuracoes', label: 'Parametros & Risco', href: '/app/master-crypto/configuracoes.html', icon: 'sliders' },
+        { id: 'mc-console-servidor', somenteAdmin: true, label: 'Console do Servidor', href: '/iahub/console-servidor', icon: 'terminal' },
       ],
     },
   ];
@@ -56,6 +57,7 @@
     history: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1L7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/>',
     sliders: '<path d="M4 6h10M18 6h2"/><path d="M4 12h2M10 12h10"/><path d="M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/>',
+    terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
   };
 
   function iconHtml(name) {
@@ -75,11 +77,13 @@
   }
 
   function filtrarMenu(rotinas) {
-    if (rotinas === null || rotinas === undefined) return MENU;
+    const admin = window._iahubUser?.role === 'admin';
     return MENU.map(section => ({
       ...section,
       items: section.items.filter(item =>
-        rotinas.includes(item.id) || (item.aliases || []).some(alias => rotinas.includes(alias))
+        item.somenteAdmin
+          ? admin
+          : (rotinas === null || rotinas === undefined || rotinas.includes(item.id) || (item.aliases || []).some(alias => rotinas.includes(alias)))
       ),
     })).filter(section => section.items.length > 0);
   }

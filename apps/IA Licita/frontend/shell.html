@@ -95,6 +95,10 @@
           <span class="nav-icon" aria-hidden="true">⏰</span>
           <span class="nav-label">Agendamentos</span>
         </a>
+        <a href="/iahub/console-servidor?embedded=1" class="nav-item sub" data-rotina="iahub-console-servidor" data-tab-id="iahub-console-servidor" data-somente-admin="1" data-desc="Logs em tempo real (stdout/stderr) do servidor Node.js do IAHub.">
+          <span class="nav-icon" aria-hidden="true">🖥</span>
+          <span class="nav-label">Console do Servidor</span>
+        </a>
       </div>
     </div>
 
@@ -318,7 +322,7 @@
       // Filtra menu e cards pelas rotinas permitidas no IAHub (multiusuário)
       if (Array.isArray(sessao.rotinas)) {
         document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
-          if (!sessao.rotinas.includes(a.dataset.rotina)) a.remove();
+          if (a.dataset.somenteAdmin === '1' || !sessao.rotinas.includes(a.dataset.rotina)) a.remove();
         });
       }
 

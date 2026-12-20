@@ -10,6 +10,7 @@
         { id: 'monitores',        label: 'Monitores',          href: '/monitores.html',      icon: '🖥️' },
         { id: 'monitor-whatsapp', label: 'Monitor WhatsApp', href: '/monitor.html',        icon: '💬' },
         { id: 'monitor-email',    label: 'Monitor E-mail',   href: '/monitor-email.html',  icon: '📧' },
+        { id: 'rec-console-servidor', somenteAdmin: true, label: 'Console do Servidor', href: '/iahub/console-servidor', icon: '🖥' },
       ],
     },
     {
@@ -62,11 +63,13 @@
   // ── Filtro por permissões ─────────────────────────────────────────────────────
   // rotinas: null = sem filtro (admin) | [] = sem acesso | [...ids] = permitidas
   function filtrarMenu(rotinas) {
-    if (rotinas === null) return MENU;
+    const admin = window._iahubUser?.role === 'admin';
     return MENU.map(section => ({
       ...section,
       items: section.items.filter(item =>
-        rotinas.includes(item.id) || (item.aliases || []).some(alias => rotinas.includes(alias))
+        item.somenteAdmin
+          ? admin
+          : (rotinas === null || rotinas.includes(item.id) || (item.aliases || []).some(alias => rotinas.includes(alias)))
       ),
     })).filter(section => section.items.length > 0);
   }

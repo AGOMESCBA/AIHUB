@@ -61,6 +61,7 @@
         { id: 'svc-monitor-acessos', label: 'Monitor de Acessos', href: '/app/ia-service/monitor-acessos.html', icon: '🛰' },
         // Mesma permissão do Monitor (a API do histórico exige svc-monitor-acessos).
         { id: 'svc-historico-acessos', rotina: 'svc-monitor-acessos', label: 'Histórico de Acessos', href: '/app/ia-service/historico-acessos.html', icon: '🕘' },
+        { id: 'svc-console-servidor',  somenteAdmin: true,            label: 'Console do Servidor',  href: '/iahub/console-servidor',                  icon: '🖥' },
       ],
     },
     {
