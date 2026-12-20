@@ -2448,13 +2448,14 @@
         const pRes = await fetch(`/api/iahub/parametros?empresa_id=${encodeURIComponent(st.hub_empresa_id)}`, { credentials: 'include' }).catch(() => null);
         if (pRes?.ok) {
           const pData = await pRes.json().catch(() => null);
-          const vals = pData?.valores || {};
-          const setorHum = vals['iatalk.jaade.setor_humano'];
+          const lista = Array.isArray(pData?.parametros) ? pData.parametros : [];
+          const mapa = Object.fromEntries(lista.map((item) => [item.chave, item]));
+          const setorHum = mapa['iatalk.jaade.setor_humano']?.valor || pData?.valores?.['iatalk.jaade.setor_humano'];
           if (setorHum) selHum.value = setorHum;
           window._jaadeHubCfgOk = {
-            token: !!String(vals['iatalk.envio.token'] || '').trim(),
-            segredo: !!String(vals['iatalk.jaade.segredo'] || '').trim(),
-            canal: String(vals['iatalk.envio.canal'] || '').trim() === canalId,
+            token: !!(mapa['iatalk.envio.token']?.definido || String(pData?.valores?.['iatalk.envio.token'] || '').trim()),
+            segredo: !!(mapa['iatalk.jaade.segredo']?.definido || String(pData?.valores?.['iatalk.jaade.segredo'] || '').trim()),
+            canal: String(mapa['iatalk.envio.canal']?.valor || pData?.valores?.['iatalk.envio.canal'] || '').trim() === canalId,
           };
         }
       }
