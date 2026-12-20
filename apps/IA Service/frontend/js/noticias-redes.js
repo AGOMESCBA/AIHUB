@@ -463,7 +463,7 @@
   }
 
   // Caixas de texto da arte crescem com o conteúdo (sem barra de rolagem), em qualquer grupo.
-  const TEXTOS_AUTOAJUSTE = [CAMPOS_ARTE.chamada, CAMPOS_ARTE.bloco1Texto, CAMPOS_ARTE.bloco2Texto].filter(Boolean);
+  const TEXTOS_AUTOAJUSTE = [CAMPOS_ARTE.chamada, CAMPOS_ARTE.destaque, CAMPOS_ARTE.bloco1Texto, CAMPOS_ARTE.bloco2Texto].filter(Boolean);
   function ajustarAlturaTextos() {
     requestAnimationFrame(() => {
       for (const el of TEXTOS_AUTOAJUSTE) {
