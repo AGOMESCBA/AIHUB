@@ -154,6 +154,21 @@
     .pub-estilo-tam{display:inline-flex;align-items:center;gap:4px}
     .pub-estilo-tam button{width:26px;height:26px;border:1px solid var(--border-hi);border-radius:6px;background:var(--bg-card);color:var(--text-hi);font:inherit;font-weight:700;cursor:pointer}
     .pub-estilo-tam span{min-width:38px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+    .pub-mapa-wrap{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--bg-base);display:flex;flex-direction:column;gap:8px}
+    .pub-mapa-titulo{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--text-md)}
+    .pub-mapa-titulo strong{color:var(--text-hi)}
+    .pub-mapa-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+    .pub-mapa-item{display:flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-hi);border-radius:7px;background:var(--bg-card);color:var(--text-hi);font:inherit;font-size:11.5px;text-align:left;cursor:pointer;min-width:0;transition:border-color .15s,background .15s}
+    .pub-mapa-item:hover,.pub-mapa-item.ativo{border-color:var(--accent);background:var(--bg-active)}
+    .pub-mapa-item.inteiro{grid-column:1 / -1}
+    .pub-mapa-num{flex:none;width:18px;height:18px;border-radius:999px;background:var(--border);color:var(--text-hi);font-size:10.5px;font-weight:800;display:grid;place-items:center}
+    .pub-mapa-item.ativo .pub-mapa-num{background:var(--accent);color:#fff}
+    .pub-mapa-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+    .pub-mapa-cor{flex:none;width:8px;height:8px;border-radius:50%;border:1px solid rgba(0,0,0,.2);margin-left:auto}
+    .pub-estilo-card.ativo{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+    .pub-estilo-cab{cursor:pointer;user-select:none}
+    .pub-estilo-cab-esq{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+    .pub-estilo-previa{font-size:11.5px;font-weight:500;color:var(--text-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .redes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
     .redes-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--border)}
     .redes-card-head h2{margin:0;font-size:16px}
@@ -337,9 +352,10 @@
             </div>
             <div id="pub-aba-estilos" class="pub-aba-conteudo" role="tabpanel" hidden>
               <div class="pub-estilos-topo">
-                <p class="estado" style="margin:0">Personalize a cor da tag, cor da fonte, negrito e tamanho de cada elemento da arte. Deixe em <strong>Padrão</strong> para seguir as cores do grupo.</p>
+                <p class="estado" style="margin:0">Clique em um bloco no mapa ou na lista abaixo para personalizar cor, negrito e tamanho.</p>
                 <button type="button" class="btn" id="pub-resetar-estilos" style="padding:5px 11px;font-size:12px">↺ Restaurar cores padrão</button>
               </div>
+              <div id="pub-estilos-mapa" class="pub-mapa-wrap"></div>
               <div id="pub-estilos-lista" class="pub-estilos-lista"></div>
             </div>
             <div class="pub-rodape">
