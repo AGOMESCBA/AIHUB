@@ -156,4 +156,14 @@ async function confirmar(ctx,id,pedido) {
   return r ? {sucesso:true,modoRegistro:'local',protocoloLocal:protocolo(r),resposta} : {sucesso:false};
 }
 
-module.exports={registrar,consultar,recuperar,confirmar,protegerRelato,camposIniciais};
+function excluir(empresa, fonte, ids) {
+  const lista = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (!lista.length) return { excluidas: 0 };
+  const db = getDB();
+  const placeholders = lista.map(() => '?').join(',');
+  const r = db.prepare(`DELETE FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND id IN (${placeholders}) AND integracao != 'abrindo'`)
+    .run(empresa, fonte, ...lista);
+  return { excluidas: r.changes };
+}
+
+module.exports={registrar,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};

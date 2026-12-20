@@ -2,24 +2,26 @@
 #jw { min-width: 0; color: var(--text-hi); }
 
 #jw .listagem-cabecalho,
-#jw .jw-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#jw .titulo,
+#jw .acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 #jw .listagem-cabecalho {
   justify-content: space-between;
-  padding: 10px 14px;
-  background: var(--accent-glow);
-  border: 1px solid var(--border);
-  border-radius: 10px;
   margin-bottom: 10px;
 }
 
-#jw .jw-titulo-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-#jw .jw-subtitulo { font-size: 12px; color: var(--text-md); }
-#jw .jw-acoes { margin-left: auto; justify-content: flex-end; }
-#jw .page-title, #jw h2 { font-size: 19px; font-weight: 800; margin: 0; color: var(--text-hi); }
+#jw .acoes { margin-left: auto; justify-content: flex-end; }
+#jw .orientacao { font-size: 13px; line-height: 1.6; color: var(--text-md); overflow-wrap: anywhere; }
+#jw .page-title, #jw h2 { font-size: 20px; font-weight: 800; margin: 0; color: var(--text-hi); }
 #jw h3 { font-size: 14px; font-weight: 700; margin: 0; color: var(--text-hi); }
 
-#jw-fonte { width: auto; max-width: 240px; }
+#jw-fonte { width: auto; max-width: 220px; height: 32px; font-size: 13px; }
+#jw #jw-cartao { padding: 0; overflow: hidden; }
+#jw #jw-grade { border: none; background: var(--bg-card); color: var(--text-hi); font-size: 13px; }
+#jw #jw-grade .radar-marcar input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); vertical-align: middle; }
+#jw #jw-grade .tabulator-row.tabulator-selected,
+#jw #jw-grade .tabulator-row.tabulator-selected .tabulator-cell { background: var(--bg-active); box-shadow: inset 0 -1px var(--accent); }
+#jw #jw-grade .tabulator-cell { border-right: none; padding: 9px 10px; }
 
 /* Personalização de colunas */
 #jw .jw-colunas-wrap { position: relative; }
@@ -268,72 +270,35 @@
   gap: 6px;
 }
 #jw .jw-se-rodape .btn:disabled,
-#jw .jw-acoes .btn:disabled { opacity: .55; cursor: not-allowed; }
+#jw .acoes .btn:disabled { opacity: .55; cursor: not-allowed; }
 #jw .radar-marcar { padding: 0 6px !important; }
 
-/* Modal Prévia do chamado */
-#jw .jw-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  background: rgba(15, 23, 42, .52);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
+/* Abas e prévia inline (padrão Radar de Erros) */
+#jw .jw-det-abas { margin: 0 0 12px; }
+#jw .jw-det-abas button.ativo {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-glow);
 }
-#jw .jw-modal {
-  width: min(760px, 100%);
-  max-height: calc(100dvh - 32px);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
-  overflow: hidden;
-}
-#jw .jw-modal-cab {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-#jw .jw-modal-corpo {
-  padding: 16px 18px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-#jw .jw-modal-corpo pre {
+#jw .jw-previa-card { display: flex; flex-direction: column; gap: 12px; }
+#jw .jw-previa-pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-base);
   color: var(--text-hi);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-}
-#jw .jw-modal-rodape {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--border);
 }
 
 @media (max-width: 900px) {
   #jw .jw-paineis { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (max-width: 760px) {
-  #jw .jw-acoes { width: 100%; justify-content: flex-start; }
+  #jw .acoes { width: 100%; justify-content: flex-start; }
   #jw-fonte { min-width: 120px; flex: 1; }
   #jw .btn { min-height: 38px; }
   #jw .jw-msg { max-width: 94%; }

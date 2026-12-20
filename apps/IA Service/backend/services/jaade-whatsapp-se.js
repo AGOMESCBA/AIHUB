@@ -34,8 +34,51 @@ async function pessoa(e,f,d) {
       !contatos.vigente(e,f,d.rota.ref,p)) erro('Confira o vínculo e o cadastro do solicitante.');
   return p;
 }
+const REGRAS_MODULO_PROTHEUS = [
+  { termos: ['titulo', 'titulos', 'pagar', 'receber', 'baixa', 'baixar', 'banco', 'bancario', 'bamcario', 'extrato', 'conciliacao', 'bordero', 'boleto', 'cnab', 'pix', 'cheque', 'compensacao', 'fluxo de caixa', 'natureza financeira', 'financeiro', 'sigafin'], modulos: ['financeiro'] },
+  { termos: ['nota fiscal', 'nfe', 'nf-e', 'nfse', 'nfs-e', 'faturar', 'faturamento', 'pedido de venda', 'danfe', 'sefaz', 'romaneio', 'expedicao', 'sigafat'], modulos: ['faturamento'] },
+  { termos: ['pedido de compra', 'solicitacao de compra', 'cotacao', 'nota de entrada', 'pre-nota', 'prenota', 'documento de entrada', 'fornecedor', 'sigacom'], modulos: ['compras'] },
+  { termos: ['estoque', 'armazem', 'kardex', 'inventario', 'custo medio', 'movimentacao interna', 'requisicao', 'enderecamento', 'sigaest'], modulos: ['estoque', 'custos'] },
+  { termos: ['sped', 'efd', 'icms', 'ipi', 'pis', 'cofins', 'iss', 'cfop', 'cst', 'apuracao', 'gia', 'dctf', 'reinf', 'livro fiscal', 'livros fiscais', 'sigafis'], modulos: ['livros fiscais', 'fiscal'] },
+  { termos: ['contabil', 'contabilidade', 'lancamento contabil', 'lote contabil', 'balancete', 'dre', 'plano de contas', 'ecd', 'ecf', 'sigactb'], modulos: ['contabilidade'] },
+  { termos: ['folha', 'ferias', 'rescisao', 'decimo terceiro', '13o', 'esocial', 'ponto eletronico', 'funcionario', 'colaborador', 'fgts', 'inss', 'irrf', 'holerite', 'sigagpe', 'gestao de pessoal'], modulos: ['gestao de pessoal', 'folha', 'recursos humanos'] },
+  { termos: ['ativo fixo', 'depreciacao', 'imobilizado', 'sigaatf'], modulos: ['ativo fixo'] },
+  { termos: ['ordem de producao', 'mrp', 'apontamento de producao', 'empenho', 'sigapcp'], modulos: ['pcp', 'planejamento', 'manufatura'] },
+];
+
+function _normalizarTexto(v) {
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function _inferirModuloPorRelato(relato, modulosCatalogo, produto, moduloInformado) {
+  const lista = Array.isArray(modulosCatalogo) ? modulosCatalogo : [];
+  if (!lista.length) return null;
+  if (moduloInformado) {
+    const alvo = _normalizarTexto(moduloInformado);
+    const direto = lista.find(m => _normalizarTexto(m.nome) === alvo) || lista.find(m => _normalizarTexto(m.nome).includes(alvo));
+    if (direto) return { modulo: direto, origem: 'informado' };
+  }
+  if (produto !== 'Protheus') return null;
+  const texto = _normalizarTexto(relato);
+  let melhor = null;
+  let maiorPontos = 0;
+  for (const regra of REGRAS_MODULO_PROTHEUS) {
+    let pontos = 0;
+    for (const t of regra.termos) {
+      if (texto.includes(t)) pontos++;
+    }
+    if (pontos > maiorPontos) {
+      const encontrado = lista.find(m => regra.modulos.some(nome => _normalizarTexto(m.nome).includes(nome)));
+      if (encontrado) {
+        maiorPontos = pontos;
+        melhor = encontrado;
+      }
+    }
+  }
+  return melhor ? { modulo: melhor, origem: 'inferido' } : null;
+}
+
 async function preparar(e,f,id) {
-  if (!se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
   const {r,d}=ler(e,f,id);
   if (r.idprocess) erro('Esta solicitação já possui chamado.');
   const p=await pessoa(e,f,d);
@@ -47,24 +90,46 @@ async function preparar(e,f,id) {
   const padrao=pro?cfg.aberturaModuloPadrao:cfg.aberturaModuloPadraoSe;
   if (!padrao) erro('Configure o módulo padrão de '+produto+' no Agendamento.');
   const cat=await (pro?clientes.catalogoProtheus:clientes.modulosSoftexpert)(e,f);
-  const opcoes=cat.modulos.filter(m=>m.nome===padrao.nome && m.familia===padrao.familia);
-  if (opcoes.length!==1) erro('Confira o módulo padrão no SoftExpert.');
-  const modulo=opcoes[0];
   const relato=protegerTexto(d.dados.relato);
+  const sugerido=_inferirModuloPorRelato(relato, cat.modulos, produto, d.dados.modulo);
+  let modulo = sugerido?.modulo || null;
+  let origemModulo = sugerido?.origem || 'padrao';
+  if (!modulo) {
+    const opcoes=cat.modulos.filter(m=>m.nome===padrao.nome && m.familia===padrao.familia);
+    if (opcoes.length!==1) erro('Confira o módulo padrão no SoftExpert.');
+    modulo=opcoes[0];
+  }
   const oid=pro?(/\bU_\w+\s*\(/i.test(relato)?SERVICOS.protheusCustomizacao:SERVICOS.protheusPadrao):SERVICOS.softexpert;
   const servico=await clientes.servicoPorOid(e,f,oid,produto);
   const coordenador=await se.coordenador(e,f,p.area);
   const chave='JA-'+String(r.id).padStart(8,'0');
-  const descricao=[chave+' · WhatsApp',produto+' · '+d.dados.ambiente,relato,
-    'N1, confira a classificação e o módulo padrão antes de prosseguir.'].join('\n');
+  const ambienteFmt = { producao: 'Produção', homologacao: 'Homologação' }[String(d.dados.ambiente || '').toLowerCase()] || d.dados.ambiente || '—';
+  const obsModulo = origemModulo === 'inferido'
+    ? `**OBSERVAÇÃO DE TRIAGEM (N1):** O módulo **${modulo.nome}** foi identificado automaticamente a partir do relato. Confirme se ele corresponde exatamente à rotina atendida antes de encaminhar.`
+    : origemModulo === 'informado'
+      ? `**OBSERVAÇÃO DE TRIAGEM (N1):** Confirme o módulo **${modulo.nome}** e a classificação do serviço antes de prosseguir.`
+      : `**OBSERVAÇÃO DE TRIAGEM (N1):** Foi aplicado o módulo padrão (**${modulo.nome}**) porque o módulo específico não foi identificado automaticamente no relato. **Ajuste para o módulo correto do atendimento** antes de encaminhar, garantindo o direcionamento à equipe certa e indicadores corretos.`;
+  const descricao = [
+    `Protocolo local: ${chave}   |   Canal: WhatsApp`,
+    `Produto: ${produto}   |   Ambiente: ${ambienteFmt}`,
+    `Módulo: ${modulo.nome}`,
+    '',
+    '**RELATO DO SOLICITANTE**',
+    relato,
+    '',
+    obsModulo,
+  ].join('\n');
   const arquivo={nome:chave+'.txt',conteudo:Buffer.from(descricao)};
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
+  const habilitada = se.habilitada(e);
   const previa={produto,modulo:modulo.nome,servico:servico.nome,
     coordenador:coordenador?.nome||coordenador?.id||'',
     cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
     email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
     titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao,arquivo:arquivo.nome,
+    pode: habilitada,
+    bloqueio: habilitada ? null : 'Abertura no SoftExpert desativada para a empresa. Ative em IA Gestão › Parâmetros (iaservice.abertura.softexpert).',
     assinatura:hash([e,f,chave,campos,r.versao])};
   return {previa,chave,arquivo,campos,p,d,r};
 }
@@ -121,11 +186,12 @@ async function avisar(e,f,id) {
   }
 }
 async function executar(e,f,id,op={}) {
+  if (!se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
   const db=getDB();
   if (ler(e,f,id).r.idprocess) return avisar(e,f,id);
   const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id);
   if (op.job) {
-    if (!op.continuar() || !intervalo(e,f) || !['fila','abrindo'].includes(r.integracao)) return;
+    if (!op.continuar() || !intervalo(e,f) || !['fila','manual','abrindo'].includes(r.integracao)) return;
   } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
   if (!contatos.vigente(e,f,d.rota.ref,p)) erro('Vínculo indisponível.');
   const agora=Date.now();
@@ -187,7 +253,7 @@ async function ciclo(e,f,continuar) {
   resumo.ligadas=sincronizarConcluidas(e,f);
   const auto=!!intervalo(e,f);
   const lote=db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
-    "(aviso='pendente' OR (?=1 AND (integracao='fila' OR (integracao='abrindo' AND tentativa_em<?)))) "+
+    "(aviso='pendente' OR (?=1 AND (integracao IN ('fila','manual') OR (integracao='abrindo' AND tentativa_em<?)))) "+
     'ORDER BY COALESCE(tentativa_em,0),id LIMIT 5').all(e,f,+auto,Date.now()-900000);
   for (const {id} of lote) {
     if (!continuar()) break;

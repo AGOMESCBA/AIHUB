@@ -482,24 +482,25 @@
         <section id="jw" hidden>
           <div id="jw-lista">
             <header class="listagem-cabecalho">
-              <div class="jw-titulo-wrap">
+              <div class="titulo">
                 <h1 class="page-title">Solicitações WhatsApp</h1>
-                <span class="jw-subtitulo">Atendimentos recebidos pelo canal e registrados localmente</span>
+                <span class="orientacao" id="jw-nome-fonte"></span>
+                <select class="form-control" id="jw-fonte" aria-label="Fonte de atendimento" hidden></select>
               </div>
-              <div class="jw-acoes">
+              <div class="acoes">
                 <details class="listagem-ajuda" data-guia="/iaservice/guia#jaade-whatsapp"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
                   <h3>O que é esta tela</h3><p>Acompanhe as solicitações locais da fonte selecionada. Abra uma linha para conferir o relato, a identificação, a conversa em estilo WhatsApp e o status de integração com o SoftExpert.</p>
-                  <h3>Triagem e SoftExpert</h3><p>O protocolo JA é gerado após a confirmação do cliente. Use Prévia do chamado ou Integrar SE para conferir os dados e abrir em PA. No modo automático, a fila recebe as novas solicitações confirmadas com essa opção ativa. O número oficial aparece após a conferência no SoftExpert. Um aviso aceito pelo IA Talk ainda pode estar aguardando entrega.</p>
+                  <h3>Triagem e SoftExpert</h3><p>O protocolo JA é gerado após a confirmação do cliente. Use Prévia do chamado ou Abrir chamado para conferir os dados e abrir em PA. No modo automático, a fila recebe as novas solicitações confirmadas com essa opção ativa. O número oficial aparece após a conferência no SoftExpert. Um aviso aceito pelo IA Talk ainda pode estar aguardando entrega.</p>
                   <h3>Colunas e filtros</h3><p>Use os filtros por coluna, arraste títulos para agrupar ou clique em Colunas para personalizar a grade.</p>
                 </div></details>
-                <select class="form-control" id="jw-fonte" aria-label="Fonte de atendimento"></select>
+                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar>↻ Atualizar</button>
                 <div class="jw-colunas-wrap">
                   <button type="button" class="btn btn-ghost" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis">Colunas</button>
                   <div id="jw-colunas-painel" class="jw-colunas-painel" hidden role="dialog" aria-label="Personalizar colunas"></div>
                 </div>
                 <button type="button" class="btn btn-ghost" id="jw-previa-se" disabled title="Selecione uma solicitação para conferir a prévia do chamado">Prévia do chamado</button>
-                <button type="button" class="btn btn-ghost" id="jw-integrar-lote" disabled title="Marque uma ou mais solicitações confirmadas para integrar ao SoftExpert">Integrar SE</button>
-                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar>↻ Atualizar</button>
+                <button type="button" class="btn btn-ghost" id="jw-integrar-lote" disabled title="Marque uma ou mais solicitações confirmadas para abrir chamado no SoftExpert">Abrir chamado</button>
+                <button type="button" class="btn btn-ghost" id="jw-excluir-lote" disabled title="Marque uma ou mais solicitações para excluir">Excluir</button>
               </div>
             </header>
             <div id="jw-status" class="jw-status" role="status" hidden></div>
@@ -528,7 +529,12 @@
               <button type="button" class="btn btn-ghost" id="jw-voltar">← Voltar à lista</button>
             </header>
 
-            <div class="jw-paineis">
+            <div class="log-abas jw-det-abas" role="tablist" aria-label="Visões da solicitação">
+              <button type="button" id="jw-aba-detalhes" role="tab" aria-selected="true" class="ativo">Detalhes da solicitação</button>
+              <button type="button" id="jw-aba-previa" role="tab" aria-selected="false">Prévia do chamado</button>
+            </div>
+
+            <div id="jw-painel-detalhes" class="jw-paineis">
               <div class="jw-col-principal">
                 <article class="card jw-card-info">
                   <div class="jw-card-topo">
@@ -572,26 +578,19 @@
                 </article>
               </aside>
             </div>
-          </div>
-          <div id="jw-previa-modal" class="jw-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="jw-previa-titulo">
-            <div class="jw-modal">
-              <div class="jw-modal-cab">
+
+            <div id="jw-painel-previa" class="card jw-previa-card" hidden>
+              <div class="jw-card-topo">
                 <div>
                   <h3 id="jw-previa-titulo">Prévia do chamado no SoftExpert</h3>
-                  <span id="jw-previa-sub" class="jw-subtitulo">Prévia local. Nenhum chamado foi enviado ainda.</span>
+                  <p id="jw-previa-sub" class="jw-se-aviso" style="margin:4px 0 0">Prévia local. Nenhum chamado foi enviado ao SoftExpert ainda.</p>
                 </div>
-                <button type="button" class="btn btn-ghost" id="jw-previa-fechar" aria-label="Fechar prévia">✕</button>
-              </div>
-              <div class="jw-modal-corpo">
-                <dl id="jw-previa-dados"></dl>
-                <div>
-                  <div class="jw-subtitulo" style="margin-bottom:4px">Descrição / conteúdo do anexo</div>
-                  <pre id="jw-previa-desc"></pre>
-                </div>
-              </div>
-              <div class="jw-modal-rodape">
-                <button type="button" class="btn btn-ghost" id="jw-previa-cancelar">Fechar</button>
                 <button type="button" class="btn btn-primary" id="jw-previa-confirmar">Abrir chamado no SE</button>
+              </div>
+              <dl id="jw-previa-dados" class="log-dados"></dl>
+              <div style="margin-top:12px">
+                <div class="jw-subtitulo" style="margin-bottom:6px">Descrição / conteúdo do anexo</div>
+                <pre id="jw-previa-desc" class="jw-previa-pre"></pre>
               </div>
             </div>
           </div>

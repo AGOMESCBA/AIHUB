@@ -55,9 +55,9 @@ function extrairEntidadesBasicas(textoOriginal) {
   else if (/\b(homologacao|homolog|hml|testes?)\b/.test(norm)) ambiente = 'homologacao';
 
   let sistema = null;
-  if (/\b(protheus|totvs|faturamento|compras|estoque|fiscal|financeiro)\b/.test(norm)) {
+  if (/\b(protheus|proteus|protheu|proteu|totvs|totus|totos|faturamento|compras|estoque|fiscal|financeiro)\b/.test(norm)) {
     sistema = 'TOTVS Protheus';
-  } else if (/\b(softexpert|se suite)\b/.test(norm)) {
+  } else if (/\b(softexpert|soft expert|soft-expert|sesuite|se suite|soft)\b/.test(norm) || /^(?:no |na |em |o |a )?se[.! ]*$/.test(norm)) {
     sistema = 'SoftExpert';
   }
 

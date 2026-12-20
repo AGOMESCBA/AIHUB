@@ -13,21 +13,21 @@
   };
 
   const COLUNAS_DEF = [
-    { field: 'protocolo', title: 'Protocolo local', minWidth: 145, visivel: true, fixa: true },
-    { field: 'data', title: 'Data e hora', minWidth: 155, visivel: true },
-    { field: 'cliente', title: 'Cliente', minWidth: 160, visivel: true },
-    { field: 'nome', title: 'Solicitante', minWidth: 150, visivel: true },
-    { field: 'canal', title: 'Canal', minWidth: 110, visivel: true },
-    { field: 'sistema', title: 'Sistema', minWidth: 125, visivel: true },
-    { field: 'ambiente', title: 'Ambiente', minWidth: 120, visivel: true },
-    { field: 'assunto', title: 'Assunto / resumo', minWidth: 230, visivel: true },
-    { field: 'situacao', title: 'Situação', minWidth: 155, visivel: true },
-    { field: 'responsavel', title: 'Responsável', minWidth: 125, visivel: false },
-    { field: 'ultimaInteracao', title: 'Última interação', minWidth: 155, visivel: false },
-    { field: 'integracaoSE', title: 'SoftExpert', minWidth: 130, visivel: true },
+    { field: 'protocolo', title: 'Protocolo', minWidth: 105, visivel: true, fixa: true },
+    { field: 'data', title: 'Recebido em', minWidth: 125, visivel: true },
+    { field: 'cliente', title: 'Cliente SE', minWidth: 120, visivel: true },
+    { field: 'nome', title: 'Solicitante', minWidth: 115, visivel: true },
+    { field: 'canal', title: 'Canal', minWidth: 85, visivel: false },
+    { field: 'sistema', title: 'Sistema', minWidth: 105, visivel: true },
+    { field: 'ambiente', title: 'Ambiente', minWidth: 90, visivel: true },
+    { field: 'assunto', title: 'Assunto / resumo', minWidth: 165, visivel: true },
+    { field: 'situacao', title: 'Situação', minWidth: 120, visivel: true },
+    { field: 'responsavel', title: 'Responsável', minWidth: 110, visivel: false },
+    { field: 'ultimaInteracao', title: 'Última interação', minWidth: 125, visivel: false },
+    { field: 'integracaoSE', title: 'Chamado SE', minWidth: 115, visivel: true },
   ];
 
-  const altura = 'max(320px, calc(100dvh - 340px))';
+  const altura = 'max(320px, calc(100dvh - 174px))';
   let grade, sairTelaCheia, sequencia = 0, total = 0, empresaAtual = null, fonteAtual = null, marcados = [], marcarTodos = null, ocupado = false;
 
   function el(tag, texto, classe = '') {
@@ -78,6 +78,7 @@
     const unicaPrevia = marcados.length === 1 && elegiveis.length === 1;
     if ($('previa-se')) $('previa-se').disabled = ocupado || !unicaPrevia;
     if ($('integrar-lote')) $('integrar-lote').disabled = ocupado || elegiveis.length === 0;
+    if ($('excluir-lote')) $('excluir-lote').disabled = ocupado || marcados.length === 0;
     contar();
   }
 
@@ -284,7 +285,7 @@
   }
 
   const estadosSE = {fila:'Na fila',abrindo:'Em integração',revisar:'Revisar integração',manual:'Abertura manual'};
-  function mostrar(r) {
+  function mostrar(r, { aba = 'detalhes' } = {}) {
     sairTelaCheia?.();
     $('lista').hidden = !!r;
     $('detalhe').hidden = !r;
@@ -389,12 +390,18 @@
     const vigente = () => ticket === sequencia && window._iahubEmpresa?.id === empresa && $('fonte').value === fonte;
     if (btnPrevia) {
       btnPrevia.onclick = () => {
-        if (vigente() && !btnPrevia.disabled) abrirPreviaModal(r, { recarregarDetalhe: true });
+        if (vigente() && !btnPrevia.disabled) abrirPreviaInline(r);
       };
+    }
+    if ($('aba-detalhes')) {
+      $('aba-detalhes').onclick = () => alternarAbaDetalhe('detalhes', r);
+    }
+    if ($('aba-previa')) {
+      $('aba-previa').onclick = () => abrirPreviaInline(r);
     }
     btn.onclick = async () => {
       if (!vigente() || btn.disabled) return;
-      if (!seNumero) return abrirPreviaModal(r, { recarregarDetalhe: true });
+      if (!seNumero) return abrirPreviaInline(r);
       btn.disabled = true;
       const url = '/api/ia-service/base-historica/radar-email/' + encodeURIComponent(fonte) + '/solicitacoes-whatsapp/' + r.id + '/chamado?empresa_id=' + encodeURIComponent(empresa);
       try {
@@ -412,11 +419,23 @@
       } catch (err) { if (vigente()) mostrarErro(err.message); }
       finally { if (vigente()) { btn.disabled = false; btn.textContent = seNumero ? 'Reenviar aviso' : 'Integrar SE'; } }
     };
+    if (aba === 'previa') abrirPreviaInline(r);
+    else alternarAbaDetalhe('detalhes', r);
     $('protocolo').focus();
   }
 
-  function fecharPreviaModal() {
-    if ($('previa-modal')) $('previa-modal').hidden = true;
+  function alternarAbaDetalhe(aba) {
+    const ehPrevia = aba === 'previa';
+    if ($('painel-detalhes')) $('painel-detalhes').hidden = ehPrevia;
+    if ($('painel-previa')) $('painel-previa').hidden = !ehPrevia;
+    if ($('aba-detalhes')) {
+      $('aba-detalhes').classList.toggle('ativo', !ehPrevia);
+      $('aba-detalhes').setAttribute('aria-selected', String(!ehPrevia));
+    }
+    if ($('aba-previa')) {
+      $('aba-previa').classList.toggle('ativo', ehPrevia);
+      $('aba-previa').setAttribute('aria-selected', String(ehPrevia));
+    }
   }
 
   async function chamarChamadoSE(id, op) {
@@ -429,16 +448,21 @@
     return dados;
   }
 
-  async function abrirPreviaModal(r, { recarregarDetalhe = false } = {}) {
+  async function abrirPreviaInline(r) {
     if (!r || ocupado) return;
+    alternarAbaDetalhe('previa');
+    $('previa-titulo').textContent = `Prévia do chamado · ${r.protocolo || 'JA'}`;
+    $('previa-sub').textContent = 'Carregando prévia do chamado…';
+    $('previa-dados').replaceChildren();
+    $('previa-desc').textContent = '';
+    $('previa-confirmar').disabled = true;
+
     ocupado = true;
     atualizarSelecao();
     mostrarErro('');
     try {
       const p = await chamarChamadoSE(r.id);
-      $('previa-titulo').textContent = `Prévia do chamado · ${r.protocolo || 'JA'}`;
-      $('jw-previa-sub') && ($('jw-previa-sub').textContent = '');
-      $('previa-sub').textContent = 'Prévia local. Nenhum chamado foi enviado ao SoftExpert ainda.';
+      $('previa-sub').textContent = p.bloqueio || 'Prévia local. Nenhum chamado foi enviado ao SoftExpert ainda.';
       lista('previa-dados', [
         ['Cliente SE', p.cliente || r.cliente],
         ['Código SE', p.codigoCliente],
@@ -453,9 +477,11 @@
         ['Título do chamado', p.titulo],
         ['Anexo gerado', p.arquivo],
       ]);
-      $('previa-desc').textContent = p.descricao || r.assunto || '—';
-      $('previa-confirmar').disabled = false;
-      $('previa-confirmar').textContent = 'Abrir chamado no SE';
+      const descTexto = String(p.descricao || r.assunto || '—');
+      const descEsc = descTexto.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      $('previa-desc').innerHTML = descEsc.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      $('previa-confirmar').disabled = p.pode === false;
+      $('previa-confirmar').textContent = p.pode === false ? 'Abertura desativada' : 'Abrir chamado no SE';
       $('previa-confirmar').onclick = async () => {
         $('previa-confirmar').disabled = true;
         $('previa-confirmar').textContent = 'Abrindo…';
@@ -465,16 +491,15 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ confirmar: true, assinatura: p.assinatura }),
           });
-          fecharPreviaModal();
-          await carregar(recarregarDetalhe ? r.id : undefined);
+          await carregar(r.id);
         } catch (err) {
           mostrarErro(err.message);
           $('previa-confirmar').disabled = false;
           $('previa-confirmar').textContent = 'Abrir chamado no SE';
         }
       };
-      $('previa-modal').hidden = false;
     } catch (err) {
+      $('previa-sub').textContent = err.message;
       mostrarErro(err.message);
     } finally {
       ocupado = false;
@@ -521,7 +546,41 @@
     }
   }
 
-  async function carregar(id) {
+  async function excluirSelecionados() {
+    const ids = marcados.map(r => r.id).filter(Boolean);
+    if (ocupado || !ids.length) return;
+    const qtd = ids.length === 1 ? '1 solicitação' : `${ids.length} solicitações`;
+    if (!window.confirm(`Excluir ${qtd} de Solicitações WhatsApp?\n\nOs registros selecionados serão removidos da lista local e não serão integrados pelo job.`)) return;
+
+    ocupado = true;
+    atualizarSelecao();
+    try {
+      const empresa = window._iahubEmpresa?.id;
+      const fonte = $('fonte')?.value;
+      const url = `/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonte)}/solicitacoes-whatsapp/excluir?empresa_id=${encodeURIComponent(empresa)}`;
+      const resp = await fetch(url, {
+        cache: 'no-store',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const dados = await resp.json().catch(() => null);
+      if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível excluir as solicitações.');
+      await carregar();
+      const box = $('status');
+      if (box) {
+        box.hidden = false;
+        box.replaceChildren(el('span', dados.excluidas === 1 ? '1 solicitação excluída.' : `${dados.excluidas} solicitações excluídas.`));
+      }
+    } catch (err) {
+      mostrarErro(err.message);
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+    }
+  }
+
+  async function carregar(id, { aba = 'detalhes' } = {}) {
     const ticket = ++sequencia;
     const empresa = window._iahubEmpresa?.id || null;
     const fonte = $('fonte')?.value || null;
@@ -549,7 +608,7 @@
         if (!resposta.ok) throw new Error('Não foi possível consultar as solicitações. Confira a sessão e a fonte.');
         lote = await resposta.json();
         if (!atual()) return;
-        if (id) return mostrar(lote);
+        if (id) return mostrar(lote, { aba });
         if (!Array.isArray(lote)) throw new Error('Resposta inesperada do serviço.');
         linhas.push(...lote);
       } while (lote.length === 200);
@@ -581,6 +640,12 @@
     if (origem && $('fonte')) {
       $('fonte').replaceChildren(...[...origem.options].map(op => op.cloneNode(true)));
       $('fonte').value = origem.value;
+      const varias = $('fonte').options.length > 1;
+      $('fonte').hidden = !varias;
+      if ($('nome-fonte')) {
+        $('nome-fonte').hidden = varias;
+        $('nome-fonte').textContent = $('fonte').selectedOptions?.[0]?.textContent || '';
+      }
     }
     limparEstado();
     if (grade) return carregar();
@@ -597,7 +662,7 @@
         const caixa = row.getElement().querySelector('.radar-marcar input');
         if (caixa) caixa.setAttribute('aria-label', 'Selecionar solicitação ' + (row.getData().protocolo || row.getData().id));
       },
-      layout: 'fitDataStretch',
+      layout: 'fitColumns',
       height: altura,
       placeholder: 'Nenhuma solicitação nesta fonte.',
       groupHeader: (v, n) => el('span', `${v || 'Sem valor'} · ${n}`).outerHTML,
@@ -683,14 +748,10 @@
   }
 
   if ($('previa-se')) $('previa-se').onclick = () => {
-    if (marcados.length === 1) abrirPreviaModal(marcados[0]);
+    if (marcados.length === 1) carregar(marcados[0].id, { aba: 'previa' });
   };
   if ($('integrar-lote')) $('integrar-lote').onclick = () => integrarSelecionados();
-  if ($('previa-fechar')) $('previa-fechar').onclick = fecharPreviaModal;
-  if ($('previa-cancelar')) $('previa-cancelar').onclick = fecharPreviaModal;
-  if ($('previa-modal')) $('previa-modal').onclick = (e) => {
-    if (e.target === $('previa-modal')) fecharPreviaModal();
-  };
+  if ($('excluir-lote')) $('excluir-lote').onclick = () => excluirSelecionados();
 
   $('voltar').onclick = () => {
     sequencia++;

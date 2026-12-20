@@ -11,9 +11,9 @@ let db,cfg,avisos,aberturas,resposta,origem;
 const ler=()=>db.prepare('SELECT * FROM jaade_solicitacoes').get();
 const ciclo=()=>fila.ciclo(1,'f',()=>true);
 const identidade={status:'verificado',fonte:'f',cliente:'Teste',solicitante:{id:'3',iduser:'mat3',cddepartment:'7',nome:'Ana'}};
-async function confirmar(antesDeConfirmar=()=>{}) {
+async function confirmar(antesDeConfirmar=()=>{}, relato='Erro ao faturar') {
   const ctx={empresa:1,aplicacao:'a',canal:'c',conversa:'cv',contato:'ct',responsavel_versao:1,evento:'x',texto:'Erro em produção'};
-  const r={rascunhoVersao:1,dadosConhecidos:{sistema:'TOTVS Protheus',ambiente:'produção',relato:'Erro ao faturar'},respostaTexto:'Resumo',proximoPasso:'apresentar_previa_para_confirmacao'};
+  const r={rascunhoVersao:1,dadosConhecidos:{sistema:'TOTVS Protheus',ambiente:'produção',relato},respostaTexto:'Resumo',proximoPasso:'apresentar_previa_para_confirmacao'};
   const previa=await solicitacoes.registrar(ctx,identidade,r);
   if (cfg.aberturaWhatsapp) assert.match(previa,/fila para abrir/);
   antesDeConfirmar();
@@ -48,12 +48,27 @@ beforeEach(t=>{
   }});
 });
 afterEach(()=>dbs.fecharDB());
-test('ligar depois da prévia não autoriza a abertura automática',async()=>{
+test('ligar aberturaWhatsapp antes do ciclo permite integrar solicitação já confirmada',async()=>{
   cfg.aberturaWhatsapp=false;
   await confirmar(()=>{cfg.aberturaWhatsapp=true;});
   await ciclo();
-  assert.equal(ler().integracao,'manual');
-  assert.equal(aberturas.length,0);
+  assert.equal(ler().integracao,'aberta');
+  assert.equal(aberturas.length,1);
+});
+test('infere módulo Financeiro automaticamente pelo relato quando disponível no catálogo',async()=>{
+  const catOriginal = clientes.catalogoProtheus;
+  clientes.catalogoProtheus = async () => ({ modulos: [
+    { nome: 'Configurador', familia: 'PROTHEUS', papel: 'CFG' },
+    { nome: 'Financeiro', familia: 'PROTHEUS', papel: 'FIN' },
+  ] });
+  try {
+    await confirmar(() => {}, 'Estou com um problema que ao baixar um titulos a receber nao esta atualizando o saldo bamcario');
+    const p = await fila.previa(1, 'f', 1);
+    assert.equal(p.modulo, 'Financeiro');
+    assert.match(p.descricao, /OBSERVAÇÃO DE TRIAGEM/);
+  } finally {
+    clientes.catalogoProtheus = catOriginal;
+  }
 });
 test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=>{
   assert.match(await confirmar(),/a cada 10 min/);
@@ -73,16 +88,23 @@ test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=
   assert.equal(ler().aviso,'enfileirado');
   assert.equal(solicitacoes.consultar(1,'f',1).chamadoSoftExpert,'000123');
 });
-test('manual exige prévia da empresa e não importa retroativamente',async()=>{
+test('manual exige prévia da empresa e passa a entrar no job quando ativado',async()=>{
   cfg.aberturaWhatsapp=false;
   assert.doesNotMatch(await confirmar(),/entrou na fila/);
-  cfg.aberturaWhatsapp=true;await ciclo();
-  assert.equal(aberturas.length,0);
   await assert.rejects(fila.previa(2,'f',1));
   await assert.rejects(fila.executar(1,'f',1,{confirmar:true,assinatura:'velha'}));
   const p=await fila.previa(1,'f',1);
   const abrir=()=>fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
   await Promise.allSettled([abrir(),abrir()]);
+  assert.equal(aberturas.length,1);
+  assert.equal(avisos.length,1);
+});
+test('solicitação manual anterior entra no próximo ciclo quando aberturaWhatsapp é ativada',async()=>{
+  cfg.aberturaWhatsapp=false;
+  await confirmar();
+  assert.equal(ler().integracao,'manual');
+  cfg.aberturaWhatsapp=true;
+  await ciclo();
   assert.equal(aberturas.length,1);
   assert.equal(avisos.length,1);
 });

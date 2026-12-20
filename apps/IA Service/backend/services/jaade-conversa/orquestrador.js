@@ -1051,7 +1051,7 @@ class OrquestradorJaade {
         {
           const trecho = sanearTextoLivre(entrada.texto)?.trim();
           const soPedido = /^(?:oi[,!]? )?(?:quero |preciso |gostaria de )?(?:abrir|criar|registrar) (?:um )?chamado[.! ]*$/.test(frase);
-          const soCampo = /^(?:(?:e|foi|no|na|em|ambiente|de|o|a) )*(?:protheus|totvs|totvs protheus|softexpert|producao|prod|homologacao|homolog|hml|teste|testes)[.! ]*$/.test(frase);
+          const soCampo = /^(?:(?:e|foi|no|na|em|ambiente|de|o|a) )*(?:protheus|proteus|protheu|proteu|totvs|totus|totos|(?:totvs|totus|totos) (?:protheus|proteus)|(?:protheus|proteus) (?:totvs|totus|totos)|softexpert|soft expert|soft-expert|sesuite|se suite|soft|se|producao|prod|homologacao|homolog|hml|teste|testes)[.! ]*$/.test(frase);
           if (trecho && !soPedido && !soCampo) {
             const anterior = contexto.dadosConhecidos.relato;
             if (!anterior) contexto.dadosConhecidos.relato = trecho;

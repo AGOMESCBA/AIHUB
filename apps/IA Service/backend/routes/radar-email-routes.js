@@ -51,6 +51,7 @@ module.exports = function registrar(app) {
         if (!res.headersSent) res.json(resultado);
       } catch (e) {
         if (e.radar) return res.status(400).json({ error: e.message });
+        console.error('[Radar/Jaade]', req.method, caminho, e?.message || e);
         const tls = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|TLS|certificate/i.test(e.code + ' ' + e.message);
         res.status(500).json({ error: tls ? 'Certificado TLS inválido ou não confiável. Confira o servidor e a cadeia de certificação.'
           : 'Operação não concluída. Confira a configuração, as credenciais e o acesso à pasta.' });
@@ -64,6 +65,13 @@ module.exports = function registrar(app) {
   rota('get', '/config', (e, f) => contas.obter(e, f));
   rota('get', '/solicitacoes-whatsapp', (e,f,req) =>
     require('../services/jaade-solicitacoes').consultar(e,f,null,req.query.antes));
+  rota('post', '/solicitacoes-whatsapp/excluir', (e,f,req) => {
+    const resultado = require('../services/jaade-solicitacoes').excluir(e, f, req.body?.ids);
+    require('../services/presenca-service').registrarAuditoria({
+      empresaId: e, usuarioId: Number(req.session.user_id) || null, acao: 'jaade_whatsapp_excluir', alvo: f, detalhe: resultado,
+    });
+    return resultado;
+  });
   rota('get', '/solicitacoes-whatsapp/:id/chamado', (e,f,req) =>
     require('../services/jaade-whatsapp-se').previa(e,f,req.params.id));
   rota('post', '/solicitacoes-whatsapp/:id/chamado', async (e,f,req) => {

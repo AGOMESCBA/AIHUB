@@ -170,8 +170,8 @@ const PARAMETROS = [
 
   // ── IA Service · Abertura no SoftExpert ──────────────────────────────────
   {
-    chave: 'iaservice.abertura.softexpert', grupo: 'iaservice', secao: 'abertura', titulo: 'Abrir chamados pelo Radar de Erros', tipo: 'booleano', padrao: false,
-    descricao: 'Ligado, um administrador pode confirmar na prévia a abertura de um chamado no SoftExpert para um incidente do Radar por e-mail. Desligado, a prévia continua disponível e nada é enviado. A abertura é sempre manual, um chamado por incidente.',
+    chave: 'iaservice.abertura.softexpert', grupo: 'iaservice', secao: 'abertura', titulo: 'Abrir chamados no SoftExpert (Radar e WhatsApp)', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, permite abrir chamados no SoftExpert pelo Radar de Erros e pelas Solicitações WhatsApp (manualmente pela tela ou nos ciclos agendados do IAHub-Jobs). Desligado, nenhum chamado é enviado ao SoftExpert.',
   },
 
   // ── IA Talk ────────────────────────────────────────────────────────────
