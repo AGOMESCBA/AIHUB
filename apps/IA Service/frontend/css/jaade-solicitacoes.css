@@ -274,11 +274,26 @@
 #jw .radar-marcar { padding: 0 6px !important; }
 
 /* Abas e prévia inline (padrão Radar de Erros) */
-#jw .jw-det-abas { margin: 0 0 12px; }
+#jw .jw-det-abas {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+#jw .jw-det-abas button {
+  background: none;
+  color: var(--text-md);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
 #jw .jw-det-abas button.ativo {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-glow);
+  color: var(--accent-light);
+  border-color: currentColor;
 }
 #jw .jw-previa-card { display: flex; flex-direction: column; gap: 12px; }
 #jw .jw-previa-pre {

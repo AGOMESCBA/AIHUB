@@ -201,8 +201,11 @@ async function executar(e,f,id,op={}) {
   const args={empresaId:e,fonteId:f,canal,chave,arquivo};
   try {
     const anterior=se.consultar(e,f,canal,chave);
-    const a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
+    let a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
       await se.retomar(args):await se.abrir({...args,campos,autor:op.autor||null});
+    if (a?.estado==='recusada' && !a.protocolo) {
+      a=await se.abrir({...args,campos,autor:op.autor||null});
+    }
     if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
     // Critério único de conclusão (PA4-B). Recusa explícita devolve a abertura à espera da
     // origem: nada liga, libera para o PA ou avisa até uma nova conferência válida.

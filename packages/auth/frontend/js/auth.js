@@ -825,12 +825,12 @@ async function _injetarEmpresaTopbar() {
   // Seletor de sistemas no lugar do botão estático "IAHub" (mesmo padrão visual do seletor de empresa)
   const homeBtnEl = topbar.querySelector('a.shell-nav-btn[href="/iahub.html"]');
   if (homeBtnEl && !document.getElementById('_sistemas-wrap')) {
-    const p = location.pathname;
-    const codeAtual = p.includes('/app/ia-service') ? 'ia-service'
-      : p.includes('/app/ia-command') ? 'ia-command'
-      : p.includes('/app/ia-recruit') ? 'recrutamento'
-      : p.includes('/app/master-crypto') ? 'master-crypto'
-      : (p.includes('/app/ia-administracao') || p.endsWith('/administracao.html')) ? 'ia-admin'
+    const p = location.pathname.toLowerCase();
+    const codeAtual = (p.includes('/app/ia-service') || p.includes('/iaservice')) ? 'ia-service'
+      : (p.includes('/app/ia-command') || p.includes('/iacommand')) ? 'ia-command'
+      : (p.includes('/app/ia-recruit') || p.includes('/recrutamento') || p === '/shell.html') ? 'recrutamento'
+      : (p.includes('/app/master-crypto') || p.includes('/master-crypto')) ? 'master-crypto'
+      : (p.includes('/app/ia-administracao') || p.includes('/ia-administracao') || p.endsWith('/administracao.html')) ? 'ia-admin'
       : '';
     const escSis = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const iconeApps = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex:none;opacity:.85"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>`;

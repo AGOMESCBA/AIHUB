@@ -475,6 +475,11 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
   // solicitante segue no formulário (CDUSER, IDUSER, MATRILOGADO, CDUSAT, CODIGOUSUARIO).
   const { transporte, userId } = _transporte(empresaId, fonteId);
   if (arquivo && (arquivo.sha256 !== r.arquivo_sha256 || arquivo.nome !== r.arquivo_nome)) {
+    if (r.estado === 'reservada' && !r.protocolo) {
+      r = _atualizar(r.id, r.versao, { estado: 'recusada', ultimo_erro: 'Arquivo atualizado antes do envio ao SoftExpert.' },
+        { etapa: 'criacao', resultado: 'conferido', detalhe: 'Reserva anterior descartada após atualização do arquivo.' });
+      return _linha(r);
+    }
     erro('O arquivo mudou desde a reserva. Reabra a prévia e confira de novo.', { conflito: true });
   }
 
