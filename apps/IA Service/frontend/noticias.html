@@ -97,7 +97,17 @@
     .pub-tema-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px}
     .pub-tema-btn{padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-md);font-weight:700;font-size:13px;cursor:pointer}
     .pub-tema-btn.ativo{border-color:var(--accent);background:var(--bg-active);color:#1d4ed8}
-    .pub-preview-img{width:100%;max-height:520px;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#fff;display:block}
+    .pub-preview-img{width:100%;max-height:520px;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#fff;display:block;cursor:zoom-in}
+    .pub-zoom-dialog{width:min(1120px,calc(100vw - 32px));height:min(92vh,980px);max-width:none;max-height:none;padding:0;border:1px solid var(--border);border-radius:14px;background:var(--bg-card);color:var(--text-hi);box-shadow:0 24px 64px rgba(15,23,42,.38);display:none;flex-direction:column;overflow:hidden}
+    .pub-zoom-dialog[open]{display:flex;position:fixed;inset:0;margin:auto}
+    .pub-zoom-dialog::backdrop{background:rgba(15,23,42,.72);backdrop-filter:blur(2px)}
+    .pub-zoom-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--bg-base)}
+    .pub-zoom-cab strong{font-size:14px}
+    .pub-zoom-acoes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .pub-zoom-nivel{min-width:54px;text-align:center;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+    .pub-zoom-palco{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:20px;background:#0f172a0d}
+    .pub-zoom-palco img{display:block;border-radius:10px;border:1px solid var(--border);background:#fff;box-shadow:0 12px 32px rgba(15,23,42,.18);max-width:none;max-height:none}
+    .pub-zoom-palco.ajustado img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
     .pub-preview-img[hidden]{display:none!important}
     .pub-preview-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:360px;border-radius:8px;border:1px dashed var(--border-hi);background:var(--bg-card);color:var(--text-md);font-size:13px;font-weight:600}
     .pub-preview-loading[hidden]{display:none!important}
@@ -117,6 +127,33 @@
     .pub-destino-item input{width:auto;margin:0}
     .pub-destino-item small{display:block;font-weight:500;color:var(--text-md);font-size:11.5px}
     .pub-rodape{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px;border-top:1px solid var(--border)}
+    .pub-subtabs{display:flex;gap:8px;border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:4px;flex-wrap:wrap}
+    .pub-subtab{padding:7px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-base);color:var(--text-md);font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+    .pub-subtab:hover{border-color:var(--accent);color:var(--text-hi)}
+    .pub-subtab.ativo{border-color:var(--accent);background:var(--bg-active);color:#1d4ed8}
+    .pub-aba-conteudo{display:flex;flex-direction:column;gap:12px}
+    .pub-aba-conteudo[hidden]{display:none!important}
+    .pub-estilos-topo{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .pub-estilos-lista{display:flex;flex-direction:column;gap:10px}
+    .pub-estilo-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--bg-base);display:flex;flex-direction:column;gap:10px}
+    .pub-estilo-card[hidden]{display:none!important}
+    .pub-estilo-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    .pub-estilo-nome{font-size:13px;font-weight:700;color:var(--text-hi)}
+    .pub-estilo-resumo{font-size:11.5px;font-weight:600;color:var(--text-md);padding:2px 8px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border)}
+    .pub-estilo-presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .pub-estilo-preset{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--border-hi);border-radius:7px;background:var(--bg-card);color:var(--text-hi);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+    .pub-estilo-preset:hover{border-color:var(--accent)}
+    .pub-estilo-dot{width:10px;height:10px;border-radius:50%;border:1px solid rgba(0,0,0,.18);flex:none}
+    .pub-estilo-controles{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding-top:8px;border-top:1px solid var(--border);font-size:12px}
+    .pub-estilo-grupo{display:inline-flex;align-items:center;gap:6px}
+    .pub-estilo-grupo input[type="color"]{width:30px;height:28px;padding:2px;margin:0;border-radius:6px;cursor:pointer;background:var(--bg-card)}
+    .pub-estilo-sem-bg{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:500;color:var(--text-md);cursor:pointer;margin:0}
+    .pub-estilo-sem-bg input{width:auto;margin:0;padding:0}
+    .pub-estilo-bold{width:30px;height:28px;border:1px solid var(--border-hi);border-radius:6px;background:var(--bg-card);color:var(--text-hi);font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+    .pub-estilo-bold.ativo{background:var(--accent);border-color:var(--accent);color:#fff}
+    .pub-estilo-tam{display:inline-flex;align-items:center;gap:4px}
+    .pub-estilo-tam button{width:26px;height:26px;border:1px solid var(--border-hi);border-radius:6px;background:var(--bg-card);color:var(--text-hi);font:inherit;font-weight:700;cursor:pointer}
+    .pub-estilo-tam span{min-width:38px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
     .redes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
     .redes-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--border)}
     .redes-card-head h2{margin:0;font-size:16px}
@@ -234,6 +271,7 @@
               <span class="pub-preview-titulo">Prévia da arte</span>
               <div class="pub-preview-acoes">
                 <button type="button" class="pub-acao" id="pub-atualizar-arte" title="Gerar a arte de novo com os textos atuais"><svg class="pub-acao-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 15.7"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8.3"/><path d="M21 3v5.3h-5.3"/><path d="M3 21v-5.3h5.3"/></svg> Atualizar</button>
+                <button type="button" class="pub-acao" id="pub-ampliar-arte" title="Ampliar e dar zoom na arte" disabled>🔍 Ampliar</button>
                 <button type="button" class="pub-acao primaria" id="pub-baixar-png" title="Baixar a arte em PNG (1080×1350)"><svg class="pub-acao-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg> Baixar PNG</button>
               </div>
             </div>
@@ -252,6 +290,11 @@
             <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
           </div>
           <div class="pub-form-col">
+            <div class="pub-subtabs" role="tablist" aria-label="Seções da publicação">
+              <button type="button" class="pub-subtab ativo" role="tab" aria-selected="true" data-pub-aba="textos">📝 Textos e publicação</button>
+              <button type="button" class="pub-subtab" role="tab" aria-selected="false" data-pub-aba="estilos">🎨 Cores e fontes da arte</button>
+            </div>
+            <div id="pub-aba-textos" class="pub-aba-conteudo" role="tabpanel">
             <p class="estado" style="margin:0 0 4px">Todos os textos da arte podem ser alterados. <strong>Campo vazio usa o padrão do grupo</strong> (mostrado em cinza). Só o Bloco 2 e o Destaque, se vazios, somem da arte.</p>
             <label>Chamada (selo no topo da arte)</label>
             <textarea id="pub-input-chamada" rows="2" maxlength="180"></textarea>
@@ -290,6 +333,14 @@
             <div class="pub-destinos">
               <label class="pub-destino-item"><input type="checkbox" id="pub-chk-linkedin"><div>LinkedIn<small id="pub-info-linkedin">Company Page</small></div></label>
               <label class="pub-destino-item"><input type="checkbox" id="pub-chk-instagram"><div>Instagram<small id="pub-info-instagram">Feed Comercial</small></div></label>
+            </div>
+            </div>
+            <div id="pub-aba-estilos" class="pub-aba-conteudo" role="tabpanel" hidden>
+              <div class="pub-estilos-topo">
+                <p class="estado" style="margin:0">Personalize a cor da tag, cor da fonte, negrito e tamanho de cada elemento da arte. Deixe em <strong>Padrão</strong> para seguir as cores do grupo.</p>
+                <button type="button" class="btn" id="pub-resetar-estilos" style="padding:5px 11px;font-size:12px">↺ Restaurar cores padrão</button>
+              </div>
+              <div id="pub-estilos-lista" class="pub-estilos-lista"></div>
             </div>
             <div class="pub-rodape">
               <span class="estado" id="pub-status-msg"></span>
@@ -434,5 +485,21 @@
     </form>
   </dialog>
   <dialog id="ajuda-dialog" aria-labelledby="ajuda-titulo"><h2 id="ajuda-titulo"></h2><div id="ajuda-conteudo"></div><button type="button" class="btn btn-primary" id="ajuda-fechar">Entendi</button></dialog>
+  <dialog id="pub-zoom-dialog" class="pub-zoom-dialog" aria-label="Prévia ampliada da arte">
+    <div class="pub-zoom-cab">
+      <strong>Prévia ampliada (1080×1350)</strong>
+      <div class="pub-zoom-acoes">
+        <button type="button" class="btn" id="pub-zoom-ajustar" style="padding:5px 10px;font-size:12px">Ajustar à tela</button>
+        <button type="button" class="btn" id="pub-zoom-menos" style="padding:5px 10px;font-size:12px" title="Diminuir zoom">−</button>
+        <span id="pub-zoom-nivel" class="pub-zoom-nivel">Ajustado</span>
+        <button type="button" class="btn" id="pub-zoom-mais" style="padding:5px 10px;font-size:12px" title="Aumentar zoom">+</button>
+        <button type="button" class="btn" id="pub-zoom-real" style="padding:5px 10px;font-size:12px">100% real</button>
+        <button type="button" class="btn btn-primary" id="pub-zoom-fechar" style="padding:5px 12px;font-size:12px">✕ Fechar</button>
+      </div>
+    </div>
+    <div id="pub-zoom-palco" class="pub-zoom-palco ajustado">
+      <img id="pub-zoom-img" alt="Arte ampliada da notícia">
+    </div>
+  </dialog>
   <script src="/js/auth.js"></script><script src="/iaservice/assets/grade-agrupamento.js"></script><script src="/app/ia-service/js/sidebar.js?v=20261209-1038"></script><script src="/app/ia-service/js/noticias.js?v=20261215-1200"></script><script src="/app/ia-service/js/noticias-redes.js?v=20261215-1200"></script><script src="/app/ia-service/js/noticias-modelos.js?v=20261210-1130"></script>
 </body></html>

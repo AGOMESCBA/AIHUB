@@ -35,6 +35,7 @@
   const btnReescreverIa = document.getElementById('pub-reescrever-ia');
   const btnAtualizarArte = document.getElementById('pub-atualizar-arte');
   const btnBaixarPng = document.getElementById('pub-baixar-png');
+  const btnAmpliarArte = document.getElementById('pub-ampliar-arte');
   const chkLinkedin = document.getElementById('pub-chk-linkedin');
   const chkInstagram = document.getElementById('pub-chk-instagram');
   const infoLinkedin = document.getElementById('pub-info-linkedin');
@@ -161,6 +162,238 @@
     if (chkMostrarSistema && !chkMostrarSistema.dataset.tocado) {
       chkMostrarSistema.checked = g.mostrarSistemaPadrao !== false;
     }
+    renderizarEstilosArte();
+  }
+
+  const TAGS_ESTILO_UI = [
+    { chave: 'chamada', nome: 'Chamada (selo no topo)' },
+    { chave: 'titulo', nome: 'Título na arte' },
+    { chave: 'destaque', nome: 'Destaque (faixa / prazo)' },
+    { chave: 'bloco1', nome: 'Bloco 1 (texto principal)' },
+    { chave: 'bloco2', nome: 'Bloco 2 (destaque inferior)' },
+    { chave: 'rodape', nome: 'Rodapé (chamada final)' },
+  ];
+
+  const PRESETS_ESTILO_UI = [
+    { chave: 'padrao', nome: 'Padrão', dot: '', bg: '', fg: '', negrito: null },
+    { chave: 'alerta', nome: 'Alerta', dot: '#DC2626', bg: '#DC2626', fg: '#FFFFFF', negrito: true },
+    { chave: 'atencao', nome: 'Atenção', dot: '#D97706', bg: '#D97706', fg: '#FFFFFF', negrito: true },
+    { chave: 'positivo', nome: 'Positivo', dot: '#059669', bg: '#059669', fg: '#FFFFFF', negrito: true },
+    { chave: 'destaque', nome: 'Destaque', dot: '#2563EB', bg: '#2563EB', fg: '#FFFFFF', negrito: true },
+    { chave: 'escuro', nome: 'Escuro', dot: '#0F172A', bg: '#0F172A', fg: '#FFFFFF', negrito: true },
+  ];
+
+  let estilosArte = {};
+  let timerPreviaEstilos = null;
+
+  function corContrasteAuto(hex) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+    if (!m) return '#FFFFFF';
+    const [r, g, b] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum > 0.62 ? '#0F172A' : '#FFFFFF';
+  }
+
+  function ativarSubabaPublicacao(aba) {
+    const painelTextos = document.getElementById('pub-aba-textos');
+    const painelEstilos = document.getElementById('pub-aba-estilos');
+    const ehEstilos = aba === 'estilos';
+    if (painelTextos) painelTextos.hidden = ehEstilos;
+    if (painelEstilos) painelEstilos.hidden = !ehEstilos;
+    document.querySelectorAll('.pub-subtab[data-pub-aba]').forEach(btn => {
+      const ativo = btn.dataset.pubAba === aba;
+      btn.classList.toggle('ativo', ativo);
+      btn.setAttribute('aria-selected', ativo ? 'true' : 'false');
+    });
+  }
+
+  function resumoEstiloTag(est) {
+    if (!est) return 'Padrão do grupo';
+    const partes = [];
+    if (est.bg) partes.push(`Fundo ${est.bg}`);
+    if (est.fg) partes.push(`Fonte ${est.fg}`);
+    if (est.negrito === true) partes.push('Negrito');
+    else if (est.negrito === false) partes.push('Normal');
+    if (est.escala && est.escala !== 100) partes.push(`${est.escala}%`);
+    return partes.length ? partes.join(' · ') : 'Padrão do grupo';
+  }
+
+  function limparTagVazia(chave) {
+    const est = estilosArte[chave];
+    if (!est) return;
+    if (!est.bg && !est.fg && typeof est.negrito !== 'boolean' && (!est.escala || est.escala === 100)) {
+      delete estilosArte[chave];
+    }
+  }
+
+  function notificarMudancaEstilo(comPrevia = true) {
+    agendarSalvamentoRascunho();
+    if (!comPrevia || !registroAtual) return;
+    clearTimeout(timerPreviaEstilos);
+    timerPreviaEstilos = setTimeout(() => {
+      gerarPreviaArte({ manterLegenda: true });
+    }, 350);
+  }
+
+  function renderizarEstilosArte() {
+    const lista = document.getElementById('pub-estilos-lista');
+    if (!lista) return;
+    const g = grupoAtual();
+    const usaDestaque = g ? g.usaDestaque !== false : true;
+    lista.replaceChildren();
+
+    for (const tag of TAGS_ESTILO_UI) {
+      if (tag.chave === 'destaque' && !usaDestaque) continue;
+      const est = estilosArte[tag.chave] || {};
+
+      const card = document.createElement('div');
+      card.className = 'pub-estilo-card';
+
+      const cab = document.createElement('div');
+      cab.className = 'pub-estilo-cab';
+      const nome = document.createElement('span');
+      nome.className = 'pub-estilo-nome';
+      nome.textContent = tag.nome;
+      const resumo = document.createElement('span');
+      resumo.className = 'pub-estilo-resumo';
+      resumo.textContent = resumoEstiloTag(est);
+      cab.append(nome, resumo);
+
+      const presetsRow = document.createElement('div');
+      presetsRow.className = 'pub-estilo-presets';
+      for (const p of PRESETS_ESTILO_UI) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pub-estilo-preset';
+        if (p.dot) {
+          const dot = document.createElement('span');
+          dot.className = 'pub-estilo-dot';
+          dot.style.background = p.dot;
+          btn.append(dot);
+        }
+        btn.append(p.nome);
+        btn.addEventListener('click', () => {
+          if (p.chave === 'padrao') {
+            delete estilosArte[tag.chave];
+          } else {
+            const escalaAtual = estilosArte[tag.chave]?.escala;
+            estilosArte[tag.chave] = {
+              bg: p.bg,
+              fg: p.fg,
+              negrito: p.negrito,
+              ...(escalaAtual && escalaAtual !== 100 ? { escala: escalaAtual } : {}),
+            };
+          }
+          renderizarEstilosArte();
+          notificarMudancaEstilo(true);
+        });
+        presetsRow.append(btn);
+      }
+
+      const controles = document.createElement('div');
+      controles.className = 'pub-estilo-controles';
+
+      // Cor da tag (fundo)
+      const grpBg = document.createElement('div');
+      grpBg.className = 'pub-estilo-grupo';
+      const lblBg = document.createElement('span');
+      lblBg.textContent = 'Cor da tag:';
+      const inpBg = document.createElement('input');
+      inpBg.type = 'color';
+      inpBg.value = est.bg || '#DC2626';
+      inpBg.title = 'Cor de fundo da tag';
+      inpBg.addEventListener('input', () => {
+        const cur = estilosArte[tag.chave] || (estilosArte[tag.chave] = {});
+        const tinhaFg = Boolean(cur.fg);
+        cur.bg = inpBg.value.toUpperCase();
+        if (!tinhaFg) cur.fg = corContrasteAuto(cur.bg);
+        resumo.textContent = resumoEstiloTag(cur);
+        chkSemBg.checked = false;
+        inpFg.value = cur.fg || '#0F172A';
+        notificarMudancaEstilo(true);
+      });
+      const lblSemBg = document.createElement('label');
+      lblSemBg.className = 'pub-estilo-sem-bg';
+      const chkSemBg = document.createElement('input');
+      chkSemBg.type = 'checkbox';
+      chkSemBg.checked = !est.bg;
+      chkSemBg.addEventListener('change', () => {
+        const cur = estilosArte[tag.chave] || (estilosArte[tag.chave] = {});
+        if (chkSemBg.checked) delete cur.bg;
+        else cur.bg = inpBg.value.toUpperCase();
+        limparTagVazia(tag.chave);
+        renderizarEstilosArte();
+        notificarMudancaEstilo(true);
+      });
+      lblSemBg.append(chkSemBg, 'Sem fundo');
+      grpBg.append(lblBg, inpBg, lblSemBg);
+
+      // Cor da fonte
+      const grpFg = document.createElement('div');
+      grpFg.className = 'pub-estilo-grupo';
+      const lblFg = document.createElement('span');
+      lblFg.textContent = 'Fonte:';
+      const inpFg = document.createElement('input');
+      inpFg.type = 'color';
+      inpFg.value = est.fg || '#0F172A';
+      inpFg.title = 'Cor do texto da tag';
+      inpFg.addEventListener('input', () => {
+        const cur = estilosArte[tag.chave] || (estilosArte[tag.chave] = {});
+        cur.fg = inpFg.value.toUpperCase();
+        resumo.textContent = resumoEstiloTag(cur);
+        notificarMudancaEstilo(true);
+      });
+      grpFg.append(lblFg, inpFg);
+
+      // Negrito
+      const btnBold = document.createElement('button');
+      btnBold.type = 'button';
+      btnBold.className = `pub-estilo-bold${est.negrito === true ? ' ativo' : ''}`;
+      btnBold.textContent = 'B';
+      btnBold.title = 'Alternar negrito';
+      btnBold.addEventListener('click', () => {
+        const cur = estilosArte[tag.chave] || (estilosArte[tag.chave] = {});
+        cur.negrito = cur.negrito === true ? false : true;
+        limparTagVazia(tag.chave);
+        renderizarEstilosArte();
+        notificarMudancaEstilo(true);
+      });
+
+      // Tamanho da fonte (%)
+      const grpTam = document.createElement('div');
+      grpTam.className = 'pub-estilo-tam';
+      const lblTam = document.createElement('span');
+      lblTam.textContent = 'Tamanho:';
+      lblTam.style.minWidth = 'auto';
+      lblTam.style.fontWeight = '600';
+      const btnMenos = document.createElement('button');
+      btnMenos.type = 'button';
+      btnMenos.textContent = '−';
+      btnMenos.title = 'Diminuir fonte';
+      const valTam = document.createElement('span');
+      valTam.textContent = `${est.escala || 100}%`;
+      const btnMais = document.createElement('button');
+      btnMais.type = 'button';
+      btnMais.textContent = '+';
+      btnMais.title = 'Aumentar fonte';
+
+      const alterarEscala = (delta) => {
+        const cur = estilosArte[tag.chave] || (estilosArte[tag.chave] = {});
+        const novo = Math.max(80, Math.min(140, (cur.escala || 100) + delta));
+        if (novo === 100) delete cur.escala;
+        else cur.escala = novo;
+        limparTagVazia(tag.chave);
+        renderizarEstilosArte();
+        notificarMudancaEstilo(true);
+      };
+      btnMenos.addEventListener('click', () => alterarEscala(-5));
+      btnMais.addEventListener('click', () => alterarEscala(5));
+      grpTam.append(lblTam, btnMenos, valTam, btnMais);
+
+      controles.append(grpBg, grpFg, btnBold, grpTam);
+      card.append(cab, presetsRow, controles);
+      lista.append(card);
+    }
   }
 
   function coletarConteudoArte() {
@@ -169,6 +402,9 @@
       if (el) conteudo[campo] = el.value;
     }
     if (chkMostrarSistema) conteudo.mostrarSistema = chkMostrarSistema.checked;
+    if (estilosArte && Object.keys(estilosArte).length) {
+      conteudo.estilos = JSON.parse(JSON.stringify(estilosArte));
+    }
     return conteudo;
   }
 
@@ -186,6 +422,7 @@
         delete chkMostrarSistema.dataset.tocado;
       }
     }
+    estilosArte = c.estilos && typeof c.estilos === 'object' ? JSON.parse(JSON.stringify(c.estilos)) : {};
     aplicarPadroesGrupo();
     ajustarAlturaTextos();
   }
@@ -195,6 +432,7 @@
       if (el && !CAMPOS_CONTEUDO.has(campo)) el.value = '';
     }
     if (chkMostrarSistema) delete chkMostrarSistema.dataset.tocado;
+    estilosArte = {};
     aplicarPadroesGrupo();
   }
 
@@ -520,6 +758,7 @@
     if (pubImg) pubImg.hidden = true;
     estadoBotaoAcao(btnAtualizarArte, 'carregando', 'Atualizando...');
     if (btnBaixarPng) btnBaixarPng.disabled = true;
+    if (btnAmpliarArte) btnAmpliarArte.disabled = true;
     let deuCerto = false;
     try {
       const data = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/arte`, {
@@ -554,6 +793,7 @@
     } finally {
       estadoBotaoAcao(btnAtualizarArte, deuCerto ? 'ok' : 'erro', deuCerto ? 'Arte atualizada' : 'Falhou');
       if (btnBaixarPng) btnBaixarPng.disabled = !imagemDataUriAtual;
+      if (btnAmpliarArte) btnAmpliarArte.disabled = !imagemDataUriAtual;
       if (deuCerto && pubImg) {
         pubImg.classList.remove('pub-preview-nova');
         void pubImg.offsetWidth; // reinicia a animação
@@ -566,6 +806,7 @@
     registroAtual = registro;
     temaAtual = 'claro';
     atualizarBotoesTema();
+    ativarSubabaPublicacao('textos');
     try { await carregarGruposArte(); } catch (err) { definirStatusPublicacao(err.message, true); }
 
     if (tabsBar) tabsBar.hidden = true;
@@ -602,6 +843,7 @@
       if (txtLoading) txtLoading.textContent = 'Analisando conteúdo com IA e gerando arte...';
     }
     if (btnBaixarPng) btnBaixarPng.disabled = true;
+    if (btnAmpliarArte) btnAmpliarArte.disabled = true;
 
     if (!configRedesAtual) await carregarRedesSociais();
     if (chkLinkedin) chkLinkedin.checked = !chkLinkedin.disabled;
@@ -767,6 +1009,67 @@
     restaurarPadroesGrupo();
     agendarSalvamentoRascunho();
     gerarPreviaArte({ manterLegenda: true });
+  });
+
+  document.querySelectorAll('.pub-subtab[data-pub-aba]').forEach(btn => {
+    btn.addEventListener('click', () => ativarSubabaPublicacao(btn.dataset.pubAba));
+  });
+
+  document.getElementById('pub-resetar-estilos')?.addEventListener('click', () => {
+    estilosArte = {};
+    renderizarEstilosArte();
+    notificarMudancaEstilo(true);
+  });
+
+  const zoomDialog = document.getElementById('pub-zoom-dialog');
+  const zoomPalco = document.getElementById('pub-zoom-palco');
+  const zoomImg = document.getElementById('pub-zoom-img');
+  const zoomNivelEl = document.getElementById('pub-zoom-nivel');
+  let zoomPercent = null; // null = ajustado à tela
+
+  function atualizarZoomArte() {
+    if (!zoomPalco || !zoomImg || !zoomNivelEl) return;
+    if (zoomPercent === null) {
+      zoomPalco.classList.add('ajustado');
+      zoomImg.style.width = '';
+      zoomNivelEl.textContent = 'Ajustado';
+      return;
+    }
+    zoomPalco.classList.remove('ajustado');
+    zoomImg.style.width = `${Math.round(1080 * (zoomPercent / 100))}px`;
+    zoomNivelEl.textContent = `${zoomPercent}%`;
+  }
+
+  function abrirZoomArte() {
+    if (!imagemDataUriAtual || !zoomDialog || !zoomImg) return;
+    zoomImg.src = imagemDataUriAtual;
+    zoomPercent = null;
+    atualizarZoomArte();
+    if (typeof zoomDialog.showModal === 'function') zoomDialog.showModal();
+    else zoomDialog.setAttribute('open', '');
+  }
+
+  btnAmpliarArte?.addEventListener('click', abrirZoomArte);
+  pubImg?.addEventListener('click', abrirZoomArte);
+  document.getElementById('pub-zoom-ajustar')?.addEventListener('click', () => {
+    zoomPercent = null;
+    atualizarZoomArte();
+  });
+  document.getElementById('pub-zoom-real')?.addEventListener('click', () => {
+    zoomPercent = 100;
+    atualizarZoomArte();
+  });
+  document.getElementById('pub-zoom-menos')?.addEventListener('click', () => {
+    zoomPercent = Math.max(40, (zoomPercent ?? 80) - 15);
+    atualizarZoomArte();
+  });
+  document.getElementById('pub-zoom-mais')?.addEventListener('click', () => {
+    zoomPercent = Math.min(200, (zoomPercent ?? 80) + 15);
+    atualizarZoomArte();
+  });
+  document.getElementById('pub-zoom-fechar')?.addEventListener('click', () => zoomDialog?.close());
+  zoomDialog?.addEventListener('click', (ev) => {
+    if (ev.target === zoomDialog) zoomDialog.close();
   });
 
   document.getElementById('pub-btn-guia-layouts')?.addEventListener('click', () => {

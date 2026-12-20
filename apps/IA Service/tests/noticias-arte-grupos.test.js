@@ -156,4 +156,62 @@ test('tela de publicação usa Grupo e campos editáveis; estilo antigo saiu', (
   assert.ok(!html.includes('id="pub-estilo-visual"'));
   assert.ok(!html.includes('id="pub-perfil-post"'));
   assert.ok(!html.includes('id="pub-input-resumo"'));
+  assert.ok(html.includes('id="pub-aba-textos"'));
+  assert.ok(html.includes('id="pub-aba-estilos"'));
+  assert.ok(html.includes('id="pub-estilos-lista"'));
+  assert.ok(html.includes('id="pub-resetar-estilos"'));
+});
+
+test('normalizarEstilosArte valida hex, limita escala e descarta entradas inválidas', () => {
+  const est = arteGrupos.normalizarEstilosArte({
+    chamada: { bg: '#dc2626', fg: '#ffffff', negrito: true, escala: 115 },
+    titulo: { bg: 'javascript:alert(1)', fg: 'red', escala: 999 },
+    bloco1: { escala: 50 },
+    desconhecida: { bg: '#000000' },
+  });
+  assert.deepEqual(est, {
+    chamada: { bg: '#DC2626', fg: '#FFFFFF', negrito: true, escala: 115 },
+    titulo: { escala: 140 },
+    bloco1: { escala: 80 },
+  });
+  assert.equal(arteGrupos.normalizarEstilosArte({ chamada: { escala: 100 } }), null);
+});
+
+test('montarHtmlCard aplica CSS de estilos por tag e rascunho persiste estilos', () => {
+  const conteudo = {
+    grupo: 'noticia',
+    estilos: {
+      chamada: { bg: '#DC2626', fg: '#FFFFFF', negrito: true, escala: 120 },
+      rodape: { fg: '#111827', escala: 90 },
+    },
+  };
+  const html = postService.montarHtmlCard({ ...base, grupo: 'noticia', tema: 'claro', conteudo });
+  assert.ok(html.includes('id="estilos-tags-usuario"'));
+  assert.ok(html.includes('background: #DC2626 !important'));
+  assert.ok(html.includes('color: #FFFFFF !important'));
+  assert.ok(html.includes('font-weight: 800 !important'));
+  assert.ok(html.includes('calc(var(--fs-cat) * 1.20)'));
+
+  redesRepo.salvarRascunho(1, 22, { tema: 'claro', titulo: 'T', resumo: 'R', legenda: 'L', conteudoArte: conteudo });
+  const salvo = redesRepo.obterRascunho(1, 22);
+  assert.deepEqual(salvo.conteudoArte.estilos, conteudo.estilos);
+});
+
+test('Atualização: texto corrido não vira lista de checks; múltiplas linhas viram lista real', () => {
+  const corrido = postService.montarHtmlCard({
+    ...base,
+    grupo: 'atualizacao',
+    tema: 'claro',
+    conteudo: { bloco1Titulo: 'PROBLEMA', bloco1Texto: 'Ao acessar o Painel eSocial no TAF, pode surgir erro de autenticação.' },
+  });
+  assert.ok(!corrido.includes('<ul class="lista-itens">'));
+  assert.ok(corrido.includes('<p class="txt">Ao acessar o Painel eSocial no TAF, pode surgir erro de autenticação.</p>'));
+
+  const lista = postService.montarHtmlCard({
+    ...base,
+    grupo: 'atualizacao',
+    tema: 'claro',
+    conteudo: { bloco1Texto: 'Novidade um\nNovidade dois' },
+  });
+  assert.ok(lista.includes('<ul class="lista-itens"><li>Novidade um</li><li>Novidade dois</li></ul>'));
 });
