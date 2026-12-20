@@ -72,7 +72,7 @@ function pedidoDeAtendimento(texto) {
     .replace(/[, ]+(?:por favor|por gentileza)[.!?]*$/, '').replace(/[.!?]+$/, '').trim();
   const alvo = pedido
     .replace(/^(?:eu )?(?:quero|queria|gostaria de|preciso de|preciso|posso|poderia|pode) /, '')
-    .replace(/^(?:falar com|conversar com|chamar|me transferir para|me passar para|transferir para) /, '')
+    .replace(/^(?:falar com|conversar com|chamar|mandar mensagem (?:para|pra)|enviar mensagem (?:para|pra)|me transferir para|me passar para|transferir para) /, '')
     .replace(/^(?:um|uma|o|a) /, '');
   if (/^consultora?$/.test(alvo) || (alvo !== pedido && /^consultora?(?: [a-z]+){1,2}$/.test(alvo)))
     return INTENCOES.SOLICITACAO_CONSULTOR;

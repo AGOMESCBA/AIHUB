@@ -459,10 +459,13 @@ class Atendimento {
       }
     }
     const texto = String(motivo).trim();
+    const menuHumano = !pessoa && !this.bloqueioDoCanal({ canal_id: cv.canal_id, contato_telefone: cv.contato_telefone })
+      ? this._menuDoCanal(cv.canal_id, cv.empresa_id, { apenasHumanos: true }) : null;
+    const abrirMenuHumano = !!(menuHumano && menuHumano.opcoes.length > 1);
     // Grava só se nada mudou desde a conferência (mesma versão, ainda com esta automação, sem pessoa).
-    const r = this.db.prepare(`UPDATE conversas SET setor_id = ?, triagem_desde = NULL, triagem_tentativas = 0, atualizada_em = ?
+    const r = this.db.prepare(`UPDATE conversas SET setor_id = ?, triagem_desde = ?, triagem_tentativas = 0, atualizada_em = ?
         WHERE id = ? AND situacao = 'aberta' AND responsavel_id IS NULL AND automacao_aplicacao_id = ? AND responsavel_versao = ?`)
-      .run(destino.id, agora(), cv.id, app.aplicacaoId, versao);
+      .run(destino.id, abrirMenuHumano ? agora() : null, agora(), cv.id, app.aplicacaoId, versao);
     if (!r.changes) throw versaoAlterada();
     if (pessoa) this._conferirPessoaDestino(cv, destino, pessoa.id); // inativado na corrida: desfaz tudo
     repo.registrarRetornos(this.db, cv, 'conversa.transferida', { setor: { codigo: destino.codigo, nome: destino.nome }, responsavel: null });
@@ -472,6 +475,10 @@ class Atendimento {
       versaoOrigem: versao, versaoTransferencia: nova.responsavel_versao, setor: destino, consultorId: pessoa?.id || null, motivo: texto });
     const reserva = t.reservada ? ` Reservada para ${pessoa.nome} por ${transferencias.prazoDoSetorMin(this.db, destino)} min.` : '';
     this._evento(cv, `${app.nome || 'Automação'} pediu atendimento humano: setor ${destino.nome}${pessoa ? ` (consultor pedido: ${pessoa.nome})` : ''}. Motivo: ${texto}.${reserva}`);
+    if (abrirMenuHumano) {
+      this._enviarSistema(cv.id, menuHumano.texto);
+      this.despachante?.acordar();
+    }
     const notificacao = pessoa ? this._notificarConsultor(nova, destino, pessoa, texto, app, t) : { situacao: 'sem_consultor' };
     transferencias.anotarNotificacao(this.db, t.id, notificacao);
     t = this.db.prepare('SELECT * FROM transferencias_automacao WHERE id = ?').get(t.id);
@@ -989,11 +996,17 @@ class Atendimento {
       };
       let triagem = false;
       if (!aberta) {
-        const padrao = this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal.setor_padrao_id);
+        const padrao = this.db.prepare("SELECT id, nome, automacao_aplicacao_id FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal.setor_padrao_id);
         if (!padrao) return null;
+        // Se o setor padrão do canal tem automação pronta para este contato, a conversa entra direto nele
+        // (a Jaade abre o diálogo e, só se o cliente pedir atendente, o menu dos setores humanos é exibido).
+        const padraoComAutomacao = !!(padrao.automacao_aplicacao_id
+          && webhooks.aplicacaoPronta(this.db, { aplicacaoId: padrao.automacao_aplicacao_id, empresaId, canalId })
+          && automacaoContatos.contatoAutorizado(this.db, padrao.id, contato.telefone)
+          && !this.bloqueioDoCanal({ canal_id: canalId, contato_telefone: contato.telefone }));
         // Menu de setores (§9.3): com 2+ opções e o canal podendo responder a este número, a conversa
-        // nasce em triagem; com 1 opção vai direto para ela; sem menu, para o setor padrão.
-        const menu = this._menuDoCanal(canalId, empresaId);
+        // nasce em triagem; com 1 opção vai direto para ela; sem menu (ou com Jaade no padrão), direto no setor.
+        const menu = padraoComAutomacao ? null : this._menuDoCanal(canalId, empresaId);
         let setor = padrao;
         if (menu?.opcoes.length === 1) setor = this.db.prepare('SELECT id, nome FROM setores WHERE id = ?').get(menu.opcoes[0].setor_id) || padrao;
         else if (menu?.opcoes.length > 1 && !this.bloqueioDoCanal({ canal_id: canalId, contato_telefone: contato.telefone })) triagem = true;
@@ -1124,11 +1137,12 @@ class Atendimento {
   // Configuração do menu no canal + opções (setores ativos da empresa com "aparece no menu" e, no
   // número institucional com lista de setores — modelo híbrido, atuacao/index.js —, só os da lista).
   // Recalculado a cada resposta: mudar a lista vale na próxima. Devolve null com o menu desligado.
-  _menuDoCanal(canalId, empresaId) {
+  _menuDoCanal(canalId, empresaId, { apenasHumanos = false } = {}) {
     const c = this.db.prepare('SELECT menu FROM canais WHERE id = ?').get(canalId);
     const cfg = { ...configDoMenuDoCanal({}), ...repo.json(c?.menu, {}) };
     if (!cfg.ligado) return null;
     const setores = this.db.prepare("SELECT * FROM setores WHERE empresa_id = ? AND situacao = 'ativo'").all(empresaId)
+      .filter(s => !apenasHumanos || !s.automacao_aplicacao_id)
       .filter(s => atuacao.setorNoCanal(this.db, { empresaId, canalId, setorId: s.id }))
       .map(s => ({ s, menu: repo.onda1DoSetor(s).menu })).filter(x => x.menu.aparece)
       .map(({ s, menu }) => ({ id: s.id, nome: s.nome, opcao_texto: menu.texto || undefined, ordem: menu.ordem }));
@@ -1146,17 +1160,17 @@ class Atendimento {
   // Sai do menu para o setor padrão do canal (sem escolha ou sem resposta no tempo). Dentro da transação.
   _triagemParaPadrao(cv, canalId, motivo) {
     const canal = this.db.prepare('SELECT setor_padrao_id FROM canais WHERE id = ?').get(canalId);
-    const padrao = this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal?.setor_padrao_id)
+    const padrao = (cv.automacao_ultima_aplicacao_id ? null : this.db.prepare("SELECT id, nome FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal?.setor_padrao_id))
       || this.db.prepare('SELECT id, nome FROM setores WHERE id = ?').get(cv.setor_id);
     repo.atualizarConversa(this.db, cv.id, { setor_id: padrao.id, triagem_desde: null, triagem_tentativas: 0 });
-    this._automacaoAoEntrarNoSetor(cv.id, padrao.id, 'setor_padrao');
+    if (!cv.automacao_ultima_aplicacao_id) this._automacaoAoEntrarNoSetor(cv.id, padrao.id, 'setor_padrao');
     return repo.adicionarItem(this.db, cv.id, { categoria: 'evento', autor: SISTEMA, texto: `${motivo}: setor padrão (${padrao.nome}).` });
   }
 
   // Resposta do contato com a conversa em triagem. Nunca escolhe por adivinhação: na dúvida, repete o menu.
   // Devolve { itens, saiu, enviou } (saiu = foi para um setor; enviou = mandou mensagem ao contato).
   _escolherNoMenu(cv, canal, texto) {
-    const menu = this._menuDoCanal(canal.id, cv.empresa_id);
+    const menu = this._menuDoCanal(canal.id, cv.empresa_id, { apenasHumanos: !!cv.automacao_ultima_aplicacao_id });
     if (!menu || !menu.opcoes.length) return { itens: [this._triagemParaPadrao(cv, canal.id, 'Menu indisponível')], saiu: true, enviou: false };
     const r = menuSetores.interpretarResposta(String(texto || ''), menu.opcoes);
     const escolhido = r.setor_id && atuacao.setorNoCanal(this.db, { empresaId: cv.empresa_id, canalId: canal.id, setorId: r.setor_id })
@@ -1176,7 +1190,7 @@ class Atendimento {
 
   // Menu sem resposta no tempo do canal → setor padrão (roda a cada minuto, junto dos batimentos).
   vencerTriagens(agoraMs = Date.now()) {
-    const abertas = this.db.prepare(`SELECT cv.id, cv.empresa_id, cv.canal_id, cv.setor_id, cv.triagem_desde, cn.menu FROM conversas cv
+    const abertas = this.db.prepare(`SELECT cv.id, cv.empresa_id, cv.canal_id, cv.setor_id, cv.triagem_desde, cv.automacao_ultima_aplicacao_id, cn.menu FROM conversas cv
         JOIN canais cn ON cn.id = cv.canal_id WHERE cv.situacao = 'aberta' AND cv.triagem_desde IS NOT NULL`).all();
     let vencidas = 0;
     for (const cv of abertas) {

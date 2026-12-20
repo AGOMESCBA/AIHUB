@@ -116,7 +116,7 @@ function buscarConversa(db, empresaId, id) {
 }
 
 function conversaAbertaDoContato(db, canalId, contatoId) {
-  return db.prepare(`SELECT id, empresa_id, canal_id, setor_id, triagem_desde, triagem_tentativas FROM conversas
+  return db.prepare(`SELECT id, empresa_id, canal_id, setor_id, triagem_desde, triagem_tentativas, automacao_ultima_aplicacao_id FROM conversas
       WHERE canal_id = ? AND contato_id = ? AND situacao = 'aberta'`).get(canalId, contatoId) || null;
 }
 

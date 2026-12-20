@@ -8,6 +8,7 @@ const {pedidoDeAtendimento,identificarIntencao,INTENCOES}=require('./jaade-conve
 // Mensagem de identificação (formato aceito em jaade-talk-contatos: e-mail sozinho ou "e-mail | empresa").
 // Um relato que só cita um e-mail no meio do texto não é identificação e é guardado (protegido).
 const ehIdentificacao=texto=>/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(String(texto||'').split('|')[0].trim());
+const ehPedidoChamado=texto=>/^\s*(?:1|chamado|abrir\s+(?:um\s+)?chamado|(?:eu\s+)?(?:quero|queria|gostaria\s+de|preciso)\s+abrir\s+(?:um\s+)?chamado)\s*[.!?]*$/i.test(String(texto||'').trim());
 
 // Identidade inconclusiva (piloto 1.0): depois deste número de tentativas de identificação sem sucesso
 // (e-mail ou código), ou quando a fonte é ambígua, a conversa vai para a equipe (setor humano configurado).
@@ -90,6 +91,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         return responder('Não consegui validar esse código. Pode conferir o e-mail mais recente e me enviar os seis números?');
       if (id.status==='codigo_solicitado' || id.status==='aguardando_codigo')
         return responder('Se houver um único cadastro, você receberá um código por e-mail. Pode me enviar os seis números?\n\nSe não chegar, confira a pasta de spam ou envie o e-mail junto com a empresa, assim: nome@empresa.com.br | Nome da empresa.');
+      if (s.saudou && ctx.tipo==='texto' && ehPedidoChamado(ctx.texto))
+        return responder('Perfeito! Para abrir o seu chamado, qual é o *e-mail* cadastrado no suporte da J2A?');
       if (ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && id.status==='verificacao_necessaria' &&
           identificarIntencao({texto:ctx.texto}).intencao!==INTENCOES.SAUDACAO) {
         const trecho=protegerTexto(ctx.texto).trim();
@@ -99,7 +102,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (s.saudou) return responder('Vou levar em conta o que você me contou. Pode me passar o e-mail que usa no suporte da J2A?');
       s.saudou=true;
       return responder(humano
-        ? 'Olá! Sou a Jaade, assistente virtual da J2A.\nPosso ajudar a *abrir seu chamado* agora mesmo — ou, se preferir falar com um atendente, escreva *atendente* (ou *2*).\n\nPara abrir o chamado, qual é o seu e-mail cadastrado no suporte?'
+        ? 'Olá! Sou a Jaade, assistente virtual da J2A.\nComo posso ajudar você hoje?\n\n1 - *Abrir um chamado* (responda *1* ou *abrir chamado*)\n2 - *Mandar mensagem para um atendente* (responda *2* ou *atendente*)'
         : 'Olá! Sou a Jaade, assistente virtual da J2A. Para começarmos, qual é o seu e-mail cadastrado no suporte?');
     }
     delete s.tentativasId;
@@ -163,7 +166,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     delete s.relato;
     return responder(resposta);
   }
-  return {processarProximo:empresa=>fila.processarProximo(empresa,tratar)};
+  return {tratar,processarProximo:empresa=>fila.processarProximo(empresa,tratar)};
 }
 
 module.exports={criarConsumidor};
