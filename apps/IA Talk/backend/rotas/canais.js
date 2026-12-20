@@ -442,7 +442,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       : db.prepare("SELECT * FROM aplicacoes WHERE empresa_id = ? AND lower(nome) LIKE '%jaade%' ORDER BY criado_em DESC LIMIT 1").get(empresaId);
     const autorizada = app ? !!db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.id, canal.id) : false;
     const ultimoWebhook = app
-      ? db.prepare('SELECT situacao, ultimo_status, ultimo_erro, atualizado_em FROM webhook_eventos WHERE aplicacao_id = ? ORDER BY rowid DESC LIMIT 1').get(app.id)
+      ? db.prepare('SELECT situacao, ultimo_status, ultimo_erro, criado_em FROM webhook_eventos WHERE aplicacao_id = ? ORDER BY rowid DESC LIMIT 1').get(app.id)
       : null;
     const host = req.get('x-forwarded-host') || req.get('host') || '127.0.0.1:3000';
     const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();

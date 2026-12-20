@@ -27,6 +27,12 @@
     .tlk-grupo.recolhido .tlk-grupo-resumo { display:block; }
     .tlk-grupo.recolhido .tlk-grupo-corpo { display:none; }
     .tlk-grupo-corpo { margin-top:12px; }
+    .tlk-check-card { display:flex; align-items:flex-start; gap:10px; padding:10px 14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-base); cursor:pointer; max-width:680px; transition:border-color .15s; }
+    .tlk-check-card:hover { border-color:var(--accent); }
+    .tlk-check-card input[type="checkbox"] { margin:3px 0 0; width:16px; height:16px; flex:none; accent-color:var(--accent); }
+    .tlk-check-card strong { display:block; font-size:13.5px; color:var(--text-hi); }
+    .tlk-check-card span { display:block; font-size:12px; color:var(--text-md); margin-top:2px; font-weight:400; }
+    .tlk-acoes-direita { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:10px; }
   </style>
 </head>
 <body class="tlk-pagina">
@@ -411,7 +417,7 @@
                       <span class="form-hint">Para onde a Jaade encaminha quando precisar de atendente.</span>
                     </div>
                   </div>
-                  <div class="tlk-campo" style="margin-top:8px;">
+                  <div class="tlk-acoes-direita">
                     <button type="button" class="btn btn-primary" id="btn-aplicar-jaade">Aplicar Jaade no canal</button>
                   </div>
                   <div id="r-jaade-status" class="tlk-alerta tlk-alerta--info" hidden style="margin-top:8px;"></div>
