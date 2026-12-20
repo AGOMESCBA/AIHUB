@@ -70,6 +70,7 @@ function receber(cfg,ev,bytes) {
 // eventos seguintes da mesma versão são ignorados, também após reinício. Só uma atribuição nova do Talk
 // (responsavel_alterado com versão maior) devolve a conversa à automação. @returns true se registrou agora.
 function renunciar({empresa,aplicacao,canal,conversa},versao) {
+  apagarEscolha({empresa,aplicacao,canal,conversa});
   return getDB().prepare("UPDATE jaade_talk_responsaveis SET dono='humano' WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=? AND versao=? AND dono='jaade'")
     .run(empresa,aplicacao,canal,conversa,versao).changes===1;
 }
@@ -117,4 +118,36 @@ async function processarProximo(empresa, tratar) {
     .run(fim,item.id,reserva).changes===1;
 }
 
-module.exports={configuracao,receber,processarProximo,renunciar};
+// J2A Consultoria (20/12) — escolha de setor pendente (lista oferecida ao cliente). Vale só para a mesma versão
+// da conversa e enquanto ela é da Jaade; gravada no banco para sobreviver a reinício. Sem telefone nem texto do cliente.
+function lerEscolha({empresa,aplicacao,canal,conversa},versao) {
+  const r=getDB().prepare(`SELECT e.dados,e.aberto_em FROM jaade_talk_escolhas_setor e JOIN jaade_talk_responsaveis r
+    ON r.empresa=e.empresa AND r.aplicacao=e.aplicacao AND r.canal=e.canal AND r.conversa=e.conversa
+    WHERE e.empresa=? AND e.aplicacao=? AND e.canal=? AND e.conversa=? AND e.versao=? AND r.versao=e.versao AND r.dono='jaade'`)
+    .get(empresa,aplicacao,canal,conversa,versao);
+  if (!r) return null;
+  try { return {...JSON.parse(r.dados),abertoEm:r.aberto_em}; } catch { return null; }
+}
+function gravarEscolha({empresa,aplicacao,canal,conversa},versao,{setores,tentativas,motivo},abertoEm) {
+  getDB().prepare(`INSERT INTO jaade_talk_escolhas_setor (empresa,aplicacao,canal,conversa,versao,dados,aberto_em) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(empresa,aplicacao,canal,conversa) DO UPDATE SET versao=excluded.versao,dados=excluded.dados,aberto_em=excluded.aberto_em`)
+    .run(empresa,aplicacao,canal,conversa,versao,JSON.stringify({setores,tentativas,motivo}),abertoEm);
+}
+function apagarEscolha({empresa,aplicacao,canal,conversa}) {
+  return getDB().prepare('DELETE FROM jaade_talk_escolhas_setor WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
+    .run(empresa,aplicacao,canal,conversa).changes===1;
+}
+/** Escolhas vencidas (antes de `limite`). As de versão antiga ou que já não são da Jaade são descartadas aqui. */
+function escolhasVencidas(empresa,limite) {
+  const db=getDB();
+  db.prepare(`DELETE FROM jaade_talk_escolhas_setor WHERE empresa=? AND NOT EXISTS (SELECT 1 FROM jaade_talk_responsaveis r
+    WHERE r.empresa=jaade_talk_escolhas_setor.empresa AND r.aplicacao=jaade_talk_escolhas_setor.aplicacao AND r.canal=jaade_talk_escolhas_setor.canal
+    AND r.conversa=jaade_talk_escolhas_setor.conversa AND r.versao=jaade_talk_escolhas_setor.versao AND r.dono='jaade')`).run(empresa);
+  return db.prepare('SELECT empresa,aplicacao,canal,conversa,versao,dados FROM jaade_talk_escolhas_setor WHERE empresa=? AND aberto_em<=? ORDER BY aberto_em LIMIT 20')
+    .all(empresa,limite).map(r=>{ try { return {...r,dados:JSON.parse(r.dados)}; } catch { return {...r,dados:{}}; } });
+}
+function empresasComEscolhaVencida(limite) {
+  return getDB().prepare('SELECT DISTINCT empresa FROM jaade_talk_escolhas_setor WHERE aberto_em<=?').all(limite).map(r=>r.empresa);
+}
+
+module.exports={configuracao,receber,processarProximo,renunciar,lerEscolha,gravarEscolha,apagarEscolha,escolhasVencidas,empresasComEscolhaVencida};

@@ -405,6 +405,34 @@ class Atendimento {
     return listarConsultores(this.db, app.empresaId, filtro);
   }
 
+  // J2A Consultoria — setores elegíveis para a automação oferecer ao cliente (GET /v1/setores):
+  // ativos, sem automação, marcados com "aparece no menu" e com pelo menos um membro ativo.
+  _setorTemMembroAtivo(empresaId, setorId) {
+    return !!this.db.prepare(`SELECT 1 FROM setor_membros sm
+        JOIN usuarios u ON u.id = sm.usuario_id
+        JOIN membros m ON m.usuario_id = u.id AND m.empresa_id = ?
+        WHERE sm.setor_id = ? AND u.situacao = 'ativo' AND m.situacao = 'ativo' LIMIT 1`).get(empresaId, setorId);
+  }
+
+  setoresDaAutomacao(app) {
+    const setores = this.db.prepare("SELECT * FROM setores WHERE empresa_id = ? AND situacao = 'ativo' AND automacao_aplicacao_id IS NULL")
+      .all(app.empresaId);
+    const itens = [];
+    const reserva = [];
+    for (const s of setores) {
+      if (!this._setorTemMembroAtivo(app.empresaId, s.id)) continue;
+      reserva.push({ codigo: s.codigo, nome: s.nome });
+      const menu = repo.onda1DoSetor(s, null, this.db).menu || {};
+      if (menu.aparece !== true) continue;
+      const ordem = Number(menu.ordem);
+      const texto = String(menu.texto || '').trim() || s.nome;
+      itens.push({ codigo: s.codigo, texto, ordem: Number.isFinite(ordem) ? ordem : 0 });
+    }
+    itens.sort((a, b) => a.ordem - b.ordem || a.texto.localeCompare(b.texto, 'pt-BR'));
+    reserva.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    return { itens, reserva };
+  }
+
   // F06.1 — a automação pede atendimento humano (POST /v1/conversas/:id/transferir). A conversa sai
   // da automação e entra na fila do setor pedido (resultado "aguardando"); quem assume é decidido no
   // Talk (aceite = assumir, F06.2). Com consultor: ele precisa estar no setor e poder atender pelo
@@ -451,6 +479,7 @@ class Atendimento {
     }
     // Transferir para um setor que a própria automação atende não é atendimento humano.
     if (destino.automacao_aplicacao_id) throw invalido({ setor: `O setor ${destino.nome} é atendido por automação. Escolha um setor atendido por pessoas.` });
+    if (!this._setorTemMembroAtivo(cv.empresa_id, destino.id)) throw invalido({ setor: `O setor ${destino.nome} não tem atendentes ativos.` });
     let pessoa = null;
     if (consultor) {
       try { pessoa = this._conferirPessoaDestino(cv, destino, consultor.trim()); } catch (e) {
@@ -1686,6 +1715,108 @@ class Atendimento {
       repo.trocarMembros(this.db, id, membros);
     })();
     return repo.buscarSetor(this.db, acesso.empresaId, id);
+  }
+
+  // J2A Consultoria — leitura e gravação da automação do setor (Parte B; só administrador).
+  automacaoDoSetorInfo(acesso, setorId) {
+    const s = repo.buscarSetor(this.db, acesso.empresaId, setorId);
+    if (!s) throw erro('nao_encontrado', 'Setor não encontrado.');
+    const canaisPadrao = this.db.prepare(`SELECT c.id, c.nome FROM canais c
+        JOIN canal_empresas ce ON ce.canal_id = c.id
+        WHERE ce.empresa_id = ? AND c.setor_padrao_id = ? ORDER BY c.nome`).all(acesso.empresaId, s.id);
+    const apps = this.db.prepare('SELECT id, nome, situacao, webhook_ativo, webhook_url, webhook_segredo_cifrado FROM aplicacoes WHERE empresa_id = ? ORDER BY nome').all(acesso.empresaId);
+    // J2A Consultoria (auditoria 20/12): "pronta" é conferida nos canais por onde o setor recebe conversa —
+    // os canais em que ele é o setor padrão; se não for padrão de nenhum, todos os canais de atendimento da empresa.
+    const canaisRelevantes = canaisPadrao.length ? canaisPadrao : this.db.prepare(`SELECT c.id, c.nome FROM canais c
+        JOIN canal_empresas ce ON ce.canal_id = c.id
+        WHERE ce.empresa_id = ? AND c.uso IN ('atendimento', 'compartilhado') ORDER BY c.nome`).all(acesso.empresaId);
+    const aplicacoes = apps.map(a => {
+      const semAutorizacao = canaisRelevantes.filter(c => !this.db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(a.id, c.id));
+      const pendencias = [];
+      if (a.situacao !== 'ativa') pendencias.push('aplicação inativa');
+      if (!a.webhook_ativo) pendencias.push('webhook desligado');
+      if (!a.webhook_url) pendencias.push('sem URL de webhook');
+      if (!a.webhook_segredo_cifrado) pendencias.push('sem segredo de webhook');
+      if (!canaisRelevantes.length) pendencias.push('nenhum canal de atendimento na empresa');
+      for (const c of semAutorizacao) pendencias.push(`sem autorização no canal ${c.nome}`);
+      return { id: a.id, nome: a.nome, pronta: pendencias.length === 0, pendencias };
+    });
+    const onda1 = repo.onda1DoSetor(s, null, this.db);
+    return {
+      setor_id: s.id,
+      versao: s.versao,
+      aplicacao_id: s.automacao_aplicacao_id || null,
+      contatos: automacaoContatos.listaDoSetor(this.db, s.id),
+      contingencia_min: Number(onda1.distribuicao?.automacao_contingencia_min || 0),
+      aplicacoes,
+      canais_padrao: canaisPadrao,
+    };
+  }
+
+  atualizarAutomacaoSetor(acesso, setorId, b = {}) {
+    const atual = repo.buscarSetor(this.db, acesso.empresaId, setorId);
+    if (!atual) throw erro('nao_encontrado', 'Setor não encontrado.');
+    if (b.versao !== undefined && Number(b.versao) !== atual.versao) {
+      throw erro('conflito', 'Este setor foi alterado por outra pessoa. Recarregue antes de salvar.');
+    }
+    const aplicacaoId = b.aplicacao_id ? String(b.aplicacao_id).trim() : null;
+    if (aplicacaoId) {
+      const app = this.db.prepare('SELECT id FROM aplicacoes WHERE id = ? AND empresa_id = ?').get(aplicacaoId, acesso.empresaId);
+      if (!app) throw invalido({ automacao_aplicacao_id: 'Aplicação não encontrada nesta empresa.' });
+    }
+    const contRaw = b.contingencia_min === undefined || b.contingencia_min === null || b.contingencia_min === '' ? 0 : Number(b.contingencia_min);
+    if (!Number.isInteger(contRaw) || contRaw < 0 || contRaw > 1440) {
+      throw invalido({ automacao_contingencia_min: 'Informe um número inteiro de 0 a 1440 minutos.' });
+    }
+    const brutoContatos = Array.isArray(b.contatos)
+      ? b.contatos.map(x => String(x || '').trim()).filter(Boolean)
+      : String(b.contatos || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    if (brutoContatos.length > automacaoContatos.LIMITE) {
+      throw invalido({ automacao_contatos: `Máximo de ${automacaoContatos.LIMITE} contatos na lista do piloto.` });
+    }
+    for (let i = 0; i < brutoContatos.length; i++) {
+      if (!/^\d{12,13}$/.test(brutoContatos[i])) {
+        throw invalido({ automacao_contatos: `Linha ${i + 1} inválida: use somente 12 ou 13 dígitos (55DDNNNNNNNNN).` });
+      }
+    }
+    let dist = {};
+    try {
+      const parsed = JSON.parse(atual.distribuicao || 'null');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) dist = parsed;
+    } catch (_) {}
+    dist.automacao_contatos = brutoContatos;
+    dist.automacao_contingencia_min = contRaw;
+
+    const desligou = !!(atual.automacao_aplicacao_id && !aplicacaoId);
+    const itensSoltos = [];
+    const t = agora();
+    const gravado = this.db.transaction(() => {
+      const r = this.db.prepare(`UPDATE setores SET automacao_aplicacao_id = ?, distribuicao = ?, versao = versao + 1, atualizado_em = ?
+          WHERE id = ? AND empresa_id = ? AND versao = ?`).run(aplicacaoId, JSON.stringify(dist), t, atual.id, acesso.empresaId, atual.versao);
+      if (!r.changes) throw erro('conflito', 'Este setor foi alterado por outra pessoa. Recarregue antes de salvar.');
+      if (desligou) {
+        const abertas = this.db.prepare("SELECT id FROM conversas WHERE setor_id = ? AND situacao = 'aberta' AND responsavel_id IS NULL AND automacao_aplicacao_id IS NOT NULL").all(atual.id);
+        for (const cv of abertas) {
+          const it = this._soltarSeIndisponivel(cv.id);
+          if (it) itensSoltos.push({ conversaId: cv.id, item: it });
+        }
+      }
+      return repo.buscarSetor(this.db, acesso.empresaId, atual.id);
+    }).immediate();
+
+    for (const s of itensSoltos) {
+      this.aoItem(s.conversaId, repo.paraItem(s.item));
+      const cv = this._recarregar({ id: s.conversaId, empresa_id: acesso.empresaId });
+      if (cv) this._avisar(cv);
+    }
+    if (itensSoltos.length) this.webhooksDespachante?.acordar();
+    return {
+      setor: repo.paraSetor(this.db, gravado),
+      total_contatos: brutoContatos.length,
+      contingencia_min: contRaw,
+      desligou,
+      devolvidas: itensSoltos.length,
+    };
   }
 
   atualizarSetor(acesso, id, b = {}) {

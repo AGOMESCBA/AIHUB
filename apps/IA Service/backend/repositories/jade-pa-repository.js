@@ -440,16 +440,17 @@ function _execucao(row) {
     alerta: row.alerta === 1, detectadoEm: row.detectado_em, geradoEm: row.gerado_em, publicadoEm: row.publicado_em,
     devolvidoEm: row.devolvido_em, atualizadoEm: row.atualizado_em,
     motivoCodigo: row.motivo_codigo ?? null, avisoWhatsappEm: row.aviso_whatsapp_em ?? null,
+    origemCanal: row.origem_canal ?? null,
   };
 }
 
 /** Registra o chamado detectado. Devolve false se a Jaade já o registrou antes (qualquer estado). */
 /** Registra o chamado na fila; devolve o id novo, ou null se ele já existia. */
-function registrarDetectado(empresaId, fonteId, numeroChamado) {
+function registrarDetectado(empresaId, fonteId, numeroChamado, origemCanal = null) {
   const agora = new Date().toISOString();
   const id = crypto.randomUUID();
-  const r = getDB().prepare(`INSERT OR IGNORE INTO jade_pa_execucoes (id, empresa_id, fonte_id, numero_chamado, estado, detectado_em, atualizado_em)
-    VALUES (?, ?, ?, ?, 'detectado', ?, ?)`).run(id, Number(empresaId), fonteId, String(numeroChamado), agora, agora);
+  const r = getDB().prepare(`INSERT OR IGNORE INTO jade_pa_execucoes (id, empresa_id, fonte_id, numero_chamado, estado, detectado_em, atualizado_em, origem_canal)
+    VALUES (?, ?, ?, ?, 'detectado', ?, ?, ?)`).run(id, Number(empresaId), fonteId, String(numeroChamado), agora, agora, origemCanal ?? null);
   return r.changes === 1 ? id : null;
 }
 

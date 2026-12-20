@@ -820,6 +820,46 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     }
   });
 
+  // J2A Consultoria — Parte C: setor reserva (iatalk.jaade.setor_humano) e prévia dos setores elegíveis do IA Talk.
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-setores', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const paramsStore = require('../../../IAHUB/backend/parametros/store');
+      const envio = require('../services/iatalk-envio-service');
+      const setorReserva = String(paramsStore.valores(req.svcEmpresaId)['iatalk.jaade.setor_humano'] || '').trim();
+      const r = await envio.listarSetoresJaade(req.svcEmpresaId);
+      const papel = String(req.session?.role || req.session?.papel || '').toLowerCase();
+      const podeAlterar = !!(req.session?.is_admin || req.session?.admin || papel === 'admin');
+      res.json({
+        setor_reserva: setorReserva,
+        elegiveis: r.itens || [],
+        opcoes_reserva: r.reserva || [],
+        erro_talk: r.sucesso ? null : (r.erro || 'IA Talk indisponível'),
+        pode_alterar: podeAlterar,
+      });
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  app.put('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-setores', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const papel = String(req.session?.role || req.session?.papel || '').toLowerCase();
+      const podeAlterar = !!(req.session?.is_admin || req.session?.admin || papel === 'admin');
+      if (!podeAlterar) return res.status(403).json({ erro: 'Apenas administradores podem alterar o setor reserva.' });
+      const paramsStore = require('../../../IAHUB/backend/parametros/store');
+      const codigo = String(req.body?.setor_reserva ?? '').trim();
+      // Mesmo formato aceito na leitura (jaade-talk-execucao.js setorHumano); vazio = sem reserva.
+      if (codigo && !/^[w.-]{1,64}$/.test(codigo)) return res.status(400).json({ erro: 'Código de setor inválido.' });
+      const usuario = req.session?.email || req.session?.nome || String(req.session?.user_id || 'admin');
+      paramsStore.salvar(req.svcEmpresaId, { alteracoes: { 'iatalk.jaade.setor_humano': codigo } }, { usuario });
+      res.json({ ok: true, setor_reserva: codigo });
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/execucoes/:execucaoId/entrega', async (req, res) => {
     try {
       res.set('Cache-Control', 'no-store');

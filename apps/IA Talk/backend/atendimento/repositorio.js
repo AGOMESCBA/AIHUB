@@ -55,6 +55,7 @@ function paraSetor(db, s) {
       FROM conversas WHERE setor_id = ? AND situacao = 'aberta' AND triagem_desde IS NULL`).get(s.id);
   return {
     id: s.id, codigo: s.codigo, nome: s.nome, descricao: s.descricao, situacao: s.situacao, membros: membrosDoSetor(db, s.id),
+    automacao_aplicacao_id: s.automacao_aplicacao_id || null,
     horario: json(s.horario, { ligado: false, fuso: 'America/Cuiaba', dias: [] }), fora_horario: json(s.fora_horario, { ligado: false, texto: '' }),
     ...onda1,
     conversas_abertas: contagem.abertas || 0, na_fila: contagem.na_fila || 0, versao: s.versao, criado_em: s.criado_em, atualizado_em: s.atualizado_em,

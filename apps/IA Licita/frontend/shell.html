@@ -111,10 +111,8 @@
       </button>
       <span class="topbar-title"><span id="shell-title">Início</span><span class="topbar-user" id="shell-usuario"></span></span>
       <div class="lic-acoes">
-        <a class="shell-nav-btn" href="/iahub.html" title="Voltar ao IAHub">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
-          <span>IAHub</span>
-        </a>
+        <!-- Seletor de sistemas do IAHub (mesmo dos demais sistemas); some sem sessão do IAHub. -->
+        <span class="seletor-sistema-slot" id="lic-seletor-sistemas"></span>
         <a class="shell-nav-btn primary" href="/app/ia-licita/guia.html" target="_blank" rel="noopener" title="Guia de configuração e uso">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg>
           <span>Guia</span>
@@ -138,6 +136,8 @@
 </div>
 
 <script src="/app/ia-licita/ui/js/inicio-sistemas.js"></script>
+<script src="/app/ia-licita/ui/js/seletor-sistemas.js"></script>
+<script>window.IAHSeletorSistemas?.montarSeletorSistemas({ container: document.getElementById('lic-seletor-sistemas'), semSessao: 'esconder' });</script>
 <script>
 (function () {
   const layout = document.getElementById('layout');

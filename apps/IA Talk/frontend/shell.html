@@ -83,10 +83,8 @@
       <!-- Cabeçalho igual ao do IA Command: título + usuário · IAHub · Guia · tema · empresa -->
       <span class="topbar-title"><span id="shell-title">Início</span><span class="topbar-user" id="shell-usuario"></span></span>
       <div class="tlk-acoes">
-        <a class="shell-nav-btn" id="btn-iahub" href="/iahub.html" title="Voltar ao IAHub" hidden>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
-          <span>IAHub</span>
-        </a>
+        <!-- Seletor de sistemas do IAHub (mesmo dos demais sistemas); some sem sessão do IAHub. -->
+        <span class="seletor-sistema-slot" id="btn-iahub"></span>
         <a class="shell-nav-btn primary" id="_guia-btn" href="/app/ia-talk/guia.html" target="_blank" rel="noopener" title="Guia de uso">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg>
           <span>Guia</span>
@@ -119,6 +117,8 @@
 <script src="/app/ia-talk/js/talk-sidebar.js"></script>
 <script src="/app/ia-talk/js/talk-abas.js"></script>
 <script src="/app/ia-talk/ui/js/inicio-sistemas.js"></script>
+<script src="/app/ia-talk/ui/js/seletor-sistemas.js"></script>
+<script>window.IAHSeletorSistemas?.montarSeletorSistemas({ container: document.getElementById('btn-iahub'), semSessao: 'esconder' });</script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -195,8 +195,6 @@
       TalkMenu.iniciar(sessao.rotinas);
       montarEmpresa(sessao);
       $('shell-usuario').textContent = sessao.usuario?.nome ? ` - ${sessao.usuario.nome}` : '';
-      // Voltar ao IAHub: só para quem entrou pelo card (cliente externo não tem IAHub).
-      $('btn-iahub').hidden = !(sessao.origem === 'hub' || sessao.usuario?.administrador_plataforma);
       $('vazio-titulo').textContent = 'Nenhuma rotina aberta';
       $('vazio-sub').textContent = 'Escolha uma opção no menu lateral para começar.';
       // Abre na tela Início (cards do menu já filtrado pelas rotinas desta pessoa nesta empresa).

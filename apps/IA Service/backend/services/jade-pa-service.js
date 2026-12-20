@@ -1329,12 +1329,15 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
     }
     if (adiados.size) resumo.aguardandoAbertura = [...adiados.keys()];
     const livre = (numero) => !adiados.has(String(numero));
+    const canalPorNumero = new Map(detalhes.map(d => [d.numero, d.canal]));
     const inicioDia = new Date();
     inicioDia.setHours(0, 0, 0, 0);
     let usadosHoje = repo.contarDetectadosDesde(empresaId, inicioDia.toISOString());
     for (const numero of elegiveis.filter(livre)) {
       if (cfg.limiteDiario > 0 && usadosHoje >= cfg.limiteDiario) { resumo.limiteAtingido = true; break; }
-      const id = repo.registrarDetectado(empresaId, fonteId, numero);
+      const canalBruto = canalPorNumero.get(String(numero));
+      const origemCanal = canalBruto === undefined ? null : (canalBruto === '' ? 'manual' : canalBruto);
+      const id = repo.registrarDetectado(empresaId, fonteId, numero, origemCanal);
       if (id) {
         resumo.novos++;
         usadosHoje++;

@@ -2215,6 +2215,21 @@ const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS radar_log_emails_aviso_pendente ON radar_log_emails(empresa_id, fonte_id, id)
       WHERE chamado_aviso IS NOT NULL AND chamado_aviso_em IS NULL;`,
   },
+  {
+    version: 120,
+    descricao: 'Jaade no IA Talk: escolha de setor pendente gravada por conversa e versão (sobrevive a reinício; o laço vence o prazo e manda ao setor reserva sem esperar nova mensagem do cliente).',
+    sql: `CREATE TABLE IF NOT EXISTS jaade_talk_escolhas_setor (
+      empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL, conversa TEXT NOT NULL,
+      versao INTEGER NOT NULL, dados TEXT NOT NULL, aberto_em INTEGER NOT NULL,
+      PRIMARY KEY(empresa,aplicacao,canal,conversa)
+    );
+    CREATE INDEX IF NOT EXISTS jaade_talk_escolhas_prazo ON jaade_talk_escolhas_setor(empresa,aberto_em);`,
+  },
+  {
+    version: 121,
+    descricao: 'Jaade PA: registra a origem de abertura do chamado (DYNITSM.TEXTO77: manual, IA-EMAIL ou IA-WHATSAPP) para exibição na grade e na auditoria.',
+    sql: `ALTER TABLE jade_pa_execucoes ADD COLUMN origem_canal TEXT DEFAULT NULL;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

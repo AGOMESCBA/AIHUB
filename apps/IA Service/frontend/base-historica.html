@@ -26,8 +26,10 @@
     }
     .jade-abas { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; border-bottom:1px solid var(--border); }
     .jade-abas[hidden], .jade-abas [hidden], #jade-email[hidden], #jade-previa-se[hidden] { display:none; }
-    .jade-abas button { font:inherit; font-size:13px; font-weight:600; border:0; border-bottom:2px solid transparent; padding:10px 12px; color:var(--text-md); background:none; cursor:pointer; }
+    .jade-abas button { display:inline-flex; align-items:center; gap:7px; font:inherit; font-size:13px; font-weight:600; border:0; border-bottom:2px solid transparent; padding:9px 12px; color:var(--text-md); background:none; cursor:pointer; border-radius:6px 6px 0 0; }
     .jade-abas button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
+    .jade-aba-nova { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:5px; color:var(--text-lo); opacity:.72; transition:background .15s, color .15s, opacity .15s; }
+    .jade-aba-nova:hover, .jade-aba-nova:focus-visible { opacity:1; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); outline:none; }
     .modo-jaade #tab-jade-pa:not([data-vista="agenda"]) :is(#jade-parametros,#btn-jade-salvar,#btn-jade-job),
     .modo-jaade #tab-jade-pa:not([data-vista="pa"]) :is(#jade-table-card,#btn-jade-executar,.jade-btn-limpar),
     .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"],[data-vista="clientes"],[data-vista="whatsapp"]) .jade-barra,
@@ -960,6 +962,30 @@
               </div>
             </div>
           </section>
+
+          <section class="jade-grupo recolhido" data-grupo="iatalk">
+            <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('iatalk')" aria-expanded="false" title="Abre ou fecha este grupo">
+              <span class="jade-grupo-ico" aria-hidden="true">⇄</span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Atendimento pelo IA Talk</span><span class="jade-grupo-resumo" id="jade-resumo-iatalk"></span><span class="jade-grupo-desc">Setor reserva quando não houver escolha na lista, e prévia dos setores oferecidos ao cliente.</span></span>
+              <span class="jade-selo" id="jade-selo-iatalk"></span>
+              <span class="jade-grupo-seta" aria-hidden="true">›</span>
+            </button>
+            <div class="jade-grupo-corpo">
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-iatalk-reserva">Setor reserva</label><div class="jade-desc">Usado quando não há setores no menu ou o cliente não escolhe. Apenas administradores alteram.</div></div>
+                <div class="jade-ctl">
+                  <select id="jade-iatalk-reserva" class="form-control"><option value="">Nenhum (Jaade continua atendendo)</option></select>
+                </div>
+              </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot">Setores que a Jaade oferece ao cliente</label><div class="jade-desc">Prévia somente leitura dos setores ativos marcados com "Aparece no menu" no IA Talk (sem automação e com atendentes).</div></div>
+                <div class="jade-ctl">
+                  <div id="jade-iatalk-previa" class="form-hint">Carregando setores do IA Talk…</div>
+                  <div style="margin-top:6px;"><button type="button" class="btn btn-ghost btn-sm" onclick="carregarSetoresTalkJade()">Atualizar lista do IA Talk</button></div>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
           <div class="jade-rodape-salvar" id="jade-rodape-salvar" hidden>
@@ -1433,7 +1459,56 @@
     if (email) window.radarJaade.abrir(vista);
     if (vista === 'pa') jadeTabulator?.redraw(true);
   }
-  document.querySelectorAll('.jade-abas button').forEach(b => b.addEventListener('click', () => abrirAreaJaade(b.dataset.vista)));
+  const JADE_ABA_ICONES = {
+    agenda: '⚙️',
+    email: '✉️',
+    pa: '🤖',
+    radar: '📧',
+    whatsapp: '💬',
+    clientes: '👥',
+  };
+  function abrirVistaJaadeEmNovaAba(vista, rotulo) {
+    const url = `/app/ia-service/base-historica.html?modo=jaade&vista=${encodeURIComponent(vista)}`;
+    const titulo = `Jaade · ${rotulo}`;
+    const icone = JADE_ABA_ICONES[vista] || '🤖';
+    if (window.parent && window.parent !== window && typeof window.parent.openTab === 'function') {
+      window.parent.openTab(url, titulo, icone);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+  const _svgNovaAbaJade = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+  document.querySelectorAll('.jade-abas button').forEach((b) => {
+    const rotulo = b.textContent.trim();
+    const span = document.createElement('span');
+    span.className = 'jade-aba-nova';
+    span.setAttribute('role', 'button');
+    span.setAttribute('tabindex', '0');
+    span.title = `Abrir "${rotulo}" em nova aba do sistema`;
+    span.setAttribute('aria-label', `Abrir ${rotulo} em nova aba do sistema`);
+    span.innerHTML = _svgNovaAbaJade;
+    span.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      abrirVistaJaadeEmNovaAba(b.dataset.vista, rotulo);
+    });
+    span.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.stopPropagation();
+        e.preventDefault();
+        abrirVistaJaadeEmNovaAba(b.dataset.vista, rotulo);
+      }
+    });
+    b.appendChild(span);
+    b.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        abrirVistaJaadeEmNovaAba(b.dataset.vista, rotulo);
+        return;
+      }
+      abrirAreaJaade(b.dataset.vista);
+    });
+  });
 
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));
@@ -1541,10 +1616,13 @@
       ? softexpert.map(f => `<option value="${f.id}">${escapeHtml(f.nome)}</option>`).join('')
       : '<option value="">Nenhuma fonte do SoftExpert</option>';
     if (atual && softexpert.some(f => f.id === atual)) sel.value = atual;
+    const vistaInicial = new URLSearchParams(location.search).get('vista');
     if (MODO_JAADE && window._iahubUser?.role === 'admin') {
       for (const id of ['email','radar','clientes','whatsapp']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
       document.getElementById('jade-previa-se').hidden = false;
-      if (location.hash === '#radar' && !jadePainel) abrirAreaJaade('radar');
+      if (!jadePainel && (vistaInicial || location.hash === '#radar')) abrirAreaJaade(vistaInicial || 'radar');
+    } else if (MODO_JAADE && vistaInicial && !jadePainel) {
+      abrirAreaJaade(vistaInicial);
     }
     carregarJadePa();
   }
@@ -1796,6 +1874,7 @@
         _definirChaveAberturaJade(painel.aberturaSoftexpert);
         _preencherFormularioJade(config);
         carregarGruposAvisoJade();
+        carregarSetoresTalkJade();
       }
       const pillAtivo = document.getElementById('jade-pill-ativo');
       pillAtivo.textContent = config.ativo ? 'Job iniciado' : 'Job parado';
@@ -1951,6 +2030,15 @@
     },
   });
 
+  function _origemCanalJade(origemCanal) {
+    const c = String(origemCanal ?? '').trim();
+    if (c === 'manual') return { rotulo: 'Manual', titulo: 'Abertura manual no SoftExpert (TEXTO77 NULL)', classe: 'neutro' };
+    if (c === 'IA-EMAIL') return { rotulo: 'E-mail', titulo: 'Abertura por e-mail (TEXTO77 = IA-EMAIL)', classe: 'info' };
+    if (c === 'IA-WHATSAPP') return { rotulo: 'WhatsApp', titulo: 'Abertura via WhatsApp (TEXTO77 = IA-WHATSAPP)', classe: 'ok' };
+    if (c) return { rotulo: c, titulo: `TEXTO77 = ${c}`, classe: 'neutro' };
+    return { rotulo: '—', titulo: 'Origem não registrada', classe: '' };
+  }
+
   function _chaveDiaJade(iso) {
     if (!iso) return { chave: '0000-00-00', rotulo: 'Sem data' };
     const d = new Date(iso);
@@ -1991,6 +2079,7 @@
           const dia = _chaveDiaJade(ex.detectadoEm);
           const cadastroCurto = _cadastroJade(ex.cadastro, { curto: true });
           const cadastroFull = _cadastroJade(ex.cadastro);
+          const orig = _origemCanalJade(ex.origemCanal);
           linhas.push({
             id: ex.id,
             _vazioLote: false,
@@ -1999,6 +2088,9 @@
             cadastroFull,
             chamadoBusca: `${ex.numeroChamado || ''} ${cadastroFull}`.trim(),
             cliente: ex.cadastro?.cliente || '—',
+            origemTexto: orig.rotulo,
+            origemTitulo: orig.titulo,
+            origemClasse: orig.classe,
             sistema: [ex.cadastro?.sistema, ex.cadastro?.modulo].filter(Boolean).join(' · ') || '—',
             detectadoEm: ex.detectadoEm || '',
             detectadoTexto: formatarDataHora(ex.detectadoEm),
@@ -2118,6 +2210,14 @@
           formatter: (cell) => {
             const d = cell.getRow().getData();
             return d._vazioLote ? '<span class="jade-vazio-lote">—</span>' : `<span title="${escapeHtml(d.cliente)}">${escapeHtml(d.cliente)}</span>`;
+          },
+        },
+        {
+          title: 'Origem', field: 'origemTexto', width: 115, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, headerFilterPlaceholder: 'Todas',
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            if (d._vazioLote || !d.origemTexto || d.origemTexto === '—') return '<span class="jade-vazio-lote">—</span>';
+            return `<span class="status-badge ${d.origemClasse === 'ok' ? 'st-publicado' : d.origemClasse === 'info' ? 'st-pronto' : ''}" title="${escapeHtml(d.origemTitulo)}">${escapeHtml(d.origemTexto)}</span>`;
           },
         },
         {
@@ -2245,6 +2345,49 @@
     await carregarJadePa();
   }
 
+  let jadeSetoresTalk = { setor_reserva: '', elegiveis: [], opcoes_reserva: [], pode_alterar: false, carregado: false };
+  async function carregarSetoresTalkJade() {
+    const fonteId = document.getElementById('jade-fonte').value;
+    const previa = document.getElementById('jade-iatalk-previa');
+    const sel = document.getElementById('jade-iatalk-reserva');
+    if (!fonteId || !previa || !sel) return;
+    previa.textContent = 'Carregando setores do IA Talk…';
+    try {
+      const dados = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-setores?empresa_id=${empresaIdAtual()}`);
+      jadeSetoresTalk = { ...dados, carregado: true };
+      const opcoes = Array.isArray(dados.opcoes_reserva) ? [...dados.opcoes_reserva] : [];
+      const atual = String(dados.setor_reserva || '').trim();
+      sel.innerHTML = '<option value="">Nenhum (Jaade continua atendendo)</option>';
+      for (const op of opcoes) {
+        const opt = document.createElement('option');
+        opt.value = op.codigo;
+        opt.textContent = `${op.nome} (${op.codigo})`;
+        sel.appendChild(opt);
+      }
+      if (atual && !opcoes.some(o => o.codigo === atual)) {
+        const opt = document.createElement('option');
+        opt.value = atual;
+        opt.textContent = `${atual} (valor anterior)`;
+        sel.appendChild(opt);
+      }
+      sel.value = atual;
+      sel.disabled = !dados.pode_alterar;
+      const eleg = Array.isArray(dados.elegiveis) ? dados.elegiveis : [];
+      if (dados.erro_talk) {
+        previa.textContent = `IA Talk indisponível: ${dados.erro_talk}`;
+      } else if (!eleg.length) {
+        previa.textContent = 'Nenhum setor marcado com "Aparece no menu" (sem automação e com atendentes). A transferência usará o setor reserva.';
+      } else if (eleg.length === 1) {
+        previa.innerHTML = `1 setor elegível (transferência direta, sem perguntar): <ol class="jd-lista" style="margin:4px 0 0 18px;"><li>${escapeHtml(eleg[0].texto)} (<code>${escapeHtml(eleg[0].codigo)}</code>)</li></ol>`;
+      } else {
+        previa.innerHTML = `<ol class="jd-lista" style="margin:4px 0 0 18px;">${eleg.map(s => `<li>${escapeHtml(s.texto)} (<code>${escapeHtml(s.codigo)}</code>)</li>`).join('')}</ol>`;
+      }
+    } catch (err) {
+      previa.textContent = `Não foi possível carregar os setores do IA Talk: ${err.message}`;
+    }
+    resumirGruposJade();
+  }
+
   function resumirGruposJade() {
     _sincronizarEspelhosJade();
     const val = (id) => document.getElementById(id);
@@ -2277,6 +2420,7 @@
       avisos: talk
         ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado']
         : ['Pelo IA Command', `Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`, radarLigado ? `Radar: ${_nomesGruposAvisoJade('radar')}` : 'Radar desligado'],
+      iatalk: [`Reserva: ${val('jade-iatalk-reserva')?.value || 'nenhum'}`, `${(jadeSetoresTalk.elegiveis || []).length} setor(es) na lista`],
     };
     for (const [id, partes] of Object.entries(resumos)) val(`jade-resumo-${id}`).textContent = partes.filter(Boolean).join(' · ');
     const selos = {
@@ -2285,6 +2429,7 @@
       retorno: ['', ''],
       abertura: abreAlgo && !chaveLigada ? ['Chave da empresa desligada', 'aviso'] : faltaModulo ? ['Falta módulo padrão', 'aviso'] : (abreAlgo || liga('jade-coletar-logs') ? ['Ligada', 'ok'] : ['Desligada', '']),
       avisos: radarLigado && !qtdRadar ? ['Radar sem destino', 'aviso'] : !qtdFalha && !qtdSucesso && !qtdRadar ? ['Ninguém recebe', 'aviso'] : ['Ativo', 'ok'],
+      iatalk: jadeSetoresTalk.erro_talk ? ['Talk indisponível', 'aviso'] : (val('jade-iatalk-reserva')?.value || (jadeSetoresTalk.elegiveis || []).length ? ['Configurado', 'ok'] : ['', '']),
     };
     for (const [id, [rot, tipo]] of Object.entries(selos)) {
       const el = val(`jade-selo-${id}`);
@@ -2298,7 +2443,7 @@
   document.getElementById('jade-parametros').addEventListener('change', resumirGruposJade);
 
   // Grupos recolhíveis como as Fontes de Notícias: nascem recolhidos e o navegador lembra os abertos.
-  const JADE_GRUPOS_CFG = ['conexao', 'ciclo', 'retorno', 'abertura', 'avisos'];
+  const JADE_GRUPOS_CFG = ['conexao', 'ciclo', 'retorno', 'abertura', 'avisos', 'iatalk'];
   function _atualizarBotaoGruposJade() {
     const grupos = [...document.querySelectorAll('#jade-grupos .jade-grupo')];
     const abertos = grupos.length > 0 && grupos.every(g => !g.classList.contains('recolhido'));
@@ -2671,8 +2816,14 @@
   function desenharAuditoriaJade() {
     const { execucao: ex, eventos } = jadeAuditoria;
     const descricao = jadeAuditoria.descricaoChamado;
+    const orig = ex.origemCanal === 'manual' ? { rotulo: 'Manual (SoftExpert)', classe: '' }
+      : ex.origemCanal === 'IA-EMAIL' ? { rotulo: 'E-mail', classe: 'st-pronto' }
+      : ex.origemCanal === 'IA-WHATSAPP' ? { rotulo: 'WhatsApp', classe: 'st-publicado' }
+      : ex.origemCanal ? { rotulo: ex.origemCanal, classe: '' }
+      : null;
     document.getElementById('jade-modal-titulo').innerHTML = `Chamado ${escapeHtml(ex.numeroChamado)}
       ${descricao ? `<span class="jade-modal-desc" title="${escapeHtml(descricao)}">— ${escapeHtml(descricao)}</span>` : ''}
+      ${orig ? `<span class="status-badge ${orig.classe}">${escapeHtml(orig.rotulo)}</span>` : ''}
       <span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>
       ${ex.alerta ? '<span class="warn" title="Precisa da triagem">⚠ precisa da triagem</span>' : ''}`;
     const cliente = jadeAuditoria.cadastro?.cliente;
@@ -3009,6 +3160,13 @@
             : {}),
         }),
       });
+      const selReserva = document.getElementById('jade-iatalk-reserva');
+      if (jadeSetoresTalk.carregado && jadeSetoresTalk.pode_alterar && selReserva && selReserva.value !== (jadeSetoresTalk.setor_reserva || '')) {
+        await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-setores?empresa_id=${empresaIdAtual()}`, {
+          method: 'PUT',
+          body: JSON.stringify({ setor_reserva: selReserva.value }),
+        });
+      }
       showInfo('Configuração da Jaade salva.');
       setTimeout(hideInfo, 5000);
       await carregarJadePa();

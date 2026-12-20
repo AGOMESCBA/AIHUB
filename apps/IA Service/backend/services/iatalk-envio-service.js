@@ -214,6 +214,21 @@ async function cancelarMensagem(empresaId,id) {
   return _chamar(token,`/mensagens/${encodeURIComponent(id)}/cancelar`,{metodo:'POST'});
 }
 
+/** J2A Consultoria — setores elegíveis no IA Talk para a Jaade oferecer ao cliente (GET /v1/setores). */
+async function listarSetoresJaade(empresaId) {
+  try {
+    const { token } = _credencial(empresaId);
+    const { dados } = await _chamar(token, '/setores');
+    return {
+      sucesso: true,
+      itens: Array.isArray(dados?.itens) ? dados.itens : [],
+      reserva: Array.isArray(dados?.reserva) ? dados.reserva : [],
+    };
+  } catch (err) {
+    return { sucesso: false, itens: [], reserva: [], erro: err.message };
+  }
+}
+
 /** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */
 function mascarar(telefone) {
   const d = String(telefone || '').replace(/\D/g, '');
@@ -280,4 +295,4 @@ function criarTransporteJaade(escopo) {
   };
 }
 
-module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };
+module.exports = { criarTransporteJaade, listarCanais, listarSetoresJaade, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };

@@ -40,7 +40,8 @@ function avisar(empresa, motivo) {
 }
 
 // Adaptadores reais. Recebem o transporte por injeção nos testes.
-function criarAdaptadores({ transporte = envio.criarTransporteJaade } = {}) {
+function criarAdaptadores({ transporte = envio.criarTransporteJaade, listarSetoresApi = envio.listarSetoresJaade } = {}) {
+  const cacheSetores = new Map();
   return {
     async entregar(x) {
       const r = await transporte(x).enviarResposta(x);
@@ -49,8 +50,18 @@ function criarAdaptadores({ transporte = envio.criarTransporteJaade } = {}) {
       avisar(x.empresa, 'resposta não entregue ao IA Talk (' + (r?.motivo || r?.status || 'sem resultado') + ')');
       return false;
     },
+    async listarSetores(empresa) {
+      const agora = Date.now();
+      const cached = cacheSetores.get(empresa);
+      if (cached && cached.ate > agora) return cached.itens;
+      const r = await listarSetoresApi(empresa);
+      if (!r?.sucesso) return cached?.itens || [];
+      const itens = Array.isArray(r.itens) ? r.itens : [];
+      cacheSetores.set(empresa, { ate: agora + 60000, itens });
+      return itens;
+    },
     async encaminharHumano(x) {
-      const setor = setorHumano(x.empresa);
+      const setor = x.setor || setorHumano(x.empresa);
       if (!setor) return false;
       const r = await transporte(x).transferirHumano({ ...x, setor, consultor: null });
       if (aceito(r) || r?.motivo === 'responsavel_alterado') return true;
@@ -99,6 +110,13 @@ function criarExecucao({ OrquestradorJaade, adaptadores = criarAdaptadores(), in
     } catch { return 0; }
     let n = 0;
     for (const empresa of empresas) n += await drenar(empresa);
+    // Escolha de setor sem resposta no prazo: vai ao setor reserva (J2A Consultoria, 20/12).
+    let comPrazo = [];
+    try { comPrazo = fila.empresasComEscolhaVencida(Date.now() - 15 * 60000); } catch { comPrazo = []; }
+    for (const empresa of comPrazo) {
+      if (!ligada(empresa)) continue;
+      try { n += await consumidor.vencerEscolhas(empresa); } catch { avisar(empresa, 'falha ao vencer escolha de setor'); }
+    }
     return n;
   }
 
