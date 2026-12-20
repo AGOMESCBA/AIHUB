@@ -196,6 +196,7 @@ const _PAGINA_ROTINA = {
   // ── IA Service
   '/app/ia-service/atendimentos.html':      'svc-atendimentos',
   '/app/ia-service/atendimento.html':       'svc-atendimentos',
+  '/app/ia-service/ia-talk-atendimento.html': 'svc-atendimentos',
   '/app/ia-service/consultores.html':       'svc-consultores',
   '/app/ia-service/base-historica.html':    'svc-base-historica',
   '/app/ia-service/noticias.html':          'svc-noticias',
@@ -206,7 +207,9 @@ const _PAGINA_ROTINA = {
   '/app/ia-service/homologacao.html':       'svc-homologacao',
   '/app/ia-service/monitor-acessos.html':   'svc-monitor-acessos',
   '/app/ia-service/historico-acessos.html': 'svc-monitor-acessos',
+  '/app/ia-service/limpeza-anexos.html':   'svc-monitor-acessos',
   '/app/ia-service/numeros-autorizados.html': 'svc-numeros-autorizados',
+  '/app/ia-service/grupos-usuarios.html':   'svc-numeros-autorizados',
   '/app/ia-service/config-ia.html':         'svc-config-ia',
   // ── IAHub / IA Recruit
   '/dashboard.html':        'dashboard',
