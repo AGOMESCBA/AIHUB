@@ -23,44 +23,110 @@
   --atd-av-l-texto: 82%;
 }
 
-/* ── Topo retrátil: cartões numéricos de visões e setores ──────────────── */
+/* ── Topo retrátil: faixa compacta com pílulas modernas ───────────────── */
+.atd-topo {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.atd-topo-barra {
+  padding: 6px 14px;
+  min-height: 38px;
+}
+.atd-rt-badge {
+  background: rgba(16, 185, 129, .10);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, .28);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 650;
+}
+:root[data-theme="dark"] .atd-rt-badge { color: #34d399; }
+.atd-topo-corpo {
+  padding: 6px 14px 8px;
+  gap: 10px;
+}
+.atd-cards-grupo {
+  gap: 6px;
+}
 .atd-nav-grupo-tit {
   letter-spacing: .08em;
   font-size: 10px;
 }
-.atd-nav-btn {
-  border-radius: var(--atd-raio-sm);
+.atd-nav-lista.atd-cards-lista {
+  gap: 6px;
+}
+.atd-nav-btn.atd-kpi-card {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  min-height: 30px;
+  border-radius: 999px;
   position: relative;
   transition: background var(--transition), color var(--transition), border-color var(--transition), box-shadow var(--transition), transform var(--transition);
 }
+.atd-nav-btn.atd-kpi-card .atd-kpi-rotulo {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.atd-nav-btn.atd-kpi-card .atd-kpi-valor,
+.atd-nav-btn.atd-kpi-card .atd-kpi-sub {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  line-height: 1.35;
+}
 .atd-nav-btn:hover { transform: translateY(-1px); }
 .atd-nav-btn.ativo {
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+  background: var(--accent);
   border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-glow), var(--shadow-sm);
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 28%, transparent);
 }
+.atd-nav-btn.ativo .atd-kpi-rotulo { color: #fff; }
 .atd-contador {
   font-variant-numeric: tabular-nums;
   transition: color var(--transition);
 }
 .atd-nav-btn.ativo .atd-contador {
-  background: transparent;
-  color: var(--accent);
+  background: rgba(255, 255, 255, .22);
+  color: #fff;
+}
+.atd-nav-btn.atd-kpi-card--fila:not(.ativo) {
+  border-color: rgba(245, 158, 11, .35);
+  background: rgba(245, 158, 11, .08);
+}
+.atd-nav-btn.atd-kpi-card--fila:not(.ativo) .atd-kpi-valor {
+  background: #f59e0b;
+  color: #fff;
 }
 
 /* ── Coluna 2: lista de conversas ───────────────────────────────────────── */
-.atd-conversas { padding: 6px 0; }
+.atd-col--lista {
+  flex-basis: 280px;
+  min-width: 260px;
+}
+.atd-lista-topo {
+  padding: 8px 10px;
+  gap: 6px;
+}
+.atd-conversas { padding: 4px 0; }
 .atd-conv-item {
   flex-direction: row;
   align-items: flex-start;
-  gap: 11px;
-  margin: 2px 8px;
-  width: calc(100% - 16px);
-  padding: 10px 10px;
+  gap: 10px;
+  margin: 2px 6px;
+  width: calc(100% - 12px);
+  padding: 9px 10px;
   border: 1px solid transparent;
-  border-left-width: 1px;
-  border-radius: var(--atd-raio-sm);
+  border-left: 3px solid transparent;
+  border-radius: 10px;
   animation: atd-entra .22s ease-out both;
 }
 .atd-conv-item:hover {
@@ -68,9 +134,10 @@
   border-color: var(--border);
 }
 .atd-conv-item.ativa {
-  background: var(--bg-card);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  box-shadow: 0 0 0 3px var(--accent-glow), var(--shadow-sm);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-card));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-left-color: var(--accent);
+  box-shadow: var(--shadow-sm);
 }
 .atd-conv-corpo {
   flex: 1 1 auto;
@@ -157,9 +224,11 @@
 .atd-msg-texto { font-size: 14px; line-height: 1.5; color: var(--text-hi); }
 .atd-msg-meta { margin-top: 3px; font-size: 10.5px; }
 .atd-msg--nota {
-  border-radius: var(--atd-raio-sm);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, .10);
+  border-color: rgba(245, 158, 11, .38);
   box-shadow: none;
-  border-style: dashed;
+  border-style: solid;
 }
 .atd-evento {
   font-size: 11px;
@@ -174,17 +243,20 @@
 
 /* Compositor: compacto para deixar mais espaço vertical às mensagens. */
 .atd-compositor {
-  padding: 8px 14px 10px;
+  padding: 7px 14px 9px;
   box-shadow: 0 -6px 18px rgba(15, 23, 42, .04);
 }
 .atd-compositor-dica {
-  margin-top: 4px;
+  margin-top: 3px;
   font-size: 11px;
 }
 .atd-textarea {
   border-radius: 12px;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.45;
+  min-height: 38px;
+  padding-top: 7px;
+  padding-bottom: 7px;
   transition: border-color var(--transition), box-shadow var(--transition);
 }
 .atd-textarea:focus {
