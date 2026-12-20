@@ -138,6 +138,34 @@ const LIMITES_CONTEUDO = Object.freeze({
   assuntoRotulo: 30,
 });
 
+const TAGS_ESTILO = Object.freeze(['chamada', 'titulo', 'destaque', 'bloco1', 'bloco2', 'rodape']);
+const REGEX_HEX = /^#[0-9a-fA-F]{6}$/;
+
+// Normaliza estilos opcionais por tag (cor de fundo, cor da fonte, negrito e escala de tamanho).
+function normalizarEstilosArte(estilos) {
+  if (!estilos || typeof estilos !== 'object' || Array.isArray(estilos)) return null;
+  const saida = {};
+  for (const tag of TAGS_ESTILO) {
+    const bruto = estilos[tag];
+    if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) continue;
+    const item = {};
+    const bg = String(bruto.bg || '').trim();
+    if (REGEX_HEX.test(bg)) item.bg = bg.toUpperCase();
+    const fg = String(bruto.fg || '').trim();
+    if (REGEX_HEX.test(fg)) item.fg = fg.toUpperCase();
+    if (typeof bruto.negrito === 'boolean') item.negrito = bruto.negrito;
+    if (bruto.escala !== undefined && bruto.escala !== null && bruto.escala !== '') {
+      const n = Math.round(Number(bruto.escala));
+      if (Number.isFinite(n)) {
+        const limitado = Math.max(80, Math.min(140, n));
+        if (limitado !== 100) item.escala = limitado;
+      }
+    }
+    if (Object.keys(item).length) saida[tag] = item;
+  }
+  return Object.keys(saida).length ? saida : null;
+}
+
 // Aceita só campos conhecidos, como texto e dentro do limite. Campo ausente = usar o padrão.
 function normalizarConteudoArte(dados) {
   if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return null;
@@ -147,6 +175,8 @@ function normalizarConteudoArte(dados) {
     saida[campo] = String(dados[campo]).replace(/\r\n?/g, '\n').slice(0, limite);
   }
   if (dados.mostrarSistema !== undefined) saida.mostrarSistema = Boolean(dados.mostrarSistema);
+  const estilos = normalizarEstilosArte(dados.estilos);
+  if (estilos) saida.estilos = estilos;
   return saida;
 }
 
@@ -180,8 +210,10 @@ module.exports = {
   ALIAS_GRUPO,
   TEXTOS_COMUNS,
   LIMITES_CONTEUDO,
+  TAGS_ESTILO,
   normalizarGrupo,
   obterGrupo,
+  normalizarEstilosArte,
   normalizarConteudoArte,
   dividirResumoEmBlocos,
   listarGruposPublicos,

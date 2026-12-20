@@ -507,6 +507,75 @@ function calcularDensidadeGrupo(titulo, b1, b2) {
 
 // Monta a arte de um dos 7 grupos. Todo texto visível vem de `conteudo` (editável pelo usuário);
 // o que não vier usa o padrão do grupo, do modelo personalizado ou da notícia.
+function gerarCssEstilosTags(estilosBruto) {
+  const estilos = arteGrupos.normalizarEstilosArte(estilosBruto);
+  if (!estilos) return '';
+  const regras = [];
+
+  if (estilos.chamada) {
+    const { bg, fg, negrito, escala } = estilos.chamada;
+    if (bg) {
+      regras.push(`body:not(.g-alerta) .categoria, body.g-alerta .alerta-cat { background: ${bg} !important; padding: 8px 18px !important; border-radius: 10px !important; display: inline-flex !important; align-items: center !important; gap: 10px !important; width: fit-content !important; }`);
+    }
+    if (fg) regras.push(`.categoria, .alerta-cat, .alerta-cat svg, .categoria svg { color: ${fg} !important; }`);
+    if (typeof negrito === 'boolean') regras.push(`.categoria { font-weight: ${negrito ? '800' : '500'} !important; }`);
+    if (escala) regras.push(`.categoria { font-size: calc(var(--fs-cat) * ${(escala / 100).toFixed(2)}) !important; }`);
+  }
+
+  if (estilos.titulo) {
+    const { bg, fg, negrito, escala } = estilos.titulo;
+    if (bg) regras.push(`.titulo { background: ${bg} !important; padding: 10px 18px !important; border-radius: 12px !important; }`);
+    if (fg) regras.push(`.titulo { color: ${fg} !important; }`);
+    if (typeof negrito === 'boolean') regras.push(`.titulo { font-weight: ${negrito ? '800' : '500'} !important; }`);
+    if (escala) regras.push(`.titulo { font-size: calc(var(--fs-titulo) * ${(escala / 100).toFixed(2)}) !important; }`);
+  }
+
+  if (estilos.destaque) {
+    const { bg, fg, negrito, escala } = estilos.destaque;
+    const selBox = '.destaque-linha, .bloco-prazo, .chip-versao, .doc-ref, .faixa-versao, .quando';
+    if (bg) {
+      regras.push(`${selBox} { background: ${bg} !important; border-color: ${bg} !important; }`);
+      regras.push(`.destaque-linha, .doc-ref { padding: 8px 16px !important; border-radius: 10px !important; display: inline-flex !important; align-items: center !important; gap: 6px !important; width: fit-content !important; }`);
+    }
+    if (fg) {
+      regras.push(`${selBox}, ${selBox} strong, ${selBox} span, ${selBox} svg { color: ${fg} !important; }`);
+    }
+    if (typeof negrito === 'boolean') {
+      regras.push(`${selBox}, ${selBox} strong, ${selBox} span { font-weight: ${negrito ? '800' : '500'} !important; }`);
+    }
+    if (escala) {
+      const f = (escala / 100).toFixed(2);
+      regras.push(`.destaque-linha, .chip-versao, .doc-ref, .quando-valor { font-size: calc(var(--fs-rotulo) * ${f}) !important; }`);
+      regras.push(`.bloco-prazo .prazo-data { font-size: calc(var(--fs-prazo) * ${f}) !important; }`);
+    }
+  }
+
+  const aplicarBloco = (sel, est, varBase) => {
+    if (!est) return;
+    const { bg, fg, negrito, escala } = est;
+    if (bg) regras.push(`${sel} { background: ${bg} !important; padding: var(--pad, 20px 24px) !important; border-radius: var(--raio-p, 12px) !important; }`);
+    if (fg) regras.push(`${sel} .rotulo, ${sel} .txt, ${sel} .lista-itens li { color: ${fg} !important; }`);
+    if (typeof negrito === 'boolean') regras.push(`${sel} .txt, ${sel} .lista-itens li { font-weight: ${negrito ? '700' : '400'} !important; }`);
+    if (escala) regras.push(`${sel} .txt, ${sel} .lista-itens li { font-size: calc(${varBase} * ${(escala / 100).toFixed(2)}) !important; }`);
+  };
+
+  aplicarBloco('.lead, .linha-alerta:not(.acao), .lista-novidades, .doc-secao:first-of-type, .resposta, .comunicado, .col:not(.col2)', estilos.bloco1, 'var(--fs-lead, var(--fs-bloco))');
+  aplicarBloco('.importa, .linha-alerta.acao, .ganho, .doc-secao:nth-of-type(2), .dica, .comunicado2, .col.col2', estilos.bloco2, 'var(--fs-bloco)');
+
+  if (estilos.rodape) {
+    const { bg, fg, negrito, escala } = estilos.rodape;
+    if (bg) regras.push(`.rodape { background: ${bg} !important; border-color: ${bg} !important; }`);
+    if (fg) regras.push(`.rodape-titulo, .rodape-texto { color: ${fg} !important; }`);
+    if (typeof negrito === 'boolean') regras.push(`.rodape-titulo, .rodape-texto { font-weight: ${negrito ? '800' : '500'} !important; }`);
+    if (escala) {
+      const f = (escala / 100).toFixed(2);
+      regras.push(`.rodape-titulo { font-size: calc(18px * ${f}) !important; } .rodape-texto { font-size: calc(24px * ${f}) !important; }`);
+    }
+  }
+
+  return regras.length ? `<style id="estilos-tags-usuario">\n${regras.join('\n')}\n</style>` : '';
+}
+
 function montarHtmlGrupo({ grupo, tema, sistema, conteudo = {}, titulo = '', resumo = '', dataLabel = '', fonteNome = '', modelo = null }) {
   const g = arteGrupos.obterGrupo(grupo);
   const c = conteudo || {};
@@ -566,12 +635,24 @@ function montarHtmlGrupo({ grupo, tema, sistema, conteudo = {}, titulo = '', res
   for (const [chave, valor] of Object.entries(substituicoes)) {
     html = html.split(chave).join(valor);
   }
+  // Em Atualização, texto corrido (1 linha) vira parágrafo normal; 2+ linhas viram lista real (1 check por item).
+  if (g.chave === 'atualizacao') {
+    const linhasB1 = b1.split('\n').map(l => l.trim()).filter(Boolean);
+    if (linhasB1.length >= 2) {
+      const lis = linhasB1.map(l => `<li>${escaparHtml(l)}</li>`).join('');
+      html = html.replace(/<p class="txt">[\s\S]*?<\/p>/, `<ul class="lista-itens">${lis}</ul>`);
+    }
+  }
   // Modelo personalizado: só a cor de destaque substitui a cor do grupo.
   // Cor de fundo, cor de texto e imagem de fundo não se aplicam aos layouts por grupo (contraste e silhueta).
   const cor = /^#[0-9a-fA-F]{6}$/.test(String(modelo?.corDestaque || '')) ? modelo.corDestaque : '';
   if (cor) {
     const css = `<style>body.tema-claro, body.tema-escuro { --cor-grupo: ${cor} !important; --cor-grupo-texto: ${cor} !important; --cor-grupo-preenchido: ${cor} !important; --cor-grupo-suave: color-mix(in srgb, ${cor} 12%, transparent) !important; --cor-grupo-borda: color-mix(in srgb, ${cor} 40%, transparent) !important; }</style>`;
     html = html.replace('</head>', `${css}\n</head>`);
+  }
+  const cssTags = gerarCssEstilosTags(c.estilos);
+  if (cssTags) {
+    html = html.replace('</head>', `${cssTags}\n</head>`);
   }
   return html;
 }

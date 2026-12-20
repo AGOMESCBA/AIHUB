@@ -157,17 +157,20 @@
     padding: var(--pad);
   }
   .lista-novidades .rotulo { margin-bottom: 12px; }
-  .lista-novidades .txt {
-    --lh: calc(var(--fs-bloco) * 1.6);
-    line-height: var(--lh); padding-left: calc(var(--fs-bloco) * 1.55);
-    background-repeat: repeat-y; background-position: 0 0;
-    background-size: calc(var(--fs-bloco) * 1.02) var(--lh);
+  .lista-novidades .txt { line-height: 1.42; }
+  .lista-novidades .lista-itens { list-style: none; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; }
+  .lista-novidades .lista-itens li {
+    position: relative; padding-left: calc(var(--fs-bloco) * 1.45);
+    font-size: var(--fs-bloco); line-height: 1.42; color: var(--texto); overflow-wrap: break-word;
   }
-  body.densidade-alta .lista-novidades .txt { --lh: calc(var(--fs-bloco) * 1.48); line-height: var(--lh); }
-  body.densidade-media .lista-novidades .txt { line-height: var(--lh); }
+  .lista-novidades .lista-itens li::before {
+    content: ''; position: absolute; left: 0; top: calc(var(--fs-bloco) * 0.18);
+    width: calc(var(--fs-bloco) * 1.02); height: calc(var(--fs-bloco) * 1.02);
+    background-size: contain; background-repeat: no-repeat;
+  }
   body.densidade-alta .selo-novo, body.densidade-alta .chip-versao { padding-top: 7px; padding-bottom: 7px; }
-  body.tema-claro .lista-novidades .txt { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23047857'/%3E%3Cpath d='M6.8 12.4l3.4 3.4 7-7.2' fill='none' stroke='%23FFFFFF' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-  body.tema-escuro .lista-novidades .txt { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2334D399'/%3E%3Cpath d='M6.8 12.4l3.4 3.4 7-7.2' fill='none' stroke='%230B1120' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  body.tema-claro .lista-novidades .lista-itens li::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23047857'/%3E%3Cpath d='M6.8 12.4l3.4 3.4 7-7.2' fill='none' stroke='%23FFFFFF' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  body.tema-escuro .lista-novidades .lista-itens li::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2334D399'/%3E%3Cpath d='M6.8 12.4l3.4 3.4 7-7.2' fill='none' stroke='%230B1120' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   .ganho {
     display: flex; gap: 22px; align-items: flex-start;
     background: var(--cor-grupo-suave); border: 1.5px solid var(--cor-grupo-borda);
