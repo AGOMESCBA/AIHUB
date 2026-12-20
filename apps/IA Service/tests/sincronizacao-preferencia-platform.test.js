@@ -5,6 +5,7 @@
 // cadastro da Platform nunca e alterado pelo chat.
 // Executar: node "apps/IA Service/tests/sincronizacao-preferencia-platform.test.js"
 
+require('./helpers/iahub-dados-teste'); // dados do IAHub em memória: não depende nem mexe na pasta de dados real
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');

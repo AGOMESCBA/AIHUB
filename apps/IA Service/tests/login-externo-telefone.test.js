@@ -8,6 +8,7 @@
 // empresas.json e seriam descartados silenciosamente pelo .filter(Boolean).
 // Executar: node "apps/IA Service/tests/login-externo-telefone.test.js"
 
+require('./helpers/iahub-dados-teste'); // dados do IAHub em memória: não depende nem mexe na pasta de dados real
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
