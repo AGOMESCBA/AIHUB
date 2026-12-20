@@ -34,6 +34,9 @@ const ESPERAS_DONO_MS = [0, 300, 700];
 // Palavras fixas (não passam pela IA): a mensagem inteira precisa ser uma delas.
 const GATILHOS = new Set([
   'atendente', 'atendimento', 'humano',
+  'suporte', 'chamado', 'abrir chamado', 'jaade',
+  'quero suporte', 'quero abrir chamado', 'preciso de suporte',
+  'falar com suporte', 'falar com o suporte', 'quero falar com o suporte',
   'falar com atendente', 'falar com um atendente', 'falar com o atendente',
   'falar com humano', 'falar com uma pessoa', 'falar com alguem',
   'quero falar com atendente', 'quero falar com um atendente', 'quero falar com uma pessoa',

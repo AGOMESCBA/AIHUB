@@ -43,10 +43,17 @@ function listaDoSetor(db, setorId) {
   return validarLista(lista).ok ? lista.slice() : [];
 }
 
-/** O telefone do contato está na lista do setor? */
+/** O telefone do contato está autorizado para a automação do setor?
+ * Sem lista restritiva configurada (produção) = liberado para todos os telefones válidos.
+ * Se houver lista explícita em `automacao_contatos`, restringe aos números dela. */
 function contatoAutorizado(db, setorId, tel) {
   if (!tel || !telefone.valido(tel)) return false;
-  return listaDoSetor(db, setorId).some(n => telefone.mesmoNumero(n, tel));
+  const s = db.prepare('SELECT distribuicao FROM setores WHERE id = ?').get(setorId);
+  let d = null;
+  try { d = JSON.parse(s?.distribuicao || 'null'); } catch (_) { return true; }
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !('automacao_contatos' in d) || d.automacao_contatos == null) return true;
+  if (Array.isArray(d.automacao_contatos) && d.automacao_contatos.length === 0) return true;
+  return validarLista(d.automacao_contatos).ok && d.automacao_contatos.some(n => telefone.mesmoNumero(n, tel));
 }
 
 /**

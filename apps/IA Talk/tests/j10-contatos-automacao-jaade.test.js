@@ -100,9 +100,16 @@ test('configuração desligada: com lista mas sem automação no setor, o contat
   db.prepare('UPDATE setores SET automacao_aplicacao_id = ? WHERE id = ?').run(ids.app, ids.teste); // liga a automação no setor de teste
 });
 
-test('lista ausente, vazia ou inválida: ninguém entra na automação; o atendimento normal segue', async () => {
-  for (const valor of [undefined, { automacao_contatos: [] }, { automacao_contatos: TEL.piloto }, { automacao_contatos: [Number(TEL.piloto)] },
-    { automacao_contatos: ['abc'] }, { outra_coisa: [TEL.piloto] },
+test('lista ausente ou vazia libera para todos os números válidos; lista inválida bloqueia (C10.1)', async () => {
+  for (const valor of [undefined, { automacao_contatos: [] }, { outra_coisa: [TEL.piloto] }]) {
+    lista(ids.teste, valor);
+    await atendimento.receber(ids.canal, msg(TEL.piloto, 'Preciso de ajuda'));
+    const cv = conversaDe(TEL.piloto);
+    assert.equal(cv.automacao_aplicacao_id, ids.app, JSON.stringify(valor));
+    encerrar(cv);
+  }
+  for (const valor of [{ automacao_contatos: TEL.piloto }, { automacao_contatos: [Number(TEL.piloto)] },
+    { automacao_contatos: ['abc'] },
     // C10.1: um item ruim ou mais de 50 rejeitam a lista inteira (o número válido também fica de fora).
     { automacao_contatos: [TEL.piloto, 'texto inválido'] }, { automacao_contatos: [`abc${TEL.piloto}`] },
     { automacao_contatos: ['+55 (65) 98888-1001'] }, { automacao_contatos: [TEL.piloto, null] },
@@ -116,7 +123,7 @@ test('lista ausente, vazia ou inválida: ninguém entra na automação; o atendi
   }
   db.prepare("UPDATE setores SET distribuicao = 'não é json' WHERE id = ?").run(ids.teste);
   await atendimento.receber(ids.canal, msg(TEL.piloto, 'Preciso de ajuda'));
-  assert.ok(naFila(conversaDe(TEL.piloto)), 'JSON quebrado não autoriza');
+  assert.equal(conversaDe(TEL.piloto).automacao_aplicacao_id, ids.app, 'JSON sem lista restritiva segue liberado');
   encerrar(conversaDe(TEL.piloto));
 });
 
@@ -145,9 +152,9 @@ test('outro setor: transferir o não autorizado para o setor de teste não liga 
   atendimento.transferir(supervisao(), o.id, { setor_id: ids.teste });
   assert.ok(naFila(conversaDe(TEL.outro)), 'troca de setor também confere a lista');
   encerrar(o);
-  // Financeiro com a mesma automação e lista vazia: o contato autorizado no teste não é autorizado lá.
+  // Financeiro com a mesma automação e lista restrita a outro número: o contato do teste não é autorizado lá.
   db.prepare('UPDATE setores SET automacao_aplicacao_id = ? WHERE id = ?').run(ids.app, ids.financeiro);
-  lista(ids.financeiro, { automacao_contatos: [] });
+  lista(ids.financeiro, { automacao_contatos: [TEL.terceiro] });
   const p = conversaDe(TEL.piloto);
   // A automação pede humano no financeiro (setor com automação não recebe transferência da automação):
   db.prepare('UPDATE setores SET automacao_aplicacao_id = NULL WHERE id = ?').run(ids.financeiro);
@@ -163,7 +170,7 @@ test('outro setor: transferir o não autorizado para o setor de teste não liga 
 
 test('outra empresa: a lista de uma empresa não autoriza o mesmo número em outra', async () => {
   db.prepare('UPDATE setores SET automacao_aplicacao_id = ? WHERE id = ?').run(ids.appE2, ids.e2setor);
-  lista(ids.e2setor, { automacao_contatos: [] });
+  lista(ids.e2setor, { automacao_contatos: [TEL.terceiro] });
   await atendimento.receber(ids.canalE2, msg(TEL.piloto, 'Sou cliente da outra empresa'));
   const cv = conversaDe(TEL.piloto, ids.e2);
   assert.ok(cv && naFila(cv));
@@ -222,7 +229,7 @@ test('remoção percebida na entrada (antes do batimento) e volta à lista: conv
   await atendimento.receber(ids.canal, msg(TEL.piloto, 'Oi de novo'));
   const cv = conversaDe(TEL.piloto);
   assert.equal(cv.automacao_aplicacao_id, ids.app);
-  lista(ids.teste, { automacao_contatos: [] });
+  lista(ids.teste, { automacao_contatos: [TEL.terceiro] });
   await atendimento.receber(ids.canal, msg(TEL.piloto, 'Continua'));
   assert.ok(naFila(cv), 'soltou na entrada');
   assert.equal(eventosDe(cv).length, 1, 'a mensagem nova não foi à aplicação');
