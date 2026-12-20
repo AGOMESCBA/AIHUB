@@ -208,6 +208,9 @@
     .jade-aviso-item.indisponivel .jade-aviso-nome { color:var(--warning-text); }
     #jade-grupos-aviso > .form-hint { padding:8px 10px; margin:0; }
     .jade-lote-whats { display:block; margin:3px 0 0 30px; }
+    .jade-ajuda-btn { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; border-radius:50%; border:1px solid var(--border-hi, #cbd5e1); background:transparent; color:var(--text-lo); font-size:10.5px; font-weight:800; line-height:1; cursor:pointer; vertical-align:middle; padding:0; transition:border-color .15s,color .15s,background .15s; }
+    .jade-ajuda-btn:hover,.jade-ajuda-btn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); background:var(--accent-glow); }
+    .jade-ajuda-dica { margin:4px 0 6px; padding:7px 10px; border-radius:7px; background:var(--bg-base); border:1px solid var(--border); font-size:12px; line-height:1.4; color:var(--text-md); }
     @media (max-width:640px) { .jade-barra-dir { width:100%; } .jade-param-rodape .btn { width:100%; } }
     .jade-seta { display:block; transition:transform .15s; }
     .jade-params-seta { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center; border:none; background:none; border-radius:6px; cursor:pointer; color:var(--text-lo); padding:0; }
@@ -796,7 +799,8 @@
             <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('avisos')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Avisos por WhatsApp</span></button></h3>
             <div class="jade-grupo-resumo" id="jade-resumo-avisos"></div>
             <div class="form-field">
-              <label for="jade-canal-aviso">Enviar o aviso por</label>
+              <label for="jade-canal-aviso">Enviar o aviso por<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false" title="Define se os avisos internos vão pelos grupos do IA Command ou por mensagens diretas para pessoas no IA Talk.">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Define por qual canal a equipe recebe os avisos da Jaade: grupos configurados no IA Command ou envio direto para pessoas listadas aqui via IA Talk.</div>
               <select id="jade-canal-aviso" class="form-control" onchange="mostrarCanalAvisoJade()">
                 <option value="iacommand">IA Command — grupos cadastrados lá</option>
                 <option value="iatalk">IA Talk — pessoas desta lista</option>
@@ -805,20 +809,28 @@
             </div>
             <div id="jade-aviso-iatalk" hidden>
               <div class="form-field">
-                <label for="jade-dest-falha">Sem PA — quem recebe</label>
+                <label for="jade-dest-falha">Sem PA — quem recebe<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false" title="Avisa a equipe quando a Jaade analisou o chamado, mas não conseguiu gravar o PA automaticamente (precisa de ação manual no SoftExpert).">?</button></label>
+                <div class="jade-ajuda-dica" hidden>Avisa a equipe quando a Jaade não gravou o PA no SoftExpert (ex.: faltou informação ou exigiu ação manual).</div>
                 <textarea id="jade-dest-falha" class="form-control" rows="3" placeholder="Ana Souza; 65 99999-0000"></textarea>
               </div>
               <div class="form-field">
-                <label for="jade-dest-sucesso">Com PA — quem recebe</label>
+                <label for="jade-dest-sucesso">Com PA — quem recebe<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false" title="Avisa a equipe quando a Jaade gravou o PA automaticamente no SoftExpert.">?</button></label>
+                <div class="jade-ajuda-dica" hidden>Avisa a equipe quando a Jaade concluiu e gravou o PA automaticamente no SoftExpert.</div>
                 <textarea id="jade-dest-sucesso" class="form-control" rows="3" placeholder="Bruno Lima; 65 98888-0000"></textarea>
-                <div class="form-hint">Uma pessoa por linha: nome; telefone com DDD (até 20). <b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
+              </div>
+              <div class="form-field">
+                <label for="jade-dest-whatsapp">Abertura WhatsApp — quem recebe<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false" title="Avisa a equipe sempre que um novo chamado for aberto no SoftExpert pelo atendimento da Jaade no WhatsApp.">?</button></label>
+                <div class="jade-ajuda-dica" hidden>Avisa estas pessoas da equipe (com número do chamado, cliente e sistema) toda vez que a Jaade abrir um novo chamado pelo canal WhatsApp.</div>
+                <textarea id="jade-dest-whatsapp" class="form-control" rows="3" placeholder="Carlos Silva; 65 99999-1111"></textarea>
+                <div class="form-hint">Uma pessoa por linha: nome; telefone com DDD (até 20). <b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade. <b>Abertura WhatsApp</b>: novo chamado aberto pelo WhatsApp.</div>
               </div>
               <div><button type="button" class="btn btn-ghost" onclick="conferirIaTalkJade()">Conferir IA Talk</button></div>
               <div id="jade-iatalk-canais" class="form-hint"></div>
             </div>
             <div class="form-field" id="jade-aviso-iacommand">
               <div class="jade-aviso-lista">
-                <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span></div>
+                <div class="jade-aviso-cab"><span>Grupo<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false" title="Marque os grupos do IA Command que devem receber avisos de Sem PA ou Com PA.">?</button></span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span></div>
+                <div class="jade-ajuda-dica" hidden style="margin:6px">Marque em cada linha do grupo se ele deve receber avisos de chamados <b>Sem PA</b> (ação manual) e/ou <b>Com PA</b> (gravado pela Jaade).</div>
                 <div id="jade-grupos-aviso"></div>
               </div>
               <div class="form-hint"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade.</div>
@@ -1460,6 +1472,7 @@
     document.getElementById('jade-canal-aviso').value = config.canalAviso === 'iatalk' ? 'iatalk' : 'iacommand';
     document.getElementById('jade-dest-falha').value = _textoDestinatariosJade(config.destinatariosAvisoFalha);
     document.getElementById('jade-dest-sucesso').value = _textoDestinatariosJade(config.destinatariosAvisoSucesso);
+    document.getElementById('jade-dest-whatsapp').value = _textoDestinatariosJade(config.destinatariosAvisoWhatsapp);
     document.getElementById('jade-iatalk-canais').innerHTML = '';
     mostrarCanalAvisoJade();
     _desenharGruposAvisoJade();
@@ -1474,6 +1487,14 @@
       const m = l.match(/^(.*?)[\s;,:-]+(\+?\d[\d\s().-]{7,})$/);
       return m ? { nome: m[1].replace(/[;,:-]+$/, '').trim(), telefone: m[2] } : { nome: l, telefone: '' };
     });
+  }
+
+  function alternarDicaJade(btn) {
+    const aberto = btn.getAttribute('aria-expanded') === 'true';
+    btn.setAttribute('aria-expanded', aberto ? 'false' : 'true');
+    const bloco = btn.closest('.form-field, .jade-aviso-lista');
+    const dica = bloco?.querySelector('.jade-ajuda-dica');
+    if (dica) dica.hidden = aberto;
   }
 
   function mostrarCanalAvisoJade() {
@@ -2030,7 +2051,7 @@
       integracao: [texto('jade-fonte'), `CDUSER ${val('jade-usuario').value || '—'}`, somente ? `Só: ${somente}` : 'Todos os chamados',
         jadeServicosMarcados.length ? `Direto IA-RESPONDIDO: ${jadeServicosMarcados.length} serviço(s)` : ''],
       avisos: val('jade-canal-aviso').value === 'iatalk'
-        ? ['Pelo IA Talk', `Sem PA: ${_lerDestinatariosJade('jade-dest-falha').length || 'ninguém'}`, `Com PA: ${_lerDestinatariosJade('jade-dest-sucesso').length || 'ninguém'}`]
+        ? ['Pelo IA Talk', `Sem PA: ${_lerDestinatariosJade('jade-dest-falha').length || 'ninguém'}`, `Com PA: ${_lerDestinatariosJade('jade-dest-sucesso').length || 'ninguém'}`, `Abertura WA: ${_lerDestinatariosJade('jade-dest-whatsapp').length || 'ninguém'}`]
         : [`Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`],
     };
     for (const [id, partes] of Object.entries(resumos)) document.getElementById(`jade-resumo-${id}`).textContent = partes.filter(Boolean).join(' · ');
@@ -2724,7 +2745,11 @@
           canalAviso: document.getElementById('jade-canal-aviso').value,
           // Listas só com o IA Talk escolhido: a área escondida nunca impede salvar.
           ...(document.getElementById('jade-canal-aviso').value === 'iatalk'
-            ? { destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'), destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso') }
+            ? {
+              destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'),
+              destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso'),
+              destinatariosAvisoWhatsapp: _lerDestinatariosJade('jade-dest-whatsapp'),
+            }
             : {}),
           // Sem a lista de grupos (IA Command fora), mantém os grupos já gravados.
           ...(jadeGruposAviso && !jadeGruposAvisoErro

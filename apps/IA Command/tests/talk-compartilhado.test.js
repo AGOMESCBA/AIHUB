@@ -155,7 +155,7 @@ test('autorizado escreve "atendente": passa para o Talk; depois fica em silênci
   assert.equal(talk.estadoDoNumero(NUMERO_CANAL, '556599995116').em_atendimento, true);
 
   const s4 = servico();
-  const volta = mensagem({ from, body: 'Voltar ao assistente' });
+  const volta = mensagem({ from, body: 'Voltar ao IA Command' });
   await s4._handleMessage(volta.msg);
   assert.deepEqual(volta.enviados, [talk.TEXTOS.voltar]);
   const s5 = servico();

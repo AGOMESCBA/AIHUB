@@ -2192,6 +2192,11 @@ const MIGRATIONS = [
     CREATE INDEX softexpert_aberturas_pendentes ON softexpert_aberturas(empresa_id, fonte_id, canal, id)
       WHERE estado NOT IN ('concluida','recusada');`,
   },
+  {
+    version: 118,
+    descricao: 'Jaade WhatsApp: destinatários da equipe avisados quando um chamado é aberto pelo canal WhatsApp (IA Talk).',
+    sql: 'ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_whatsapp TEXT DEFAULT NULL;',
+  },
 ];
 
 module.exports = MIGRATIONS;

@@ -1516,7 +1516,7 @@ class Atendimento {
       const r = await this._tentar(() => this.iaCommand.encerrado(numeroCanal, cv.contato_telefone), (x) => x?.canal_encontrado === true);
       if (!r.ok) { if (avisar) this._falhaDeSincronizacao(cv, 'atendimento encerrado', r.r); return null; }
       if (avisar && r.r.encerrados > 0 && !this.bloqueioDoCanal(cv)) {
-        this._enviar(this._recarregar(cv), 'O atendimento foi encerrado. O assistente voltou a responder por aqui.',
+        this._enviar(this._recarregar(cv), 'O atendimento foi encerrado. O IA Command voltou a responder por aqui.',
           { autor: SISTEMA, origem: 'automatica', marcar: false });
       }
       return r.r;

@@ -171,7 +171,7 @@ test('usuário do ERP escreve "atendente": passa para o Talk, é atendido e volt
   await atendimento.sincronizacao;
   assert.equal(talkIac.estadoDoNumero(NUMERO, AUTORIZADO).em_atendimento, false);
   const aviso = talkDb.prepare("SELECT conteudo FROM mensagens WHERE origem = 'automatica'").all().map(x => x.conteudo);
-  assert.deepEqual(aviso, ['O atendimento foi encerrado. O assistente voltou a responder por aqui.']);
+  assert.deepEqual(aviso, ['O atendimento foi encerrado. O IA Command voltou a responder por aqui.']);
   const depois = await chega(AUTORIZADO, 'faturamento de hoje');
   assert.equal(depois.assistente, true, 'assistente voltou');
   assert.equal(depois.talkGravou, false);

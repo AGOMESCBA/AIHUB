@@ -667,20 +667,21 @@ async function _injetarEmpresaTopbar() {
   const nomeAtual  = sessao.empresa_nome || '— Selecione a Empresa —';
   const semEmpresa = !sessao.empresa_id;
 
+  const iconeEmpresaSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;opacity:.85"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>`;
   const badge = document.createElement('div');
   badge.id = '_empresa-badge';
   badge.style.cssText = 'position:relative;';
   badge.innerHTML = `
     <button id="_empresa-btn" style="
       display:flex;align-items:center;gap:7px;
-      background:${semEmpresa ? 'var(--accent)' : 'var(--bg-hover)'};
+      background:${semEmpresa ? 'var(--accent)' : 'var(--bg-card, var(--bg-hover))'};
       border:1px solid ${semEmpresa ? 'var(--accent)' : 'var(--border)'};
-      border-radius:7px;padding:5px 12px;cursor:pointer;
-      font-size:13px;font-weight:600;
+      border-radius:9px;padding:6px 12px;cursor:pointer;
+      font-size:13px;font-weight:700;
       color:${semEmpresa ? '#fff' : 'var(--text-hi)'};
       transition:border-color .15s,background .15s;
     ">
-      <span style="font-size:15px">🏢</span>
+      ${iconeEmpresaSvg}
       <span id="_empresa-nome">${nomeAtual}</span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.7">
@@ -688,9 +689,9 @@ async function _injetarEmpresaTopbar() {
       </svg>
     </button>
     <div id="_empresa-dropdown" style="
-      display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:9999;
-      background:var(--bg-card);border:1px solid var(--border);border-radius:10px;
-      box-shadow:0 8px 32px rgba(0,0,0,.35);min-width:220px;padding:6px;
+      display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:9999;
+      background:var(--bg-card);border:1px solid var(--border);border-radius:14px;
+      box-shadow:0 12px 36px rgba(15,23,42,.16);min-width:270px;max-width:340px;padding:12px;
     "></div>`;
 
   // Botões "Voltar ao IAHub" + "Guia de Uso" — injetados apenas em páginas
@@ -776,21 +777,35 @@ async function _injetarEmpresaTopbar() {
       const lista = await fetch('/api/empresas/minhas').then(r => r.json()).catch(() => []);
       lista.sort((a, b) => (a.razao_social || a.nome || '').localeCompare(b.razao_social || b.nome || '', 'pt-BR'));
 
-      dropdown.innerHTML = lista.map(e => `
-        <button onclick="window._trocarEmpresa(${e.id})" style="
-          display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;
-          background:${e.id === eidAtual ? 'var(--bg-hover)' : 'none'};
-          border:none;border-radius:7px;cursor:pointer;text-align:left;
-          color:var(--text-hi);font-size:13px;transition:background .12s;
-        " onmouseover="this.style.background='var(--bg-hover)'"
-           onmouseout="this.style.background='${e.id === eidAtual ? 'var(--bg-hover)' : 'none'}'">
-          <span style="font-size:15px">🏢</span>
-          <span style="flex:1;font-weight:${e.id === eidAtual ? '700' : '500'}">
-            ${e.razao_social || e.nome || 'Empresa'}
-          </span>
-          ${e.id === eidAtual ? '<span style="font-size:10px;color:var(--accent)">✓ ativa</span>' : ''}
-        </button>`).join('') ||
-        '<div style="padding:10px 8px;font-size:12px;color:var(--text-lo)">Nenhuma empresa disponível.</div>';
+      const ativa = lista.find(e => e.id === eidAtual);
+      const outras = lista.filter(e => e.id !== eidAtual);
+      const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const secLbl = txt => `<div style="font-size:11.5px;font-weight:600;color:var(--text-lo);margin:2px 0 6px 2px">${txt}</div>`;
+
+      let html = '';
+      if (ativa) {
+        html += secLbl('Empresa ativa') + `
+          <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;
+            background:var(--accent-glow, rgba(37,99,235,.08));color:var(--text-hi);font-size:13.5px;font-weight:700;margin-bottom:${outras.length ? '10px' : '0'};">
+            <span style="color:var(--accent);display:inline-flex">${iconeEmpresaSvg}</span>
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ativa.razao_social || ativa.nome || 'Empresa')}</span>
+          </div>`;
+      }
+      if (outras.length) {
+        html += secLbl(ativa ? 'Trocar de empresa' : 'Selecionar empresa') + `<div style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto">` +
+          outras.map(e => `
+            <button onclick="window._trocarEmpresa(${e.id})" style="
+              display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;
+              background:var(--bg-card);border:1px solid var(--border);border-radius:10px;cursor:pointer;text-align:left;
+              color:var(--text-hi);font-size:13px;font-weight:600;transition:border-color .15s,background .15s;
+            " onmouseover="this.style.borderColor='var(--accent)';this.style.background='var(--bg-hover)'"
+               onmouseout="this.style.borderColor='var(--border)';this.style.background='var(--bg-card)'">
+              <span style="color:var(--accent);display:inline-flex">${iconeEmpresaSvg}</span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.razao_social || e.nome || 'Empresa')}</span>
+              <span style="color:var(--text-lo);font-size:14px;line-height:1">›</span>
+            </button>`).join('') + `</div>`;
+      }
+      dropdown.innerHTML = html || '<div style="padding:10px 8px;font-size:12px;color:var(--text-lo)">Nenhuma empresa disponível.</div>';
     } else {
       fecharDropdown();
     }

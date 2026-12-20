@@ -319,7 +319,7 @@
 
                   <div class="g16-avisos-pilha">
                     <div class="tlk-alerta tlk-alerta--info" id="r-menu-aviso-compartilhado" role="status" hidden>
-                      O menu só é enviado depois que a pessoa pedir 'atendente' ao assistente.
+                      O menu só é enviado depois que a pessoa pedir 'atendente' ao IA Command.
                     </div>
                     <div class="tlk-alerta tlk-alerta--aviso" id="r-menu-aviso-um" role="status" hidden>
                       Com um setor só, o menu não é enviado: a conversa vai direto para ele.
@@ -336,6 +336,36 @@
                     </div>
                     <div class="g16-whats-balao" id="r-menu-previa"></div>
                   </div>
+                </div>
+
+                <!-- Jaade IA neste canal em 1 clique -->
+                <div class="g16-menu-canal" id="bloco-jaade-canal" hidden>
+                  <div class="g16-menu-canal-cab">
+                    <h3>Jaade IA neste canal (1 clique)</h3>
+                    <p>Cria e autoriza a aplicação da Jaade, configura o webhook e vincula ao setor automaticamente — sem precisar ir em Aplicações.</p>
+                  </div>
+                  <div class="tlk-campo">
+                    <label class="tlk-check-card" style="max-width:680px;">
+                      <input type="checkbox" id="r-jaade-ligado">
+                      <div>
+                        <strong>Ligar Jaade IA neste canal</strong>
+                        <span>As conversas novas que entrarem no setor da Jaade passam a ser atendidas automaticamente por ela.</span>
+                      </div>
+                    </label>
+                  </div>
+                  <div class="g16-campos-grid">
+                    <div class="tlk-campo">
+                      <label for="r-jaade-setor">Setor da Jaade</label>
+                      <select class="form-control" id="r-jaade-setor">
+                        <option value="">Escolha o setor da Jaade…</option>
+                      </select>
+                      <span class="form-hint">Ex.: Suporte Jaade (suporte-jaade).</span>
+                    </div>
+                    <div class="tlk-campo" style="display:flex;align-items:flex-end;">
+                      <button type="button" class="btn btn-primary" id="btn-aplicar-jaade">Aplicar Jaade no canal</button>
+                    </div>
+                  </div>
+                  <div id="r-jaade-status" class="tlk-alerta tlk-alerta--info" hidden style="margin-top:8px;"></div>
                 </div>
 
                 <div class="tlk-campo tlk-largo">
@@ -1220,8 +1250,12 @@
 
   function renderizarMenuCanalPrevia(c, uso) {
     const bloco = $('bloco-menu-canal');
-    if (!bloco) return;
+    const blocoJaade = $('bloco-jaade-canal');
     const visivel = uso === 'atendimento' || uso === 'compartilhado';
+    const empresaAtendimento = c?.atendimento?.empresa || c?.empresa_dona || null;
+    const outraEmpresa = !!(sessaoEmpresaId && empresaAtendimento?.id && empresaAtendimento.id !== sessaoEmpresaId);
+    if (blocoJaade) blocoJaade.hidden = !visivel || outraEmpresa;
+    if (!bloco) return;
     bloco.hidden = !visivel;
     if (!visivel) return;
 
@@ -1232,9 +1266,6 @@
     $('badge-menu-canal').innerHTML = ligado
       ? '<span class="tlk-pill tlk-pill--ok">Menu ligado</span>'
       : '<span class="tlk-pill tlk-pill--neutro">Menu desligado</span>';
-
-    const empresaAtendimento = c?.atendimento?.empresa || c?.empresa_dona || null;
-    const outraEmpresa = !!(sessaoEmpresaId && empresaAtendimento?.id && empresaAtendimento.id !== sessaoEmpresaId);
 
     $('r-menu-aviso-compartilhado').hidden = uso !== 'compartilhado';
 
@@ -2084,6 +2115,7 @@
       renderizarCabecalhoEConexao();
       renderizarEmpresas();
       renderizarCapacidades();
+      carregarJaadeCanal(c.id);
       window.TalkAtuacaoHibrida.montar($('atuacao-hibrida-raiz'), {
         carregar: () => TalkApi.get(`/canais/${encodeURIComponent(c.id)}/atuacao`),
         salvar: (corpo) => TalkApi.put(`/canais/${encodeURIComponent(c.id)}/atuacao`, corpo),
@@ -2305,6 +2337,63 @@
     }
     await abrirDetalhe(id, { manterAba: 'terminal' });
   }
+
+  async function carregarJaadeCanal(canalId) {
+    const sel = $('r-jaade-setor');
+    const chk = $('r-jaade-ligado');
+    const statusEl = $('r-jaade-status');
+    if (!sel || !chk || !statusEl || !canalId) return;
+    sel.replaceChildren(new Option('Escolha o setor da Jaade…', ''));
+    for (const s of setoresAtivos) sel.appendChild(new Option(s.nome, s.id));
+    statusEl.hidden = true;
+    try {
+      const st = await TalkApi.get(`/canais/${encodeURIComponent(canalId)}/jaade`);
+      chk.checked = !!st.ativo;
+      if (st.setor_jaade_id) sel.value = st.setor_jaade_id;
+      if (st.ativo && st.aplicacao_id) {
+        statusEl.hidden = false;
+        statusEl.className = 'tlk-alerta tlk-alerta--info';
+        statusEl.innerHTML = `<strong>Jaade vinculada neste canal.</strong> ID da aplicação: <code>${esc(st.aplicacao_id)}</code> · Webhook ativo.`;
+      }
+    } catch (_) {}
+  }
+
+  $('btn-aplicar-jaade')?.addEventListener('click', async () => {
+    if (!canalAtual) return;
+    const btn = $('btn-aplicar-jaade');
+    const statusEl = $('r-jaade-status');
+    const ativo = !!$('r-jaade-ligado')?.checked;
+    const setorId = $('r-jaade-setor')?.value || '';
+    if (ativo && !setorId) {
+      statusEl.hidden = false;
+      statusEl.className = 'tlk-alerta tlk-alerta--aviso';
+      statusEl.textContent = 'Escolha o setor da Jaade antes de aplicar.';
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const resp = await TalkApi.post(`/canais/${encodeURIComponent(canalAtual.id)}/jaade`, {
+        ativo,
+        setor_jaade_id: setorId || null,
+      });
+      statusEl.hidden = false;
+      statusEl.className = 'tlk-alerta tlk-alerta--info';
+      if (resp.ativo) {
+        const segredoHtml = resp.segredo_gerado
+          ? `<br><strong>Segredo do webhook (copie agora):</strong> <code>${esc(resp.segredo_gerado)}</code>`
+          : '';
+        statusEl.innerHTML = `<strong>✔ Jaade ligada no canal e vinculada ao setor!</strong><br>Em <em>IA Gestão › Parâmetros por Empresa</em>, use:<br>• <strong>Aplicação:</strong> <code>${esc(resp.aplicacao_id)}</code>${segredoHtml}`;
+      } else {
+        statusEl.textContent = 'Jaade desligada neste canal.';
+      }
+    } catch (err) {
+      statusEl.hidden = false;
+      statusEl.className = 'tlk-alerta tlk-alerta--aviso';
+      statusEl.textContent = err?.message || 'Não foi possível aplicar a configuração da Jaade.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   carregarLista().then(async () => {
     const q = new URLSearchParams(location.search);

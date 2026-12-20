@@ -43,6 +43,90 @@ const LIMITE_PAGINAS = 10;
 const OPCOES = { somenteIPv4: true, httpsApenas: true, maxRedirects: 3, timeoutMs: 30000, maxBytes: 20000000, contentTypes: ['text/html', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml', 'application/xml', 'text/xml', 'application/json', 'application/feed+json'] };
 const LIMITE_LOTE_BYTES = 25000000;
 const RELEVANCIA = /releases?|novidade|atualiza|corre[çc][ãa]o|legisla|boletim|patch|vers[ãa]o|protheus|softexpert|e-?social|tribut[áa]ri/i;
+
+function decodificarEntidadesHtml(texto) {
+  const mapa = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+    ccedil: 'ç', Ccedil: 'Ç', atilde: 'ã', Atilde: 'Ã', otilde: 'õ', Otilde: 'Õ',
+    aacute: 'á', Aacute: 'Á', eacute: 'é', Eacute: 'É', iacute: 'í', Iacute: 'Í',
+    oacute: 'ó', Oacute: 'Ó', uacute: 'ú', Uacute: 'Ú', acirc: 'â', Acirc: 'Â',
+    ecirc: 'ê', Ecirc: 'Ê', ocirc: 'ô', Ocirc: 'Ô', agrave: 'à', Agrave: 'À',
+  };
+  return String(texto || '')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&([a-z]+);/gi, (m, k) => (mapa[k] !== undefined ? mapa[k] : m));
+}
+
+function ehPatchBulletinSoftExpert(url) {
+  try {
+    const u = new URL(String(url || ''));
+    return u.hostname === 'documentation.softexpert.com' && /\/pb\/patchbulletin\.html$/i.test(u.pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
+function extrairPatchesSoftExpert(html, baseUrl, limite = 15) {
+  const bruto = String(html || '');
+  const mPt = /<section\b[^>]*data-lang=["']pt-BR["'][^>]*>([\s\S]*?)(?=<section\b[^>]*data-lang=|<\/body>|$)/i.exec(bruto);
+  const mEn = !mPt && /<section\b[^>]*data-lang=["']en-GB["'][^>]*>([\s\S]*?)(?=<section\b[^>]*data-lang=|<\/body>|$)/i.exec(bruto);
+  const secao = mPt ? mPt[1] : (mEn ? mEn[1] : bruto);
+  const ehBr = Boolean(mPt) || !mEn;
+  const baseLimpa = String(baseUrl || '').split('#')[0];
+
+  const saida = [];
+  const partes = secao.split(/<div\s+class=["']version["']\s+data-version=["']/i).slice(1);
+  for (const bloco of partes) {
+    if (saida.length >= limite) break;
+    const mVer = /^([^"']+)["']/.exec(bloco);
+    if (!mVer) continue;
+    const versao = mVer[1].trim();
+    const mData = /class=["']releaseDate["'][^>]*>([\s\S]*?)<\/div>/i.exec(bloco);
+    let publicadaEm = null;
+    let dataBr = '';
+    if (mData) {
+      const num = /(\d{2})\/(\d{2})\/(\d{4})/.exec(mData[1]);
+      if (num) {
+        const dia = ehBr ? num[1] : num[2];
+        const mes = ehBr ? num[2] : num[1];
+        const ano = num[3];
+        const cand = `${ano}-${mes}-${dia}`;
+        if (!Number.isNaN(Date.parse(`${cand}T00:00:00Z`))) {
+          publicadaEm = cand;
+          dataBr = `${dia}/${mes}/${ano}`;
+        }
+      }
+    }
+
+    const itens = [];
+    const rxLinha = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+    let mLinha;
+    while ((mLinha = rxLinha.exec(bloco))) {
+      const tr = mLinha[1];
+      const mDesc = /data-changedescription=["']true["'][^>]*>([\s\S]*?)<\/p>/i.exec(tr);
+      if (!mDesc) continue;
+      const desc = decodificarEntidadesHtml(mDesc[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      if (!desc) continue;
+      const mIssue = /data-changeissue=["']true["'][^>]*>([\s\S]*?)<\/p>/i.exec(tr);
+      const issue = mIssue ? decodificarEntidadesHtml(mIssue[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+      itens.push(issue ? `• [${issue}] ${desc}` : `• ${desc}`);
+    }
+    if (!itens.length) continue;
+
+    saida.push({
+      url: `${baseLimpa}?v=${encodeURIComponent(versao)}`,
+      titulo: `SoftExpert Suite — Patch ${versao}${dataBr ? ` (${dataBr})` : ''}`,
+      conteudo: itens.join('\n').slice(0, 100000),
+      links: [{ titulo: 'Boletim de Patches SoftExpert', url: baseLimpa }],
+      limitado: false,
+      publicadaEm,
+      publicadaDataHora: null,
+      assunto: 'tecnico',
+    });
+  }
+  return saida;
+}
 async function lerPagina(url, buscar) {
   try { return await buscar(url, OPCOES); }
   catch (erroOriginal) {
@@ -266,6 +350,8 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       const base = origem.finalUrl || fonte.url;
       if (!origem.indice && feed.ehFeed(origem.raw)) {
         await classificarItens(feed.extrairItens(origem.raw, base));
+      } else if (ehPatchBulletinSoftExpert(base)) {
+        artigosProntos = extrairPatchesSoftExpert(origem.raw, base);
       } else {
         if (fonte.rede_social) throw new Error('A fonte da rede social deve fornecer um feed RSS, Atom ou JSON Feed válido. No Instagram, também é aceita a URL do perfil (ex.: https://www.instagram.com/softexpert/), lida pela API oficial.');
         const baseUrl = new URL(base);

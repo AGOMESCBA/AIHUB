@@ -339,7 +339,7 @@
         if (!quantidadeLinks) documentos.append(texto('p', 'Nenhum documento ou link adicional encontrado. Consulte a publicação original.', 'estado'));
         else documentos.append(texto('p', 'Os links abrem os documentos na fonte original.', 'estado'));
         detalhes.append(documentos);
-        const link = document.createElement('a'); link.className = 'link-original'; link.append(texto('span', 'Abrir publicação original')); link.title = 'Abre a notícia no site da fonte, em nova aba'; const urlOriginal = enderecoSeguro(r.url); if (urlOriginal) link.href = urlOriginal; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        const urlOriginal = enderecoSeguro(r.url);
         let data = /^\d{4}-\d{2}-\d{2}$/.test(r.publicada_em || '') ? r.publicada_em.split('-').reverse().join('/') : 'Data não informada pela fonte';
         const hora=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(r.publicada_data_hora||'');
         if(hora && hora[1]===r.publicada_em) {const fuso=hora[3]?.toUpperCase()==='Z'?'UTC':hora[3]?`UTC${hora[3]}`:'fuso não informado';data+=`, ${hora[2]} (${fuso})`;}
@@ -356,7 +356,7 @@
         btnPublicar.addEventListener('click', () => {
           if (typeof window.abrirPublicacaoRedes === 'function') window.abrirPublicacaoRedes(r);
         });
-        acoes.append(link, btnPublicar, situacao);
+        acoes.append(btnPublicar, situacao);
         const faixa=document.createElement('div'); faixa.className='noticia-cab';
         const urlFonte = enderecoSeguro(r.fonte_url);
         const fonteTag = urlFonte ? texto('a', r.fonte, 'etiqueta-fonte') : texto('span', r.fonte, 'etiqueta-fonte');
@@ -366,6 +366,17 @@
         const redesPub = window._noticiasPublicadasMapa?.[r.id];
         if (Array.isArray(redesPub) && redesPub.length) {
           faixa.append(texto('span', `Publicado: ${redesPub.join(', ')}`, 'badge-publicado'));
+        }
+        if (urlOriginal) {
+          const linkTopo = document.createElement('a');
+          linkTopo.className = 'link-original-topo';
+          linkTopo.href = urlOriginal;
+          linkTopo.target = '_blank';
+          linkTopo.rel = 'noopener noreferrer';
+          linkTopo.title = 'Abrir publicação original no site da fonte (nova aba)';
+          linkTopo.setAttribute('aria-label', 'Abrir publicação original');
+          linkTopo.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>';
+          faixa.append(linkTopo);
         }
         // resumoCartao vem do servidor já sem o menu/navegação da página de origem.
         const trecho=String(r.resumoCartao||r.conteudo||'').trim().replace(/\s+/g,' '); const resumo=trecho ? (trecho.length>210?`${trecho.slice(0,207).trimEnd()}…`:trecho) : 'Resumo não disponibilizado pela fonte.';

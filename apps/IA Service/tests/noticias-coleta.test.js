@@ -1566,3 +1566,47 @@ test('WhatsApp usa o mesmo resumo limpo do cartão (sem o menu da Central TOTVS)
     assert.doesNotMatch(textoEnviado, /Cloud E-learning|CMNET/);
   } finally { numeros.listar = original; }
 });
+
+test('patchbulletin.html da SoftExpert extrai versões recentes da seção pt-BR com data e correções', async () => {
+  const empresa = 2106;
+  const hoje = new Date();
+  const dd = String(hoje.getUTCDate()).padStart(2, '0');
+  const mm = String(hoje.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = hoje.getUTCFullYear();
+  const hojeBr = `${dd}/${mm}/${yyyy}`;
+  const hojeIso = `${yyyy}-${mm}-${dd}`;
+  const fonte = fontes.criar(empresa, {
+    sistema: 'SoftExpert Suite',
+    nome: 'SoftExpert — boletim de patches',
+    url: 'https://documentation.softexpert.com/pb/patchbulletin.html',
+    ativa: true,
+    enviarSemData: true,
+  });
+  const html = `<!doctype html><html><body>
+    <section data-lang="en-GB"><div class="version" data-version="9.9.9"><div class="releaseDate">Release date: ${mm}/${dd}/${yyyy}</div><div class="collapsible"><table><tr><td><p data-changedescription="true">English fix</p></td></tr></table></div></div></section>
+    <section data-lang="pt-BR">
+      <div class="version" data-version="3.2.27">
+        <div class="collapse"><div data-versiontag>3.2.27</div><div class="releaseDate">Data de lan&ccedil;amento: ${hojeBr}</div></div>
+        <div class="collapsible"><table>
+          <tr><td><p data-changeissue="true">187357</p></td><td><p data-changedescription="true">Documento &gt; Corre&ccedil;&atilde;o no SoftExpert Drive.</p></td></tr>
+        </table></div>
+      </div>
+      <div class="version" data-version="3.2.26">
+        <div class="collapse"><div data-versiontag>3.2.26</div><div class="releaseDate">Data de lan&ccedil;amento: ${hojeBr}</div></div>
+        <div class="collapsible"><table>
+          <tr><td><p data-changedescription="true">Compartilhamento: checagem de permiss&atilde;o.</p></td></tr>
+        </table></div>
+      </div>
+    </section>
+  </body></html>`;
+
+  const res = await coleta.executar(empresa, fonte.id, { buscar: async () => ({ raw: html }) });
+  assert.equal(res.total, 2);
+  const rows = db.prepare('SELECT url, titulo, conteudo, publicada_em FROM noticias_registros WHERE empresa_id=? ORDER BY id').all(empresa);
+  assert.equal(rows[0].url, 'https://documentation.softexpert.com/pb/patchbulletin.html?v=3.2.27');
+  assert.equal(rows[0].titulo, `SoftExpert Suite — Patch 3.2.27 (${hojeBr})`);
+  assert.equal(rows[0].publicada_em, hojeIso);
+  assert.match(rows[0].conteudo, /\[187357\] Documento > Correção no SoftExpert Drive\./);
+  assert.equal(rows[1].url, 'https://documentation.softexpert.com/pb/patchbulletin.html?v=3.2.26');
+  assert.match(rows[1].conteudo, /Compartilhamento: checagem de permissão\./);
+});

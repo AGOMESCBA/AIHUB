@@ -19,7 +19,9 @@ const { empresaDoHub } = require('./publico');
 const mensagensRepo = require('../mensagens/repositorio');
 const regras = require('../canais/regras');
 const { aceitarEnvio } = require('../mensagens/servico');
-const { USOS_CANAL } = require('../contratos');
+const { USOS_CANAL, ESCOPOS_APLICACAO } = require('../contratos');
+const { cifrar } = require('../seguranca/cifra');
+const { gerarSegredo } = require('../lib/assinatura');
 const { configDoMenuDoCanal } = require('../atendimento/config-onda1');
 const { json } = require('../atendimento/repositorio');
 const atuacao = require('../atuacao');
@@ -424,6 +426,90 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
 
   // §15: grupos corporativos (cadastro em Canais; apoio da Central com a rotina do atendimento).
   r.use(criarRotasGrupos({ db, empresasVinculaveis, supervisor }));
+
+  // Automação Jaade IA no canal em 1 clique: cria/reaproveita aplicação + webhook, autoriza o canal e vincula ao setor.
+  function _estadoJaadeCanal(req, canal) {
+    const empresaId = req.contexto.exigirEmpresa();
+    const emp = db.prepare('SELECT id, hub_empresa_id FROM empresas WHERE id = ?').get(empresaId);
+    const hubId = emp?.hub_empresa_id || empresaId;
+    const setorVinculado = db.prepare(`SELECT s.id, s.nome, s.automacao_aplicacao_id
+      FROM setores s JOIN aplicacoes a ON a.id = s.automacao_aplicacao_id
+      WHERE s.empresa_id = ? AND s.situacao = 'ativo' AND a.empresa_id = ?
+      ORDER BY CASE WHEN lower(a.nome) LIKE '%jaade%' THEN 0 ELSE 1 END LIMIT 1`).get(empresaId, empresaId);
+    const app = setorVinculado
+      ? db.prepare('SELECT * FROM aplicacoes WHERE id = ? AND empresa_id = ?').get(setorVinculado.automacao_aplicacao_id, empresaId)
+      : db.prepare("SELECT * FROM aplicacoes WHERE empresa_id = ? AND lower(nome) LIKE '%jaade%' ORDER BY criado_em DESC LIMIT 1").get(empresaId);
+    const autorizada = app ? !!db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.id, canal.id) : false;
+    const host = req.get('x-forwarded-host') || req.get('host') || '127.0.0.1:3000';
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const urlSugerida = `${/^127\.0\.0\.1|^localhost/i.test(host) ? 'http' : proto}://${host}/api/ia-service/jaade/talk/${hubId}`;
+    return {
+      ativo: !!(app && app.situacao === 'ativa' && app.webhook_ativo && autorizada && setorVinculado),
+      aplicacao_id: app?.id || null,
+      aplicacao_nome: app?.nome || 'Jaade IA',
+      setor_jaade_id: setorVinculado?.id || null,
+      autorizada_no_canal: autorizada,
+      webhook_url: app?.webhook_url || urlSugerida,
+      segredo_configurado: !!app?.webhook_segredo_cifrado,
+      url_webhook_sugerida: urlSugerida,
+    };
+  }
+
+  r.get('/canais/:id/jaade', exigir, (req, res) => {
+    const c = acharVisivel(req, req.params.id);
+    res.json(_estadoJaadeCanal(req, c));
+  });
+
+  r.post('/canais/:id/jaade', exigir, (req, res) => {
+    const c = acharVisivel(req, req.params.id);
+    const empresaId = req.contexto.exigirEmpresa();
+    const { ativo, setor_jaade_id: setorId, webhook_url: webhookUrl } = req.body || {};
+    const ligar = ativo === true || ativo === 1 || ativo === '1';
+
+    if (ligar) {
+      if (!setorId) throw erro('requisicao_invalida', 'Escolha o setor da Jaade.', { campos: { setor_jaade_id: 'Obrigatório.' } });
+      const setor = db.prepare("SELECT id, nome FROM setores WHERE id = ? AND empresa_id = ? AND situacao = 'ativo'").get(String(setorId), empresaId);
+      if (!setor) throw erro('requisicao_invalida', 'Setor inválido ou inativo.', { campos: { setor_jaade_id: 'Setor não encontrado.' } });
+
+      const atual = _estadoJaadeCanal(req, c);
+      const urlFinal = String(webhookUrl || atual.url_webhook_sugerida || '').trim();
+      const t = agora();
+      let appId = atual.aplicacao_id;
+      let segredoGerado = null;
+
+      db.transaction(() => {
+        if (!appId) {
+          appId = novoId('aplicacao');
+          segredoGerado = gerarSegredo();
+          db.prepare(`INSERT INTO aplicacoes (id, empresa_id, nome, descricao, situacao, escopos, webhook_url, webhook_ativo, webhook_segredo_cifrado, criado_em, atualizado_em)
+            VALUES (?, ?, 'Jaade IA', 'Atendimento automático Jaade IA (provisionado pelo canal)', 'ativa', ?, ?, 1, ?, ?, ?)`)
+            .run(appId, empresaId, JSON.stringify(ESCOPOS_APLICACAO), urlFinal, cifrar(segredoGerado), t, t);
+        } else {
+          const appRow = db.prepare('SELECT webhook_segredo_cifrado FROM aplicacoes WHERE id = ? AND empresa_id = ?').get(appId, empresaId);
+          if (!appRow?.webhook_segredo_cifrado) segredoGerado = gerarSegredo();
+          db.prepare(`UPDATE aplicacoes SET situacao = 'ativa', escopos = ?, webhook_url = COALESCE(NULLIF(?, ''), webhook_url), webhook_ativo = 1,
+            webhook_segredo_cifrado = COALESCE(webhook_segredo_cifrado, ?), atualizado_em = ? WHERE id = ? AND empresa_id = ?`)
+            .run(JSON.stringify(ESCOPOS_APLICACAO), urlFinal, segredoGerado ? cifrar(segredoGerado) : null, t, appId, empresaId);
+        }
+        db.prepare('INSERT OR IGNORE INTO aplicacao_canais (aplicacao_id, canal_id) VALUES (?, ?)').run(appId, c.id);
+        db.prepare('UPDATE setores SET automacao_aplicacao_id = NULL WHERE empresa_id = ? AND automacao_aplicacao_id = ? AND id <> ?').run(empresaId, appId, setor.id);
+        db.prepare('UPDATE setores SET automacao_aplicacao_id = ? WHERE empresa_id = ? AND id = ?').run(appId, empresaId, setor.id);
+      })();
+
+      auditar(req, 'canal.jaade_ligada', c.id, `Ligou Jaade IA no canal ${c.nome} (setor ${setor.nome})`);
+      return res.json({ ..._estadoJaadeCanal(req, c), segredo_gerado: segredoGerado });
+    }
+
+    const atual = _estadoJaadeCanal(req, c);
+    if (atual.aplicacao_id) {
+      db.transaction(() => {
+        db.prepare('UPDATE setores SET automacao_aplicacao_id = NULL WHERE empresa_id = ? AND automacao_aplicacao_id = ?').run(empresaId, atual.aplicacao_id);
+        db.prepare('UPDATE aplicacoes SET webhook_ativo = 0, atualizado_em = ? WHERE id = ? AND empresa_id = ?').run(agora(), atual.aplicacao_id, empresaId);
+      })();
+      auditar(req, 'canal.jaade_desligada', c.id, `Desligou Jaade IA no canal ${c.nome}`);
+    }
+    return res.json({ ..._estadoJaadeCanal(req, c), segredo_gerado: null });
+  });
 
   r.use(middlewareErros(log));
   return r;

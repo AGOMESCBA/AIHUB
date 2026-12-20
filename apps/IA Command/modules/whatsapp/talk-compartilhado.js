@@ -38,11 +38,14 @@ const GATILHOS = new Set([
   'falar com humano', 'falar com uma pessoa', 'falar com alguem',
   'quero falar com atendente', 'quero falar com um atendente', 'quero falar com uma pessoa',
 ]);
-const VOLTAR = new Set(['voltar ao assistente', 'voltar para o assistente', 'voltar assistente']);
+const VOLTAR = new Set([
+  'voltar ao ia command', 'voltar para o ia command', 'voltar ia command',
+  'voltar ao assistente', 'voltar para o assistente', 'voltar assistente',
+]);
 const TEXTOS = Object.freeze({
-  passar: 'Certo! Vou te passar para o atendimento. Uma pessoa da equipe vai responder por aqui.\nPara voltar ao assistente, escreva *voltar ao assistente*.',
-  voltar: 'Pronto, o assistente voltou. Pode perguntar.',
-  indisponivel: 'O atendimento com a equipe não está disponível agora. O assistente continua por aqui; tente de novo em alguns minutos.',
+  passar: 'Certo! Vou te passar para o atendimento. Uma pessoa da equipe vai responder por aqui.\nPara voltar ao IA Command, escreva *voltar ao IA Command*.',
+  voltar: 'Pronto, o IA Command voltou. Pode perguntar.',
+  indisponivel: 'O atendimento com a equipe não está disponível agora. O IA Command continua por aqui; tente de novo em alguns minutos.',
 });
 
 function normalizarTexto(texto) {

@@ -103,6 +103,17 @@ async function avisar(e,f,id) {
     }
   } catch { /* Falha de envio não reabre o processo. */ }
   db.prepare("UPDATE jaade_solicitacoes SET aviso=?,tentativa_em=? WHERE "+filtro+" AND aviso='pendente'").run(aviso,Date.now(),e,f,id);
+  if (aviso === 'enfileirado') {
+    try {
+      const cfg = repo.getConfig(e, f);
+      if (cfg.canalAviso === 'iatalk' && Array.isArray(cfg.destinatariosAvisoWhatsapp) && cfg.destinatariosAvisoWhatsapp.length) {
+        const clienteNome = String(d?.cliente?.nome || d?.dados?.cliente || '').trim();
+        const produto = String(d?.dados?.produto || '').trim();
+        const textoEquipe = `Jaade IA: novo chamado aberto pelo WhatsApp.\nChamado: ${r.idprocess} (JA-${String(r.id).padStart(8, '0')})${clienteNome ? `\nCliente: ${clienteNome}` : ''}${produto ? `\nSistema: ${produto}` : ''}`;
+        await require('./iatalk-envio-service').enviarParaPessoas(e, cfg.destinatariosAvisoWhatsapp, textoEquipe, { chaveBase: `jaade-wa-equipe-${f}-${r.id}` });
+      }
+    } catch (_) { /* Aviso à equipe não bloqueia nem reabre a solicitação. */ }
+  }
 }
 async function executar(e,f,id,op={}) {
   const db=getDB();
