@@ -16,6 +16,12 @@
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g14.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g16.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g22.css">
+  <style>
+    .g14-secao-topo { cursor: pointer; user-select: none; position: relative; padding-right: 28px; }
+    .g14-secao-topo::after { content: '▾'; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--tlk-texto-suave, #64748b); transition: transform .15s; }
+    .g14-secao.recolhida .g14-secao-topo::after { transform: translateY(-50%) rotate(-90deg); }
+    .g14-secao.recolhida > :not(.g14-secao-topo) { display: none !important; }
+  </style>
 </head>
 <body class="tlk-pagina">
 <main class="tlk-conteudo">
@@ -96,6 +102,7 @@
     <div class="editor-bar">
       <div class="editor-title"><strong id="titulo-setor">Novo setor</strong><span id="sub-setor"></span></div>
       <div class="editor-acoes">
+        <button class="btn btn-ghost btn-sm" type="button" id="btn-setor-todos-grupos" onclick="alternarTodosGruposSetor()">⇳ Recolher tudo</button>
         <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar-setor" title="Voltar à lista: fecha o editor de setor sem salvar alterações pendentes" aria-label="Voltar à lista: fecha o editor de setor sem salvar alterações pendentes"><span data-ico="voltar"></span> Voltar à lista</button>
         <span class="editor-acoes-sep" id="sep-acoes-setor" aria-hidden="true"></span>
         <button class="btn btn-ghost tlk-btn-cancelar" type="button" id="btn-cancelar-setor" title="Cancelar: descarta as alterações e volta à lista de setores" aria-label="Cancelar: descarta as alterações e volta à lista de setores"><span data-ico="cancelar"></span> Cancelar</button>
@@ -1732,6 +1739,28 @@
       carregarRespostas(),
     ]);
   }
+
+  function atualizarBotaoTodosGruposSetor() {
+    var btn = document.getElementById('btn-setor-todos-grupos');
+    if (!btn) return;
+    var secoes = document.querySelectorAll('#vista-setor .g14-secao');
+    var algumAberto = Array.prototype.some.call(secoes, function (s) { return !s.classList.contains('recolhida'); });
+    btn.textContent = algumAberto ? '⇳ Recolher tudo' : '⇕ Expandir tudo';
+  }
+
+  window.alternarTodosGruposSetor = function () {
+    var secoes = document.querySelectorAll('#vista-setor .g14-secao');
+    var algumAberto = Array.prototype.some.call(secoes, function (s) { return !s.classList.contains('recolhida'); });
+    secoes.forEach(function (s) { s.classList.toggle('recolhida', algumAberto); });
+    atualizarBotaoTodosGruposSetor();
+  };
+
+  document.querySelectorAll('#vista-setor .g14-secao > .g14-secao-topo').forEach(function (topo) {
+    topo.addEventListener('click', function () {
+      topo.parentElement.classList.toggle('recolhida');
+      atualizarBotaoTodosGruposSetor();
+    });
+  });
 
   iniciar();
 })();

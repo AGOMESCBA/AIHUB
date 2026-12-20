@@ -237,10 +237,12 @@ test('consultor na lista: UMA notificação individual só com os dados necessá
   await despachante._cuidarDoCanal(db.prepare('SELECT * FROM canais WHERE id = ?').get(ids.canal));
   assert.equal(envios.length, 1);
   assert.equal(envios[0].destinatario.valor, CONSULTOR);
-  // A resposta do consultor ao aviso não vira conversa de cliente (regra do consultor, J1/J2).
+  // A resposta do consultor ao aviso não vira conversa de cliente (regra do consultor, J1/J2)
+  // e avisa o consultor que mensagens por aqui não abrem chamado/conversa.
   const antes = db.prepare('SELECT COUNT(*) AS n FROM conversas').get().n;
   atendimento.receber(ids.canal, msg(CONSULTOR, 'ok, vou pegar'));
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM conversas').get().n, antes);
+  await despachante._cuidarDoCanal(db.prepare('SELECT * FROM canais WHERE id = ?').get(ids.canal));
   atendimento.encerrar(acesso(), cv.id, { motivo: 'teste' });
 });
 
@@ -258,6 +260,7 @@ test('aviso descartado no despacho se alguém assumir antes de sair', async () =
 
 test('pedidos inválidos: 400 por campo e nada muda', async () => {
   const cv = novaConversa(CLIENTES[4]);
+  const avisosAntes = paraConsultor().length;
   const casos = [
     [{ setor: '' }, 'setor'], [{ setor: 'nao-existe' }, 'setor'], [{ setor: ids.suporteE2 }, 'setor'], [{ setor: 'antigo' }, 'setor'],
     [{ setor: 'jaade' }, 'setor'], [{ motivo: '' }, 'motivo'], [{ motivo: 'x'.repeat(501) }, 'motivo'],
@@ -271,7 +274,7 @@ test('pedidos inválidos: 400 por campo e nada muda', async () => {
   const agoraCv = conversaDe(CLIENTES[4]);
   assert.equal(agoraCv.responsavel_versao, cv.responsavel_versao);
   assert.equal(agoraCv.automacao_aplicacao_id, ids.app);
-  assert.equal(paraConsultor().length, 2, 'nenhum aviso novo');
+  assert.equal(paraConsultor().length, avisosAntes, 'nenhum aviso novo');
 });
 
 test('versão antiga ou humano já assumiu: 409 responsavel_alterado, nada transferido', async () => {

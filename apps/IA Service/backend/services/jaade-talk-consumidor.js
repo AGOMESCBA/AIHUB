@@ -67,7 +67,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     }
     // O Talk já validou a empresa, a aplicação, o contato e a versão da conversa.
     // Pedir uma pessoa não libera dados de cadastro nem cria uma solicitação.
-    if (ctx.tipo==='texto' && pedidoDeAtendimento(ctx.texto)) {
+    if (ctx.tipo==='texto' && (pedidoDeAtendimento(ctx.texto) || (s.saudou && /^\s*2\s*$/.test(ctx.texto)))) {
       if (humano) return encaminhar('Cliente pediu atendimento humano');
       return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
     }
@@ -98,7 +98,9 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       }
       if (s.saudou) return responder('Vou levar em conta o que você me contou. Pode me passar o e-mail que usa no suporte da J2A?');
       s.saudou=true;
-      return responder('Olá! Sou a Jaade, assistente virtual da J2A. Para começarmos, qual é o seu e-mail cadastrado no suporte?');
+      return responder(humano
+        ? 'Olá! Sou a Jaade, assistente virtual da J2A.\nPosso ajudar a *abrir seu chamado* agora mesmo — ou, se preferir falar com um atendente, escreva *atendente* (ou *2*).\n\nPara abrir o chamado, qual é o seu e-mail cadastrado no suporte?'
+        : 'Olá! Sou a Jaade, assistente virtual da J2A. Para começarmos, qual é o seu e-mail cadastrado no suporte?');
     }
     delete s.tentativasId;
     const identidade=JSON.stringify([id.fonte,id.solicitante.id,id.solicitante.cddepartment]);

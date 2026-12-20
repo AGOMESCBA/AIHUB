@@ -612,6 +612,11 @@ class Atendimento {
         WHERE u.id = ? AND mb.empresa_id = ? AND u.situacao = 'ativo' AND mb.situacao = 'ativo'`).get(usuarioId, empresaId) || null;
   }
 
+  _avisarConsultorSemAbertura(canalId, empresaId, tel, consultorId) {
+    const texto = 'Olá! Seu número está cadastrado como consultor da equipe, por isso mensagens enviadas por aqui não abrem conversa nem chamado pela Jaade.\n\nPara abrir um chamado ou atender clientes, acesse o portal do IA Hub (IA Service / IA Talk).';
+    this._avisarConsultor(canalId, empresaId, tel, texto, consultorId);
+  }
+
   // Mensagem ao próprio consultor (ajuda, bloqueio, confirmação de nota). Nunca lança.
   // conversas: atendimentos citados no texto (id + versão da atribuição); o despachante descarta o
   // aviso se algum deles mudou de responsável antes de sair (auditoria C7.5: dados de atendimentos).
@@ -674,8 +679,9 @@ class Atendimento {
       return { consultor: true, intermediacao: 'bloqueada', motivo: codigo };
     };
     const p = intermediacao.interpretar(m.texto);
-    // Sem citação, sem código e sem atendimentos: conversa à toa com o número (silêncio, como a regra J1).
+    // Sem citação, sem código e sem atendimentos: avisa o consultor que ele não abre chamado/conversa por aqui.
     if (!m.citada && !p.codigo && !meus.length) {
+      this._avisarConsultorSemAbertura(canalId, empresaId, tel, consultor.usuario_id);
       this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) sem atendimento pelo WhatsApp: não virou conversa de cliente.`);
       return { consultor: true, intermediacao: 'ignorada' };
     }
@@ -949,6 +955,7 @@ class Atendimento {
       if (consultor) {
         recebimento.resolver(this.db, canalId, chave, 'consultor');
         if (comIntermediacao) return this._mensagemDoConsultor(canal, m, consultor);
+        this._avisarConsultorSemAbertura(canalId, empresaId, m.de.valor, consultor.usuario_id);
         this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) no número atendido pela automação: não virou conversa de cliente.`);
         return { consultor: true };
       }
