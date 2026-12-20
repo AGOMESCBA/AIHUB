@@ -190,7 +190,7 @@
       const r = await fetch(`/api/sistemas/disponiveis${qs}`, { credentials: 'include' });
       if (r.ok) sistemas = await r.json();
     } catch (_) {}
-    if (!Array.isArray(sistemas)) return;
+    if (!Array.isArray(sistemas) || !sistemas.length) return;
 
     $('btn-iahub').hidden = true;
     btn.hidden = false;
@@ -212,14 +212,24 @@
       const b = ev.target.closest('button[data-url]');
       if (!b) return;
       const code = b.dataset.code;
-      const url = b.dataset.url || '/iahub.html';
-      if (code && hubEmpId) {
+      let url = b.dataset.url || '/iahub.html';
+      if (code) {
         try {
-          await fetch('/api/sistemas/selecionar', {
+          if (hubEmpId) {
+            await fetch('/api/empresas/selecionar', {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ empresa_id: Number(hubEmpId) }),
+            });
+          }
+          const r = await fetch('/api/sistemas/selecionar', {
             method: 'POST', credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ system_code: code, empresa_id: Number(hubEmpId) }),
+            body: JSON.stringify({ system_code: code, ...(hubEmpId ? { empresa_id: Number(hubEmpId) } : {}) }),
           });
+          const data = await r.json().catch(() => ({}));
+          if (r.ok && data?.redirectUrl) url = data.redirectUrl;
+          else if (!r.ok) { window.alert(data?.error || 'Não foi possível abrir o sistema selecionado.'); return; }
         } catch (_) {}
       }
       location.href = url;

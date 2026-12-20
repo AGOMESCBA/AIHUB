@@ -138,7 +138,7 @@ const LIMITES_CONTEUDO = Object.freeze({
   assuntoRotulo: 30,
 });
 
-const TAGS_ESTILO = Object.freeze(['chamada', 'titulo', 'destaque', 'bloco1', 'bloco2', 'rodape']);
+const TAGS_ESTILO = Object.freeze(['capa', 'chamada', 'titulo', 'destaque', 'bloco1', 'bloco2', 'rodape']);
 const REGEX_HEX = /^#[0-9a-fA-F]{6}$/;
 
 // Normaliza estilos opcionais por tag (cor de fundo, cor da fonte, negrito e escala de tamanho).

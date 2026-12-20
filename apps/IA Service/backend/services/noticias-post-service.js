@@ -525,6 +525,17 @@ function gerarCssEstilosTags(estilosBruto) {
   if (!estilos) return '';
   const regras = [];
 
+  if (estilos.capa) {
+    const { bg, fg } = estilos.capa;
+    if (bg) {
+      regras.push(`.release-cab, .cartaz, .pergunta { background: ${bg} !important; border-color: ${bg} !important; }`);
+      regras.push(`body:not(.g-atualizacao):not(.g-informativo):not(.g-curiosidade) .grupo-titulo { background: ${bg} !important; padding: 18px 22px !important; border-radius: 16px !important; }`);
+    }
+    if (fg) {
+      regras.push(`.release-cab .categoria, .release-cab .titulo, .cartaz .categoria, .cartaz .titulo, .pergunta .categoria, .pergunta .titulo, .grupo-titulo .categoria, .grupo-titulo .titulo { color: ${fg} !important; }`);
+    }
+  }
+
   if (estilos.chamada) {
     const { bg, fg, negrito, escala } = estilos.chamada;
     if (bg) {

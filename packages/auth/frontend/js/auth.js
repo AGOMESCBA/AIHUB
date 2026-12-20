@@ -818,6 +818,116 @@ async function _injetarEmpresaTopbar() {
   }
 
   document.addEventListener('click', fecharDropdown);
+
+  // Seletor de sistemas no lugar do botão estático "IAHub" (mesmo padrão visual do seletor de empresa)
+  const homeBtnEl = topbar.querySelector('a.shell-nav-btn[href="/iahub.html"]');
+  if (homeBtnEl && !document.getElementById('_sistemas-wrap')) {
+    const p = location.pathname;
+    const codeAtual = p.includes('/app/ia-service') ? 'ia-service'
+      : p.includes('/app/ia-command') ? 'ia-command'
+      : p.includes('/app/ia-recruit') ? 'recrutamento'
+      : p.includes('/app/master-crypto') ? 'master-crypto'
+      : (p.includes('/app/ia-administracao') || p.endsWith('/administracao.html')) ? 'ia-admin'
+      : '';
+    const escSis = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const iconeApps = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex:none;opacity:.85"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>`;
+
+    const wrap = document.createElement('div');
+    wrap.id = '_sistemas-wrap';
+    wrap.style.cssText = 'position:relative;display:inline-flex;';
+    const btnSis = document.createElement('button');
+    btnSis.id = '_sistemas-btn';
+    btnSis.type = 'button';
+    btnSis.className = 'shell-nav-btn';
+    btnSis.style.cursor = 'pointer';
+    btnSis.title = 'Trocar de sistema';
+    btnSis.innerHTML = `${iconeApps}<span id="_sistemas-nome">Sistemas</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.7"><polyline points="6 9 12 15 18 9"/></svg>`;
+    const dropSis = document.createElement('div');
+    dropSis.id = '_sistemas-dropdown';
+    dropSis.style.cssText = 'display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:9999;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 36px rgba(15,23,42,.16);min-width:260px;max-width:320px;padding:12px;';
+    wrap.appendChild(btnSis);
+    wrap.appendChild(dropSis);
+
+    let sisAberto = false;
+    const fecharSis = () => {
+      sisAberto = false;
+      dropSis.style.display = 'none';
+      btnSis.style.borderColor = '';
+    };
+    document.addEventListener('click', fecharSis);
+
+    const carregarSistemas = async () => {
+      const qs = eidAtual ? `?empresa_id=${encodeURIComponent(eidAtual)}` : '';
+      const lista = await fetch(`/api/sistemas/disponiveis${qs}`, { credentials: 'include' })
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (!Array.isArray(lista) || !lista.length) return false;
+      const ativo = lista.find(s => s.code === codeAtual);
+      const outros = lista.filter(s => s.code !== codeAtual);
+      const nomeAtivo = ativo ? ativo.name : 'Sistemas';
+      const nomeSpan = document.getElementById('_sistemas-nome');
+      if (nomeSpan) nomeSpan.textContent = nomeAtivo;
+
+      const secLbl = txt => `<div style="font-size:11.5px;font-weight:600;color:var(--text-lo);margin:2px 0 6px 2px">${txt}</div>`;
+      const btnStyle = `display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;cursor:pointer;text-align:left;color:var(--text-hi);font-size:13px;font-weight:600;transition:border-color .15s,background .15s;`;
+      let html = '';
+      if (ativo) {
+        html += secLbl('Sistema ativo') + `
+          <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--accent-glow, rgba(37,99,235,.08));color:var(--text-hi);font-size:13.5px;font-weight:700;margin-bottom:10px;">
+            <span style="color:var(--accent);display:inline-flex">${iconeApps}</span>
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escSis(ativo.name)}</span>
+          </div>`;
+      }
+      if (outros.length) {
+        html += secLbl('Trocar de sistema') + `<div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto">` +
+          outros.map(s => `<button type="button" data-code="${escSis(s.code)}" data-url="${escSis(s.url || '/iahub.html')}" style="${btnStyle}">${iconeApps}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escSis(s.name)}</span><span style="color:var(--text-lo);font-size:14px;line-height:1">›</span></button>`).join('')
+          + `</div>`;
+      }
+      html += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><button type="button" data-url="/iahub.html" style="${btnStyle}"><span style="flex:1">🏠 Página inicial do IAHub</span><span style="color:var(--text-lo);font-size:14px;line-height:1">›</span></button></div>`;
+      dropSis.innerHTML = html;
+      return true;
+    };
+
+    carregarSistemas().then((ok) => {
+      if (ok && homeBtnEl.parentNode) {
+        homeBtnEl.replaceWith(wrap);
+      }
+    });
+
+    btnSis.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      fecharDropdown();
+      sisAberto = !sisAberto;
+      if (sisAberto) {
+        btnSis.style.borderColor = 'var(--accent)';
+        await carregarSistemas();
+        dropSis.style.display = 'block';
+      } else {
+        fecharSis();
+      }
+    });
+
+    dropSis.addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-url]');
+      if (!b) return;
+      e.stopPropagation();
+      const code = b.dataset.code;
+      let url = b.dataset.url || '/iahub.html';
+      if (code) {
+        try {
+          const r = await fetch('/api/sistemas/selecionar', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ system_code: code, ...(eidAtual ? { empresa_id: Number(eidAtual) } : {}) }),
+          });
+          const data = await r.json().catch(() => ({}));
+          if (r.ok && data?.redirectUrl) url = data.redirectUrl;
+          else if (!r.ok) { alert(data?.error || 'Não foi possível abrir o sistema selecionado.'); return; }
+        } catch (_) {}
+      }
+      location.href = url;
+    });
+  }
 }
 
 window._trocarEmpresa = async function (empresa_id) {

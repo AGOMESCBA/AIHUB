@@ -166,6 +166,7 @@
   }
 
   const NOMES_TAGS_UI = {
+    capa: 'Fundo do cabeçalho',
     chamada: 'Chamada',
     titulo: 'Título',
     destaque: 'Destaque',
@@ -220,8 +221,7 @@
   function obterMapaGrupoAtual() {
     const g = grupoAtual();
     const chave = g?.chave || 'boletim';
-    if (MAPAS_POR_GRUPO[chave]) return MAPAS_POR_GRUPO[chave];
-    return [
+    const base = MAPAS_POR_GRUPO[chave] || [
       { chave: 'chamada', pos: 'Topo', inteiro: true },
       { chave: 'titulo', pos: 'Título', inteiro: true },
       ...(g?.usaDestaque !== false ? [{ chave: 'destaque', pos: 'Destaque', inteiro: true }] : []),
@@ -229,6 +229,7 @@
       { chave: 'bloco2', pos: 'Bloco 2', inteiro: true },
       { chave: 'rodape', pos: 'Rodapé', inteiro: true },
     ];
+    return [{ chave: 'capa', pos: 'Cartão do topo', inteiro: true }, ...base];
   }
 
   function textoRealCampo(el, fallback = '') {
@@ -243,6 +244,7 @@
       const limpo = String(s || '').replace(/\s+/g, ' ').trim();
       return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
     };
+    if (chave === 'capa') return 'Cor do cartão principal do topo';
     if (chave === 'chamada') return cortar(textoRealCampo(CAMPOS_ARTE.chamada, g?.chamada || 'Chamada'), 36);
     if (chave === 'titulo') return cortar(textoRealCampo(CAMPOS_ARTE.titulo, 'Título da notícia'), 46);
     if (chave === 'destaque') {
@@ -347,43 +349,13 @@
       mapaEl.replaceChildren();
       const titMapa = document.createElement('div');
       titMapa.className = 'pub-mapa-titulo';
+      titMapa.style.marginBottom = '0';
       const strongMapa = document.createElement('strong');
       strongMapa.textContent = `Mapa do layout: ${g?.nome || 'Padrão'}`;
       const dicaMapa = document.createElement('span');
-      dicaMapa.textContent = 'Clique no bloco para editar';
+      dicaMapa.textContent = 'Clique no bloco abaixo para editar';
       titMapa.append(strongMapa, dicaMapa);
-
-      const gridMapa = document.createElement('div');
-      gridMapa.className = 'pub-mapa-grid';
-      mapaItens.forEach((item, idx) => {
-        const est = estilosArte[item.chave];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `pub-mapa-item${item.inteiro ? ' inteiro' : ''}${tagEstiloAtiva === item.chave ? ' ativo' : ''}`;
-
-        const num = document.createElement('span');
-        num.className = 'pub-mapa-num';
-        num.textContent = String(idx + 1);
-
-        const txt = document.createElement('span');
-        txt.className = 'pub-mapa-txt';
-        txt.textContent = `${NOMES_TAGS_UI[item.chave]}: ${obterResumoRealTag(item.chave, g)}`;
-
-        btn.append(num, txt);
-        if (est?.bg || est?.fg) {
-          const cor = document.createElement('span');
-          cor.className = 'pub-mapa-cor';
-          cor.style.background = est.bg || est.fg;
-          btn.append(cor);
-        }
-        btn.addEventListener('click', () => {
-          tagEstiloAtiva = item.chave;
-          renderizarEstilosArte();
-          document.getElementById(`pub-estilo-card-${item.chave}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        });
-        gridMapa.append(btn);
-      });
-      mapaEl.append(titMapa, gridMapa);
+      mapaEl.append(titMapa);
     }
 
     lista.replaceChildren();
