@@ -164,7 +164,8 @@ function criarRotasPublicas({ db, transportes = {}, chavePublicaHub = () => tick
       ticketHub.consumir(db, dados);
       const alvo = db.transaction(() => provisionarDoHub(db, dados))();
       iniciarSessao(db, req, res, { ...alvo, origem: 'hub' });
-      res.redirect(`${config.BASE_PATH}/shell.html`);
+      const destinos = { shell: `${config.BASE_PATH}/shell.html`, atendimento: `${config.BASE_PATH}/atendimento.html` };
+      res.redirect(destinos[String(req.query.destino || '')] || destinos.shell);
     } catch (err) { paginaDeErro(res, err); }
   });
 

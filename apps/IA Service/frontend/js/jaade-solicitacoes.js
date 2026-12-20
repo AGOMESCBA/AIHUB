@@ -28,7 +28,7 @@
   ];
 
   const altura = 'max(320px, calc(100dvh - 340px))';
-  let grade, sairTelaCheia, sequencia = 0, total = 0, empresaAtual = null, fonteAtual = null;
+  let grade, sairTelaCheia, sequencia = 0, total = 0, empresaAtual = null, fonteAtual = null, marcados = [], marcarTodos = null, ocupado = false;
 
   function el(tag, texto, classe = '') {
     const n = document.createElement(tag);
@@ -63,15 +63,34 @@
       return;
     }
     const n = grade.getDataCount('active');
-    $('contagem').textContent = (n === total ? n : `${n} de ${total}`) + (total === 1 ? ' solicitação' : ' solicitações');
+    const sel = marcados.length ? ` · ${marcados.length} selecionada${marcados.length > 1 ? 's' : ''}` : '';
+    $('contagem').textContent = (n === total ? n : `${n} de ${total}`) + (total === 1 ? ' solicitação' : ' solicitações') + sel;
+  }
+
+  function atualizarSelecao() {
+    marcados = grade ? grade.getSelectedData() : [];
+    const visiveis = grade ? grade.getData('active').length : 0;
+    if (marcarTodos) {
+      marcarTodos.checked = visiveis > 0 && marcados.length === visiveis;
+      marcarTodos.indeterminate = marcados.length > 0 && marcados.length < visiveis;
+    }
+    const elegiveis = marcados.filter(r => r.estado === 'confirmada' && r.vinculada && !r.chamadoSoftExpert && !r.protocoloSE);
+    const unicaPrevia = marcados.length === 1 && elegiveis.length === 1;
+    if ($('previa-se')) $('previa-se').disabled = ocupado || !unicaPrevia;
+    if ($('integrar-lote')) $('integrar-lote').disabled = ocupado || elegiveis.length === 0;
+    contar();
   }
 
   function limparEstado({ manterErro = false } = {}) {
     total = 0;
+    marcados = [];
     if (!manterErro) mostrarErro('');
     if ($('detalhe') && !$('detalhe').hidden) mostrar(null);
-    if (grade) grade.clearData();
-    contar();
+    if (grade) {
+      grade.deselectRow?.();
+      grade.clearData();
+    }
+    atualizarSelecao();
   }
 
   function lerColunasVisiveis() {
@@ -361,33 +380,145 @@
       ['Conversa', r.conversa],
     ]);
 
-    const btn=$('btn-integrar-se');
-    btn.disabled=r.estado!=='confirmada'||!r.vinculada||!!(seNumero && r.aviso!=='pendente');
-    btn.textContent=seNumero?'Reenviar aviso':r.integracao==='abrindo'?'Conferir SE':'Integrar SE';
-    const ticket=sequencia, fonte=fonteAtual, empresa=empresaAtual;
-    const vigente=()=>ticket===sequencia && window._iahubEmpresa?.id===empresa && $('fonte').value===fonte;
-    btn.onclick=async()=>{
+    const btn = $('btn-integrar-se');
+    const btnPrevia = $('btn-previa-se');
+    btn.disabled = r.estado !== 'confirmada' || !r.vinculada || !!(seNumero && r.aviso !== 'pendente');
+    btn.textContent = seNumero ? 'Reenviar aviso' : r.integracao === 'abrindo' ? 'Conferir SE' : 'Integrar SE';
+    if (btnPrevia) btnPrevia.disabled = r.estado !== 'confirmada' || !r.vinculada || !!seNumero;
+    const ticket = sequencia, fonte = fonteAtual, empresa = empresaAtual;
+    const vigente = () => ticket === sequencia && window._iahubEmpresa?.id === empresa && $('fonte').value === fonte;
+    if (btnPrevia) {
+      btnPrevia.onclick = () => {
+        if (vigente() && !btnPrevia.disabled) abrirPreviaModal(r, { recarregarDetalhe: true });
+      };
+    }
+    btn.onclick = async () => {
       if (!vigente() || btn.disabled) return;
-      btn.disabled=true;
-      const url='/api/ia-service/base-historica/radar-email/'+encodeURIComponent(fonte)+'/solicitacoes-whatsapp/'+r.id+'/chamado?empresa_id='+encodeURIComponent(empresa);
-      async function chamar(op) {
-        const resp=await fetch(url,{cache:'no-store',...op});
-        const dados=await resp.json().catch(()=>null);
-        if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível confirmar a operação. Atualize a tela.');
-        return dados;
-      }
+      if (!seNumero) return abrirPreviaModal(r, { recarregarDetalhe: true });
+      btn.disabled = true;
+      const url = '/api/ia-service/base-historica/radar-email/' + encodeURIComponent(fonte) + '/solicitacoes-whatsapp/' + r.id + '/chamado?empresa_id=' + encodeURIComponent(empresa);
       try {
-        const p=seNumero?{}:await chamar();
-        const pergunta=seNumero?'Tentar enviar o aviso do chamado '+seNumero+'?':
-          ['Integrar '+r.protocolo+' ao SoftExpert em Primeiro Atendimento?',r.cliente,r.nome,p.produto+' · '+p.modulo,p.servico].join('\n');
-        if (!vigente() || !window.confirm(pergunta)) return;
-        btn.textContent='Processando…';
-        await chamar({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmar:true,assinatura:p.assinatura})});
+        if (!window.confirm('Tentar enviar o aviso do chamado ' + seNumero + '?')) return;
+        btn.textContent = 'Processando…';
+        const resp = await fetch(url, {
+          cache: 'no-store',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmar: true }),
+        });
+        const dados = await resp.json().catch(() => null);
+        if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível confirmar a operação. Atualize a tela.');
         if (vigente()) await carregar(r.id);
       } catch (err) { if (vigente()) mostrarErro(err.message); }
-      finally { if (vigente()) { btn.disabled=false; btn.textContent=seNumero?'Reenviar aviso':'Integrar SE'; } }
+      finally { if (vigente()) { btn.disabled = false; btn.textContent = seNumero ? 'Reenviar aviso' : 'Integrar SE'; } }
     };
     $('protocolo').focus();
+  }
+
+  function fecharPreviaModal() {
+    if ($('previa-modal')) $('previa-modal').hidden = true;
+  }
+
+  async function chamarChamadoSE(id, op) {
+    const empresa = window._iahubEmpresa?.id;
+    const fonte = $('fonte')?.value;
+    const url = `/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonte)}/solicitacoes-whatsapp/${id}/chamado?empresa_id=${encodeURIComponent(empresa)}`;
+    const resp = await fetch(url, { cache: 'no-store', ...op });
+    const dados = await resp.json().catch(() => null);
+    if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível consultar a prévia do chamado.');
+    return dados;
+  }
+
+  async function abrirPreviaModal(r, { recarregarDetalhe = false } = {}) {
+    if (!r || ocupado) return;
+    ocupado = true;
+    atualizarSelecao();
+    mostrarErro('');
+    try {
+      const p = await chamarChamadoSE(r.id);
+      $('previa-titulo').textContent = `Prévia do chamado · ${r.protocolo || 'JA'}`;
+      $('jw-previa-sub') && ($('jw-previa-sub').textContent = '');
+      $('previa-sub').textContent = 'Prévia local. Nenhum chamado foi enviado ao SoftExpert ainda.';
+      lista('previa-dados', [
+        ['Cliente SE', p.cliente || r.cliente],
+        ['Código SE', p.codigoCliente],
+        ['Solicitante', p.solicitante || r.nome],
+        ['E-mail do solicitante', p.email],
+        ['CDUSER / IDUSER', [p.cduser, p.iduser].filter(Boolean).join(' · ')],
+        ['Produto', p.produto],
+        ['Ambiente', p.ambiente || r.ambiente],
+        ['Serviço', p.servico],
+        ['Módulo', p.modulo],
+        ['Coordenador / Área', p.coordenador],
+        ['Título do chamado', p.titulo],
+        ['Anexo gerado', p.arquivo],
+      ]);
+      $('previa-desc').textContent = p.descricao || r.assunto || '—';
+      $('previa-confirmar').disabled = false;
+      $('previa-confirmar').textContent = 'Abrir chamado no SE';
+      $('previa-confirmar').onclick = async () => {
+        $('previa-confirmar').disabled = true;
+        $('previa-confirmar').textContent = 'Abrindo…';
+        try {
+          await chamarChamadoSE(r.id, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ confirmar: true, assinatura: p.assinatura }),
+          });
+          fecharPreviaModal();
+          await carregar(recarregarDetalhe ? r.id : undefined);
+        } catch (err) {
+          mostrarErro(err.message);
+          $('previa-confirmar').disabled = false;
+          $('previa-confirmar').textContent = 'Abrir chamado no SE';
+        }
+      };
+      $('previa-modal').hidden = false;
+    } catch (err) {
+      mostrarErro(err.message);
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+    }
+  }
+
+  async function integrarSelecionados() {
+    const elegiveis = marcados.filter(r => r.estado === 'confirmada' && r.vinculada && !r.chamadoSoftExpert && !r.protocoloSE);
+    if (ocupado || !elegiveis.length) return;
+    const ignorados = marcados.length - elegiveis.length;
+    const qtd = elegiveis.length === 1 ? '1 solicitação' : `${elegiveis.length} solicitações`;
+    if (!window.confirm(
+      `Abrir chamado no SoftExpert para ${qtd}?\n\nUm chamado por solicitação confirmada, com envio automático do protocolo ao cliente no WhatsApp.${ignorados ? `\n\n${ignorados} solicitação(ões) não elegível(is) ficam de fora.` : ''}`
+    )) return;
+
+    ocupado = true;
+    atualizarSelecao();
+    const resumo = [];
+    for (const [i, r] of elegiveis.entries()) {
+      const box = $('status');
+      if (box) {
+        box.hidden = false;
+        box.replaceChildren(el('span', `Integrando ${i + 1} de ${elegiveis.length} (${r.protocolo})…`));
+      }
+      try {
+        const p = await chamarChamadoSE(r.id);
+        await chamarChamadoSE(r.id, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmar: true, assinatura: p.assinatura }),
+        });
+        resumo.push(`${r.protocolo}: integrado ao SE`);
+      } catch (err) {
+        resumo.push(`${r.protocolo}: ${err.message}`);
+      }
+    }
+    ocupado = false;
+    await carregar();
+    const box = $('status');
+    if (box) {
+      box.hidden = false;
+      box.replaceChildren(el('span', resumo.join(' | ')));
+    }
   }
 
   async function carregar(id) {
@@ -460,11 +591,37 @@
     sairTelaCheia = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : altura));
 
     grade = new Tabulator('#jw-grade', {
+      selectableRows: true,
+      selectableRowsPersistence: false,
+      rowFormatter: row => {
+        const caixa = row.getElement().querySelector('.radar-marcar input');
+        if (caixa) caixa.setAttribute('aria-label', 'Selecionar solicitação ' + (row.getData().protocolo || row.getData().id));
+      },
       layout: 'fitDataStretch',
       height: altura,
       placeholder: 'Nenhuma solicitação nesta fonte.',
       groupHeader: (v, n) => el('span', `${v || 'Sem valor'} · ${n}`).outerHTML,
       columns: [
+        {
+          title: '',
+          width: 46,
+          minWidth: 46,
+          frozen: true,
+          headerSort: false,
+          hozAlign: 'center',
+          headerHozAlign: 'center',
+          cssClass: 'radar-marcar',
+          formatter: 'rowSelection',
+          titleFormatter: () => {
+            const caixa = document.createElement('input');
+            marcarTodos = caixa;
+            caixa.type = 'checkbox';
+            caixa.title = 'Selecionar todas as solicitações da lista filtrada';
+            caixa.setAttribute('aria-label', caixa.title);
+            caixa.onchange = () => (caixa.checked ? grade.selectRow('active') : grade.deselectRow());
+            return caixa;
+          },
+        },
         ...COLUNAS_DEF.map(col => ({
           field: col.field,
           title: col.title,
@@ -514,9 +671,26 @@
       carregar();
     });
 
-    grade.on('rowClick', (_e, row) => carregar(row.getData().id));
-    grade.on('dataFiltered', () => queueMicrotask(contar));
+    grade.on('rowSelectionChanged', atualizarSelecao);
+    grade.on('rowClick', (e, row) => {
+      if (e?.target?.closest?.('.radar-marcar, input[type="checkbox"]')) return;
+      carregar(row.getData().id);
+    });
+    grade.on('dataFiltered', () => {
+      grade.deselectRow();
+      queueMicrotask(atualizarSelecao);
+    });
   }
+
+  if ($('previa-se')) $('previa-se').onclick = () => {
+    if (marcados.length === 1) abrirPreviaModal(marcados[0]);
+  };
+  if ($('integrar-lote')) $('integrar-lote').onclick = () => integrarSelecionados();
+  if ($('previa-fechar')) $('previa-fechar').onclick = fecharPreviaModal;
+  if ($('previa-cancelar')) $('previa-cancelar').onclick = fecharPreviaModal;
+  if ($('previa-modal')) $('previa-modal').onclick = (e) => {
+    if (e.target === $('previa-modal')) fecharPreviaModal();
+  };
 
   $('voltar').onclick = () => {
     sequencia++;

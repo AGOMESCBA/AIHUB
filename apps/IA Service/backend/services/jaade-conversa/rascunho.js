@@ -284,8 +284,8 @@ class RascunhoAtendimento {
   pedirConfirmacao() {
     const pergunta = this.exigeVinculoInequivoco
       ? `Se estiver tudo certo, responda “confirmo o resumo ${this.versao}”.`
-      : 'Está tudo certo? Posso registrar sua solicitação localmente para a equipe analisar?';
-    return `${this.gerarResumoTexto()}\n\n${pergunta}\nEsse registro não abre chamado no SoftExpert.`;
+      : 'Está tudo certo? Posso registrar sua solicitação para abrir o chamado?';
+    return `${this.gerarResumoTexto()}\n\n${pergunta}`;
   }
 }
 

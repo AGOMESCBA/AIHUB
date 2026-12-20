@@ -15,7 +15,7 @@
 
 #jw .jw-titulo-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 #jw .jw-subtitulo { font-size: 12px; color: var(--text-md); }
-#jw .jw-acoes { justify-content: flex-end; }
+#jw .jw-acoes { margin-left: auto; justify-content: flex-end; }
 #jw .page-title, #jw h2 { font-size: 19px; font-weight: 800; margin: 0; color: var(--text-hi); }
 #jw h3 { font-size: 14px; font-weight: 700; margin: 0; color: var(--text-hi); }
 
@@ -267,7 +267,67 @@
   flex-direction: column;
   gap: 6px;
 }
-#jw .jw-se-rodape .btn:disabled { opacity: .55; cursor: not-allowed; }
+#jw .jw-se-rodape .btn:disabled,
+#jw .jw-acoes .btn:disabled { opacity: .55; cursor: not-allowed; }
+#jw .radar-marcar { padding: 0 6px !important; }
+
+/* Modal Prévia do chamado */
+#jw .jw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, .52);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+#jw .jw-modal {
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
+  overflow: hidden;
+}
+#jw .jw-modal-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+#jw .jw-modal-corpo {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#jw .jw-modal-corpo pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-hi);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#jw .jw-modal-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
 
 @media (max-width: 900px) {
   #jw .jw-paineis { grid-template-columns: minmax(0, 1fr); gap: 0; }

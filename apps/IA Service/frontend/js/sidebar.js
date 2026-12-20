@@ -51,6 +51,7 @@
         { id: 'svc-radar',        label: 'Radar de Chamados', hrefDinamico: radarHref,                    icon: '📡', novaGuia: true },
         // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
         { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade IA – Atendimento Inteligente', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
+        { id: 'svc-ia-talk-atendimento', rotina: 'svc-atendimentos', label: 'Atendimento (IA Talk)', href: '/app/ia-service/ia-talk-atendimento.html', icon: '🎧' },
         { id: 'svc-atendimentos', label: 'Atendimentos',      href: '/app/ia-service/atendimentos.html', icon: '💬' },
         { id: 'svc-homologacao',  label: 'Homologação da IA', href: '/app/ia-service/homologacao.html',  icon: '📊' },
       ],

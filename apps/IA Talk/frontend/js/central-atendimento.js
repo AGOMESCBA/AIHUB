@@ -484,7 +484,7 @@
       }
 
       const aberta = cv.situacao === 'aberta';
-      $('btn-assumir').hidden = !(aberta && cv.na_fila);
+      $('btn-assumir').hidden = !(aberta && (cv.na_fila || !cv.responsavel) && !cv.triagem_desde);
       $('btn-devolver').hidden = !(aberta && !!cv.responsavel);
       $('btn-transferir').hidden = !aberta;
       $('btn-encerrar').hidden = !aberta;
@@ -904,7 +904,7 @@
     function guardarRascunho() { if (conversaAtual) rascunhos.set(chaveRascunho(conversaAtual.id, modoCompositor), $('campo-msg').value); }
     function restaurarRascunho() { $('campo-msg').value = conversaAtual ? (rascunhos.get(chaveRascunho(conversaAtual.id, modoCompositor)) || '') : ''; }
 
-    async function abrirConversa(id, { irParaChatMobile = true } = {}) {
+    async function abrirConversa(id, { irParaChatMobile = true, assumirSeSemDono = false } = {}) {
       const seq = ++conversaSeq;
       respostasSeq += 1;
       respostasRapidas = [];
@@ -920,9 +920,22 @@
           carregarGrupo(id),
         ]);
         if (seq !== conversaSeq) return;
+        let detalheAtual = detalhe;
+        if (assumirSeSemDono && detalheAtual.situacao === 'aberta' && !detalheAtual.responsavel && !detalheAtual.triagem_desde) {
+          try {
+            const assumida = await api.post(`/conversas/${encodeURIComponent(detalheAtual.id)}/assumir`, {});
+            if (seq !== conversaSeq) return;
+            if (assumida?.id) {
+              detalheAtual = assumida;
+              sincronizarConversaNaLista(assumida);
+            }
+          } catch (_) {
+            // Usuário sem permissão para atender neste canal/setor ou outro atendente assumiu antes: apenas exibe a conversa.
+          }
+        }
         guardarRascunho();
-        if (conversaAtual?.id !== detalhe.id) limparFilaAnexos();
-        conversaAtual = detalhe;
+        if (conversaAtual?.id !== detalheAtual.id) limparFilaAnexos();
+        conversaAtual = detalheAtual;
         grupoConversa = grupo;
         itensConversa = [...(pagItens?.itens || [])].reverse();
         proximoCursorItens = pagItens?.proximo_cursor || null;
@@ -930,7 +943,7 @@
         modoCompositor = 'cliente';
         restaurarRascunho();
 
-        assinarConversaSocket(detalhe.id);
+        assinarConversaSocket(detalheAtual.id);
         renderizarListaConversas();
         renderizarCabecalhoConversa();
         renderizarItensConversa({ rolarFim: true });
@@ -938,17 +951,17 @@
         if (irParaChatMobile) definirPassoMobile('chat');
 
         const tarefas = [
-          carregarRespostasRapidas(detalhe.setor?.id),
-          api.get('/conversas', { contato_id: detalhe.contato?.id, visao: 'todas', limite: 20 })
-            .then((p) => { if (seq === conversaSeq && conversaAtual?.id === detalhe.id) historicoContato = p?.itens || []; })
-            .catch(() => { if (seq === conversaSeq && conversaAtual?.id === detalhe.id) historicoContato = []; }),
+          carregarRespostasRapidas(detalheAtual.setor?.id),
+          api.get('/conversas', { contato_id: detalheAtual.contato?.id, visao: 'todas', limite: 20 })
+            .then((p) => { if (seq === conversaSeq && conversaAtual?.id === detalheAtual.id) historicoContato = p?.itens || []; })
+            .catch(() => { if (seq === conversaSeq && conversaAtual?.id === detalheAtual.id) historicoContato = []; }),
         ];
-        if (detalhe.nao_lidas > 0) {
+        if (detalheAtual.nao_lidas > 0) {
           tarefas.push(
-            api.post(`/conversas/${encodeURIComponent(detalhe.id)}/marcar-lida`, {})
+            api.post(`/conversas/${encodeURIComponent(detalheAtual.id)}/marcar-lida`, {})
               .then((atualizada) => {
                 sincronizarConversaNaLista(atualizada);
-                if (seq === conversaSeq && conversaAtual?.id === detalhe.id && encerrandoConversaId !== detalhe.id) {
+                if (seq === conversaSeq && conversaAtual?.id === detalheAtual.id && encerrandoConversaId !== detalheAtual.id) {
                   conversaAtual = atualizada;
                 }
               })
@@ -956,7 +969,7 @@
           );
         }
         await Promise.all(tarefas);
-        if (seq !== conversaSeq || conversaAtual?.id !== detalhe.id) return;
+        if (seq !== conversaSeq || conversaAtual?.id !== detalheAtual.id) return;
         renderizarPainelContato();
       } catch (err) {
         if (seq === conversaSeq && err?.status !== 401) TalkUI.toast(err.message, 'erro');
@@ -1777,7 +1790,7 @@
       const btnHist = e.target.closest('[data-hist-conversa]');
       if (btnHist) {
         const id = btnHist.dataset.histConversa;
-        if (id && id !== conversaAtual?.id) abrirConversa(id);
+        if (id && id !== conversaAtual?.id) abrirConversa(id, { assumirSeSemDono: true });
         return;
       }
       if (e.target.closest('#btn-editar-contato')) {

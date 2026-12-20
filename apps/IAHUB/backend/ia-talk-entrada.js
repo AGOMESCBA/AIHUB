@@ -78,9 +78,19 @@ function baseTalk() {
 function registrar(app, { requireAuth }) {
   app.get('/api/ia-talk/entrar', requireAuth, (req, res) => {
     const empresaId = Number(req.session.empresa_id || 0);
-    // Mesmo padrão de aviso da tela de sistemas (sessionStorage _iahub_aviso, lido pelo auth.js).
-    const voltar = (msg) => res.status(403).type('html').send(
-      `<!DOCTYPE html><meta charset="utf-8"><script>sessionStorage.setItem('_iahub_aviso', ${JSON.stringify(msg).replace(/</g, '\\u003c')});location.replace('/iahub.html');</script>`);
+    const embutido = req.query.embutido === '1';
+    const destino = req.query.destino === 'atendimento' ? 'atendimento' : '';
+    const voltar = (msg) => {
+      if (embutido) {
+        const seguro = String(msg).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        return res.status(403).type('html').send(
+          `<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;min-height:100vh;font-family:system-ui,sans-serif;color:#475569;background:transparent;"><div style="padding:24px;text-align:center;font-size:14px;">🔒 ${seguro}</div></body></html>`
+        );
+      }
+      // Mesmo padrão de aviso da tela de sistemas (sessionStorage _iahub_aviso, lido pelo auth.js).
+      return res.status(403).type('html').send(
+        `<!DOCTYPE html><meta charset="utf-8"><script>sessionStorage.setItem('_iahub_aviso', ${JSON.stringify(msg).replace(/</g, '\\u003c')});location.replace('/iahub.html');</script>`);
+    };
     if (!empresaId) return voltar('Selecione uma empresa antes de abrir o IA Talk.');
     if (!sistemasDb.hasUserSystem(req.session.user_id, empresaId, 'ia-talk')) return voltar('O IA Talk não está liberado para você nesta empresa.');
     const usuario = usuariosDb.buscarPorId(req.session.user_id);
@@ -88,9 +98,13 @@ function registrar(app, { requireAuth }) {
     if (!usuario || !empresa) return voltar('Não foi possível identificar o usuário ou a empresa.');
     const rotinas = permissoesDb.getRotinas(req.session.user_id, empresaId) || [];
     const pessoa = { ...usuario, role: req.session.role || usuario.role };
+    if (destino === 'atendimento' && pessoa.role !== 'admin' && !rotinas.includes('talk-atendimento')) {
+      return voltar('Você não possui permissão na rotina de Atendimento do IA Talk nesta empresa.');
+    }
     const ticket = assinarTicket({ usuario: pessoa, empresa, rotinas, empresasCanais: empresasParaCanais(pessoa) }, { chavePrivada: carregarOuCriarChaves() });
     res.set('Cache-Control', 'no-store');
-    res.redirect(`${baseTalk()}/api/publico/entrar-hub?ticket=${encodeURIComponent(ticket)}`);
+    const qsDestino = destino ? `&destino=${encodeURIComponent(destino)}` : '';
+    res.redirect(`${baseTalk()}/api/publico/entrar-hub?ticket=${encodeURIComponent(ticket)}${qsDestino}`);
   });
 }
 

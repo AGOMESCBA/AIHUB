@@ -60,7 +60,12 @@ async function preparar(e,f,id) {
   const arquivo={nome:chave+'.txt',conteudo:Buffer.from(descricao)};
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
-  const previa={produto,modulo:modulo.nome,servico:servico.nome,assinatura:hash([e,f,chave,campos,r.versao])};
+  const previa={produto,modulo:modulo.nome,servico:servico.nome,
+    coordenador:coordenador?.nome||coordenador?.id||'',
+    cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
+    email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
+    titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao,arquivo:arquivo.nome,
+    assinatura:hash([e,f,chave,campos,r.versao])};
   return {previa,chave,arquivo,campos,p,d,r};
 }
 // PA4-C (19/12/2026): o número só vai ao cliente com a prova local da abertura (empresa,
