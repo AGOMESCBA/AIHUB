@@ -165,14 +165,111 @@
     renderizarEstilosArte();
   }
 
-  const TAGS_ESTILO_UI = [
-    { chave: 'chamada', nome: 'Chamada (selo no topo)' },
-    { chave: 'titulo', nome: 'Título na arte' },
-    { chave: 'destaque', nome: 'Destaque (faixa / prazo)' },
-    { chave: 'bloco1', nome: 'Bloco 1 (texto principal)' },
-    { chave: 'bloco2', nome: 'Bloco 2 (destaque inferior)' },
-    { chave: 'rodape', nome: 'Rodapé (chamada final)' },
-  ];
+  const NOMES_TAGS_UI = {
+    chamada: 'Chamada',
+    titulo: 'Título',
+    destaque: 'Destaque',
+    bloco1: 'Bloco 1',
+    bloco2: 'Bloco 2',
+    rodape: 'Rodapé',
+  };
+
+  // Ordem visual e largura no mini-mapa (meia = 1 coluna, inteiro = 2 colunas) para cada grupo.
+  const MAPAS_POR_GRUPO = {
+    boletim: [
+      { chave: 'chamada', pos: 'Topo esquerdo', inteiro: false },
+      { chave: 'destaque', pos: 'Topo direito', inteiro: false },
+      { chave: 'titulo', pos: 'Título', inteiro: true },
+      { chave: 'bloco1', pos: 'Seção 1', inteiro: true },
+      { chave: 'bloco2', pos: 'Seção 2', inteiro: true },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ],
+    atualizacao: [
+      { chave: 'destaque', pos: 'Faixa topo', inteiro: true },
+      { chave: 'chamada', pos: 'Cabeçalho', inteiro: true },
+      { chave: 'titulo', pos: 'Título', inteiro: true },
+      { chave: 'bloco1', pos: 'Bloco principal', inteiro: true },
+      { chave: 'bloco2', pos: 'Bloco inferior', inteiro: true },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ],
+    migracao: [
+      { chave: 'chamada', pos: 'Topo', inteiro: true },
+      { chave: 'titulo', pos: 'Título', inteiro: true },
+      { chave: 'destaque', pos: 'Faixa versão', inteiro: true },
+      { chave: 'bloco1', pos: 'Coluna esq.', inteiro: false },
+      { chave: 'bloco2', pos: 'Coluna dir.', inteiro: false },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ],
+    alerta: [
+      { chave: 'chamada', pos: 'Topo', inteiro: true },
+      { chave: 'titulo', pos: 'Título', inteiro: true },
+      { chave: 'destaque', pos: 'Caixa central', inteiro: true },
+      { chave: 'bloco1', pos: 'Bloco 1', inteiro: true },
+      { chave: 'bloco2', pos: 'Bloco 2', inteiro: true },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ],
+    curiosidade: [
+      { chave: 'chamada', pos: 'Topo', inteiro: true },
+      { chave: 'titulo', pos: 'Pergunta', inteiro: true },
+      { chave: 'bloco1', pos: 'Resposta', inteiro: true },
+      { chave: 'bloco2', pos: 'Dica inferior', inteiro: true },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ],
+  };
+
+  function obterMapaGrupoAtual() {
+    const g = grupoAtual();
+    const chave = g?.chave || 'boletim';
+    if (MAPAS_POR_GRUPO[chave]) return MAPAS_POR_GRUPO[chave];
+    return [
+      { chave: 'chamada', pos: 'Topo', inteiro: true },
+      { chave: 'titulo', pos: 'Título', inteiro: true },
+      ...(g?.usaDestaque !== false ? [{ chave: 'destaque', pos: 'Destaque', inteiro: true }] : []),
+      { chave: 'bloco1', pos: 'Bloco 1', inteiro: true },
+      { chave: 'bloco2', pos: 'Bloco 2', inteiro: true },
+      { chave: 'rodape', pos: 'Rodapé', inteiro: true },
+    ];
+  }
+
+  function textoRealCampo(el, fallback = '') {
+    const val = String(el?.value || '').trim();
+    if (val) return val;
+    const ph = String(el?.placeholder || '').trim();
+    return ph || fallback;
+  }
+
+  function obterResumoRealTag(chave, g) {
+    const cortar = (s, n = 46) => {
+      const limpo = String(s || '').replace(/\s+/g, ' ').trim();
+      return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
+    };
+    if (chave === 'chamada') return cortar(textoRealCampo(CAMPOS_ARTE.chamada, g?.chamada || 'Chamada'), 36);
+    if (chave === 'titulo') return cortar(textoRealCampo(CAMPOS_ARTE.titulo, 'Título da notícia'), 46);
+    if (chave === 'destaque') {
+      const rot = textoRealCampo(CAMPOS_ARTE.destaqueRotulo, g?.destaqueRotulo || '');
+      const val = String(CAMPOS_ARTE.destaque?.value || '').trim();
+      if (!val) return rot ? `${rot} (vazio — oculto)` : '(vazio — oculto)';
+      return cortar(rot ? `${rot}: ${val}` : val, 40);
+    }
+    if (chave === 'bloco1') {
+      const rot = textoRealCampo(CAMPOS_ARTE.bloco1Titulo, g?.bloco1 || 'Bloco 1');
+      const txt = cortar(CAMPOS_ARTE.bloco1Texto?.value || '', 36);
+      return txt ? `${rot} — ${txt}` : rot;
+    }
+    if (chave === 'bloco2') {
+      const rot = textoRealCampo(CAMPOS_ARTE.bloco2Titulo, g?.bloco2 || 'Bloco 2');
+      const txt = cortar(CAMPOS_ARTE.bloco2Texto?.value || '', 36);
+      return txt ? `${rot} — ${txt}` : `${rot} (vazio — oculto)`;
+    }
+    if (chave === 'rodape') {
+      const tit = textoRealCampo(CAMPOS_ARTE.rodapeTitulo, 'J2A Consultoria');
+      const txt = cortar(CAMPOS_ARTE.rodapeTexto?.value || 'Apoio especializado', 34);
+      return `${tit} — ${txt}`;
+    }
+    return '';
+  }
+
+  let tagEstiloAtiva = 'chamada';
 
   const PRESETS_ESTILO_UI = [
     { chave: 'padrao', nome: 'Padrão', dot: '', bg: '', fg: '', negrito: null },
@@ -205,6 +302,7 @@
       btn.classList.toggle('ativo', ativo);
       btn.setAttribute('aria-selected', ativo ? 'true' : 'false');
     });
+    if (ehEstilos) renderizarEstilosArte();
   }
 
   function resumoEstiloTag(est) {
@@ -237,27 +335,105 @@
 
   function renderizarEstilosArte() {
     const lista = document.getElementById('pub-estilos-lista');
+    const mapaEl = document.getElementById('pub-estilos-mapa');
     if (!lista) return;
     const g = grupoAtual();
-    const usaDestaque = g ? g.usaDestaque !== false : true;
+    const mapaItens = obterMapaGrupoAtual();
+    if (tagEstiloAtiva && !mapaItens.some(m => m.chave === tagEstiloAtiva)) {
+      tagEstiloAtiva = mapaItens[0]?.chave || 'chamada';
+    }
+
+    if (mapaEl) {
+      mapaEl.replaceChildren();
+      const titMapa = document.createElement('div');
+      titMapa.className = 'pub-mapa-titulo';
+      const strongMapa = document.createElement('strong');
+      strongMapa.textContent = `Mapa do layout: ${g?.nome || 'Padrão'}`;
+      const dicaMapa = document.createElement('span');
+      dicaMapa.textContent = 'Clique no bloco para editar';
+      titMapa.append(strongMapa, dicaMapa);
+
+      const gridMapa = document.createElement('div');
+      gridMapa.className = 'pub-mapa-grid';
+      mapaItens.forEach((item, idx) => {
+        const est = estilosArte[item.chave];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pub-mapa-item${item.inteiro ? ' inteiro' : ''}${tagEstiloAtiva === item.chave ? ' ativo' : ''}`;
+
+        const num = document.createElement('span');
+        num.className = 'pub-mapa-num';
+        num.textContent = String(idx + 1);
+
+        const txt = document.createElement('span');
+        txt.className = 'pub-mapa-txt';
+        txt.textContent = `${NOMES_TAGS_UI[item.chave]}: ${obterResumoRealTag(item.chave, g)}`;
+
+        btn.append(num, txt);
+        if (est?.bg || est?.fg) {
+          const cor = document.createElement('span');
+          cor.className = 'pub-mapa-cor';
+          cor.style.background = est.bg || est.fg;
+          btn.append(cor);
+        }
+        btn.addEventListener('click', () => {
+          tagEstiloAtiva = item.chave;
+          renderizarEstilosArte();
+          document.getElementById(`pub-estilo-card-${item.chave}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+        gridMapa.append(btn);
+      });
+      mapaEl.append(titMapa, gridMapa);
+    }
+
     lista.replaceChildren();
 
-    for (const tag of TAGS_ESTILO_UI) {
-      if (tag.chave === 'destaque' && !usaDestaque) continue;
+    mapaItens.forEach((item, idx) => {
+      const tag = { chave: item.chave, nome: NOMES_TAGS_UI[item.chave], pos: item.pos };
       const est = estilosArte[tag.chave] || {};
+      const aberto = tagEstiloAtiva === tag.chave;
 
       const card = document.createElement('div');
-      card.className = 'pub-estilo-card';
+      card.id = `pub-estilo-card-${tag.chave}`;
+      card.className = `pub-estilo-card${aberto ? ' ativo' : ''}`;
 
       const cab = document.createElement('div');
       cab.className = 'pub-estilo-cab';
+      cab.addEventListener('click', () => {
+        tagEstiloAtiva = aberto ? '' : tag.chave;
+        renderizarEstilosArte();
+      });
+
+      const cabEsq = document.createElement('div');
+      cabEsq.className = 'pub-estilo-cab-esq';
+      const numBadge = document.createElement('span');
+      numBadge.className = 'pub-mapa-num';
+      if (aberto) {
+        numBadge.style.background = 'var(--accent)';
+        numBadge.style.color = '#fff';
+      }
+      numBadge.textContent = String(idx + 1);
+
       const nome = document.createElement('span');
       nome.className = 'pub-estilo-nome';
-      nome.textContent = tag.nome;
+      nome.textContent = `${tag.nome} (${tag.pos})`;
+
+      const previa = document.createElement('span');
+      previa.className = 'pub-estilo-previa';
+      previa.textContent = `· ${obterResumoRealTag(tag.chave, g)}`;
+
+      cabEsq.append(numBadge, nome, previa);
+
       const resumo = document.createElement('span');
       resumo.className = 'pub-estilo-resumo';
       resumo.textContent = resumoEstiloTag(est);
-      cab.append(nome, resumo);
+      cab.append(cabEsq, resumo);
+
+      if (!aberto) {
+        card.append(cab);
+        lista.append(card);
+        return;
+      }
 
       const presetsRow = document.createElement('div');
       presetsRow.className = 'pub-estilo-presets';
@@ -393,7 +569,7 @@
       controles.append(grpBg, grpFg, btnBold, grpTam);
       card.append(cab, presetsRow, controles);
       lista.append(card);
-    }
+    });
   }
 
   function coletarConteudoArte() {
