@@ -1384,6 +1384,7 @@
     $('regras-somente-leitura').hidden = ehPlataforma;
     const rotulo = { desligado: ['neutro', 'Envio desligado'], teste: ['aviso', 'Envio só para teste'], qualquer: ['ok', 'Envio liberado'] }[c.envio_modo] || ['neutro', '—'];
     $('regras-badge').innerHTML = `<span class="tlk-pill tlk-pill--${rotulo[0]}">${rotulo[1]}</span>`;
+    resumirGruposRegras();
   }
 
   $('r-envio').addEventListener('change', renderizarRegras);

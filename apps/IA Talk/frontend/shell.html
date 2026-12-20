@@ -53,7 +53,8 @@
     .tlk-topbar .topbar-user { font-weight:500; color:var(--text-md); font-size:13px; overflow:hidden; text-overflow:ellipsis; }
     .tlk-btn-sistema { height:34px; display:inline-flex; align-items:center; gap:7px; padding:0 12px; border-radius:9px; border:1px solid var(--accent); background:var(--accent-glow); color:var(--accent); font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap; }
     .tlk-btn-sistema[hidden] { display:none; }
-    .tlk-menu-sistemas { right:140px; min-width:250px; }
+    .tlk-sistemas-wrap { position:relative; display:inline-flex; }
+    .tlk-menu-sistemas { left:0; right:auto; top:calc(100% + 6px); min-width:250px; }
     @media (max-width: 760px) { .shell-nav-btn span, .tlk-topbar .topbar-user { display:none; } }
   </style>
 </head>
@@ -86,11 +87,14 @@
       <!-- Cabeçalho igual ao do IA Command: título + usuário · IAHub · Guia · tema · empresa -->
       <span class="topbar-title"><span id="shell-title">Início</span><span class="topbar-user" id="shell-usuario"></span></span>
       <div class="tlk-acoes">
-        <button class="tlk-btn-sistema" type="button" id="btn-seletor-sistemas" aria-controls="menu-sistemas" aria-expanded="false" hidden>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
-          <span>IA Talk</span>
-          <span aria-hidden="true" style="font-size:11px">▾</span>
-        </button>
+        <div class="tlk-sistemas-wrap">
+          <button class="tlk-btn-sistema" type="button" id="btn-seletor-sistemas" aria-controls="menu-sistemas" aria-expanded="false" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
+            <span>IA Talk</span>
+            <span aria-hidden="true" style="font-size:11px">▾</span>
+          </button>
+          <div class="tlk-menu-empresas seletor-empresa-painel tlk-menu-sistemas" id="menu-sistemas" role="region" aria-label="Trocar de sistema" hidden></div>
+        </div>
         <a class="shell-nav-btn" id="btn-iahub" href="/iahub.html" title="Voltar ao IAHub" hidden>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
           <span>IAHub</span>
@@ -105,7 +109,6 @@
         </button>
         <button class="tlk-empresa" type="button" id="btn-empresa" aria-controls="menu-empresas" aria-expanded="false" hidden></button>
       </div>
-      <div class="tlk-menu-empresas seletor-empresa-painel tlk-menu-sistemas" id="menu-sistemas" role="region" aria-label="Trocar de sistema" hidden></div>
       <div class="tlk-menu-empresas seletor-empresa-painel" id="menu-empresas" role="region" aria-label="Empresas disponíveis" hidden></div>
     </div>
 
@@ -180,7 +183,7 @@
     const btn = $('btn-seletor-sistemas');
     const menu = $('menu-sistemas');
     if (!btn || !menu) return;
-    const hubEmpId = sessao?.empresa?.hub_empresa_id || '';
+    const hubEmpId = sessao?.empresa?.vinculo_hub?.empresa_hub_id || '';
     const qs = hubEmpId ? `?empresa_id=${encodeURIComponent(hubEmpId)}` : '';
     let sistemas = null;
     try {
