@@ -242,7 +242,10 @@
               <h2 id="titulo-regras">Regras do canal</h2>
               <p>Para quem este canal envia mensagens, de quem registra as recebidas e como o número é usado no atendimento. O IA Talk nunca responde sozinho: só envia o que for pedido.</p>
             </div>
-            <div id="regras-badge"></div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div id="regras-badge"></div>
+              <button class="btn btn-ghost btn-sm" type="button" id="btn-alternar-todos-grupos" onclick="alternarTodosGruposCanal()">⇳ Recolher tudo</button>
+            </div>
           </div>
 
           <div class="tlk-alerta tlk-alerta--info" id="regras-somente-leitura" role="status" hidden>Só a administração da plataforma altera estas regras.</div>
@@ -428,13 +431,14 @@
         </section>
 
         <!-- Etapa G11: Enviar mensagem de teste (C3, contrato §4) -->
-        <section class="tlk-envio-teste" id="bloco-envio-teste" aria-labelledby="titulo-envio-teste">
-          <div class="tlk-envio-teste-cab">
+        <section class="tlk-envio-teste tlk-grupo" id="bloco-envio-teste" data-tlk-grupo="teste" aria-labelledby="titulo-envio-teste">
+          <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('teste')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span id="titulo-envio-teste">5. Enviar mensagem de teste</span><span id="envio-teste-status-badge" style="margin-left:auto;"></span></button></h3>
+          <div class="tlk-grupo-resumo">Dispara um texto simples para um número da lista de teste.</div>
+          <div class="tlk-grupo-corpo">
+          <div class="tlk-envio-teste-cab" style="margin-bottom:8px;">
             <div>
-              <h2 id="titulo-envio-teste">Enviar mensagem de teste</h2>
-              <p>Dispara um texto simples para um número autorizado da lista de teste e acompanha a entrega em tempo real.</p>
+              <p style="margin:0">Dispara um texto simples para um número autorizado da lista de teste e acompanha a entrega em tempo real.</p>
             </div>
-            <div id="envio-teste-status-badge"></div>
           </div>
 
           <div class="tlk-alerta tlk-alerta--aviso" id="envio-teste-motivo" role="status" hidden></div>
@@ -486,13 +490,16 @@
               <a class="btn btn-ghost btn-sm" id="btn-ver-em-mensagens" href="/app/ia-talk/mensagens.html" title="Ver na tela Mensagens: abre o detalhe completo desta mensagem no histórico" aria-label="Ver na tela Mensagens: abre o detalhe completo desta mensagem no histórico">Ver na tela Mensagens <span data-ico="externo"></span></a>
             </div>
           </div>
+          </div>
         </section>
 
-        <div class="tlk-zona-perigo">
+        <div class="tlk-zona-perigo tlk-grupo" data-tlk-grupo="sessao">
+          <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('sessao')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>6. Limpar sessão salva</span></button></h3>
+          <div class="tlk-grupo-resumo">Use somente para trocar o aparelho/número ou se a sessão estiver corrompida.</div>
+          <div class="tlk-grupo-corpo">
           <div class="tlk-zona-perigo-cab">
             <div>
-              <strong>Limpar sessão salva</strong>
-              <p>Use somente se precisar trocar o aparelho/número ou se a sessão estiver corrompida. A ação desconecta o canal e apaga a autenticação local.</p>
+              <p style="margin:0">Use somente se precisar trocar o aparelho/número ou se a sessão estiver corrompida. A ação desconecta o canal e apaga a autenticação local.</p>
             </div>
             <button class="btn btn-ghost" type="button" id="btn-pedir-limpar" style="color:var(--error);border-color:var(--error)" title="Limpar sessão: apaga a conexão; o celular terá de ler um novo QR Code" aria-label="Limpar sessão: apaga a conexão; o celular terá de ler um novo QR Code"><span data-ico="lixeira"></span> Limpar sessão</button>
           </div>
@@ -502,6 +509,7 @@
               <button class="btn btn-ghost" type="button" id="btn-cancelar-limpar" title="Cancelar: mantém a sessão salva sem alterações" aria-label="Cancelar: mantém a sessão salva sem alterações"><span data-ico="cancelar"></span> Cancelar</button>
               <button class="btn btn-perigo" type="button" id="btn-confirmar-limpar" title="Confirmar limpeza: apaga a sessão salva deste canal permanentemente" aria-label="Confirmar limpeza: apaga a sessão salva deste canal permanentemente"><span data-ico="lixeira"></span> Sim, limpar sessão</button>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -2375,12 +2383,31 @@
     await abrirDetalhe(id, { manterAba: 'terminal' });
   }
 
+  function _atualizarBotaoTodosGrupos() {
+    const btn = $('btn-alternar-todos-grupos');
+    if (!btn) return;
+    const visiveis = [...document.querySelectorAll('#painel-conexao .tlk-grupo')].filter(g => !g.hidden);
+    const todosRecolhidos = visiveis.length > 0 && visiveis.every(g => g.classList.contains('recolhido'));
+    btn.textContent = todosRecolhidos ? '⇕ Expandir tudo' : '⇳ Recolher tudo';
+  }
+
   window.alternarGrupoRegras = function (id) {
     const grupo = document.querySelector(`.tlk-grupo[data-tlk-grupo="${id}"]`);
     if (!grupo) return;
     const rec = !grupo.classList.contains('recolhido');
     grupo.classList.toggle('recolhido', rec);
     grupo.querySelector('.tlk-grupo-toggle')?.setAttribute('aria-expanded', String(!rec));
+    _atualizarBotaoTodosGrupos();
+  };
+
+  window.alternarTodosGruposCanal = function () {
+    const visiveis = [...document.querySelectorAll('#painel-conexao .tlk-grupo')].filter(g => !g.hidden);
+    const recolher = visiveis.some(g => !g.classList.contains('recolhido'));
+    for (const g of visiveis) {
+      g.classList.toggle('recolhido', recolher);
+      g.querySelector('.tlk-grupo-toggle')?.setAttribute('aria-expanded', String(!recolher));
+    }
+    _atualizarBotaoTodosGrupos();
   };
 
   function resumirGruposRegras() {
