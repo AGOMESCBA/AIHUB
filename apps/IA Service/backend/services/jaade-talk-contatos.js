@@ -25,7 +25,7 @@ function escopo(ctx) {
       typeof telefone!=='string' || !/^\+?[1-9]\d{9,14}$/.test(telefone) ||
       typeof contato!=='string' || !/^[\w-]{1,110}$/.test(contato)) return null;
   const origem=fontes.getFonte(empresa,fonte);
-  if (!origem?.ativo || origem.sistemaOrigem!=='softexpert' || origem.adapter!=='softexpert-sqlserver') return null;
+  if (!origem?.ativo || String(origem.sistemaOrigem||'').toLowerCase()!=='softexpert') return null;
   return [empresa,fonte,marca(empresa,fonte,aplicacao,canal,contato,telefone.replace(/^\+/,''))];
 }
 
@@ -182,7 +182,11 @@ async function resolver(ctx) {
   }
   if (vinculos.length===1) return identificar(vinculos[0].x);
   if (ctx.tentarPorTelefone) {
-    const fontesTel=fontes.listarFontes(ctx.empresa,{ativo:true}).map(f=>({...ctx,fonte:f.id})).filter(x=>escopo(x));
+    const todasFontes=fontes.listarFontes(ctx.empresa,{ativo:true});
+    const fontesTel=todasFontes.map(f=>({...ctx,fonte:f.id})).filter(x=>escopo(x));
+    if (!fontesTel.length) {
+      console.warn('[Jaade telefone] nenhuma fonte elegivel:', todasFontes.map(f=>({id:f.id,sis:f.sistemaOrigem,adp:f.adapter,ativo:f.ativo})));
+    }
     const achados=[];
     for (const x of fontesTel) {
       let rows=[];

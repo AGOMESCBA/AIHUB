@@ -55,6 +55,7 @@ test('saudação humanizada oferece abrir chamado ou falar com atendente; "abrir
 
   await enviar('cv-1', 'boa tarde');
   assert.equal(enviadas.length, 1);
+  assert.match(enviadas[0], /^(?:Bom dia|Boa tarde|Boa noite)!/);
   assert.match(enviadas[0], /Abrir um chamado/i);
   assert.match(enviadas[0], /Mandar mensagem para um atendente/i);
 

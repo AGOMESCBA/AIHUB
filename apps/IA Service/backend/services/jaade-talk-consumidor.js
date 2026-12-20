@@ -10,6 +10,15 @@ const {pedidoDeAtendimento,identificarIntencao,INTENCOES}=require('./jaade-conve
 const ehIdentificacao=texto=>/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(String(texto||'').split('|')[0].trim());
 const ehPedidoChamado=texto=>/^\s*(?:1|chamado|abrir\s+(?:um\s+)?chamado|(?:eu\s+)?(?:quero|queria|gostaria\s+de|preciso)\s+abrir\s+(?:um\s+)?chamado)\s*[.!?]*$/i.test(String(texto||'').trim());
 
+function saudacaoDoHorario(instante) {
+  try {
+    const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Cuiaba', hour: 'numeric', hour12: false }).format(new Date(instante || Date.now())));
+    if (h >= 5 && h < 12) return 'Bom dia';
+    if (h >= 12 && h < 18) return 'Boa tarde';
+  } catch {}
+  return 'Boa noite';
+}
+
 // Identidade inconclusiva (piloto 1.0): depois deste número de tentativas de identificação sem sucesso
 // (e-mail ou código), ou quando a fonte é ambígua, a conversa vai para a equipe (setor humano configurado).
 // RC1: a Jaade renuncia primeiro à conversa nesta versão (gravado no banco, vale após reinício) e só então
@@ -106,9 +115,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       }
       if (s.saudou) return responder('Vou levar em conta o que você me contou. Pode me passar o e-mail que usa no suporte da J2A?');
       s.saudou=true;
+      const cumprimento = saudacaoDoHorario(ctx.instante);
       return responder(humano
-        ? 'Olá! Sou a Jaade, assistente virtual da J2A.\nComo posso ajudar você hoje?\n\n1 - *Abrir um chamado* (responda *1* ou *abrir chamado*)\n2 - *Mandar mensagem para um atendente* (responda *2* ou *atendente*)'
-        : 'Olá! Sou a Jaade, assistente virtual da J2A. Para começarmos, qual é o seu e-mail cadastrado no suporte?');
+        ? `${cumprimento}! 😊 Tudo bem?\nSou a *Jaade*, assistente virtual da *J2A*. Será um prazer ajudar você hoje!\n\nComo posso te atender?\n1 - *Abrir um chamado* (responda *1* ou *abrir chamado*)\n2 - *Mandar mensagem para um atendente* (responda *2* ou *atendente*)`
+        : `${cumprimento}! 😊 Tudo bem?\nSou a *Jaade*, assistente virtual da *J2A*. Para começarmos, qual é o seu e-mail cadastrado no suporte?`);
     }
     delete s.tentativasId;
     const identidade=JSON.stringify([id.fonte,id.solicitante.id,id.solicitante.cddepartment]);
