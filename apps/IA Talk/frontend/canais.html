@@ -2467,7 +2467,7 @@
         if (!window._jaadeHubCfgOk.segredo) faltando.push('segredo do webhook');
         const wh = st.ultimo_webhook;
         const whAviso = wh && wh.situacao !== 'entregue'
-          ? ` · Último webhook: <strong>${esc(wh.situacao)}</strong> (${esc(wh.ultimo_erro || wh.ultimo_status || '')})`
+          ? ` · Último webhook (${esc(wh.tipo || 'evento')}): <strong>${esc(wh.situacao)}</strong> (${esc(wh.ultimo_erro || wh.ultimo_status || 'aguardando envio')})`
           : '';
         if (faltando.length || (wh && wh.situacao !== 'entregue')) {
           statusEl.className = 'tlk-alerta tlk-alerta--aviso';

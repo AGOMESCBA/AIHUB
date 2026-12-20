@@ -442,11 +442,12 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       : db.prepare("SELECT * FROM aplicacoes WHERE empresa_id = ? AND lower(nome) LIKE '%jaade%' ORDER BY criado_em DESC LIMIT 1").get(empresaId);
     const autorizada = app ? !!db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.id, canal.id) : false;
     const ultimoWebhook = app
-      ? db.prepare('SELECT situacao, ultimo_status, ultimo_erro, criado_em FROM webhook_eventos WHERE aplicacao_id = ? ORDER BY rowid DESC LIMIT 1').get(app.id)
+      ? db.prepare(`SELECT tipo, situacao, ultimo_status, ultimo_erro, criado_em FROM webhook_eventos
+          WHERE aplicacao_id = ?
+          ORDER BY CASE WHEN ultimo_erro IS NOT NULL THEN 0 ELSE 1 END, rowid DESC LIMIT 1`).get(app.id)
       : null;
-    const host = req.get('x-forwarded-host') || req.get('host') || '127.0.0.1:3000';
-    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-    const urlSugerida = `${/^127\.0\.0\.1|^localhost/i.test(host) ? 'http' : proto}://${host}/api/ia-service/jaade/talk/${hubId}`;
+    const baseInternaHub = (process.env.IA_HUB_INTERNAL_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/+$/, '');
+    const urlSugerida = `${baseInternaHub}/api/ia-service/jaade/talk/${hubId}`;
     return {
       ativo: !!(app && app.situacao === 'ativa' && app.webhook_ativo && autorizada && setorVinculado),
       hub_empresa_id: hubId,
@@ -497,6 +498,8 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
           db.prepare(`UPDATE aplicacoes SET situacao = 'ativa', escopos = ?, webhook_url = COALESCE(NULLIF(?, ''), webhook_url), webhook_ativo = 1,
             webhook_segredo_cifrado = COALESCE(?, webhook_segredo_cifrado), atualizado_em = ? WHERE id = ? AND empresa_id = ?`)
             .run(JSON.stringify(ESCOPOS_APLICACAO), urlFinal, segredoGerado ? cifrar(segredoGerado) : null, t, appId, empresaId);
+          db.prepare("UPDATE webhook_eventos SET situacao = 'pendente', proxima_em = ? WHERE aplicacao_id = ? AND situacao IN ('falhando', 'esgotado')")
+            .run(t, appId);
         }
         const temToken = !!db.prepare('SELECT 1 FROM aplicacao_tokens WHERE aplicacao_id = ? AND revogado_em IS NULL LIMIT 1').get(appId);
         if (!temToken || garantirToken) {
