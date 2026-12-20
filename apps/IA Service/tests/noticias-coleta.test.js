@@ -1544,3 +1544,25 @@ test('API oficial do Instagram exige configuração e normaliza as publicações
     await assert.rejects(social.listarPublicacoesInstagram(2104, 'softexpert', { requisitar: async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'Invalid user' } }) }) }), /recusou a consulta de @softexpert: Invalid user/);
   } finally { redesRepo.obterConfigBruta = original; }
 });
+
+test('WhatsApp usa o mesmo resumo limpo do cartão (sem o menu da Central TOTVS)', async () => {
+  const svc = require('../backend/services/noticias-agendas-service'), numeros = require('../../IAHUB/backend/platform-numeros-ia-service'), original = numeros.listar, empresa = 2105;
+  numeros.listar = e => e === empresa ? [{ id: 'ana', nome: 'Ana', numero: '5565999999999', situacao: 'ativo' }] : [];
+  try {
+    const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS — Central de Atendimento (Protheus)', url: 'https://centraldeatendimento.totvs.com/hc/pt-br' });
+    const titulo = 'Logística - Linha Protheus - TMS - EDI Automático';
+    const conteudo = 'Cloud E-learning Totvs SAC Fly01 --> --> Central de Atendimento TOTVS TOTVS Logística TOTVS TMS (Linha Protheus) Gestão de Transportes (TMS) Central do Cliente CMNET CMNET Reservas e Higs CoreBanking Datasul Fluig Logix Protheus RM Virtual Age Dúvida Quais os procedimentos para configurar o EDI - Electronic Data Interchange Automático ? Ambiente Protheus. Solução Acesse a rotina de configuração do EDI.';
+    const reg = Number(db.prepare("INSERT INTO noticias_registros (empresa_id, fonte_id, url, titulo, conteudo, links_json, hash, criado_em, atualizado_em, publicada_em) VALUES (?, ?, ?, ?, ?, '[]', 'h', ?, ?, ?)")
+      .run(empresa, fonte.id, 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/1', titulo, conteudo, '2026-12-14', '2026-12-14', '2026-12-14').lastInsertRowid);
+    const agendaModelo = svc.salvar(empresa, null, { nome: 'Modelo', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: true, talkGrupos: [] });
+    let noticiaModelo = null;
+    await svc.testarNoticia(empresa, agendaModelo.id, reg, { enviarModelo: async (_e, _d, noticia) => { noticiaModelo = noticia; return { mensagemId: 'm1' }; }, consultar: async () => ({}) });
+    assert.match(noticiaModelo.resumo, /^Dúvida Quais os procedimentos para configurar o EDI/);
+    assert.doesNotMatch(noticiaModelo.resumo, /Cloud E-learning|CMNET|Central do Cliente/);
+    const agendaDireta = svc.salvar(empresa, null, { nome: 'Direta', ativa: false, tipo: 'intervalo', intervaloMinutos: 60, timezone: 'America/Cuiaba', horario: {}, destinatarios: [{ id: 'ana', nome: 'Ana', telefone: '5565999999999' }], grupos: [], talkModelo: false, talkGrupos: [] });
+    let textoEnviado = null;
+    await svc.testarNoticia(empresa, agendaDireta.id, reg, { enviarPessoas: async (_e, _p, texto) => { textoEnviado = texto; return { destinatarios: [{ mensagemId: 'm2' }] }; }, consultar: async () => ({}) });
+    assert.match(textoEnviado, /Dúvida Quais os procedimentos/);
+    assert.doesNotMatch(textoEnviado, /Cloud E-learning|CMNET/);
+  } finally { numeros.listar = original; }
+});

@@ -2183,6 +2183,15 @@ const MIGRATIONS = [
     ALTER TABLE jaade_solicitacoes ADD COLUMN tentativa_em INTEGER;
     CREATE INDEX jaade_fila_se ON jaade_solicitacoes(empresa,fonte,integracao,aviso,tentativa_em);`,
   },
+  {
+    version: 117,
+    descricao: 'Abertura no SoftExpert: versão da abertura concluída já verificada pelo saneamento (auditoria PA4-G, 19/12/2026, migração autorizada pelo usuário). Só marca de trabalho: o índice parcial guarda apenas as concluídas ainda não verificadas, então o agendador sabe em uma consulta se há saneamento a fazer; outro índice parcial guarda só as aberturas pendentes (nem concluída nem recusada), para o agendador saber se há reconciliação sem ler o histórico. Nunca prova nada: aviso, PA e vínculos continuam exigindo a conferência aprovada no histórico. Aditiva, sem alterar dados existentes.',
+    sql: `ALTER TABLE softexpert_aberturas ADD COLUMN prova_versao INTEGER;
+    CREATE INDEX softexpert_aberturas_sem_verificacao ON softexpert_aberturas(empresa_id, fonte_id, canal, id)
+      WHERE estado='concluida' AND (prova_versao IS NULL OR prova_versao<>versao);
+    CREATE INDEX softexpert_aberturas_pendentes ON softexpert_aberturas(empresa_id, fonte_id, canal, id)
+      WHERE estado NOT IN ('concluida','recusada');`,
+  },
 ];
 
 module.exports = MIGRATIONS;

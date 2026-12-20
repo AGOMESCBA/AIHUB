@@ -641,7 +641,7 @@ test('API: só administrador; modo Serviço exige sinal; pausa, limite e config 
     sessao.role = 'admin';
     const p = await chamar('GET', '/painel?sistema=ia-service');
     assert.equal(p.status, 200);
-    assert.deepEqual(p.corpo.jobs.map(j => j.id), ['ia-service.jade-pa', 'ia-service.noticias']);
+    assert.deepEqual(p.corpo.jobs.map(j => j.id), ['ia-service.jade-pa', 'ia-service.jaade-radar-coleta', 'ia-service.jaade-radar-abertura', 'ia-service.jaade-whatsapp-abertura', 'ia-service.noticias']);
     assert.equal((await chamar('GET', '/painel?sistema=ia-command')).corpo.jobs.length, 0);
     assert.equal(p.corpo.modo, 'site');
 
@@ -992,4 +992,183 @@ test('modo Site agenda somente job que nao tem agendador proprio no site', async
   await sup.tick(); assert.deepEqual(filhos.lista.map(f=>f.origem),['agendado']);
   assert.equal(sup.emCurso.has('ia-service.noticias|x'),true);
   await sup.parar({prazoMs:0});
+});
+
+// ── Prioridade e reserva de capacidade (Jaade, 18/12/2026) ─────────────────
+// PA = reservaCapacidade + prioridade; auxiliares = cedeCapacidade; outro job sem marca segue como antes.
+
+function defsReserva({ paDevidas = [], auxDevidas = [], outroDevidas = [], paInstancias = ['p1', 'p2'] } = {}) {
+  const base = { descricao: 'x', idempotente: true, timeoutMs: 60000, instanciaValida: () => true, executar() {} };
+  const lista = (nomes, devidas, desde = '') => nomes.map(i => ({ instancia: i, devida: devidas.includes(i), devidaDesde: desde }));
+  const estado = { paDevidas, auxDevidas, outroDevidas };
+  return {
+    estado,
+    pa: { ...base, id: 'teste.pa', prioridade: 100, reservaCapacidade: true, instancias: () => lista(paInstancias, estado.paDevidas, '2026-11-24T11:00:00.000Z') },
+    aux: { ...base, id: 'teste.aux', cedeCapacidade: true, instancias: () => lista(['a1', 'a2', 'a3'], estado.auxDevidas, '2026-11-24T10:00:00.000Z') },
+    outro: { ...base, id: 'teste.outro', instancias: () => lista(['o1'], estado.outroDevidas, '2026-11-24T09:00:00.000Z') },
+  };
+}
+const rodando = (sup, jobId) => [...sup.emCurso.values()].filter(r => r.def.id === jobId).map(r => r.instancia);
+
+test('reserva: auxiliar só ocupa vaga que sobra depois das guardadas ao PA; PA entra mesmo com auxiliares rodando', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 3 });
+  const d = defsReserva({ auxDevidas: ['a1', 'a2', 'a3'] });
+  const { sup, filhos } = montarSupervisor({ defs: [d.pa, d.aux, d.outro] });
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.aux'), ['a1'], '3 vagas, 2 guardadas para p1 e p2');
+  assert.ok(repo.listarEventos().some(e => e.tipo === 'reserva_prioritaria'));
+  d.estado.paDevidas = ['p1', 'p2'];
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.pa').sort(), ['p1', 'p2']);
+  assert.equal(sup.emCurso.size, 3);
+  // PA rodando não guarda vaga duas vezes: terminado um PA, um auxiliar pode entrar na vaga livre.
+  d.estado.paDevidas = [];
+  filhos.lista.find(f => f.instancia === 'p1').terminar({ resultado: 'ok' });
+  await esperar(() => sup.emCurso.size === 2);
+  await sup.tick();
+  assert.equal(sup.emCurso.size, 2, 'a vaga de p1 (parado) continua guardada');
+  filhos.lista.find(f => f.instancia === 'a1').terminar({ resultado: 'ok' });
+  await esperar(() => sup.emCurso.size === 1);
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.aux').length, 1);
+  await sup.parar({ prazoMs: 0 });
+});
+
+test('reserva: maxSimultaneos=1 sinaliza a limitação, auxiliar não compromete o PA e job sem marca segue atendido', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 1 });
+  const d = defsReserva({ auxDevidas: ['a1'], outroDevidas: ['o1'], paInstancias: ['p1'] });
+  const { sup, filhos } = montarSupervisor({ defs: [d.pa, d.aux, d.outro] });
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.aux'), []);
+  assert.deepEqual(rodando(sup, 'teste.outro'), ['o1'], 'job não relacionado à Jaade não fica sem atendimento');
+  const aviso = repo.listarEventos().find(e => e.tipo === 'reserva_prioritaria');
+  assert.match(aviso.texto, /não passa das vagas guardadas/);
+  assert.equal(repo.getConfigJobs().maxSimultaneos, 1, 'limite geral não é alterado');
+  filhos.lista.find(f => f.instancia === 'o1').terminar({ resultado: 'ok' });
+  await esperar(() => !sup.emCurso.size);
+  // Mesmo ciclo com PA e outro job na hora: PA primeiro (prioridade), apesar de o outro estar mais atrasado.
+  d.estado.paDevidas = ['p1'];
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
+  assert.deepEqual(rodando(sup, 'teste.aux'), []);
+  await sup.parar({ prazoMs: 0 });
+});
+
+test('reserva: pedido "Executar agora" de auxiliar também respeita a vaga do PA; no modo Site não há reserva', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 1 });
+  const d = defsReserva({ paInstancias: ['p1'] });
+  const { sup, filhos, modo } = montarSupervisor({ defs: [d.pa, d.aux] });
+  repo.criarPedido('teste.aux', 'a1', { solicitadoPor: 'ana' });
+  await sup.tick();
+  assert.equal(filhos.lista.length, 0);
+  assert.equal(repo.listarPedidosAbertos().length, 1, 'pedido segue aberto até ter vaga ou expirar');
+  // Modo Site: o PA roda no site e não usa vaga do serviço; o pedido é atendido.
+  modo.servico = false;
+  await sup.tick();
+  assert.deepEqual(rodando(sup, 'teste.aux'), ['a1']);
+  assert.equal(repo.listarPedidosAbertos().length, 0);
+  await sup.parar({ prazoMs: 0 });
+});
+
+test('catálogo: prioridade e marcas de capacidade validadas', () => {
+  const ok = { id: 'a.b', descricao: 'x', idempotente: true, timeoutMs: 1000, instancias() {}, instanciaValida() {}, executar() {} };
+  assert.deepEqual(validarDefinicao({ ...ok, prioridade: 10, reservaCapacidade: true }), []);
+  assert.match(validarDefinicao({ ...ok, prioridade: 1.5 }).join(), /prioridade/);
+  assert.match(validarDefinicao({ ...ok, cedeCapacidade: 'sim' }).join(), /cedeCapacidade/);
+  assert.match(validarDefinicao({ ...ok, reservaCapacidade: true, cedeCapacidade: true }).join(), /não combinam/);
+  const real = require('../modules/jobs/catalogo').padrao();
+  assert.equal(real.obter('ia-service.jade-pa').reservaCapacidade, true);
+  for (const id of ['ia-service.jaade-radar-coleta', 'ia-service.jaade-radar-abertura', 'ia-service.jaade-whatsapp-abertura']) {
+    assert.equal(real.obter(id).cedeCapacidade, true, id);
+  }
+  assert.ok(!real.obter('ia-service.noticias').cedeCapacidade, 'Notícias segue sem mudança');
+});
+
+// Auditoria PA2 (Codex, 18/12/2026): a vaga guardada vale contra qualquer job, não só contra os auxiliares.
+test('reserva: job comum não toma a vaga guardada; o PA que vence depois entra (limite 2)', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 2 });
+  const d = defsReserva({ auxDevidas: ['a1'], paInstancias: ['p1'] });
+  const { sup } = montarSupervisor({ defs: [d.pa, d.aux, d.outro] });
+  try {
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.aux'), ['a1']);
+    d.estado.outroDevidas = ['o1'];
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.outro'), [], 'a vaga que sobra é a guardada ao PA');
+    assert.ok(repo.listarEventos().some(e => e.tipo === 'reserva_prioritaria'), 'espera sinalizada');
+    d.estado.paDevidas = ['p1'];
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
+    assert.equal(repo.getConfigJobs().maxSimultaneos, 2, 'limite geral não é alterado');
+  } finally { await sup.parar({ prazoMs: 0 }); }
+});
+
+test('reserva: limite 1 com várias fontes — PA na hora tem a vez; job comum roda fora do horário do PA e não fica parado', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 1 });
+  const d = defsReserva({ outroDevidas: ['o1'], paDevidas: ['p1', 'p2'], paInstancias: ['p1', 'p2'] });
+  const { sup, filhos } = montarSupervisor({ defs: [d.pa, d.aux, d.outro] });
+  try {
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
+    filhos.lista.find(f => f.instancia === 'p1').terminar({ resultado: 'ok' });
+    await esperar(() => !sup.emCurso.size);
+    d.estado.paDevidas = ['p2'];
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.pa'), ['p2'], 'a segunda fonte do PA vem antes do job comum');
+    filhos.lista.find(f => f.instancia === 'p2').terminar({ resultado: 'ok' });
+    await esperar(() => !sup.emCurso.size);
+    // Nenhum PA na hora: o job comum usa a vaga (limitação física sinalizada, sem bloqueio permanente).
+    d.estado.paDevidas = [];
+    d.estado.auxDevidas = ['a1'];
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.outro'), ['o1']);
+    assert.deepEqual(rodando(sup, 'teste.aux'), [], 'auxiliar nunca usa a vaga do PA');
+    assert.match(repo.listarEventos().find(e => e.tipo === 'reserva_prioritaria').texto, /fora do horário do Primeiro Atendimento/);
+  } finally { await sup.parar({ prazoMs: 0 }); }
+});
+
+test('reserva: PA na hora sem vaga — auxiliar em andamento cede a vaga sem contar como falha; PA entra no ciclo seguinte', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 2 });
+  const d = defsReserva({ auxDevidas: ['a1'], paInstancias: ['p1'] });
+  const { sup, filhos } = montarSupervisor({ defs: [d.pa, d.aux, d.outro] });
+  try {
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.aux'), ['a1']);
+    // Limite reduzido na tela com o auxiliar rodando: a vaga do PA deixou de existir.
+    repo.salvarConfigJobs({ maxSimultaneos: 1 });
+    d.estado.paDevidas = ['p1'];
+    await sup.tick();
+    assert.equal(filhos.lista.find(f => f.instancia === 'a1').encerrado, true, 'auxiliar encerrado para ceder a vaga');
+    assert.ok(repo.listarEventos().some(e => e.tipo === 'reserva_sem_vaga'));
+    await esperar(() => !sup.emCurso.size);
+    const ult = repo.ultimaExecucao('teste.aux', 'a1');
+    assert.equal(ult.resultado, 'interrompido');
+    assert.match(ult.erro, /Vaga cedida ao Primeiro Atendimento/);
+    assert.equal(repo.falhasSeguidas('teste.aux', 'a1'), 0, 'ceder a vaga não gera espera por falha');
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
+  } finally { await sup.parar({ prazoMs: 0 }); }
+});
+
+test('reserva: "Executar agora" do PA com o limite ocupado por auxiliar — auxiliar cede e o pedido é atendido', async () => {
+  repo.salvarConfigJobs({ maxSimultaneos: 2 });
+  const d = defsReserva({ auxDevidas: ['a1'], paInstancias: ['p1'] });
+  const { sup, filhos } = montarSupervisor({ defs: [d.pa, d.aux] });
+  try {
+    await sup.tick();
+    repo.salvarConfigJobs({ maxSimultaneos: 1 });
+    repo.criarPedido('teste.pa', 'p1', { solicitadoPor: 'ana' });
+    await sup.tick();
+    assert.equal(filhos.lista.find(f => f.instancia === 'a1').encerrado, true);
+    await esperar(() => !sup.emCurso.size);
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
+    assert.equal(repo.listarPedidosAbertos().length, 0);
+    // Pedido de auxiliar com o PA já rodando: a vaga guardada está em uso, a livre pode ser dele.
+    d.estado.auxDevidas = [];
+    repo.salvarConfigJobs({ maxSimultaneos: 3 });
+    repo.criarPedido('teste.aux', 'a2', { solicitadoPor: 'ana' });
+    await sup.tick();
+    assert.deepEqual(rodando(sup, 'teste.aux'), ['a2'], 'com o PA rodando, a vaga livre é do auxiliar');
+  } finally { await sup.parar({ prazoMs: 0 }); }
 });

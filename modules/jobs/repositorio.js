@@ -51,6 +51,15 @@ function devolverConcessao(jobId, instancia, ficha, { falhou, esperaMs = 0, agor
     .run({ falhou: falhou ? 1 : 0, aguardar: _iso(new Date(agora.getTime() + esperaMs)), job: jobId, inst: instancia, ficha }).changes === 1;
 }
 
+/**
+ * A execução ainda é a dona vigente da concessão (mesma ficha e prazo em dia)?
+ * O job consulta entre um item e outro e para se outro processo assumiu.
+ */
+function concessaoVigente(execId, { agora = new Date() } = {}) {
+  return !!getDB().prepare(`SELECT 1 FROM jobs_execucoes e JOIN jobs_concessoes c ON c.job_id = e.job_id AND c.instancia = e.instancia
+    WHERE e.id = ? AND e.fim IS NULL AND c.ficha = e.ficha AND c.valida_ate IS NOT NULL AND c.valida_ate >= ?`).get(execId, _iso(agora));
+}
+
 function falhasSeguidas(jobId, instancia) {
   return getDB().prepare('SELECT falhas_seguidas FROM jobs_concessoes WHERE job_id = ? AND instancia = ?').get(jobId, instancia)?.falhas_seguidas ?? 0;
 }
@@ -376,7 +385,7 @@ function estadoServico({ agora = new Date(), toleranciaMs = 30000 } = {}) {
 
 module.exports = {
   TODAS,
-  tomarConcessao, renovarConcessao, devolverConcessao, falhasSeguidas, listarConcessoes,
+  tomarConcessao, renovarConcessao, devolverConcessao, concessaoVigente, falhasSeguidas, listarConcessoes,
   abrirExecucao, salvarLogExecucao, fecharExecucao, listarExecucoesOrfas, ultimaExecucao, ultimaExecucaoConcluida, getExecucao, listarExecucoesAbertas,
   listarExecucoes, resumoExecucoes, podarHistorico,
   criarPedido, pedidoAberto, listarPedidosAbertos, atenderPedido,

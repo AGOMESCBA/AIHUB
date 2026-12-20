@@ -13,7 +13,8 @@ const jadePa = require('../backend/services/jade-pa-service');
 const parametros = require('../../IAHUB/backend/parametros/store');
 const abertura = require('../backend/services/softexpert-abertura-service');
 
-let servidor, url, fonte, db, estado;
+let servidor, url, fonte, db, estado, fonteE2;
+const fonte2 = () => fonteE2;
 const LOG = 'THREAD ERROR ([123], job, host) 15/12/2026 14:48:25\nvariable does not exist XPTO on MATA410(MATA410.PRW) 10/12/2026 line : 10\n[environment: PROD]';
 const pessoa = { CDUSER:27, IDUSER:'00047', NMUSER:'Ana', DSUSEREMAIL:'ana@example.org', IDPHONE:'65999990000',
   CDDEPARTMENT:50, IDDEPARTMENT:'001', NMDEPARTMENT:'Cliente Teste', NMPOSITION:'Analista', AREA:53, AREANOME:'SETOR PRIVADO', IDPOSITION:'CLIENTEUSER' };
@@ -25,7 +26,7 @@ before(async () => {
   db = banco.inicializarDB(':memory:');
   const dados = { connectionKey:'se', nome:'SE', sistemaOrigem:'softexpert', adapter:'softexpert-sqlserver', ativo:true };
   fonte = fontes.criarFonte(1, dados).id;
-  fontes.criarFonte(2, dados);
+  fonteE2 = fontes.criarFonte(2, dados).id;
   const app = express();
   app.use(express.json());
   app.use((req,res,next) => { req.session = { role:req.headers.role || 'admin', user_id:42 }; req.svcEmpresaId = Number(req.headers.empresa || 1); next(); });
@@ -61,6 +62,7 @@ function simular(t) {
       return estado.situacao === 'inexistente' ? [] : [{ FGSTATUS: estado.situacao === 'finalizado' ? '4' : '1' }];
     }
     if (/PARAGRAFO3 LIKE/.test(sql)) return estado.correlacao;
+    if (/WFPROCATTACHMENT/.test(sql) && estado.origemFora) throw new Error('agente fora');
     if (/WFPROCATTACHMENT/.test(sql)) return estado.existe ? [{ IDPROCESS:'037999', FORM_IDPROCESS:estado.idprocess, FGSTATUS:1, CDUSER:'27', TEXTO77:'IA-EMAIL', IDSLAPA:'PA',
       TEXTO62:'03000000647', AREASUPSOLI:53, ANEXOS:estado.anexos, ABERTO:estado.aberto || !estado.legado ? 1 : 0, NA_ATV01:estado.legado && !estado.aberto ? 1 : 0, ATIVAS:estado.aberto ? 'Aguardar Retorno JAADE' : 'ATV-01' }] : [];
     throw new Error('SQL inesperado: ' + sql.slice(0,60));
@@ -288,6 +290,340 @@ test('falha no anexo retoma só o anexo; recusa de "Abrir Chamado" fica com a ex
   assert.equal(estado.envios.length,5);
 });
 
+// Reauditoria PA4-B (Codex, 18/12/2026): critério único de conclusão no fluxo interno real
+// (criação, retomada e reconciliação), com transporte SOAP e fonte simulados.
+test('PA4-B: concluída que passa a divergir volta a aguardar a origem sem escrita; divergência, origem fora e correção na reconciliação', async t => {
+  const corpo = await preparar(t,704);
+  let a = (await (await confirmar(704,corpo)).json()).abertura;
+  assert.equal(a.estado,'concluida');
+  let reg = () => db.prepare('SELECT * FROM softexpert_aberturas WHERE id=?').get(a.id);
+  assert.equal(abertura.conclusaoComprovada(reg()), true);
+  const enviados = estado.envios.length;
+  // A origem passa a ligar o formulário a outro workflow: a retomada recusa e devolve à espera.
+  estado.idprocess = '999999';
+  a = (await (await retomar(704)).json()).abertura;
+  assert.equal(a.estado,'aguardando_automatica');
+  assert.equal(a.eventos.at(-1).resultado,'divergente');
+  assert.ok(a.eventos.at(-1).divergencias.includes('IDPROCESS do formulário'));
+  assert.equal(abertura.conclusaoComprovada(reg()), false);
+  assert.ok(abertura.pendentes(1,fonte).some(p => p.protocolo === '037999'), 'o PA segura o chamado');
+  // Radar: a repetição do mesmo problema não anexa no chamado divergente.
+  const rep = await abertura.anexarRepeticao({ empresaId:1, fonteId:fonte, aberturaId:a.id, arquivo:{ nome:'ERROR_CLIENTE.LOG', conteudo:Buffer.from(LOG) } });
+  assert.equal(rep.anexado,false);
+  const depois = { agora: Date.now() + 11 * 60000 };
+  // Ciclos divergentes e origem fora: nada conclui.
+  for (let i = 0; i < 2; i++) assert.equal((await abertura.reconciliarPendentes(1,fonte,'IA-EMAIL',depois)).concluidas,0);
+  estado.origemFora = true;
+  assert.deepEqual(await abertura.reconciliarPendentes(1,fonte,'IA-EMAIL',depois), { avaliadas:1, correlacionadas:0, concluidas:0, falhas:1, pendentes:1, rebaixadas:0 });
+  assert.equal(reg().estado,'aguardando_automatica');
+  // Origem corrigida: nova prova válida conclui.
+  estado.origemFora = false;
+  estado.idprocess = '037999';
+  assert.equal((await abertura.reconciliarPendentes(1,fonte,'IA-EMAIL',depois)).concluidas,1);
+  assert.equal(abertura.conclusaoComprovada(reg()), true);
+  assert.equal(estado.envios.length, enviados, 'nenhuma escrita no SoftExpert depois da criação');
+});
+
+test('PA4-B: formulário já ligado a outro workflow nunca é sobrescrito; criação para antes do IDPROCESS e do anexo', async t => {
+  const corpo = await preparar(t,705);
+  estado.idprocess = '888888';
+  const a = (await (await confirmar(705,corpo)).json()).abertura;
+  assert.equal(a.estado,'criada');
+  assert.match(a.ultimoErro,/Divergência na origem: IDPROCESS do formulário/);
+  assert.deepEqual(estado.envios.map(e => e.operacao),['newWorkflowEditData']);
+  // Retomada com a mesma divergência: continua sem escrever.
+  await retomar(705);
+  assert.deepEqual(estado.envios.map(e => e.operacao),['newWorkflowEditData']);
+});
+
+// Reauditoria PA4-D (Codex, 19/12/2026): concluída antiga sem prova volta à reconciliação nos dois
+// canais. O saneamento é local, em lotes e com cursor (não varre o histórico a cada ciclo); a
+// concluída com prova não muda; o Radar não anexa repetição no chamado sem prova.
+test('PA4-D: saneamento em lotes rebaixa só a concluída sem prova; anexo de repetição recusado até a nova conferência', async t => {
+  const corpo = await preparar(t,706);
+  const a = (await (await confirmar(706,corpo)).json()).abertura;
+  assert.equal(a.estado,'concluida');
+  const reg = id => db.prepare('SELECT * FROM softexpert_aberturas WHERE id=?').get(id);
+  // Registro antigo: mesmo chamado marcado concluído, sem a conferência aprovada.
+  const antiga = Number(db.prepare(`INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
+    VALUES (1,?,'IA-EMAIL','antiga-706','IAS-0000000000AA','concluida','037999','{"cduser":"27"}','[]','2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`).run(fonte).lastInsertRowid);
+  assert.equal(abertura.haConcluidasParaSanear(1,fonte,'IA-EMAIL'), true);
+  const rep = await abertura.anexarRepeticao({ empresaId:1, fonteId:fonte, aberturaId:antiga, arquivo:{ nome:'ERROR_CLIENTE.LOG', conteudo:Buffer.from(LOG) } });
+  assert.equal(rep.anexado,false,'sem prova não escreve no chamado');
+  const enviados = estado.envios.length;
+  // Lote de 1: a concluída comprovada (id menor) não conta no lote; a antiga é rebaixada.
+  assert.equal(abertura.sanearConcluidasSemProva(1,fonte,'IA-EMAIL',{ lote:1, inicio:antiga }), 1);
+  assert.equal(reg(a.id).estado,'concluida','com prova não muda');
+  assert.equal(reg(antiga).estado,'aguardando_automatica');
+  assert.equal(abertura.haConcluidasParaSanear(1,fonte,'IA-EMAIL'), false,'nada mais sem prova');
+  assert.equal(abertura.sanearConcluidasSemProva(1,fonte,'IA-EMAIL'), 0);
+  // PA4-E: sem cursor, um id menor que perca a prova depois volta a ser visto.
+  const vA = reg(a.id).versao, evA = reg(a.id).eventos_json;
+  db.prepare("UPDATE softexpert_aberturas SET eventos_json='[]', versao=versao+1 WHERE id=?").run(a.id);
+  assert.equal(abertura.haConcluidasParaSanear(1,fonte,'IA-EMAIL'), true);
+  assert.equal(abertura.sanearConcluidasSemProva(1,fonte,'IA-EMAIL'), 1);
+  assert.equal(reg(a.id).estado,'aguardando_automatica');
+  db.prepare("UPDATE softexpert_aberturas SET estado='concluida', eventos_json=?, versao=? WHERE id=?").run(evA, vA + 5, a.id);   // restaura a prova
+  // PA4-G: versão nova ainda não verificada fica na fila; a verificação marca sem mudar versão nem datas.
+  assert.equal(abertura.haConcluidasParaSanear(1,fonte,'IA-EMAIL'), true);
+  const antes = reg(a.id);
+  assert.deepEqual(abertura.sanearConcluidas(1,fonte,'IA-EMAIL',{ lote:1, inicio:a.id }), { verificadas:1, rebaixadas:0, ilegiveis:0, falhas:0 });
+  assert.equal(reg(a.id).versao, antes.versao); assert.equal(reg(a.id).atualizado_em, antes.atualizado_em); assert.equal(reg(a.id).estado,'concluida');
+  assert.equal(abertura.haConcluidasParaSanear(1,fonte,'IA-EMAIL'), false);
+  // Outra empresa/fonte não é tocada pelo saneamento desta.
+  assert.equal(abertura.sanearConcluidasSemProva(2,fonte,'IA-EMAIL'), 0);
+  // Nova conferência válida conclui com prova.
+  const depois = { agora: Date.now() + 11 * 60000 };
+  assert.equal((await abertura.reconciliarPendentes(1,fonte,'IA-EMAIL',depois)).concluidas,1);
+  assert.equal(abertura.conclusaoComprovada(reg(antiga)), true);
+  assert.equal(estado.envios.length, enviados, 'saneamento e reconciliação não escrevem no SoftExpert');
+});
+
+// Reauditoria PA4-E, PA4-F e PA4-G (Codex, 19/12/2026): o site e o supervisor rodam os auxiliares
+// em processos filhos que terminam no fim da tarefa, e quem decide se há serviço é outro processo.
+// Cada etapa abaixo roda num processo Node novo sobre o mesmo SQLite em disco: o avanço vale para
+// todos (fila no índice parcial, migração 117), cada execução lê no máximo o lote, nada é saltado,
+// histórico ilegível não trava a fila e a tarefa termina sem trabalho.
+const FILHO_SANEAMENTO = `
+const p = JSON.parse(process.argv[1]);
+const banco = require(p.backend + '/database');
+banco.inicializarDB(p.arquivo);
+const se = require(p.backend + '/services/softexpert-abertura-service');
+const out = {};
+if (p.modo === 'preparar') {
+  const fontes = require(p.backend + '/repositories/agente-local-repository');
+  const dadosFonte = { connectionKey:'se', nome:'SE', sistemaOrigem:'softexpert', adapter:'softexpert-sqlserver', ativo:true };
+  out.f1 = fontes.criarFonte(1, dadosFonte).id; out.f2 = fontes.criarFonte(1, { ...dadosFonte, connectionKey:'se2', nome:'SE 2' }).id; out.e2 = fontes.criarFonte(2, dadosFonte).id;
+} else {
+  const aux = require(p.backend + '/services/jaade-auxiliares');
+  for (const [e, f] of p.alvos) for (const canal of ['IA-EMAIL', 'IA-WHATSAPP']) {
+    const k = e + '|' + f + '|' + canal;
+    if (p.modo === 'sanear') out[k] = se.sanearConcluidas(e, f, canal, { lote: p.lote, leitura: p.leitura });
+    else out[k] = { ha: se.haConcluidasParaSanear(e, f, canal),
+      tarefa: aux.tarefa(canal === 'IA-EMAIL' ? 'ia-service.jaade-radar-abertura' : 'ia-service.jaade-whatsapp-abertura').habilitada({ ativo:true }, e, f) };
+  }
+  out.provas = (p.provas || []).map(a => se.provaParaAviso(...a).ok);
+}
+banco.fecharDB();
+process.stdout.write('\\nRESULTADO ' + JSON.stringify(out) + '\\n');
+`;
+function ambienteFilhos() {
+  const path = require('node:path'), os = require('node:os'), fs = require('node:fs'), cp = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa4e-'));
+  const arquivo = path.join(dir, 'ia-service.db');
+  const backend = path.resolve(__dirname, '../backend');
+  const env = { ...process.env, IA_SERVICE_BLOQUEAR_TDN:'1', IAHUB_JOBS_DESABILITAR_AGENDAMENTOS:'1' };
+  const lerSaida = s => JSON.parse(String(s).split(/\r?\n/).find(l => l.startsWith('RESULTADO ')).slice(10));
+  const args = p => ['-e', FILHO_SANEAMENTO, JSON.stringify({ backend, arquivo, ...p })];
+  return {
+    arquivo,
+    // Assíncrono: execFileSync travaria o laço de eventos e o servidor HTTP dos outros testes.
+    filho: p => new Promise((ok, falha) => cp.execFile(process.execPath, args(p), { env, encoding:'utf8' }, (e, out) => e ? falha(e) : ok(lerSaida(out)))),
+    comBanco: fn => { const b = new (require('better-sqlite3'))(arquivo); b.pragma('busy_timeout = 5000'); try { return fn(b); } finally { b.close(); } },
+    limpar: () => fs.rmSync(dir, { recursive:true, force:true }),
+  };
+}
+const ORIGEM_OK = (protocolo, canal) => ({ existe:true, protocolo, idprocess:protocolo, canal, cduser:'3', idslapa:'PA', aberto:true, anexos:1 });
+const somar = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, a[k] + (b?.[k] || 0)]));
+
+test('PA4-E/PA4-G: saneamento entre processos distintos — lote por execução, sem salto, concorrência e fim da tarefa', { timeout: 180000 }, async () => {
+  const amb = ambienteFilhos();
+  const { filho, comBanco } = amb;
+  try {
+    const { f1, f2, e2 } = await filho({ modo:'preparar' });
+    const canais = ['IA-EMAIL', 'IA-WHATSAPP'];
+    const semProva = { [f1]: [1, 260, 519], [f2]: [1, 2], [e2]: [1, 2] };   // posições sem prova em cada canal
+    const empresaDe = { [f1]: 1, [f2]: 1, [e2]: 2 };
+    const total = { [f1]: 520, [f2]: 5, [e2]: 5 };
+    const protocoloDe = (f, canal, i) => String((f === f1 ? 100000 : f === f2 ? 200000 : 300000) + canais.indexOf(canal) * 10000 + i);
+    comBanco(b => {
+      const add = b.prepare(`INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+      const agora = new Date().toISOString();
+      b.transaction(() => {
+        for (const f of [f1, f2, e2]) for (const canal of canais) for (let i = 1; i <= total[f]; i++) {
+          const protocolo = protocoloDe(f, canal, i);
+          const prova = !semProva[f].includes(i);
+          // f1, posição 3: ainda aguardando a origem; vira "concluida" sem prova depois (id menor que as já vistas).
+          const estadoInicial = f === f1 && i === 3 ? 'aguardando_automatica' : 'concluida';
+          add.run(empresaDe[f], f, canal, 'JA-' + protocolo, 'IAS-' + protocolo, estadoInicial, protocolo, JSON.stringify({ cduser:'3' }),
+            JSON.stringify(prova && estadoInicial === 'concluida' ? [{ etapa:'conferencia', resultado:'conferido', origem: ORIGEM_OK(protocolo, canal) }] : []), agora, agora);
+        }
+      })();
+    });
+    const chave = (f, canal) => empresaDe[f] + '|' + f + '|' + canal;
+    const provasF1 = canais.flatMap(canal => semProva[f1].map(i => [1, f1, canal, 'JA-' + protocoloDe(f1, canal, i), protocoloDe(f1, canal, i), '3']));
+
+    // O processo que decide vê o trabalho; nenhuma prova para aviso.
+    let v = await filho({ modo:'verificar', alvos:[[1, f1], [1, f2], [2, e2]], provas: provasF1 });
+    for (const f of [f1, f2, e2]) for (const canal of canais) assert.deepEqual(v[chave(f, canal)], { ha:true, tarefa:true }, chave(f, canal));
+    assert.ok(v.provas.every(ok => !ok), 'nenhum aviso sem prova');
+
+    // Executores distintos, leitura 200: cada execução lê no máximo 200 por canal; 519 na fila (520 menos
+    // a que aguarda) terminam em 3 execuções, sem saltar nenhuma, e a 4ª não acha nada.
+    const acumulado = {};
+    for (let n = 1; n <= 4; n++) {
+      const r = await filho({ modo:'sanear', alvos:[[1, f1]], lote:200, leitura:200 });
+      for (const canal of canais) {
+        const x = r[chave(f1, canal)];
+        assert.ok(x.verificadas + x.rebaixadas + x.falhas <= 200, 'limite por execução');
+        assert.equal(x.falhas, 0);
+        acumulado[canal] = somar(x, acumulado[canal]);
+        if (n === 4) assert.deepEqual(x, { verificadas:0, rebaixadas:0, ilegiveis:0, falhas:0 }, 'nada a refazer');
+      }
+    }
+    for (const canal of canais) assert.deepEqual(acumulado[canal], { verificadas:516, rebaixadas:3, ilegiveis:0, falhas:0 }, canal);
+    comBanco(b => {
+      const estados = b.prepare(`SELECT protocolo, estado, criado_em, eventos_json FROM softexpert_aberturas WHERE fonte_id=?`).all(f1);
+      for (const canal of canais) for (const i of semProva[f1]) {
+        const r = estados.find(x => x.protocolo === protocoloDe(f1, canal, i));
+        assert.equal(r.estado, 'aguardando_automatica', canal + ' ' + i);
+        assert.equal(JSON.parse(r.eventos_json).filter(e => e.resultado === 'divergente').length, 1, 'histórico: um rebaixamento');
+      }
+      assert.equal(estados.filter(r => r.estado === 'concluida').length, 2 * (520 - 3 - 1), 'as comprovadas não mudam');
+      // Outra fonte e outra empresa não foram tocadas.
+      assert.equal(b.prepare(`SELECT COUNT(*) n FROM softexpert_aberturas WHERE fonte_id IN (?,?) AND (estado<>'concluida' OR prova_versao IS NOT NULL)`).get(f2, e2).n, 0);
+    });
+
+    // Reinício: um processo novo vê a fila vazia sem reler o histórico.
+    v = await filho({ modo:'verificar', alvos:[[1, f1]] });
+    for (const canal of canais) assert.equal(v[chave(f1, canal)].ha, false, 'fila vazia depois do reinício');
+
+    // Alteração tardia de id menor: vira "concluida" sem prova e o próximo processo vê.
+    comBanco(b => b.prepare(`UPDATE softexpert_aberturas SET estado='concluida', versao=versao+1 WHERE fonte_id=? AND protocolo=?`).run(f1, protocoloDe(f1, 'IA-EMAIL', 3)));
+    v = await filho({ modo:'verificar', alvos:[[1, f1]] });
+    assert.equal(v[chave(f1, 'IA-EMAIL')].ha, true);
+    assert.equal((await filho({ modo:'sanear', alvos:[[1, f1]], lote:200 }))[chave(f1, 'IA-EMAIL')].rebaixadas, 1);
+
+    // Pendências ainda abertas mantêm a tarefa; depois da conferência válida (simulada no banco) e
+    // da verificação, ela termina.
+    v = await filho({ modo:'verificar', alvos:[[1, f1]], provas: provasF1 });
+    for (const canal of canais) assert.deepEqual(v[chave(f1, canal)], { ha:false, tarefa:true }, 'rebaixadas ainda pendentes');
+    assert.ok(v.provas.every(ok => !ok), 'rebaixada não avisa');
+    comBanco(b => {
+      const conferir = b.prepare(`UPDATE softexpert_aberturas SET estado='concluida', versao=versao+1, eventos_json=? WHERE id=?`);
+      for (const r of b.prepare(`SELECT id, canal, protocolo FROM softexpert_aberturas WHERE fonte_id=? AND estado<>'concluida'`).all(f1))
+        conferir.run(JSON.stringify([{ etapa:'conferencia', resultado:'conferido', origem: ORIGEM_OK(r.protocolo, r.canal) }]), r.id);
+    });
+    v = await filho({ modo:'verificar', alvos:[[1, f1]] });
+    for (const canal of canais) assert.deepEqual(v[chave(f1, canal)], { ha:true, tarefa:true }, 'versão nova ainda não verificada');
+    await filho({ modo:'sanear', alvos:[[1, f1]], lote:200 });
+    v = await filho({ modo:'verificar', alvos:[[1, f1], [1, f2]], provas: provasF1 });
+    for (const canal of canais) assert.deepEqual(v[chave(f1, canal)], { ha:false, tarefa:false }, 'sem trabalho, a tarefa termina');
+    for (const canal of canais) assert.deepEqual(v[chave(f2, canal)], { ha:true, tarefa:true }, 'a outra fonte segue com o próprio trabalho');
+    assert.ok(v.provas.every(ok => ok), 'com prova válida o aviso pode seguir');
+
+    // Concorrência: dois executores ao mesmo tempo na outra empresa; cada registro é tratado uma vez só.
+    const [x, y] = await Promise.all([filho({ modo:'sanear', alvos:[[2, e2]], lote:200 }), filho({ modo:'sanear', alvos:[[2, e2]], lote:200 })]);
+    const z = await filho({ modo:'sanear', alvos:[[2, e2]], lote:200 });   // retomada do que um conflito ou espera tenha deixado
+    for (const canal of canais) assert.equal(x[chave(e2, canal)].rebaixadas + y[chave(e2, canal)].rebaixadas + z[chave(e2, canal)].rebaixadas, 2, canal);
+    comBanco(b => {
+      for (const r of b.prepare(`SELECT estado, eventos_json FROM softexpert_aberturas WHERE fonte_id=? AND estado<>'concluida'`).all(e2))
+        assert.equal(JSON.parse(r.eventos_json).filter(e => e.resultado === 'divergente').length, 1);
+      assert.equal(b.prepare(`SELECT COUNT(*) n FROM softexpert_aberturas WHERE fonte_id=? AND estado='aguardando_automatica'`).get(e2).n, 4);
+    });
+    v = await filho({ modo:'verificar', alvos:[[2, e2]] });
+    for (const canal of canais) assert.equal(v[chave(e2, canal)].ha, false);
+  } finally { amb.limpar(); }
+});
+
+test('PA4-F: históricos ilegíveis não travam a fila; texto original preservado, abertura retida e sem aviso', { timeout: 120000 }, async () => {
+  const amb = ambienteFilhos();
+  const { filho, comBanco } = amb;
+  try {
+    const { f1 } = await filho({ modo:'preparar' });
+    const canais = ['IA-EMAIL', 'IA-WHATSAPP'];
+    const ruins = ['{nao e json', '{"etapa":"conferencia"}', 'null', '[1', '"texto"'];
+    comBanco(b => {
+      const add = b.prepare(`INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
+        VALUES (1,?,?,?,?,'concluida',?,'{"cduser":"3"}',?,'2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`);
+      for (const canal of canais) {
+        for (let i = 1; i <= 200; i++) { const p = (canal === 'IA-EMAIL' ? '5' : '6') + String(i).padStart(4, '0'); add.run(f1, canal, 'JA-' + p, 'IAS-' + p, p, ruins[i % ruins.length]); }
+        const p = canal === 'IA-EMAIL' ? '50201' : '60201';
+        add.run(f1, canal, 'JA-' + p, 'IAS-' + p, p, '[]');   // válido, sem prova, depois dos 200 ilegíveis
+      }
+    });
+    // O caso da auditoria: três execuções; agora tratam tudo (lote 200 por execução e canal).
+    const total = {};
+    for (let n = 0; n < 3; n++) {
+      const r = await filho({ modo:'sanear', alvos:[[1, f1]], lote:200 });
+      for (const canal of canais) total[canal] = somar(r['1|' + f1 + '|' + canal], total[canal]);
+    }
+    for (const canal of canais) assert.deepEqual(total[canal], { verificadas:0, rebaixadas:201, ilegiveis:200, falhas:0 }, canal);
+    comBanco(b => {
+      const linhas = b.prepare(`SELECT protocolo, estado, eventos_json, ultimo_erro, atualizado_em, criado_em FROM softexpert_aberturas WHERE fonte_id=?`).all(f1);
+      assert.ok(linhas.every(r => r.estado === 'aguardando_automatica'), 'nenhuma segue concluída sem prova');
+      for (const r of linhas.filter(x => !['50201', '60201'].includes(x.protocolo))) {
+        const ev = JSON.parse(r.eventos_json);
+        assert.equal(ev.length, 1); assert.equal(ev[0].resultado, 'ilegivel');
+        assert.ok(ruins.includes(ev[0].historicoOriginal), 'texto original preservado');
+        assert.match(r.ultimo_erro, /revisão humana/);
+        assert.equal(r.atualizado_em, '2020-01-01T00:00:00Z', 'prazos preservados');
+      }
+    });
+    const v = await filho({ modo:'verificar', alvos:[[1, f1]], provas: [[1, f1, 'IA-EMAIL', 'JA-50201', '50201', '3'], [1, f1, 'IA-EMAIL', 'JA-50007', '50007', '3']] });
+    assert.ok(v.provas.every(ok => !ok), 'sem aviso ao cliente');
+    for (const canal of canais) assert.deepEqual(v['1|' + f1 + '|' + canal], { ha:false, tarefa:true }, 'retidas aguardam a reconciliação');
+  } finally { amb.limpar(); }
+});
+
+test('PA4-F: lote pequeno com falha persistente não segura as demais; a falha segue na fila e é contada', async () => {
+  const reg = id => db.prepare('SELECT * FROM softexpert_aberturas WHERE id=?').get(id);
+  const ins = (p, ev) => Number(db.prepare(`INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
+    VALUES (2,?,'IA-WHATSAPP',?,?,'concluida',?,'{"cduser":"3"}',?,'2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`).run(fonte2(), 'JA-' + p, 'IAS-PA4F' + p, p, ev).lastInsertRowid);
+  const outras = [ins('70002', '[]'), ins('70003', '{quebrado'), ins('70004', JSON.stringify([{ etapa:'conferencia', resultado:'conferido', origem: ORIGEM_OK('70004', 'IA-WHATSAPP') }]))];
+  // A falha persistente é a mais nova: fica no topo da fila e é lida em toda execução.
+  const ruim = ins('70001', '[]');
+  db.exec(`CREATE TEMP TRIGGER pa4f_falha BEFORE UPDATE ON softexpert_aberturas WHEN OLD.id=${ruim} BEGIN SELECT RAISE(ABORT,'falha simulada'); END`);
+  const pendentes = () => outras.filter(id => reg(id).estado === 'concluida' && reg(id).prova_versao !== reg(id).versao).length;
+  try {
+    // Leitura mínima (2: topo + um sorteado abaixo) e lote 1: a cada execução a falha é contada e
+    // uma das demais anda. Três execuções bastam para as três.
+    for (let n = 1; n <= 3; n++) {
+      const r = abertura.sanearConcluidas(2, fonte2(), 'IA-WHATSAPP', { lote:1, leitura:2 });
+      assert.equal(r.falhas, 1, 'falha contada, sem exceção');
+      assert.equal(r.verificadas + r.rebaixadas, 1, 'uma das demais por execução');
+      assert.equal(pendentes(), 3 - n);
+    }
+    assert.equal(reg(outras[0]).estado, 'aguardando_automatica');
+    assert.equal(reg(outras[1]).estado, 'aguardando_automatica');
+    assert.equal(JSON.parse(reg(outras[1]).eventos_json)[0].historicoOriginal, '{quebrado');
+    assert.equal(reg(outras[2]).prova_versao, reg(outras[2]).versao, 'comprovada verificada');
+    assert.equal(reg(ruim).estado, 'concluida');
+    assert.equal(abertura.haConcluidasParaSanear(2, fonte2(), 'IA-WHATSAPP'), true, 'a falha continua na fila');
+    assert.equal(abertura.provaParaAviso(2, fonte2(), 'IA-WHATSAPP', 'JA-70001', '70001', '3').ok, false, 'e nunca avisa');
+    // Sozinha na fila, com lote 1: a falha não consome o lote de mudanças e não lança exceção.
+    assert.deepEqual(abertura.sanearConcluidas(2, fonte2(), 'IA-WHATSAPP', { lote:1 }), { verificadas:0, rebaixadas:0, ilegiveis:0, falhas:1 });
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS pa4f_falha');
+  }
+  assert.equal(abertura.sanearConcluidas(2, fonte2(), 'IA-WHATSAPP').rebaixadas, 1, 'resolvida a causa, sai da fila');
+  assert.equal(abertura.haConcluidasParaSanear(2, fonte2(), 'IA-WHATSAPP'), false);
+});
+
+test('PA4-F: reconciliação com pendente de histórico ilegível preserva o texto e segue com as demais', async () => {
+  const id = Number(db.prepare(`INSERT INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
+    VALUES (2,?,'IA-EMAIL','pa4f-pendente','IAS-PA4FPEND01','aguardando_automatica','70100','{"cduser":"3"}','{ruim','2020-01-01T00:00:00Z','2020-01-01T00:00:00Z')`).run(fonte2()).lastInsertRowid);
+  const r = await abertura.reconciliarPendentes(2, fonte2(), 'IA-EMAIL', { limite: 10 });
+  assert.equal(r.historicosIlegiveis, 1);
+  const linha = db.prepare('SELECT * FROM softexpert_aberturas WHERE id=?').get(id);
+  assert.equal(linha.estado, 'aguardando_automatica');
+  assert.equal(JSON.parse(linha.eventos_json)[0].historicoOriginal, '{ruim');
+  assert.equal(linha.atualizado_em, '2020-01-01T00:00:00Z');
+});
+
+test('PA4-G: agendador usa só os índices parciais (sem ler o histórico)', () => {
+  const plano = sql => db.prepare('EXPLAIN QUERY PLAN ' + sql).all().map(x => x.detail).join(' | ');
+  assert.match(plano(`SELECT 1 FROM softexpert_aberturas WHERE empresa_id=1 AND fonte_id='x' AND canal='IA-EMAIL' AND estado='concluida'
+    AND (prova_versao IS NULL OR prova_versao<>versao) LIMIT 1`), /softexpert_aberturas_sem_verificacao/);
+  assert.match(plano(`SELECT 1 FROM softexpert_aberturas WHERE empresa_id=1 AND fonte_id='x' AND canal='IA-EMAIL' AND estado NOT IN ('concluida','recusada') LIMIT 1`),
+    /softexpert_aberturas_pendentes/);
+  // A conclusão gravada pelo serviço já sai da fila (marca na mesma gravação).
+  const fila = db.prepare(`SELECT COUNT(*) n FROM softexpert_aberturas WHERE estado='concluida' AND (prova_versao IS NULL OR prova_versao<>versao)
+    AND eventos_json LIKE '%"resultado":"conferido"%' AND referencia NOT LIKE 'IAS-PA4F%' AND chave NOT LIKE 'antiga%'`).get().n;
+  assert.equal(fila, 0, 'conclusões do serviço já marcadas');
+});
+
 test('ID Processo recusado: para antes do anexo e a retomada grava só o que falta', async (t) => {
   simular(t);
   incidente(801);
@@ -303,8 +639,62 @@ test('ID Processo recusado: para antes do anexo e a retomada grava só o que fal
   assert.deepEqual(estado.envios.map(e => e.operacao),['newWorkflowEditData','editEntityRecord','editEntityRecord','newChildEntityRecord']);
 });
 
-test('Jaade PA não pega chamado aberto pelo Radar', () => {
-  assert.match(jadePa.SQL_ELEGIVEIS,/NOT EXISTS \(SELECT 1 FROM DYNITSM D4 WHERE D4\.IDPROCESS = W\.IDPROCESS AND D4\.TEXTO77 = 'IA-EMAIL'\)/);
+test('Jaade PA avalia manual, e-mail e WhatsApp somente na etapa pendente e sem posicionamento', t => {
+  const origem = new (require('better-sqlite3'))(':memory:');
+  t.after(() => origem.close());
+  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS);
+    CREATE TABLE WFSTRUCT(IDPROCESS,IDSTRUCT,FGSTATUS,DHENABLED);
+    CREATE TABLE DYNITSM(IDPROCESS,OID,TEXTO77,RESPONSAVEL);
+    CREATE TABLE DYNITSMGRIDREGISTR(CHAMADO,OIDABCA7HP6S55J0LV);`);
+  for (const [i,canal] of [null,'IA-EMAIL','IA-WHATSAPP'].entries()) {
+    const n = '03700'+i;
+    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1)').run(n,i);
+    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'Aguardar Retorno JAADE',2,?)").run(i,i);
+    origem.prepare('INSERT INTO DYNITSM VALUES (?,?,?,NULL)').run(n,'oid'+i,canal);
+  }
+  // Só adapta a sintaxe TOP do SQL Server para a base em memória.
+  const consulta = origem.prepare(jadePa.SQL_ELEGIVEIS.replace(/TOP \d+ /,'').replace('{{FILTRO}}',''));
+  assert.deepEqual(consulta.pluck().all(),['037000','037001','037002']);
+  origem.exec("UPDATE WFSTRUCT SET FGSTATUS=3 WHERE IDPROCESS=1");
+  assert.deepEqual(consulta.all(),['037000','037002']);
+  origem.exec("UPDATE WFSTRUCT SET FGSTATUS=2; UPDATE DYNITSM SET RESPONSAVEL='Ana' WHERE OID='oid0'; INSERT INTO DYNITSMGRIDREGISTR VALUES(NULL,'oid1'),('037002',NULL)");
+  assert.deepEqual(consulta.all(),[]);
+});
+
+// Auditoria PA1 (18/12/2026): a seleção detalhada do PA tem a mesma elegibilidade e traz canal e referência.
+test('Jaade PA: seleção detalhada mantém a elegibilidade e traz canal (manual confirmado = vazio) e a referência da integração', t => {
+  const origem = new (require('better-sqlite3'))(':memory:');
+  t.after(() => origem.close());
+  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS);
+    CREATE TABLE WFSTRUCT(IDPROCESS,IDSTRUCT,FGSTATUS,DHENABLED);
+    CREATE TABLE DYNITSM(IDPROCESS,OID,TEXTO77,RESPONSAVEL,PARAGRAFO3);
+    CREATE TABLE DYNITSMGRIDREGISTR(CHAMADO,OIDABCA7HP6S55J0LV);`);
+  // PA1-B: o relato pode citar outro atendimento antes da referência oficial (a última, no fim);
+  // um manual pode trazer a referência copiada (o canal vazio decide, no Node).
+  const descricoes = [null, 'Erro ao faturar\n\nReferência IA Service: IAS-0A1B2C3D4E5F', 'Relato\n\nReferência IA Service: IAS-ABCDEF012345\n',
+    'Igual ao Referência IA Service: IAS-111111111111 de ontem\n\nReferência IA Service: IAS-222222222222',
+    'Copiei do outro: Referência IA Service: IAS-0A1B2C3D4E5F'];
+  for (const [i,canal] of [null,'IA-EMAIL','IA-WHATSAPP','IA-EMAIL',null].entries()) {
+    const n = '03700'+i;
+    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1)').run(n,i);
+    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'Aguardar Retorno JAADE',2,?)").run(i,i);
+    origem.prepare('INSERT INTO DYNITSM VALUES (?,?,?,NULL,?)').run(n,'oid'+i,canal,descricoes[i]);
+  }
+  // Só adapta a sintaxe do SQL Server (TOP, CAST, REVERSE, CHARINDEX, SUBSTRING) para a base em memória.
+  origem.function('REVERSE', s => s == null ? null : [...String(s)].reverse().join(''));
+  const sql = jadePa.SQL_ELEGIVEIS_DETALHE.replace(/TOP \d+ /,'').replace('{{FILTRO}}','')
+    .replace(/CAST\(DC\.PARAGRAFO3 AS NVARCHAR\(MAX\)\)/g,'DC.PARAGRAFO3')
+    .replace(/CHARINDEX\('([^']*)', (REVERSE\(DC\.PARAGRAFO3\))\)/g, "instr($2, '$1')")
+    .replaceAll('SUBSTRING(','substr(');
+  assert.ok(!/CHARINDEX|SUBSTRING/.test(sql), 'tradução completa');
+  const consulta = origem.prepare(sql);
+  assert.deepEqual(consulta.all().map(r => [r.NUM, r.CANAL, r.REF]),
+    [['037000',null,null],['037001','IA-EMAIL','0A1B2C3D4E5F'],['037002','IA-WHATSAPP','ABCDEF012345'],
+      ['037003','IA-EMAIL','222222222222'],['037004',null,'0A1B2C3D4E5F']]);
+  origem.exec("UPDATE WFSTRUCT SET FGSTATUS=3 WHERE IDPROCESS=1");
+  assert.deepEqual(consulta.all().map(r => r.NUM),['037000','037002','037003','037004']);
+  origem.exec("UPDATE WFSTRUCT SET FGSTATUS=2; UPDATE DYNITSM SET RESPONSAVEL='Ana' WHERE OID IN ('oid0','oid3','oid4'); INSERT INTO DYNITSMGRIDREGISTR VALUES(NULL,'oid1'),('037002',NULL)");
+  assert.deepEqual(consulta.all(),[]);
 });
 
 test('classificação automática: U_ no ponto do erro = customização; módulo pelo primeiro fonte padrão; sem módulo pede escolha', async t => {

@@ -5,7 +5,7 @@
 //
 // Idempotente: jade_pa_execucoes garante uma ação por chamado; a busca do
 // workflow pelo título impede abrir dois; a trava do ciclo impede duas
-// leituras da mesma fonte.
+// leituras da mesma fonte. Coleta e aberturas não rodam mais aqui (jaade-auxiliares-job).
 const database = require('../database');
 const repo = require('../repositories/jade-pa-repository');
 
@@ -34,6 +34,10 @@ module.exports = {
   nome: 'Jaade · Primeiro Atendimento',
   descricao: 'Jaade no Primeiro Atendimento: leitura dos chamados em "Aguardar Retorno JAADE".',
   idempotente: true,
+  // Prioridade máxima e uma vaga do limite geral guardada por empresa+fonte: as
+  // tarefas auxiliares da Jaade (cedeCapacidade) nunca ocupam essa vaga (18/12/2026).
+  prioridade: 100,
+  reservaCapacidade: true,
   // A leitura trata todos os elegíveis; cada chamado tem tempos próprios (IA,
   // SoftExpert). Teto só contra processo preso.
   timeoutMs: 2 * 60 * 60 * 1000,
@@ -97,9 +101,9 @@ module.exports = {
       enviados: (r.enviados || []).length,
       erros: r.erros || [],
     };
-    if (r.radar) resumo.radar = r.radar;
-    const trabalhou = resumo.novos || resumo.processados || resumo.enviados || r.radar?.emails;
-    const aviso = resumo.erros.length || r.radar?.falha || r.radar?.rejeitados;
+    if (r.aguardandoAbertura) resumo.aguardandoAbertura = r.aguardandoAbertura;
+    const trabalhou = resumo.novos || resumo.processados || resumo.enviados;
+    const aviso = resumo.erros.length || (r.aberturasPendentes || []).some(a => a.nivel !== 'aguardando');
     return { resultado: aviso ? 'aviso' : trabalhou ? 'ok' : 'vazio', resumo };
   },
 

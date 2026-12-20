@@ -671,6 +671,9 @@ require('./apps/IA Service/backend/services/limpeza-anexos-encerrados-service').
 // Quem agenda (site ou serviço IAHub-Jobs) é escolhido na tela Jobs; com o
 // serviço no comando, o agendador do site fica em espera e reassume se ele sumir.
 require('./apps/IA Service/backend/services/jade-pa-service').iniciarAgendamento();
+// Coleta de Error.log e aberturas por e-mail/WhatsApp da Jaade, fora da trava do PA:
+// mesma autoridade (site ou IAHub-Jobs) e mesmas chaves do cadastro da Jaade.
+require('./apps/IA Service/backend/services/jaade-auxiliares').iniciarAgendamento();
 // Jaade pelo WhatsApp (piloto 1.0): webhook → fila → conversa → resposta pelo IA Talk, em tempo real.
 // Inerte até ligar iatalk.jaade.ativo e iatalk.jaade.atendimento na empresa (Parâmetros por Empresa).
 require('./apps/IA Service/backend/services/jaade-talk-execucao').iniciar();

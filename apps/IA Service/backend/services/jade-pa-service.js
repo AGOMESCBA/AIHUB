@@ -31,6 +31,7 @@ const { redigirTexto } = require('./redaction-service');
 const avisoService = require('./jade-pa-aviso-service');
 const iatalkEnvio = require('./iatalk-envio-service');
 const servicosResponder = require('./jade-pa-servicos');
+const aberturasPendentes = require('./jade-pa-aberturas-pendentes');
 const jobsModo = require('../../../../modules/jobs/modo');
 const jobsRepo = require('../../../../modules/jobs/repositorio');
 
@@ -69,9 +70,7 @@ const SQL_ELEGIVEIS = `
     AND NOT EXISTS (SELECT 1 FROM DYNITSM D2 WHERE D2.IDPROCESS = W.IDPROCESS AND D2.RESPONSAVEL IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM DYNITSMGRIDREGISTR G WHERE G.CHAMADO = W.IDPROCESS
       OR G.OIDABCA7HP6S55J0LV IN (SELECT D3.OID FROM DYNITSM D3 WHERE D3.IDPROCESS = W.IDPROCESS))
-    -- Chamado proativo do Radar (17/12/2026): segue ao Primeiro Atendimento sem a
-    -- Jaade pedir evidências ao cliente, que não abriu o chamado.
-    AND NOT EXISTS (SELECT 1 FROM DYNITSM D4 WHERE D4.IDPROCESS = W.IDPROCESS AND D4.TEXTO77 = 'IA-EMAIL')
+    -- A atividade e a situação determinam a elegibilidade, independentemente do canal.
     {{FILTRO}}
   GROUP BY W.IDPROCESS
   ORDER BY MIN(S.DHENABLED)
@@ -205,12 +204,37 @@ function _investigacao() {
 
 function _erro(status, message) { return Object.assign(new Error(message), { status }); }
 
-async function listarElegiveisNaOrigem(empresaId, fonteId, { numero } = {}) {
-  const sql = SQL_ELEGIVEIS.replace('{{FILTRO}}', numero ? 'AND W.IDPROCESS = @numero' : '');
+// Mesma seleção, com o canal (TEXTO77) e a referência da abertura pela integração
+// gravada na descrição ("Referência IA Service: IAS-XXXXXXXXXXXX"). O PA decide quem
+// espera uma abertura pendente só com isso e com o banco local, sem outra consulta
+// à origem no caminho do atendimento (isolamento da Jaade, auditoria PA1, 18/12/2026).
+// Referência oficial = a ÚLTIMA marca do texto (auditoria PA1-B): o serviço a acrescenta ao fim
+// da descrição, e o relato do cliente antes dela pode citar outro atendimento. REF traz só os 12
+// caracteres depois da última marca (lidos de trás para frente); o "IAS-" é recomposto no Node.
+const MARCA_REFERENCIA = 'IA Service: IAS-';
+const _PARAGRAFO3_INV = 'REVERSE(CAST(DC.PARAGRAFO3 AS NVARCHAR(MAX)))';
+const _MARCA_INV = MARCA_REFERENCIA.split('').reverse().join('');
+const SQL_ELEGIVEIS_DETALHE = SQL_ELEGIVEIS
+  .replace('MIN(S.DHENABLED) AS ENTROU_PA', `MIN(S.DHENABLED) AS ENTROU_PA, MAX(DC.TEXTO77) AS CANAL,
+    MAX(CASE WHEN DC.PARAGRAFO3 LIKE '%${MARCA_REFERENCIA}%'
+      THEN SUBSTRING(REVERSE(SUBSTRING(${_PARAGRAFO3_INV}, 1, CHARINDEX('${_MARCA_INV}', ${_PARAGRAFO3_INV}) - 1)), 1, 12) END) AS REF`)
+  .replace('WHERE W.FGSTATUS = 1', 'LEFT JOIN DYNITSM DC ON DC.IDPROCESS = W.IDPROCESS\n  WHERE W.FGSTATUS = 1');
+
+/**
+ * Chamados elegíveis na origem. Com detalhes: [{ numero, canal, referencia }], em que
+ * canal '' = manual confirmado (linha sem TEXTO77) e undefined = não informado pela origem.
+ */
+async function listarElegiveisNaOrigem(empresaId, fonteId, { numero, detalhes = false } = {}) {
+  const sql = (detalhes ? SQL_ELEGIVEIS_DETALHE : SQL_ELEGIVEIS).replace('{{FILTRO}}', numero ? 'AND W.IDPROCESS = @numero' : '');
   const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
     sql, params: numero ? { numero: String(numero) } : {}, limit: MAX_ELEGIVEIS,
   });
-  return rows.map(r => String(r.NUM));
+  if (!detalhes) return rows.map(r => String(r.NUM));
+  return rows.map(r => ({
+    numero: String(r.NUM),
+    canal: 'CANAL' in r ? (r.CANAL == null ? '' : String(r.CANAL).trim()) : undefined,
+    referencia: 'REF' in r ? (/^[0-9A-F]{12}$/.test(String(r.REF || '').trim()) ? 'IAS-' + String(r.REF).trim() : null) : undefined,
+  }));
 }
 
 async function _aindaElegivel(empresaId, fonteId, numero) {
@@ -1283,15 +1307,32 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
     // Lista de chamados permitidos preenchida (teste em produção): todo o resto é ignorado.
     const permitido = (numero) => !cfg.somenteChamados.length || cfg.somenteChamados.includes(String(numero));
     // Com lista, consulta cada chamado direto, sem depender da ordem da lista geral.
-    const elegiveis = cfg.somenteChamados.length
-      ? (await Promise.all(cfg.somenteChamados.map(n => listarElegiveisNaOrigem(empresaId, fonteId, { numero: n })))).flat()
-      : await listarElegiveisNaOrigem(empresaId, fonteId);
+    const detalhes = cfg.somenteChamados.length
+      ? (await Promise.all(cfg.somenteChamados.map(n => listarElegiveisNaOrigem(empresaId, fonteId, { numero: n, detalhes: true })))).flat()
+      : await listarElegiveisNaOrigem(empresaId, fonteId, { detalhes: true });
+    const elegiveis = detalhes.map(d => d.numero);
     resumo.elegiveis = elegiveis.length;
     if (cfg.somenteChamados.length) resumo.somenteChamados = cfg.somenteChamados;
+    // Chamado criado pela integração (e-mail/WhatsApp) cuja abertura ainda não terminou
+    // (IDPROCESS, anexo, conferência): espera, sem segurar os demais da fila. Decisão só
+    // com o que veio na seleção acima e com o banco local (sem consulta remota).
+    let adiados = new Map();
+    try {
+      const pend = aberturasPendentes.avaliar(empresaId, fonteId, detalhes);
+      adiados = pend.adiados;
+      if (pend.itens.length) resumo.aberturasPendentes = pend.itens;
+    } catch (err) {
+      // Banco local indisponível: só os chamados de canal da integração esperam; manuais seguem.
+      for (const d of detalhes) if (d.canal !== '') adiados.set(d.numero, { numero: d.numero, motivo: 'conferencia_local_indisponivel', nivel: 'aguardando' });
+      resumo.erros.push('Conferência das aberturas pendentes indisponível; chamados da integração ficam para a próxima leitura.');
+      console.error('[IA Service] Jaade PA: conferência das aberturas pendentes falhou:', err.message);
+    }
+    if (adiados.size) resumo.aguardandoAbertura = [...adiados.keys()];
+    const livre = (numero) => !adiados.has(String(numero));
     const inicioDia = new Date();
     inicioDia.setHours(0, 0, 0, 0);
     let usadosHoje = repo.contarDetectadosDesde(empresaId, inicioDia.toISOString());
-    for (const numero of elegiveis) {
+    for (const numero of elegiveis.filter(livre)) {
       if (cfg.limiteDiario > 0 && usadosHoje >= cfg.limiteDiario) { resumo.limiteAtingido = true; break; }
       const id = repo.registrarDetectado(empresaId, fonteId, numero);
       if (id) {
@@ -1320,10 +1361,10 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
     const paralelo = cfg.processamentosSimultaneos;
     // Primeiro o que ficou pendente de envio de ciclos anteriores.
     if (publicar) {
-      await _emParalelo(repo.listarParaEnviar(empresaId, fonteId).filter(e => permitido(e.numeroChamado)), paralelo, isolado(enviar));
+      await _emParalelo(repo.listarParaEnviar(empresaId, fonteId).filter(e => permitido(e.numeroChamado) && livre(e.numeroChamado)), paralelo, isolado(enviar));
     }
     // Todos os chamados na fila; cada retorno vai ao SoftExpert assim que fica pronto.
-    const fila = repo.listarParaGerar(empresaId, fonteId, { gerandoParadoMs: TRAVA_MS }).filter(e => permitido(e.numeroChamado));
+    const fila = repo.listarParaGerar(empresaId, fonteId, { gerandoParadoMs: TRAVA_MS }).filter(e => permitido(e.numeroChamado) && livre(e.numeroChamado));
     await _emParalelo(fila, paralelo, isolado(async (exec) => {
       _verificarPosse();
       const r = await processarExecucao(cfg, fonte, exec);
@@ -1334,40 +1375,9 @@ async function _executarLote(empresaId, fonteId, loteId, origem, dono) {
     resumo.erros.push(err.message);
     console.error(`[IA Service] Jaade PA: ciclo da empresa ${empresaId} falhou:`, err.message);
   } finally {
-    // Após o PA, ainda sob a trava do ciclo. A leitura avulsa não toca na caixa.
-    if (origem === 'agendado') {
-      try {
-        const cfg = repo.getConfig(empresaId, fonteId);
-        if (cfg.ativo && cfg.coletarLogs && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
-          const radar = require('./radar-log-service');
-          resumo.radar = await radar.coletar(radar.configuracao(empresaId, fonteId), _verificarPosse);
-        }
-      } catch {
-        // Nunca expor respostas do IMAP, dados dos clientes ou credenciais nos avisos.
-        resumo.radar = { falha: true };
-      }
-      // Chamados dos e-mails novos do Radar no SoftExpert: opção do job + chave geral da empresa.
-      try {
-        const cfg = repo.getConfig(empresaId, fonteId);
-        if (cfg.ativo && cfg.aberturaEmail && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
-          resumo.aberturaEmail = await require('./radar-incidentes-service').abrirPendentesDoJob(empresaId, fonteId, {
-            continuar: () => { try { _verificarPosse(); return true; } catch { return false; } },
-          });
-        }
-      } catch {
-        resumo.aberturaEmail = { falha: true };
-      }
-      try {
-        const cfg = repo.getConfig(empresaId, fonteId);
-        if (cfg.ativo && cfg.modo === 'publicar' && agenteRepo.getFonte(empresaId, fonteId)?.ativo) {
-          resumo.aberturaWhatsapp = await require('./jaade-whatsapp-se').ciclo(empresaId, fonteId, () => {
-            try { _verificarPosse(); return true; } catch { return false; }
-          });
-        }
-      } catch {
-        resumo.aberturaWhatsapp = { falha: true };
-      }
-    }
+    // Coleta de Error.log, aberturas por e-mail e aberturas/avisos do WhatsApp não
+    // rodam mais aqui (18/12/2026): são jobs próprios (jaade-auxiliares), com posse,
+    // prazo e histórico separados. O PA termina e solta a trava sem esperar por eles.
     resumo.fim = new Date().toISOString();
     resumo.duracaoMs = Date.parse(resumo.fim) - Date.parse(resumo.inicio);
     // Leitura mais longa que o intervalo: a próxima já está atrasada (aviso na tela).
@@ -1656,6 +1666,8 @@ function getPainel(empresaId, fonteId) {
     config: repo.getConfig(empresaId, fonteId),
     agora: new Date().toISOString(),
     servicoJobs,
+    // Coleta e aberturas da Jaade rodam em jobs próprios: a tela mostra a última execução de cada uma.
+    auxiliares: (() => { try { return require('./jaade-auxiliares').situacao(empresaId, fonteId); } catch { return null; } })(),
     loteEmAndamento: repo.loteEmAndamento(empresaId, fonteId) || aguardando,
     lotes: repo.listarLotes(empresaId, fonteId).map(l => ({ ...l, chamados: l.chamados.map(c => ({ ...c, execucao: comCadastro(c.execucao) })) })),
     semLote: repo.listarExecucoesSemLote(empresaId, fonteId).map(comCadastro),
@@ -1746,7 +1758,7 @@ function iniciarAgendamento() {
 module.exports = {
   iniciarAgendamento, executarCiclo, executarAgora, executarAvulsa, JOB_ID_SERVICO, instanciaServico, processarExecucao, gerarTextoCliente, conferirStatus, verificarVazamento,
   normalizarTextoSoftExpert, padronizarAberturaEFecho, ABERTURA, FECHO, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
-  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, salvarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, MAX_TENTATIVAS,
+  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, salvarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, SQL_ELEGIVEIS_DETALHE, MAX_TENTATIVAS,
   numerosDeReferencia, secaoArquivosNaoLidos, conferirIaTalk, entregaDoAviso,
   linhaCadastro,
   _test: { tick: _tick, inserirAntesDaAssinatura: _inserirAntesDaAssinatura, textoAnalise: _textoAnalise },

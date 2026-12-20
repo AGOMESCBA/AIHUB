@@ -40,6 +40,7 @@ function elegivel(c, etapa) {
 }
 stub('../backend/services/agente-local-service', {
   async executarSelectNaFonte(_empresaId, _fonteId, { sql, params }) {
+    (origem.sqls ||= []).push(sql);
     // SoftExpert lento para uma empresa: segura a leitura dela até soltar.
     if (origem.segurarEmpresa?.empresaId === _empresaId) await origem.segurarEmpresa.promessa;
     if (sql.includes('FROM DYNSERVICOS')) {
@@ -64,10 +65,28 @@ stub('../backend/services/agente-local-service', {
         CAB_EMAIL: 'kelvyn.ramos@aprosoja.com.br', CAB_EMAIL_COPIA: 'emailCopia' in c ? c.emailCopia : 'ti@aprosoja.com.br; compras@aprosoja.com.br' };
       return (c.ativas.length ? c.ativas : [null]).map(a => ({ ...base, ATIVA: a }));
     }
+    // Canal (TEXTO77) dos chamados, para a conferência das aberturas incertas (18/12/2026).
+    if (sql.includes('MAX(D.TEXTO77)')) {
+      if (origem.canaisErro) throw new Error(origem.canaisErro);
+      return Object.values(params).filter(n => origem.chamados.has(n)).map(n => ({ NUM: n, CANAL: origem.chamados.get(n).canal ?? null }));
+    }
+    // Conferência de uma abertura pela reconciliação (critério único de conclusão).
+    if (sql.includes('AS FORM_IDPROCESS')) {
+      if (origem.conferirErro) throw new Error(origem.conferirErro);
+      const c = (origem.conferencias || {})[params.protocolo];
+      return c ? [c] : [];
+    }
     // A etapa vem da própria consulta: o teste comprova o que é lido no SoftExpert.
     const etapa = (sql.match(/S.IDSTRUCT = '([^']+)'/) || [])[1];
     const lista = [...origem.chamados].filter(([, c]) => elegivel(c, etapa)).map(([n]) => n);
-    return (params.numero ? lista.filter(n => n === params.numero) : lista).map(n => ({ NUM: n }));
+    const linhas = (params.numero ? lista.filter(n => n === params.numero) : lista);
+    // Seleção detalhada do PA: canal (TEXTO77) e referência da integração na mesma leitura.
+    // origem.semDetalhe simula uma origem que não informa essas colunas.
+    if (sql.includes(' AS CANAL') && !origem.semDetalhe) {
+      // REF como a consulta real devolve: só os 12 caracteres depois da última marca.
+      return linhas.map(n => ({ NUM: n, CANAL: origem.chamados.get(n).canal ?? null, REF: origem.chamados.get(n).referencia?.replace(/^IAS-/, '') ?? null }));
+    }
+    return linhas.map(n => ({ NUM: n }));
   },
 });
 stub('../backend/services/import/historical-import-service', {
@@ -113,7 +132,8 @@ stub('../backend/services/ai-provider-client', {
       return { texto: JSON.stringify({ tipo, solicita_retorno: solicita ?? (tipo === 'pedido_evidencias'), motivo: 'leitura do teste' }), provider: 'teste', model: 'conferencia' };
     }
     chamadasIA.push(args);
-    const r = respostasIA.length ? respostasIA.shift() : null;
+    // Função = resposta escolhida pelo conteúdo do prompt (ordem da fila não importa).
+    const r = typeof respostasIA === 'function' ? respostasIA(JSON.stringify(args)) : respostasIA.length ? respostasIA.shift() : null;
     if (!r) throw new Error('IA sem resposta programada');
     if (typeof r === 'object') ultimaDecisao = r.decisao;
     return { texto: typeof r === 'string' ? r : JSON.stringify(r), provider: 'teste', model: 'teste' };
@@ -225,6 +245,7 @@ beforeEach(() => {
   origem.workflows = new Map();
   origem.usuarioAtivo = true;
   origem.segurarEmpresa = null;
+  origem.canaisErro = null;
   turnos.length = 0;
   envios.length = 0;
   respostasIA = [];
@@ -257,20 +278,38 @@ async function aguardarLeitura() {
 }
 const execs = () => jade.listarExecucoes(EMPRESA);
 
-test('Radar coleta só no ciclo agendado habilitado e falha de IMAP não afeta o PA', async t => {
+// Auxiliares no modo Site: processo filho simulado (definição do job rodando neste processo).
+{
+  const auxSite = require('../backend/services/jaade-auxiliares');
+  auxSite._test.usarFilho(auxSite._test.filhoNoProcesso);
+}
+
+// Regra de 18/12/2026: a coleta saiu do ciclo do PA (job próprio, jaade-auxiliares).
+// O PA nunca chama a coleta; a tarefa auxiliar coleta quando habilitada e a falha
+// de IMAP não vaza nem afeta o PA.
+test('Radar coleta fora do PA: o PA nunca coleta e a falha de IMAP fica na tarefa auxiliar', async t => {
+  t.after(() => { for (const tabela of ['jobs_concessoes', 'jobs_execucoes']) jobsDb.getDB().prepare(`DELETE FROM ${tabela}`).run(); });
   const radar = require('../backend/services/radar-log-service');
+  const aux = require('../backend/services/jaade-auxiliares');
   t.mock.method(radar, 'configuracao', () => ({}));
   const coleta = t.mock.method(radar, 'coletar', async () => { throw new Error('credencial de teste'); });
+  const tarefa = aux.tarefa('ia-service.jaade-radar-coleta');
   assert.equal((await ligar()).coletarLogs, false);
   await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.deepEqual(aux.listarInstancias(tarefa).map(i => i.instancia), []);
   await ligar({ coletarLogs: true });
   await jade.executarAvulsa(EMPRESA, fonte.id);
-  assert.equal(coleta.mock.callCount(), 0);
   const r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
-  assert.equal(coleta.mock.callCount(), 1);
-  assert.deepEqual(r.radar, { falha: true });
+  assert.equal(coleta.mock.callCount(), 0);
+  assert.equal(r.radar, undefined);
   assert.deepEqual(r.erros, []);
-  assert.doesNotMatch(JSON.stringify(r), /credencial de teste/);
+  assert.deepEqual(aux.listarInstancias(tarefa).map(i => i.instancia), [`${EMPRESA}:${fonte.id}`]);
+  const execucao = await aux.executarNoSite(tarefa, EMPRESA, fonte.id);
+  assert.equal(coleta.mock.callCount(), 1);
+  assert.equal(execucao.resultado, 'erro');
+  const registro = jobsRepo.getExecucao(execucao.execId);
+  assert.match(registro.erro, /Falha na coleta de Error.log/);
+  assert.doesNotMatch(JSON.stringify(registro), /credencial de teste/);
   assert.equal(envios.length, 0);
 });
 
@@ -2076,4 +2115,412 @@ test('lista por produto: salvar o Protheus primeiro não perde o serviço do Sof
     delete origem.servicos;
     await ligar({ servicosResponder: [], servicosResponderSe: [] });
   }
+});
+
+// ── Isolamento do Primeiro Atendimento (18/12/2026) ─────────────────────────
+// Coleta, abertura por e-mail e WhatsApp em jobs próprios; o PA não espera por eles
+// e não atende chamado da integração antes de a abertura terminar.
+
+const auxiliares = require('../backend/services/jaade-auxiliares');
+const aberturaSe = require('../backend/services/softexpert-abertura-service');
+const alertaJobs = require('../../../modules/jobs/alerta');
+
+async function esperarAte(cond, ms = 5000) {
+  const ate = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > ate) throw new Error('condição não atingida no prazo do teste');
+    await new Promise(r => setTimeout(r, 5));
+  }
+}
+
+// Liga as três automações direto no banco (o teste não depende da validação dos módulos padrão).
+function ligarAuxiliares() {
+  const modulo = JSON.stringify({ nome: 'Fiscal', familia: 'F' });
+  getDB().prepare(`UPDATE jade_pa_config SET coletar_logs = 1, abertura_email = 1, abertura_whatsapp = 1, abertura_email_desde_id = 0,
+    abertura_modulo_padrao = ?, abertura_modulo_padrao_se = ?`).run(modulo, modulo);
+}
+
+// Histórico, concessões e alertas do banco de Jobs (temporário) zerados por teste.
+function limparJobs() {
+  for (const tabela of ['jobs_concessoes', 'jobs_execucoes', 'jobs_alertas', 'jobs_eventos', 'jobs_controle']) jobsDb.getDB().prepare(`DELETE FROM ${tabela}`).run();
+}
+
+function referenciaNova() { return 'IAS-' + crypto.randomBytes(6).toString('hex').toUpperCase(); }
+function abertura({ canal = 'IA-WHATSAPP', estado = 'criada', protocolo = null, minutos = 1, chave = null, referencia = null } = {}) {
+  const criado = new Date(Date.now() - minutos * 60000).toISOString();
+  const ref = referencia || referenciaNova();
+  return Number(getDB().prepare(`INSERT INTO softexpert_aberturas (empresa_id, fonte_id, canal, chave, referencia, estado, protocolo, dados_json, criado_em, atualizado_em)
+    VALUES (?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)`).run(EMPRESA, fonte.id, canal, chave || ref, ref, estado, protocolo, criado, criado).lastInsertRowid);
+}
+
+// Conclusão como o serviço grava (critério único, PA4-B/PA4-D): estado, solicitante e conferência aprovada.
+function concluirComProva(id) {
+  const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE id = ?').get(id);
+  const origemOk = { existe: true, protocolo: r.protocolo, idprocess: r.protocolo, canal: r.canal, cduser: '3', idslapa: 'PA', aberto: true, anexos: 1 };
+  getDB().prepare("UPDATE softexpert_aberturas SET estado = 'concluida', dados_json = ?, eventos_json = ? WHERE id = ?")
+    .run(JSON.stringify({ cduser: '3' }), JSON.stringify([{ em: new Date().toISOString(), etapa: 'conferencia', resultado: 'conferido', origem: origemOk }]), id);
+}
+
+function limparAberturas() {
+  getDB().prepare('DELETE FROM softexpert_aberturas').run();
+  for (const a of jobsRepo.listarAlertasAbertos()) jobsRepo.fecharAlerta(a.chave);
+}
+
+test('isolamento (1): com cada auxiliar preso numa barreira, o PA inicia, termina, solta a trava e roda de novo no horário', { timeout: 30000 }, async t => {
+  limparJobs();
+  const radar = require('../backend/services/radar-log-service');
+  const incidentes = require('../backend/services/radar-incidentes-service');
+  const whatsSe = require('../backend/services/jaade-whatsapp-se');
+  let soltar;
+  const barreira = new Promise(r => { soltar = r; });
+  const chamadas = { coleta: 0, email: 0, whats: 0 };
+  t.mock.method(radar, 'configuracao', () => ({}));
+  t.mock.method(radar, 'coletar', async () => { chamadas.coleta++; await barreira; return { emails: 0, anexos: 0, ocorrencias: 0, rejeitados: 0 }; });
+  t.mock.method(incidentes, 'abrirPendentesDoJob', async () => { chamadas.email++; await barreira; return { avaliados: 0, abertos: [], erros: 0 }; });
+  t.mock.method(whatsSe, 'ciclo', async () => { chamadas.whats++; await barreira; return { processadas: 0, falhas: 0 }; });
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, processamentosSimultaneos: 1 });
+  ligarAuxiliares();
+  const ordem = [];
+  const presos = auxiliares.TAREFAS.map(tf => auxiliares.executarNoSite(tf, EMPRESA, fonte.id, { timeoutMs: 60000 })
+    .then(r => { ordem.push(`fim ${tf.chave}`); return r; }));
+  await esperarAte(() => chamadas.coleta && chamadas.email && chamadas.whats);
+
+  chamadoNaOrigem('037900');
+  respostasIA = [RESPOSTA_OK];
+  const r1 = await jade.executarCiclo(EMPRESA, fonte.id);
+  ordem.push('PA 1 terminou');
+  assert.equal(r1.novos, 1);
+  assert.equal(r1.radar, undefined);
+  let cfg = repo.getConfig(EMPRESA, fonte.id);
+  assert.equal(cfg.cicloTravaAte, null, 'trava do PA solta com os auxiliares presos');
+  assert.ok(Date.parse(cfg.proximoCicloEm) > Date.now(), 'próximo horário calculado na liberação');
+  // Antes do horário o PA não roda de novo.
+  assert.equal(await jade.executarCiclo(EMPRESA, fonte.id), null);
+  // Relógio controlado: chega o horário.
+  getDB().prepare('UPDATE jade_pa_config SET proximo_ciclo_em = ?').run(new Date(0).toISOString());
+  chamadoNaOrigem('037901');
+  respostasIA = [RESPOSTA_OK];
+  const r2 = await jade.executarCiclo(EMPRESA, fonte.id);
+  ordem.push('PA 2 terminou');
+  assert.equal(r2.novos, 1);
+  cfg = repo.getConfig(EMPRESA, fonte.id);
+  assert.equal(cfg.cicloTravaAte, null);
+  assert.equal(repo.loteEmAndamento(EMPRESA, fonte.id), null);
+  // Os dois chamados foram atendidos e publicados (IA-RESPONDIDO) enquanto os auxiliares seguiam presos.
+  assert.deepEqual(execs().map(e => `${e.numeroChamado}:${e.estado}:${e.decisao}`).sort(), ['037900:devolvido:responder', '037901:devolvido:responder']);
+  // Os três auxiliares continuam presos e nenhum foi chamado de novo pelo PA.
+  assert.equal(auxiliares._test.ocupadas.size, 3);
+  assert.deepEqual(chamadas, { coleta: 1, email: 1, whats: 1 });
+  soltar();
+  const fins = await Promise.all(presos);
+  assert.deepEqual(fins.map(f => f.resultado), ['vazio', 'vazio', 'vazio']);
+  assert.deepEqual(ordem.slice(0, 2), ['PA 1 terminou', 'PA 2 terminou']);
+  assert.equal(auxiliares._test.ocupadas.size, 0);
+});
+
+test('isolamento (5): Executar agora e leitura agendada do PA não disparam coleta nem abertura; automações antigas desligadas não rodam', async t => {
+  limparJobs();
+  const radar = require('../backend/services/radar-log-service');
+  const incidentes = require('../backend/services/radar-incidentes-service');
+  const whatsSe = require('../backend/services/jaade-whatsapp-se');
+  const coleta = t.mock.method(radar, 'coletar', async () => ({ emails: 0 }));
+  const email = t.mock.method(incidentes, 'abrirPendentesDoJob', async () => null);
+  const whats = t.mock.method(whatsSe, 'ciclo', async () => ({ processadas: 0, falhas: 0 }));
+  // Configuração antiga: nenhuma automação ligada; modo Simulação.
+  await ligar();
+  for (const tf of auxiliares.TAREFAS) assert.deepEqual(auxiliares.listarInstancias(tf), [], tf.id);
+  assert.deepEqual(auxiliares.tickSite({ servicoNoComando: () => false }), []);
+  // Configuração nova com tudo ligado e Publicar.
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+  ligarAuxiliares();
+  jade.executarAgora(EMPRESA, fonte.id);
+  await aguardarLeitura();
+  await jade.executarAvulsa(EMPRESA, fonte.id);
+  await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(coleta.mock.callCount(), 0);
+  assert.equal(email.mock.callCount(), 0);
+  assert.equal(whats.mock.callCount(), 0);
+  // As tarefas auxiliares existem, mas só pelo próprio agendador.
+  for (const tf of auxiliares.TAREFAS) assert.equal(auxiliares.listarInstancias(tf).length, 1, tf.id);
+  // PA desligado: auxiliares param junto (mesma chave geral de hoje).
+  await jade.salvarConfig(EMPRESA, fonte.id, { ativo: false });
+  for (const tf of auxiliares.TAREFAS) assert.deepEqual(auxiliares.listarInstancias(tf), [], tf.id);
+});
+
+test('isolamento (3): manual, IA-EMAIL e IA-WHATSAPP na mesma fila com complemento, N1 e serviço direto; inelegíveis ficam fora', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), ...(n === '038003' ? { servico: 'Dúvidas Sistêmicas' } : {}) });
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, processamentosSimultaneos: 1, servicosResponder: ['Dúvidas Sistêmicas'] });
+    chamadoNaOrigem('038001', { canal: null });
+    chamadoNaOrigem('038002', { canal: 'IA-EMAIL' });
+    chamadoNaOrigem('038003', { canal: 'IA-WHATSAPP' });
+    // Inelegíveis em qualquer canal: assumido, finalizado, já posicionado e em outra atividade.
+    chamadoNaOrigem('038004', { canal: 'IA-EMAIL', comResp: true });
+    chamadoNaOrigem('038005', { canal: 'IA-WHATSAPP', aberto: false });
+    chamadoNaOrigem('038006', { canal: 'IA-EMAIL', posOutros: 1 });
+    chamadoNaOrigem('038007', { canal: 'IA-WHATSAPP', ativas: ['ATV-03'] });
+    // 038001 responde; 038002 pede complemento; 038003 (serviço direto) tenta pedir e é recusado.
+    const pedidos = [];
+    respostasIA = (prompt) => {
+      const n = ['038001', '038002', '038003'].find(x => prompt.includes(x));
+      pedidos.push(n);
+      if (n === '038002') return DEVOLVER;
+      if (n === '038003') return pedidos.filter(x => x === '038003').length === 1 ? DEVOLVER : RESPOSTA_OK;
+      return RESPOSTA_OK;
+    };
+    const r = await jade.executarCiclo(EMPRESA, fonte.id);
+    respostasIA = [];
+    assert.equal(r.elegiveis, 3);
+    const porNumero = Object.fromEntries(execs().map(e => [e.numeroChamado, e]));
+    assert.deepEqual(Object.keys(porNumero).sort(), ['038001', '038002', '038003']);
+    assert.equal(porNumero['038001'].decisao, 'responder');
+    assert.equal(porNumero['038002'].decisao, 'devolver');
+    assert.equal(porNumero['038002'].estado, 'devolvido');
+    // Serviço direto: pedido da IA recusado, sai como resposta.
+    assert.equal(porNumero['038003'].decisao, 'responder');
+    const statusDoWorkflow = n => /texto4<\/urn:EntityAttributeID><urn:EntityAttributeValue>([^<]+)</.exec(
+      envios.find(e => e.operacao === 'newWorkflowEditData' && e.xml.includes(`PA do chamado ${n}`)).xml)[1];
+    assert.equal(statusDoWorkflow('038001'), 'IA-RESPONDIDO');
+    assert.equal(statusDoWorkflow('038002'), 'IA-INFORMACAO');
+    assert.equal(statusDoWorkflow('038003'), 'IA-RESPONDIDO');
+    // Devolução desativada: o mesmo pedido num chamado de WhatsApp não é publicado.
+    await ligar({ devolucaoAtiva: false });
+    chamadoNaOrigem('038008', { canal: 'IA-WHATSAPP' });
+    respostasIA = [DEVOLVER];
+    await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+    const devolucao = execs().find(e => e.numeroChamado === '038008');
+    assert.equal(devolucao.estado, 'detectado');
+    assert.match(devolucao.ultimoErro, /Pedido de informação desativado/);
+  } finally {
+    chamadoRepo.getChamadoPorNumero = original;
+    await ligar({ servicosResponder: [] });
+  }
+});
+
+test('abertura (F): chamado com abertura sem conclusão espera; manual segue; concluída libera sem perder o chamado', async t => {
+  t.after(limparAberturas);
+  await ligar({ processamentosSimultaneos: 1 });
+  chamadoNaOrigem('037950', { canal: 'IA-WHATSAPP' });
+  chamadoNaOrigem('037951', { canal: null });
+  // Workflow criado, IDPROCESS/anexo/conferência ainda pendentes.
+  const id = abertura({ estado: 'criada', protocolo: '037950' });
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK];
+  let r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.deepEqual(r.aguardandoAbertura, ['037950']);
+  assert.deepEqual(execs().map(e => e.numeroChamado), ['037951']);
+  assert.equal(r.aberturasPendentes[0].nivel, 'aguardando');
+  // Estados seguintes ainda incompletos continuam esperando.
+  for (const estado of ['anexada', 'aguardando_automatica']) {
+    getDB().prepare('UPDATE softexpert_aberturas SET estado = ? WHERE id = ?').run(estado, id);
+    r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+    assert.deepEqual(r.aguardandoAbertura, ['037950'], estado);
+  }
+  // Só o estado, sem a conferência aprovada (registro antigo): continua esperando (PA4-D).
+  getDB().prepare("UPDATE softexpert_aberturas SET estado = 'concluida' WHERE id = ?").run(id);
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.deepEqual(r.aguardandoAbertura, ['037950'], 'concluida sem prova');
+  // Concluída e conferida na origem: o próximo ciclo atende.
+  concluirComProva(id);
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(r.aguardandoAbertura, undefined);
+  assert.deepEqual(execs().map(e => e.numeroChamado).sort(), ['037950', '037951']);
+});
+
+// Auditoria PA1 (Codex, 18/12/2026): o PA decide com a própria seleção de elegíveis e o banco local.
+test('abertura (PA1): nenhuma consulta remota no ciclo do PA; incerta segura só o chamado da mesma referência; manuais seguem em dois ciclos com a correlação fora', async t => {
+  t.after(limparAberturas);
+  await ligar({ processamentosSimultaneos: 1 });
+  // Correlação remota fora do ar: se o PA ainda dependesse dela, o ciclo travaria aqui.
+  const correlacao = t.mock.method(require('../backend/services/softexpert-abertura-service'), 'reconciliarPendentes', () => new Promise(() => {}));
+  const mesmaRef = referenciaNova();
+  // Abertura incompleta (sem número, resposta incerta) do mesmo cliente, canal IA-EMAIL.
+  abertura({ canal: 'IA-EMAIL', estado: 'indeterminada', referencia: mesmaRef });
+  chamadoNaOrigem('037960', { canal: 'IA-EMAIL', referencia: mesmaRef });   // criado por essa abertura
+  chamadoNaOrigem('037961', { canal: null });                               // manual do mesmo cliente
+  chamadoNaOrigem('037962', { canal: 'IA-EMAIL', referencia: referenciaNova() }); // outra abertura, já concluída
+  chamadoNaOrigem('037963', { canal: 'IA-WHATSAPP' });                       // outro canal
+  origem.sqls = [];
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK, RESPOSTA_OK];
+  let r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.deepEqual(r.aguardandoAbertura, ['037960']);
+  assert.deepEqual(execs().map(e => e.numeroChamado).sort(), ['037961', '037962', '037963']);
+  assert.equal(r.aberturasPendentes[0].numero, '037960', 'correlacionada pela referência vinda da seleção');
+  // Segundo ciclo, correlação ainda fora: o manual não espera, o incompleto continua esperando.
+  chamadoNaOrigem('037964', { canal: null });
+  respostasIA = [RESPOSTA_OK];
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.deepEqual(r.aguardandoAbertura, ['037960']);
+  assert.ok(execs().some(e => e.numeroChamado === '037964'), 'manual novo atendido no segundo ciclo');
+  assert.equal(origem.sqls.filter(q => q.includes('PARAGRAFO3 LIKE @referencia') || q.includes('MAX(D.TEXTO77)')).length, 0, 'sem correlação remota no caminho do PA');
+  assert.equal(correlacao.mock.callCount(), 0, 'reconciliação é do job auxiliar, não do PA');
+});
+
+test('abertura (PA1): sem número e sem referência na seleção, origem sem canal informado segura só os novos; manual confirmado segue', async t => {
+  t.after(limparAberturas);
+  t.after(() => { origem.semDetalhe = false; });
+  await ligar({ processamentosSimultaneos: 1 });
+  abertura({ canal: 'IA-WHATSAPP', estado: 'enviando' });
+  chamadoNaOrigem('037970', { canal: 'IA-WHATSAPP' });   // canal da integração sem a referência: não é desta abertura
+  chamadoNaOrigem('037971', { canal: null });            // manual confirmado
+  chamadoNaOrigem('037972', { canal: 'IA-EMAIL' });      // outro canal
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK, RESPOSTA_OK];
+  let r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.equal(r.aguardandoAbertura, undefined);
+  assert.deepEqual(execs().map(e => e.numeroChamado).sort(), ['037970', '037971', '037972']);
+  assert.equal(r.aberturasPendentes[0].correlacao, 'pendente');
+  // Origem que não informa canal/referência (linha ausente ≠ manual): só os novos esperam.
+  origem.semDetalhe = true;
+  chamadoNaOrigem('037973', { canal: null });
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.deepEqual(r.aguardandoAbertura, ['037973']);
+  origem.semDetalhe = false;
+  respostasIA = [RESPOSTA_OK];
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(r.aguardandoAbertura, undefined, 'com o canal informado, manual confirmado segue');
+  assert.ok(execs().some(e => e.numeroChamado === '037973'));
+});
+
+// Reauditoria PA1-B (Codex, 18/12/2026): referência copiada num manual não pode reter o manual
+// nem liberar o chamado incompleto da integração. Canal + referência oficial; duplicidade não escolhe.
+test('abertura (PA1-B): manual com referência copiada não é ligado; vale canal + referência; duplicidade no mesmo canal segura todos', () => {
+  const pend = require('../backend/services/jade-pa-aberturas-pendentes');
+  const R = 'IAS-000000000001';
+  const deps = (lista) => ({ listar: () => lista, fecharAlertas: () => {}, alertar: () => {}, conhecido: () => false });
+  const incerta = (canal = 'IA-EMAIL', referencia = R) => [{ id: 1, canal, estado: 'enviando', referencia, protocolo: null, criadoEm: new Date().toISOString() }];
+  const adiados = (sel, lista = incerta()) => [...pend.avaliar(1, 'f', sel, deps(lista)).adiados.keys()].sort();
+  // Cenário do Codex: manual (canal vazio) com a referência copiada vem antes do e-mail.
+  assert.deepEqual(adiados([{ numero: '001', canal: '', referencia: R }, { numero: '002', canal: 'IA-EMAIL', referencia: R }]), ['002']);
+  // Ordem invertida: mesmo resultado.
+  assert.deepEqual(adiados([{ numero: '002', canal: 'IA-EMAIL', referencia: R }, { numero: '001', canal: '', referencia: R }]), ['002']);
+  // A ligação única aparece no item da abertura.
+  const r = pend.avaliar(1, 'f', [{ numero: '001', canal: '', referencia: R }, { numero: '002', canal: 'IA-EMAIL', referencia: R }], deps(incerta()));
+  assert.equal(r.itens[0].numero, '002');
+  // Canal diferente com a mesma referência: não é desta abertura e não espera.
+  assert.deepEqual(adiados([{ numero: '003', canal: 'IA-WHATSAPP', referencia: R }]), []);
+  // Só o manual com a referência copiada: não espera, e a abertura segue incerta (não "resolvida" pelo manual).
+  const so = pend.avaliar(1, 'f', [{ numero: '001', canal: '', referencia: R }], deps(incerta()));
+  assert.deepEqual([...so.adiados.keys()], []);
+  assert.equal(so.itens[0].numero, null);
+  assert.equal(so.itens[0].correlacao, 'pendente');
+  // Duplicidade no mesmo canal: nenhum é escolhido, os dois esperam; o manual segue.
+  const dup = pend.avaliar(1, 'f', [{ numero: '004', canal: 'IA-EMAIL', referencia: R }, { numero: '001', canal: '', referencia: R },
+    { numero: '005', canal: 'IA-EMAIL', referencia: R }], deps(incerta()));
+  assert.deepEqual([...dup.adiados.keys()].sort(), ['004', '005']);
+  assert.equal(dup.itens[0].numero, null);
+  assert.equal(dup.itens[0].correlacao, 'ambigua');
+  assert.ok([...dup.adiados.values()].every(v => v.motivo === 'referencia_ambigua'));
+  // Mesmo canal, referência oficial de outra abertura (a descrição pode citar a nossa antes): não espera.
+  assert.deepEqual(adiados([{ numero: '006', canal: 'IA-EMAIL', referencia: 'IAS-0000000000FF' }]), []);
+  // Canal não informado com a mesma referência: não liga, mas espera.
+  assert.deepEqual(adiados([{ numero: '007', canal: undefined, referencia: R }]), ['007']);
+  // Abertura com protocolo confirmado continua ligada pelo número, sem depender do texto.
+  assert.deepEqual(adiados([{ numero: '008', canal: 'IA-EMAIL', referencia: null }, { numero: '009', canal: '', referencia: R }],
+    [{ id: 2, canal: 'IA-EMAIL', estado: 'anexada', referencia: R, protocolo: '008', criadoEm: new Date().toISOString() }]), ['008']);
+});
+
+test('abertura (PA1-B): no ciclo do PA o manual com referência copiada é atendido e o chamado incompleto do e-mail espera', async t => {
+  t.after(limparAberturas);
+  await ligar({ processamentosSimultaneos: 1 });
+  const ref = referenciaNova();
+  abertura({ canal: 'IA-EMAIL', estado: 'enviando', referencia: ref });
+  chamadoNaOrigem('037990', { canal: null, referencia: ref });      // manual com a referência copiada, antes do e-mail
+  chamadoNaOrigem('037991', { canal: 'IA-EMAIL', referencia: ref }); // criado pela abertura incompleta
+  origem.sqls = [];
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK];
+  const r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.deepEqual(r.aguardandoAbertura, ['037991']);
+  assert.deepEqual(execs().map(e => e.numeroChamado), ['037990']);
+  assert.equal(origem.sqls.filter(q => q.includes('PARAGRAFO3 LIKE @referencia')).length, 0, 'sem correlação remota no caminho do PA');
+});
+
+// Reauditoria PA4-D (Codex, 19/12/2026): o PA pode rodar antes do auxiliar. Uma abertura antiga
+// marcada "concluida" sem prova válida segura o chamado no próprio PA (só banco local, só os números
+// da seleção), também com o auxiliar desligado, e só libera depois de uma conferência válida.
+test('abertura (PA4-D): concluída sem prova segura o chamado antes do auxiliar e com ele desligado; libera após conferência válida', async t => {
+  t.after(() => { limparAberturas(); delete origem.conferencias; delete origem.conferirErro; });
+  await ligar({ processamentosSimultaneos: 1 });
+  const ref = referenciaNova();
+  const id = abertura({ canal: 'IA-EMAIL', estado: 'concluida', protocolo: '037995', referencia: ref, minutos: 15 });
+  getDB().prepare(`UPDATE softexpert_aberturas SET dados_json='{"cduser":"3"}' WHERE id=?`).run(id);
+  chamadoNaOrigem('037995', { canal: 'IA-EMAIL', referencia: ref });
+  chamadoNaOrigem('037996', { canal: null });                       // manual do mesmo cliente segue
+  origem.sqls = [];
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK];
+  // 1) PA antes de qualquer auxiliar.
+  let r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.deepEqual(r.aguardandoAbertura, ['037995']);
+  assert.deepEqual(execs().map(e => e.numeroChamado), ['037996']);
+  assert.equal(r.aberturasPendentes.find(i => i.abertura === id).motivo, 'conclusao_sem_prova');
+  assert.equal(origem.sqls.filter(q => q.includes('AS FORM_IDPROCESS') || q.includes('PARAGRAFO3 LIKE @referencia')).length, 0, 'nenhuma consulta remota nova no PA');
+  // 2) Auxiliar desligado (a abertura automática por e-mail está desligada): a tarefa continua
+  //    habilitada para reconciliar, e o PA segue segurando enquanto ela não roda.
+  const aux = require('../backend/services/jaade-auxiliares');
+  assert.equal(aux.tarefa('ia-service.jaade-radar-abertura').habilitada({ ativo: true, aberturaEmail: false }, EMPRESA, fonte.id), true);
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.deepEqual(r.aguardandoAbertura, ['037995']);
+  assert.equal(execs().filter(e => e.numeroChamado === '037995').length, 0);
+  // 3) Reconciliação com a origem fora: continua segurando.
+  origem.conferirErro = 'origem fora';
+  let rec = await aberturaSe.reconciliarPendentes(EMPRESA, fonte.id, 'IA-EMAIL');
+  assert.equal(rec.rebaixadas, 1);
+  assert.equal(aberturaSe.consultar(EMPRESA, fonte.id, 'IA-EMAIL', ref).estado, 'aguardando_automatica');
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.deepEqual(r.aguardandoAbertura, ['037995']);
+  // 4) Conferência válida: conclui com prova e o PA libera o chamado.
+  delete origem.conferirErro;
+  origem.conferencias = { '037995': { IDPROCESS: '037995', FGSTATUS: 1, FORM_IDPROCESS: '037995', CDUSER: '3', TEXTO77: 'IA-EMAIL', IDSLAPA: 'PA', ANEXOS: 1, ABERTO: 1 } };
+  // O rebaixamento conta como a última mudança: a reconciliação confere 10 min depois dele.
+  rec = await aberturaSe.reconciliarPendentes(EMPRESA, fonte.id, 'IA-EMAIL', { agora: Date.now() + 11 * 60000 });
+  assert.equal(rec.concluidas, 1);
+  assert.equal(aberturaSe.conclusaoComprovada(getDB().prepare('SELECT * FROM softexpert_aberturas WHERE id=?').get(id)), true);
+  respostasIA = [RESPOSTA_OK];
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(r.aguardandoAbertura, undefined);
+  assert.ok(execs().some(e => e.numeroChamado === '037995'));
+});
+
+test('abertura (PA4-D): a verificação do PA só olha os números da seleção e respeita empresa e fonte', () => {
+  limparAberturas();
+  const semProva = abertura({ canal: 'IA-WHATSAPP', estado: 'concluida', protocolo: '037998' });
+  const comProva = abertura({ canal: 'IA-EMAIL', estado: 'criada', protocolo: '037999' });
+  concluirComProva(comProva);
+  assert.deepEqual(aberturaSe.concluidasSemProva(EMPRESA, 'outra-fonte', ['037998']), [], 'outra fonte não conta');
+  assert.deepEqual(aberturaSe.concluidasSemProva(EMPRESA + 1, fonte.id, ['037998']), [], 'outra empresa não conta');
+  assert.deepEqual(aberturaSe.concluidasSemProva(EMPRESA, fonte.id, ['000001']), [], 'fora da seleção não conta');
+  assert.deepEqual(aberturaSe.concluidasSemProva(EMPRESA, fonte.id, ['037998', '037999']).map(a => a.id), [semProva], 'só a sem prova');
+  limparAberturas();
+});
+
+test('abertura (F): 30 min sinaliza pendência, 60 min alerta humano e o tempo nunca libera o chamado incompleto', async t => {
+  t.after(limparAberturas);
+  const enviados = [];
+  t.mock.method(alertaJobs, 'enviar', async (texto) => { enviados.push(texto); return { enviado: true }; });
+  await ligar({ processamentosSimultaneos: 1 });
+  chamadoNaOrigem('037980', { canal: 'IA-EMAIL' });
+  const id = abertura({ canal: 'IA-EMAIL', estado: 'criada', protocolo: '037980', minutos: 35 });
+  let r = await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.equal(r.aberturasPendentes[0].nivel, 'pendencia');
+  assert.equal(jobsRepo.listarAlertasAbertos().length, 0);
+  getDB().prepare('UPDATE softexpert_aberturas SET criado_em = ? WHERE id = ?').run(new Date(Date.now() - 65 * 60000).toISOString(), id);
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(r.aberturasPendentes[0].nivel, 'alerta');
+  assert.deepEqual(r.aguardandoAbertura, ['037980']);
+  assert.equal(execs().length, 0, 'tempo decorrido não libera chamado incompleto');
+  await esperarAte(() => enviados.length === 1);
+  const alertas = jobsRepo.listarAlertasAbertos();
+  assert.equal(alertas.length, 1);
+  assert.match(alertas[0].texto, /037980/);
+  assert.doesNotMatch(alertas[0].texto, /kelvyn|aprosoja/i);
+  assert.ok(jobsRepo.listarEventos().some(e => e.tipo === 'jaade_abertura_pendente'));
+  // Lote do job registra aviso (pendência sinalizada) sem virar erro do PA.
+  assert.deepEqual(r.erros, []);
+  // Concluída com a conferência aprovada: alerta fecha e o chamado é atendido.
+  concluirComProva(id);
+  respostasIA = [RESPOSTA_OK];
+  r = await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(jobsRepo.listarAlertasAbertos().length, 0);
+  assert.deepEqual(execs().map(e => e.numeroChamado), ['037980']);
+  assert.equal(enviados.length, 1, 'um alerta por situação');
 });
