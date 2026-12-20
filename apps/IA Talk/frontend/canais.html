@@ -274,7 +274,34 @@
                   <span class="form-hint" id="r-setor-dica">Conversas novas deste número entram na fila deste setor ativo.</span>
                 </div>
                 <div class="tlk-alerta tlk-alerta--aviso tlk-largo tlk-regras-aviso-uso" id="r-uso-aviso-compartilhado" role="status" hidden>
-                  Para funcionar, ligue também 'Deixar para o IA Talk atender' no canal do IA Command.
+                  Para funcionar, ligue também 'Atender aqui quem não é autorizado no IA Command' logo abaixo.
+                </div>
+
+                <!-- Número compartilhado: chaves gravadas no canal do IA Command (lá cada mensagem é decidida sem depender do Talk) -->
+                <div class="g16-menu-canal tlk-largo" id="bloco-ia-command" hidden>
+                  <div class="g16-menu-canal-cab">
+                    <h3>Quem fica com a mensagem no número compartilhado</h3>
+                    <p>Valem na hora, sem o botão Salvar. Com as duas desligadas, o IA Command responde como sempre.</p>
+                  </div>
+                  <div class="tlk-alerta tlk-alerta--info" id="iac-estado" role="status" hidden></div>
+                  <div class="tlk-campo">
+                    <label class="tlk-check-card" style="max-width:680px;">
+                      <input type="checkbox" id="iac-repassar" data-iac-chave="repassar">
+                      <div>
+                        <strong>Atender aqui quem não é autorizado no IA Command</strong>
+                        <span>Desligado: quem não é autorizado recebe "número não autorizado". Ligado: a conversa vem para o IA Talk. Quem é autorizado continua com o assistente e pode escrever "atendente".</span>
+                      </div>
+                    </label>
+                  </div>
+                  <div class="tlk-campo">
+                    <label class="tlk-check-card" style="max-width:680px;">
+                      <input type="checkbox" id="iac-suporte" data-iac-chave="suporte">
+                      <div>
+                        <strong>Palavras de suporte levam à Jaade</strong>
+                        <span>Quem é autorizado e manda só "suporte", "chamado" ou "abrir chamado" vem para o IA Talk (Jaade). Só funciona com a chave acima ligada.</span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
 
                 <!-- G16 · Menu de setores no WhatsApp (§9.3 — visível quando uso é atendimento ou compartilhado) -->
@@ -1295,7 +1322,8 @@
     $('r-recebimento-dica').textContent = DICAS_RECEBIMENTO[$('r-recebimento').value] || '';
     $('r-uso-dica').textContent = DICAS_USO[uso] || '';
     $('campo-r-setor').hidden = uso === 'integracao';
-    $('r-uso-aviso-compartilhado').hidden = uso !== 'compartilhado';
+    $('r-uso-aviso-compartilhado').hidden = uso !== 'compartilhado' || chavesIac.estado?.repassar === true;
+    renderizarChavesIac(c, uso);
     if (uso === 'integracao') {
       $('campo-r-setor').classList.remove('com-erro');
       $('r-setor').removeAttribute('aria-invalid');
@@ -1318,6 +1346,68 @@
     const rotulo = { desligado: ['neutro', 'Envio desligado'], teste: ['aviso', 'Envio só para teste'], qualquer: ['ok', 'Envio liberado'] }[c.envio_modo] || ['neutro', '—'];
     $('regras-badge').innerHTML = `<span class="tlk-pill tlk-pill--${rotulo[0]}">${rotulo[1]}</span>`;
   }
+
+  // ── Chaves do número compartilhado (valor no IA Command; rotas /canais/:id/ia-command) ──
+  let chavesIac = { canalId: null, estado: null, erro: '', ocupado: false };
+  async function buscarChavesIac(c) {
+    chavesIac = { canalId: c.id, estado: null, erro: '', ocupado: true };
+    try {
+      const estado = await TalkApi.get(`/canais/${encodeURIComponent(c.id)}/ia-command`);
+      if (chavesIac.canalId === c.id) chavesIac.estado = estado;
+    } catch (err) {
+      if (chavesIac.canalId === c.id) chavesIac.erro = err.message || 'Não foi possível ler as chaves no IA Command.';
+    }
+    if (chavesIac.canalId !== c.id) return;
+    chavesIac.ocupado = false;
+    if (canalAtual?.id === c.id) renderizarRegras();
+  }
+  function renderizarChavesIac(c, uso) {
+    const bloco = $('bloco-ia-command');
+    bloco.hidden = uso !== 'compartilhado';
+    if (bloco.hidden) return;
+    const caixas = [$('iac-repassar'), $('iac-suporte')];
+    const aviso = $('iac-estado');
+    const mostrar = (texto) => { aviso.hidden = !texto; aviso.textContent = texto || ''; };
+    if (c.uso !== 'compartilhado') {
+      caixas.forEach((x) => { x.disabled = true; x.checked = false; });
+      return mostrar('Salve o uso "Compartilhado com o IA Command" para configurar estas chaves.');
+    }
+    if (chavesIac.canalId !== c.id) { buscarChavesIac(c); }
+    const e = chavesIac.estado;
+    const podeAlterar = !!e?.pode_alterar && !chavesIac.ocupado;
+    $('iac-repassar').checked = !!e?.repassar;
+    $('iac-suporte').checked = !!e?.suporte;
+    $('iac-repassar').disabled = !podeAlterar || !e?.canal_encontrado;
+    $('iac-suporte').disabled = !podeAlterar || !e?.canal_encontrado;
+    caixas.forEach((x) => { x.title = !e ? '' : !e.pode_alterar ? 'Só a administração da plataforma muda esta chave.' : ''; });
+    if (chavesIac.ocupado) return mostrar('Consultando o IA Command…');
+    if (chavesIac.erro) return mostrar(chavesIac.erro);
+    if (e && !e.canal_encontrado) return mostrar('O IA Command não tem um canal ativo com este número. Cadastre o número no canal do IA Command.');
+    if (e?.suporte && !e.repassar) return mostrar('As palavras de suporte só funcionam com "Atender aqui quem não é autorizado" ligada.');
+    mostrar('');
+  }
+  document.querySelectorAll('[data-iac-chave]').forEach((caixa) => caixa.addEventListener('change', async () => {
+    const c = canalAtual;
+    const chave = caixa.dataset.iacChave;
+    const ligar = caixa.checked;
+    const textos = {
+      repassar: ligar ? 'Ligar: quem não é autorizado no IA Command passa a ser atendido pelo IA Talk neste número.' : 'Desligar: quem não é autorizado volta a receber "número não autorizado" do IA Command.',
+      suporte: ligar ? 'Ligar: quem é autorizado e manda só "suporte", "chamado" ou "abrir chamado" vai para a Jaade no IA Talk.' : 'Desligar: as palavras de suporte voltam a ser respondidas pelo assistente do IA Command.',
+    };
+    if (!window.confirm(`${textos[chave]}\n\nVale na hora e fica registrado na auditoria. Continuar?`)) { caixa.checked = !ligar; return; }
+    chavesIac.ocupado = true;
+    renderizarRegras();
+    try {
+      chavesIac.estado = await TalkApi.put(`/canais/${encodeURIComponent(c.id)}/ia-command`, { [chave]: ligar });
+      chavesIac.erro = '';
+      TalkUI.toast('Chave do número compartilhado gravada no IA Command.', 'ok');
+    } catch (err) {
+      TalkUI.toast(err.message || 'Não foi possível gravar a chave.', 'erro');
+      chavesIac.canalId = null; // relê o estado real
+    }
+    chavesIac.ocupado = false;
+    renderizarRegras();
+  }));
 
   $('r-envio').addEventListener('change', renderizarRegras);
   $('r-recebimento').addEventListener('change', renderizarRegras);

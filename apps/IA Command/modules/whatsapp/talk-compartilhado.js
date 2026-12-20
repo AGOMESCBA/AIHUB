@@ -313,7 +313,33 @@ function encerrarPorNumero(numeroCanal, numero) {
   return { canal_encontrado: true, encerrados: encerrar(canal.id, digitos(numero)) };
 }
 
+// ── Chaves do número compartilhado, configuradas pelo IA Talk (Canais) ──
+// O valor continua aqui, no canal do IA Command: é aqui que cada mensagem é decidida,
+// sem depender do Talk estar no ar. Só a tela mudou de lugar (o Talk grava pela rota interna).
+function chavesDoCanal(numeroCanal) {
+  const c = canalPorNumero(numeroCanal);
+  if (!c) return { canal_encontrado: false };
+  return { canal_encontrado: true, repassar: chaveLigada(c), suporte: Number(c.suporte) === 1 };
+}
+
+// valores: { repassar?: boolean, suporte?: boolean }. Só muda o que veio.
+function definirChavesDoCanal(numeroCanal, valores = {}) {
+  const c = canalPorNumero(numeroCanal);
+  if (!c) return { canal_encontrado: false };
+  if (typeof valores.repassar === 'boolean') channelStore.definirRepassarTalk(c.id, valores.repassar ? 1 : 0);
+  if (typeof valores.suporte === 'boolean') channelStore.definirSuporteTalk(c.id, valores.suporte ? 1 : 0);
+  return chavesDoCanal(numeroCanal);
+}
+
+// Para a Jaade mostrar (só leitura) se algum canal leva "suporte" ao Talk.
+function canaisComSuporte() {
+  return db().prepare(`SELECT nome, repassar_nao_autorizados_talk AS chave FROM whatsapp_channels
+      WHERE ativo = 1 AND talk_suporte_autorizados = 1 ORDER BY nome`).all()
+    .map(c => ({ nome: c.nome, efetivo: Number(c.chave) === 1 }));
+}
+
 module.exports = {
+  chavesDoCanal, definirChavesDoCanal, canaisComSuporte,
   VALIDADE_MS, BATIMENTO_MS, TEXTOS, normalizarTexto, pedeAtendimento, SUPORTE,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
   mensagemNoTalk, decidirMensagem, estadoDoNumero, registrarBatimento, iniciarPorNumero, encerrarPorNumero,

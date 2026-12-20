@@ -646,3 +646,131 @@ test('migração 102 roda de novo sem erro e nasce desligada', () => {
   m102.run(db);
   assert.ok(db.prepare('PRAGMA table_info(whatsapp_channels)').all().some((c) => c.name === 'talk_suporte_autorizados' && String(c.dflt_value) === '0'));
 });
+
+// ── Chaves do número compartilhado configuradas pelo IA Talk (tela em Talk › Canais) ──
+// O valor continua no canal do IA Command; o Talk lê e grava pelas rotas internas.
+function rotasInternas() {
+  const rotas = {};
+  const app = { get: (r, fn) => { rotas[`GET ${r}`] = fn; }, post: (r, fn) => { rotas[`POST ${r}`] = fn; } };
+  rotasExternas(app);
+  return (rota, { headers = {}, ip = '127.0.0.1', body = {} } = {}) => new Promise((resolve) => {
+    const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(c) { resolve({ status: this.statusCode, corpo: c }); } };
+    rotas[rota]({ headers, socket: { remoteAddress: ip }, query: {}, body }, res);
+  });
+}
+const lerChavesDb = () => db.prepare('SELECT repassar_nao_autorizados_talk AS r, talk_suporte_autorizados AS s FROM whatsapp_channels WHERE id = ?').get(CANAL);
+
+test('chaves pelo Talk: rotas internas protegidas, leitura, gravação parcial e validação', async () => {
+  const chamar = rotasInternas();
+  const segredoAntes = process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET;
+  process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET = 'segredo-falso-de-teste';
+  const ok = { 'x-servico-externo-secret': 'segredo-falso-de-teste' };
+  const LER = 'POST /api/ia-command/whatsapp/talk/chaves';
+  const DEF = 'POST /api/ia-command/whatsapp/talk/chaves/definir';
+  const SUP = 'POST /api/ia-command/whatsapp/talk/canais-suporte';
+  try {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+    for (const rota of [LER, DEF, SUP]) {
+      const corpo = { canal: NUMERO_CANAL, repassar: true };
+      assert.equal((await chamar(rota, { body: corpo })).status, 403, `${rota}: sem segredo`);
+      assert.equal((await chamar(rota, { headers: { ...ok, 'x-forwarded-for': '200.1.1.1' }, body: corpo })).status, 403, `${rota}: via proxy`);
+      assert.equal((await chamar(rota, { headers: ok, ip: '10.0.0.8', body: corpo })).status, 403, `${rota}: de outra máquina`);
+      assert.equal((await chamar(rota, { headers: { 'x-servico-externo-secret': 'errado' }, body: corpo })).status, 403, `${rota}: segredo errado`);
+    }
+    assert.deepEqual(lerChavesDb(), { r: 0, s: 0 }, 'nenhuma chamada recusada gravou');
+
+    // Leitura: número com máscara/nono dígito resolve o mesmo canal (conserto do /\D/g).
+    assert.equal((await chamar(LER, { headers: ok, body: {} })).status, 400);
+    assert.deepEqual((await chamar(LER, { headers: ok, body: { canal: '+55 (65) 99999-1752' } })).corpo, { canal_encontrado: true, repassar: false, suporte: false });
+    assert.deepEqual((await chamar(LER, { headers: ok, body: { canal: '5511900000000' } })).corpo, { canal_encontrado: false });
+
+    // Validação: sem chave, tipo errado ("1", 1, "true") e canal vazio → 400 e nada gravado.
+    for (const body of [{ canal: NUMERO_CANAL }, { canal: NUMERO_CANAL, repassar: 1 }, { canal: NUMERO_CANAL, repassar: 'true' },
+      { canal: NUMERO_CANAL, suporte: null }, { repassar: true }, { canal: NUMERO_CANAL, repassar: true, suporte: '0' }]) {
+      assert.equal((await chamar(DEF, { headers: ok, body })).status, 400, JSON.stringify(body));
+    }
+    assert.deepEqual(lerChavesDb(), { r: 0, s: 0 });
+
+    // Gravação parcial: só muda o que veio.
+    assert.deepEqual((await chamar(DEF, { headers: ok, body: { canal: NUMERO_CANAL, repassar: true } })).corpo, { canal_encontrado: true, repassar: true, suporte: false });
+    assert.deepEqual(lerChavesDb(), { r: 1, s: 0 });
+    assert.deepEqual((await chamar(DEF, { headers: ok, body: { canal: NUMERO_CANAL, suporte: true } })).corpo, { canal_encontrado: true, repassar: true, suporte: true });
+    assert.deepEqual(lerChavesDb(), { r: 1, s: 1 });
+    assert.deepEqual((await chamar(DEF, { headers: ok, body: { canal: '5511900000000', repassar: false } })).corpo, { canal_encontrado: false });
+    assert.deepEqual(lerChavesDb(), { r: 1, s: 1 }, 'número de outro canal não mexe neste');
+
+    // Jaade (só leitura): lista os canais com suporte e se tem efeito.
+    assert.deepEqual((await chamar(SUP, { headers: ok })).corpo, { itens: [{ nome: 'Canal J2A', efetivo: true }] });
+    await chamar(DEF, { headers: ok, body: { canal: NUMERO_CANAL, repassar: false } });
+    assert.deepEqual((await chamar(SUP, { headers: ok })).corpo, { itens: [{ nome: 'Canal J2A', efetivo: false }] });
+    await chamar(DEF, { headers: ok, body: { canal: NUMERO_CANAL, suporte: false } });
+    assert.deepEqual((await chamar(SUP, { headers: ok })).corpo, { itens: [] });
+    assert.deepEqual(lerChavesDb(), { r: 0, s: 0 });
+  } finally {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+    if (segredoAntes === undefined) delete process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET; else process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET = segredoAntes;
+  }
+});
+
+test('chaves gravadas pelo Talk valem na decisão da mensagem (ponta a ponta no IA Command)', async () => {
+  const chamar = rotasInternas();
+  const segredoAntes = process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET;
+  process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET = 'segredo-falso-de-teste';
+  const ok = { 'x-servico-externo-secret': 'segredo-falso-de-teste' };
+  try {
+    db.prepare('UPDATE whatsapp_channels SET talk_batimento_em = ? WHERE id = ?').run(new Date().toISOString(), CANAL);
+    // Desligada: não autorizado recebe a resposta de sempre do IA Command.
+    assert.equal((await chamar('POST /api/ia-command/whatsapp/talk/mensagem', { headers: ok, body: { canal: NUMERO_CANAL, numero: '5565933334444', texto: 'oi', apenas_consulta: true } })).corpo.repassar_ligado, false);
+    await chamar('POST /api/ia-command/whatsapp/talk/chaves/definir', { headers: ok, body: { canal: NUMERO_CANAL, repassar: true, suporte: true } });
+    assert.equal((await chamar('POST /api/ia-command/whatsapp/talk/mensagem', { headers: ok, body: { canal: NUMERO_CANAL, numero: '5565933334444', texto: 'oi', apenas_consulta: true } })).corpo.repassar_ligado, true);
+    // Autorizado que manda "suporte" com a chave de suporte ligada: passa ao Talk.
+    const s = servico();
+    const m = mensagem({ from: '5565999995116@c.us', body: 'Suporte' });
+    reciboDoTalk('5565999995116', m.msg);
+    await s._handleMessage(m.msg);
+    assert.deepEqual(m.enviados, [talk.TEXTOS.suporte]);
+    assert.equal(s.assistente.length, 0);
+    talk.encerrarPorNumero(NUMERO_CANAL, '5565999995116');
+    // Desliga só o suporte pelo Talk: "suporte" volta ao assistente.
+    await chamar('POST /api/ia-command/whatsapp/talk/chaves/definir', { headers: ok, body: { canal: NUMERO_CANAL, suporte: false } });
+    const s2 = servico();
+    const m2 = mensagem({ from: '5565999995116@c.us', body: 'Suporte' });
+    await s2._handleMessage(m2.msg);
+    assert.equal(s2.assistente.length, 1, 'com o suporte desligado, o assistente responde');
+  } finally {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+    if (segredoAntes === undefined) delete process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET; else process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET = segredoAntes;
+  }
+});
+
+test('tela do IA Command: PUT do canal recusa mudar as chaves (agora no Talk) e aceita o resto', async () => {
+  const rotas = {};
+  const app = {};
+  for (const v of ['get', 'post', 'put', 'delete', 'patch']) app[v] = (r, ...fns) => { rotas[`${v.toUpperCase()} ${r}`] = fns[fns.length - 1]; };
+  require('../modules/whatsapp/routes')(app, { requireAuth: (q, r, n) => n(), requireIaCommand: (q, r, n) => n(), io: null });
+  const put = rotas['PUT /api/ia-command/admin/canais-whatsapp/:id'];
+  assert.ok(put, 'rota PUT do canal registrada');
+  const chamar = (body) => new Promise((resolve) => {
+    const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(c) { resolve({ status: this.statusCode, corpo: c }); } };
+    put({ params: { id: CANAL }, body, iacEmpresaId: 1, session: { empresa_id: 1 }, headers: {}, query: {} }, res);
+  });
+  db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 1, talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+  try {
+    const r1 = await chamar({ nome: 'Nome que não pode gravar', repassar_nao_autorizados_talk: 0 });
+    assert.equal(r1.status, 409);
+    assert.match(r1.corpo.error, /IA Talk › Canais/);
+    const r2 = await chamar({ talk_suporte_autorizados: 1 });
+    assert.equal(r2.status, 409);
+    assert.deepEqual(lerChavesDb(), { r: 1, s: 0 });
+    assert.equal(db.prepare('SELECT nome FROM whatsapp_channels WHERE id = ?').get(CANAL).nome, 'Canal J2A', 'recusa não grava nada do resto');
+    // Tela antiga mandando o MESMO valor: salva normalmente.
+    const r3 = await chamar({ nome: 'Canal J2A', repassar_nao_autorizados_talk: 1, talk_suporte_autorizados: 0 });
+    assert.equal(r3.status, 200, JSON.stringify(r3.corpo));
+    // Tela nova (sem os campos): salva e não mexe nas chaves.
+    const r4 = await chamar({ nome: 'Canal J2A' });
+    assert.equal(r4.status, 200, JSON.stringify(r4.corpo));
+    assert.deepEqual(lerChavesDb(), { r: 1, s: 0 });
+  } finally {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0, nome = ? WHERE id = ?').run('Canal J2A', CANAL);
+  }
+});

@@ -984,6 +984,12 @@
                   <div style="margin-top:6px;"><button type="button" class="btn btn-ghost btn-sm" onclick="carregarSetoresTalkJade()">Atualizar lista do IA Talk</button></div>
                 </div>
               </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot">Palavras de suporte no número do IA Command</label><div class="jade-desc">Quem é autorizado no IA Command e manda só "suporte", "chamado" ou "abrir chamado" vem para a Jaade. Somente leitura: liga e desliga em IA Talk › Canais, no número compartilhado.</div></div>
+                <div class="jade-ctl">
+                  <div id="jade-talk-suporte" class="form-hint">Consultando o IA Command…</div>
+                </div>
+              </div>
             </div>
           </section>
         </div>
@@ -1875,6 +1881,7 @@
         _preencherFormularioJade(config);
         carregarGruposAvisoJade();
         carregarSetoresTalkJade();
+        carregarSuporteTalkJade();
       }
       const pillAtivo = document.getElementById('jade-pill-ativo');
       pillAtivo.textContent = config.ativo ? 'Job iniciado' : 'Job parado';
@@ -2346,6 +2353,22 @@
   }
 
   let jadeSetoresTalk = { setor_reserva: '', elegiveis: [], opcoes_reserva: [], pode_alterar: false, carregado: false };
+  // Só leitura: a chave é do IA Talk › Canais (o valor fica no canal do IA Command).
+  async function carregarSuporteTalkJade() {
+    const el = document.getElementById('jade-talk-suporte');
+    if (!el) return;
+    el.textContent = 'Consultando o IA Command…';
+    try {
+      const d = await api('/api/ia-service/base-historica/jade-pa/talk-suporte');
+      const itens = Array.isArray(d?.itens) ? d.itens : [];
+      if (!d?.disponivel) el.textContent = 'O IA Command não respondeu agora. Confira em IA Talk › Canais.';
+      else if (!itens.length) el.textContent = 'Desligado em todos os números.';
+      else el.textContent = 'Ligado em: ' + itens.map(c => c.efetivo ? c.nome : c.nome + ' (sem efeito: "Atender aqui quem não é autorizado" está desligada)').join('; ') + '.';
+    } catch (_) {
+      el.textContent = 'Não foi possível consultar agora.';
+    }
+  }
+
   async function carregarSetoresTalkJade() {
     const fonteId = document.getElementById('jade-fonte').value;
     const previa = document.getElementById('jade-iatalk-previa');

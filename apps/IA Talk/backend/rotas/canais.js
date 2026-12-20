@@ -37,7 +37,7 @@ const SQL_VISIVEIS = `SELECT c.* FROM canais c
   WHERE c.empresa_dona_id = @empresa_id
      OR c.id IN (SELECT canal_id FROM canal_empresas WHERE empresa_id = @empresa_id)`;
 
-function criarRotasCanais({ db, supervisor, despachante = null, log = console }) {
+function criarRotasCanais({ db, supervisor, despachante = null, log = console, iaCommand = require('../atendimento/ia-command').criarClienteIaCommand() }) {
   const r = express.Router();
   const exigir = exigirRotina(ROTINAS.canais);
   const auditar = (req, acao, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo: 'canal', alvoId, resumo, ip: ipDe(req) });
@@ -215,6 +215,45 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
     auditar(req, 'canal.autorizacao_revogada', req.params.id,
       `Revogou a autorização de ${nomeNaEmpresa(req, req.params.usuarioId)} no número individual ${salvo.nome}`);
     res.json(salvo);
+  });
+
+  // Número compartilhado: as duas chaves que decidem quem fica com a mensagem. O valor mora no
+  // canal do IA Command (lá cada mensagem é decidida sem depender do Talk); a tela é esta.
+  const ROTULO_CHAVE = { repassar: 'Atender aqui quem não é autorizado no IA Command', suporte: 'Palavras de suporte levam à Jaade' };
+  function canalCompartilhado(c) {
+    if (c.uso !== 'compartilhado' || !c.numero) throw erro('conflito', 'Estas chaves só existem no número compartilhado com o IA Command.');
+    return c;
+  }
+  r.get('/canais/:id/ia-command', exigir, async (req, res, next) => {
+    try {
+      const c = canalCompartilhado(acharVisivel(req, req.params.id));
+      const chaves = await iaCommand.chaves(c.numero);
+      if (!chaves) throw erro('indisponivel', 'O IA Command não respondeu. Tente de novo em instantes.');
+      res.json({ ...chaves, pode_alterar: !!req.contexto.plataforma });
+    } catch (err) { next(err); }
+  });
+  r.put('/canais/:id/ia-command', exigir, async (req, res, next) => {
+    try {
+      const c = canalCompartilhado(acharDono(req, req.params.id));
+      if (!req.contexto.plataforma) throw erro('sem_permissao', 'Só a administração da plataforma muda as chaves do número compartilhado.');
+      const b = req.body || {};
+      const valores = {};
+      for (const k of ['repassar', 'suporte']) {
+        if (b[k] === undefined) continue;
+        if (typeof b[k] !== 'boolean') throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { [k]: 'Use verdadeiro ou falso.' } });
+        valores[k] = b[k];
+      }
+      if (!Object.keys(valores).length) throw erro('requisicao_invalida', 'Informe a chave que deve mudar.');
+      const antes = await iaCommand.chaves(c.numero);
+      if (!antes) throw erro('indisponivel', 'O IA Command não respondeu. Nada foi alterado.');
+      if (!antes.canal_encontrado) throw erro('conflito', 'O IA Command não tem um canal ativo com este número. Cadastre o número no canal do IA Command.');
+      const depois = await iaCommand.definirChaves(c.numero, valores);
+      if (!depois?.canal_encontrado) throw erro('indisponivel', 'O IA Command não confirmou a gravação. Confira o estado antes de tentar de novo.');
+      for (const k of Object.keys(valores)) {
+        if (antes[k] !== depois[k]) auditar(req, 'canal.ia_command', c.id, `${ROTULO_CHAVE[k]} (canal ${c.nome}): ${simNao(antes[k])} → ${simNao(depois[k])}`);
+      }
+      res.json({ ...depois, pode_alterar: true });
+    } catch (err) { next(err); }
   });
 
   r.post('/canais', exigir, (req, res) => {

@@ -417,6 +417,25 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     res.json(atual);
   });
 
+  // Chaves do número compartilhado (no real, gravadas no canal do IA Command). Nascem desligadas.
+  const chavesIac = new Map();
+  const chavesDoCanalSim = (id) => {
+    const c = acharOu404(dados.canais, id, 'Canal');
+    if (c.uso !== 'compartilhado') throw erro('conflito', 'Estas chaves só existem no número compartilhado com o IA Command.');
+    if (!chavesIac.has(id)) chavesIac.set(id, { canal_encontrado: true, repassar: false, suporte: false });
+    return chavesIac.get(id);
+  };
+  admin.get('/canais/:id/ia-command', (req, res) => res.json({ ...chavesDoCanalSim(req.params.id), pode_alterar: true }));
+  admin.put('/canais/:id/ia-command', (req, res) => {
+    const atual = chavesDoCanalSim(req.params.id);
+    for (const k of ['repassar', 'suporte']) {
+      if (req.body?.[k] === undefined) continue;
+      if (typeof req.body[k] !== 'boolean') throw erro('requisicao_invalida', 'Use verdadeiro ou falso.');
+      atual[k] = req.body[k];
+    }
+    res.json({ ...atual, pode_alterar: true });
+  });
+
   admin.get('/canais/:id', (req, res) => res.json(canalPublico(acharOu404(dados.canais.filter(canalVisivel), req.params.id, 'Canal'))));
   admin.post('/canais', (req, res) => {
     exigirCampos(req.body, {

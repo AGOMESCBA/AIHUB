@@ -99,7 +99,7 @@ test('G18 canais.html: uso do número, setor padrão ativo, aviso compartilhado,
     assert.equal(await page.isVisible('#r-uso-aviso-compartilhado'), true);
     assert.equal(
       (await page.textContent('#r-uso-aviso-compartilhado')).trim(),
-      "Para funcionar, ligue também 'Deixar para o IA Talk atender' no canal do IA Command."
+      "Para funcionar, ligue também 'Atender aqui quem não é autorizado no IA Command' logo abaixo."
     );
 
     // Trocar para "Só integração": esconde o setor e o aviso, e salva uso + setor_padrao_id null

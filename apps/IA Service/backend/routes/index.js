@@ -870,6 +870,16 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   });
 
   // Grupos de WhatsApp (cadastro do IA Command) para os avisos de fim de lote.
+  // Só leitura: palavras de suporte do número compartilhado (a chave é do IA Talk › Canais).
+  app.get('/api/ia-service/base-historica/jade-pa/talk-suporte', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json({ disponivel: true, ...(await require('../services/jade-pa-aviso-service').canaisSuporteTalk()) });
+    } catch (_) {
+      res.json({ disponivel: false, itens: [] });
+    }
+  });
+
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/grupos-whatsapp', async (req, res) => {
     try {
       res.set('Cache-Control', 'no-store');

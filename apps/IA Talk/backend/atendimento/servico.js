@@ -951,7 +951,7 @@ class Atendimento {
     const TEXTOS = {
       sem_resposta: 'Número compartilhado: o IA Command não respondeu à conferência. A mensagem não foi gravada (pode ser do assistente).',
       sem_canal: 'Número compartilhado: o IA Command não tem um canal com este número. Cadastre o número no canal do IA Command.',
-      chave_desligada: 'Número compartilhado: no IA Command, "Deixar para o IA Talk atender" está desligado neste canal. Nenhuma conversa é gravada até ligar.',
+      chave_desligada: 'Número compartilhado: "Atender aqui quem não é autorizado no IA Command" está desligado neste canal (IA Talk › Canais › Regras). Nenhuma conversa é gravada até ligar.',
     };
     const chave = `${canalId}|${motivo}`;
     if (Date.now() - (this._avisados.get(chave) || 0) < 10 * 60 * 1000) return;
@@ -1515,7 +1515,7 @@ class Atendimento {
   // A reconciliação (a cada 5 min e ao iniciar) tenta de novo sozinha.
   _falhaDeSincronizacao(cv, oque, r) {
     const motivo = r?.canal_encontrado === false ? 'o IA Command não tem um canal com este número'
-      : r && r.repassar_ligado === false ? 'no IA Command, "Deixar para o IA Talk atender" está desligado neste canal' : 'sem resposta do IA Command';
+      : r && r.repassar_ligado === false ? '"Atender aqui quem não é autorizado no IA Command" está desligado neste canal' : 'sem resposta do IA Command';
     const texto = `Não foi possível avisar o IA Command (${oque}: ${motivo}). ${oque === 'atendimento iniciado'
       ? 'A resposta desta pessoa pode ir para o assistente; o IA Talk tenta de novo em alguns minutos.'
       : 'O assistente pode continuar em silêncio para esta pessoa por até 4 h; o IA Talk tenta de novo em alguns minutos.'}`;

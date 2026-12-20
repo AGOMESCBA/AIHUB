@@ -351,8 +351,41 @@ function registrarRotaServicoExterno(app) {
   // (não autorizado aqui, ou autorizado em atendimento humano) e avisa quando encerra.
   // Mesma proteção do envio externo: só de 127.0.0.1, sem proxy, com o segredo.
   const lerCanalNumero = (req) => ({
-    canal: String(req.body?.canal || '').replace(/D/g, ''),
-    numero: String(req.body?.numero || '').replace(/D/g, ''),
+    canal: String(req.body?.canal || '').replace(/\D/g, ''),
+    numero: String(req.body?.numero || '').replace(/\D/g, ''),
+  });
+
+  // Chaves do número compartilhado: a tela é a do IA Talk (Canais); o valor fica aqui.
+  // Consulta: { canal } → { canal_encontrado, repassar, suporte }.
+  app.post('/api/ia-command/whatsapp/talk/chaves', (req, res) => {
+    const auth = segredoAutorizado(req);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const { canal } = lerCanalNumero(req);
+    if (!canal) return res.status(400).json({ error: 'canal e obrigatorio.' });
+    try { res.json(talkCompartilhado.chavesDoCanal(canal)); }
+    catch (_) { res.status(500).json({ error: 'Falha ao ler as chaves do canal.' }); }
+  });
+
+  // Gravação: { canal, repassar?: boolean, suporte?: boolean }. Quem pode gravar o Talk confere antes.
+  app.post('/api/ia-command/whatsapp/talk/chaves/definir', (req, res) => {
+    const auth = segredoAutorizado(req);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const { canal } = lerCanalNumero(req);
+    const b = req.body || {};
+    const tipoErrado = ['repassar', 'suporte'].some(k => b[k] !== undefined && typeof b[k] !== 'boolean');
+    if (!canal || tipoErrado || (b.repassar === undefined && b.suporte === undefined)) {
+      return res.status(400).json({ error: 'canal e ao menos uma chave (repassar/suporte, true ou false) sao obrigatorios.' });
+    }
+    try { res.json(talkCompartilhado.definirChavesDoCanal(canal, { repassar: b.repassar, suporte: b.suporte })); }
+    catch (_) { res.status(500).json({ error: 'Falha ao gravar as chaves do canal.' }); }
+  });
+
+  // Jaade (só leitura): canais em que "suporte" leva ao Talk.
+  app.post('/api/ia-command/whatsapp/talk/canais-suporte', (req, res) => {
+    const auth = segredoAutorizado(req);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    try { res.json({ itens: talkCompartilhado.canaisComSuporte() }); }
+    catch (_) { res.status(500).json({ error: 'Falha ao ler os canais.' }); }
   });
 
   // Decisão única por mensagem: a do Talk? (marca a passagem se a pessoa autorizada pediu "atendente").

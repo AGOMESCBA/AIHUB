@@ -141,19 +141,20 @@ module.exports = function registrarRotasWhatsApp(app, { requireAuth, requireIaCo
     if (req.body?.nome !== undefined && !String(req.body.nome || '').trim()) {
       return res.status(400).json({ error: 'Campo obrigatorio: nome.' });
     }
+    // Número compartilhado (IA Talk/Jaade): as duas chaves são configuradas no IA Talk › Canais.
+    // Aqui só aparecem; tela antiga que mandar valor diferente do atual é recusada (nada é gravado).
+    const chavesTalk = { repassar_nao_autorizados_talk: 'Quem não está autorizado', talk_suporte_autorizados: 'Suporte para quem é autorizado' };
+    for (const [campo, rotulo] of Object.entries(chavesTalk)) {
+      const enviado = req.body?.[campo];
+      if (enviado !== undefined && (Number(enviado) === 1 ? 1 : 0) !== (Number(existing[campo]) === 1 ? 1 : 0)) {
+        return res.status(409).json({ error: `"${rotulo}" agora é configurado no IA Talk › Canais (número compartilhado). Atualize a página.` });
+      }
+    }
     channels.atualizarCanal(req.params.id, {
       nome: req.body?.nome,
       numero: req.body?.numero,
       ativo: req.body?.ativo,
     });
-    // IA Talk (número compartilhado): só muda quando a tela manda o campo.
-    if (req.body?.repassar_nao_autorizados_talk !== undefined) {
-      channels.definirRepassarTalk(req.params.id, req.body.repassar_nao_autorizados_talk);
-    }
-    // Jaade: palavras de suporte para quem é autorizado (só muda quando a tela manda o campo).
-    if (req.body?.talk_suporte_autorizados !== undefined) {
-      channels.definirSuporteTalk(req.params.id, req.body.talk_suporte_autorizados);
-    }
     if (existing.empresas.some(e => Number(e.empresa_id) === Number(empresaId))) {
       channels.vincularEmpresa(req.params.id, empresaId, {
         aliases: req.body?.aliases ?? existing.aliases,
