@@ -302,11 +302,11 @@
                     <span class="form-hint" id="r-uso-dica"></span>
                   </div>
                   <div class="tlk-campo" id="campo-r-setor" hidden>
-                    <label for="r-setor">Setor que recebe as conversas novas</label>
+                    <label for="r-setor">Setor inicial (recebe as conversas novas)</label>
                     <select class="form-control" id="r-setor" name="setor_padrao_id">
                       <option value="">Escolha um setor…</option>
                     </select>
-                    <span class="form-hint" id="r-setor-dica">Conversas novas deste número entram na fila deste setor ativo.</span>
+                    <span class="form-hint" id="r-setor-dica">Conversas novas entram primeiro neste setor. Para a Jaade atender antes do menu, escolha o setor dela (ex.: Suporte Jaade); para abrir o menu de setores logo na entrada, escolha um setor humano.</span>
                   </div>
                   <div class="tlk-alerta tlk-alerta--aviso tlk-largo tlk-regras-aviso-uso" id="r-uso-aviso-compartilhado" role="status" hidden>
                     Para funcionar, ligue também 'Deixar para o IA Talk atender' no canal do IA Command.
@@ -2437,18 +2437,40 @@
       const st = await TalkApi.get(`/canais/${encodeURIComponent(canalId)}/jaade`);
       chk.checked = !!st.ativo;
       if (st.setor_jaade_id) sel.value = st.setor_jaade_id;
+      window._jaadeHubCfgOk = { token: false, segredo: false, canal: false };
       if (st.hub_empresa_id) {
         const pRes = await fetch(`/api/iahub/parametros?empresa_id=${encodeURIComponent(st.hub_empresa_id)}`, { credentials: 'include' }).catch(() => null);
         if (pRes?.ok) {
           const pData = await pRes.json().catch(() => null);
-          const setorHum = pData?.valores?.['iatalk.jaade.setor_humano'];
+          const vals = pData?.valores || {};
+          const setorHum = vals['iatalk.jaade.setor_humano'];
           if (setorHum) selHum.value = setorHum;
+          window._jaadeHubCfgOk = {
+            token: !!String(vals['iatalk.envio.token'] || '').trim(),
+            segredo: !!String(vals['iatalk.jaade.segredo'] || '').trim(),
+            canal: String(vals['iatalk.envio.canal'] || '').trim() === canalId,
+          };
         }
       }
       if (st.ativo && st.aplicacao_id) {
         statusEl.hidden = false;
-        statusEl.className = 'tlk-alerta tlk-alerta--info';
-        statusEl.innerHTML = `<strong>Jaade vinculada neste canal.</strong> ID da aplicação: <code>${esc(st.aplicacao_id)}</code> · Webhook ativo.`;
+        const faltando = [];
+        if (!window._jaadeHubCfgOk.canal) faltando.push('canal de envio');
+        if (!window._jaadeHubCfgOk.token) faltando.push('token de envio');
+        if (!window._jaadeHubCfgOk.segredo) faltando.push('segredo do webhook');
+        const wh = st.ultimo_webhook;
+        const whAviso = wh && wh.situacao !== 'entregue'
+          ? ` · Último webhook: <strong>${esc(wh.situacao)}</strong> (${esc(wh.ultimo_erro || wh.ultimo_status || '')})`
+          : '';
+        if (faltando.length || (wh && wh.situacao !== 'entregue')) {
+          statusEl.className = 'tlk-alerta tlk-alerta--aviso';
+          statusEl.innerHTML = `<strong>Jaade vinculada neste canal</strong> (<code>${esc(st.aplicacao_id)}</code>).`
+            + (faltando.length ? ` Falta gravar no IAHub: <strong>${esc(faltando.join(', '))}</strong> — clique em <strong>Aplicar Jaade no canal</strong> para completar.` : '')
+            + whAviso;
+        } else {
+          statusEl.className = 'tlk-alerta tlk-alerta--info';
+          statusEl.innerHTML = `<strong>Jaade vinculada neste canal.</strong> ID da aplicação: <code>${esc(st.aplicacao_id)}</code> · Webhook ativo.`;
+        }
       }
     } catch (_) {}
     resumirGruposRegras();
@@ -2472,15 +2494,19 @@
       const resp = await TalkApi.post(`/canais/${encodeURIComponent(canalAtual.id)}/jaade`, {
         ativo,
         setor_jaade_id: setorId || null,
+        garantir_segredo: !window._jaadeHubCfgOk?.segredo,
+        garantir_token: !window._jaadeHubCfgOk?.token,
       });
 
       let hubOk = false;
       if (resp.hub_empresa_id) {
         const alteracoes = resp.ativo ? {
+          'iatalk.envio.canal': canalAtual.id,
           'iatalk.jaade.aplicacao': resp.aplicacao_id,
           'iatalk.jaade.ativo': true,
           'iatalk.jaade.atendimento': true,
           ...(resp.segredo_gerado ? { 'iatalk.jaade.segredo': resp.segredo_gerado } : {}),
+          ...(resp.token_gerado ? { 'iatalk.envio.token': resp.token_gerado } : {}),
           ...(setorHumano ? { 'iatalk.jaade.setor_humano': setorHumano } : {}),
         } : {
           'iatalk.jaade.atendimento': false,
@@ -2492,6 +2518,13 @@
           body: JSON.stringify({ empresaId: resp.hub_empresa_id, alteracoes }),
         }).catch(() => null);
         hubOk = !!hubRes?.ok;
+        if (hubOk && resp.ativo) {
+          window._jaadeHubCfgOk = {
+            token: !!(window._jaadeHubCfgOk?.token || resp.token_gerado),
+            segredo: !!(window._jaadeHubCfgOk?.segredo || resp.segredo_gerado),
+            canal: true,
+          };
+        }
       }
 
       statusEl.hidden = false;

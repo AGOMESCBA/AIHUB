@@ -22,6 +22,7 @@ const { aceitarEnvio } = require('../mensagens/servico');
 const { USOS_CANAL, ESCOPOS_APLICACAO } = require('../contratos');
 const { cifrar } = require('../seguranca/cifra');
 const { gerarSegredo } = require('../lib/assinatura');
+const tokensAplicacao = require('../acesso/tokens-aplicacao');
 const { configDoMenuDoCanal } = require('../atendimento/config-onda1');
 const { json } = require('../atendimento/repositorio');
 const atuacao = require('../atuacao');
@@ -440,6 +441,9 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       ? db.prepare('SELECT * FROM aplicacoes WHERE id = ? AND empresa_id = ?').get(setorVinculado.automacao_aplicacao_id, empresaId)
       : db.prepare("SELECT * FROM aplicacoes WHERE empresa_id = ? AND lower(nome) LIKE '%jaade%' ORDER BY criado_em DESC LIMIT 1").get(empresaId);
     const autorizada = app ? !!db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.id, canal.id) : false;
+    const ultimoWebhook = app
+      ? db.prepare('SELECT situacao, ultimo_status, ultimo_erro, atualizado_em FROM webhook_eventos WHERE aplicacao_id = ? ORDER BY rowid DESC LIMIT 1').get(app.id)
+      : null;
     const host = req.get('x-forwarded-host') || req.get('host') || '127.0.0.1:3000';
     const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
     const urlSugerida = `${/^127\.0\.0\.1|^localhost/i.test(host) ? 'http' : proto}://${host}/api/ia-service/jaade/talk/${hubId}`;
@@ -453,6 +457,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       webhook_url: app?.webhook_url || urlSugerida,
       segredo_configurado: !!app?.webhook_segredo_cifrado,
       url_webhook_sugerida: urlSugerida,
+      ultimo_webhook: ultimoWebhook || null,
     };
   }
 
@@ -464,7 +469,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
   r.post('/canais/:id/jaade', exigir, (req, res) => {
     const c = acharVisivel(req, req.params.id);
     const empresaId = req.contexto.exigirEmpresa();
-    const { ativo, setor_jaade_id: setorId, webhook_url: webhookUrl } = req.body || {};
+    const { ativo, setor_jaade_id: setorId, webhook_url: webhookUrl, garantir_segredo: garantirSegredo, garantir_token: garantirToken } = req.body || {};
     const ligar = ativo === true || ativo === 1 || ativo === '1';
 
     if (ligar) {
@@ -477,6 +482,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       const t = agora();
       let appId = atual.aplicacao_id;
       let segredoGerado = null;
+      let tokenGerado = null;
 
       db.transaction(() => {
         if (!appId) {
@@ -487,10 +493,14 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
             .run(appId, empresaId, JSON.stringify(ESCOPOS_APLICACAO), urlFinal, cifrar(segredoGerado), t, t);
         } else {
           const appRow = db.prepare('SELECT webhook_segredo_cifrado FROM aplicacoes WHERE id = ? AND empresa_id = ?').get(appId, empresaId);
-          if (!appRow?.webhook_segredo_cifrado) segredoGerado = gerarSegredo();
+          if (!appRow?.webhook_segredo_cifrado || garantirSegredo) segredoGerado = gerarSegredo();
           db.prepare(`UPDATE aplicacoes SET situacao = 'ativa', escopos = ?, webhook_url = COALESCE(NULLIF(?, ''), webhook_url), webhook_ativo = 1,
-            webhook_segredo_cifrado = COALESCE(webhook_segredo_cifrado, ?), atualizado_em = ? WHERE id = ? AND empresa_id = ?`)
+            webhook_segredo_cifrado = COALESCE(?, webhook_segredo_cifrado), atualizado_em = ? WHERE id = ? AND empresa_id = ?`)
             .run(JSON.stringify(ESCOPOS_APLICACAO), urlFinal, segredoGerado ? cifrar(segredoGerado) : null, t, appId, empresaId);
+        }
+        const temToken = !!db.prepare('SELECT 1 FROM aplicacao_tokens WHERE aplicacao_id = ? AND revogado_em IS NULL LIMIT 1').get(appId);
+        if (!temToken || garantirToken) {
+          tokenGerado = tokensAplicacao.gerar(db, { aplicacaoId: appId, empresaId }).token;
         }
         db.prepare('INSERT OR IGNORE INTO aplicacao_canais (aplicacao_id, canal_id) VALUES (?, ?)').run(appId, c.id);
         db.prepare('UPDATE setores SET automacao_aplicacao_id = NULL WHERE empresa_id = ? AND automacao_aplicacao_id = ? AND id <> ?').run(empresaId, appId, setor.id);
@@ -498,7 +508,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
       })();
 
       auditar(req, 'canal.jaade_ligada', c.id, `Ligou Jaade IA no canal ${c.nome} (setor ${setor.nome})`);
-      return res.json({ ..._estadoJaadeCanal(req, c), segredo_gerado: segredoGerado });
+      return res.json({ ..._estadoJaadeCanal(req, c), segredo_gerado: segredoGerado, token_gerado: tokenGerado });
     }
 
     const atual = _estadoJaadeCanal(req, c);
