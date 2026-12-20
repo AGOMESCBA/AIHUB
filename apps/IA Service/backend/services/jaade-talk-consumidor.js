@@ -72,7 +72,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (humano) return encaminhar('Cliente pediu atendimento humano');
       return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
     }
-    const id=await resolver({...ctx,telefone,fonteSelecionada:s.fonte});
+    const pedidoChamado = s.saudou && ctx.tipo==='texto' && ehPedidoChamado(ctx.texto);
+    const id=await resolver({...ctx,telefone,fonteSelecionada:s.fonte,tentarPorTelefone:pedidoChamado});
     const codigo=/^\s*\d{6}\s*$/.test(ctx.texto);
     if (id.confirmadoAgora) s.exigirCodigo=false;
     if (id.status==='codigo_solicitado' || id.status==='aguardando_codigo' || id.status==='selecao_necessaria')
@@ -89,9 +90,13 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.processando;
       if (id.status==='aguardando_codigo' && codigo)
         return responder('Não consegui validar esse código. Pode conferir o e-mail mais recente e me enviar os seis números?');
-      if (id.status==='codigo_solicitado' || id.status==='aguardando_codigo')
+      if (id.status==='codigo_solicitado' || id.status==='aguardando_codigo') {
+        if (id.emailMascarado) {
+          return responder(`Encontrei seu cadastro pelo telefone! Enviei um código de 6 dígitos para o seu e-mail (${id.emailMascarado}). Pode me enviar os seis números aqui?`);
+        }
         return responder('Se houver um único cadastro, você receberá um código por e-mail. Pode me enviar os seis números?\n\nSe não chegar, confira a pasta de spam ou envie o e-mail junto com a empresa, assim: nome@empresa.com.br | Nome da empresa.');
-      if (s.saudou && ctx.tipo==='texto' && ehPedidoChamado(ctx.texto))
+      }
+      if (pedidoChamado)
         return responder('Perfeito! Para abrir o seu chamado, qual é o *e-mail* cadastrado no suporte da J2A?');
       if (ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && id.status==='verificacao_necessaria' &&
           identificarIntencao({texto:ctx.texto}).intencao!==INTENCOES.SAUDACAO) {
@@ -135,6 +140,11 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (anterior?.snapshot && !orq.restaurarEstadoConversa(anterior.snapshot,{...ctx,fonte:id.fonte}).restaurado)
         throw new Error('Não foi possível recuperar o atendimento.');
       s.orq=orq;
+      if (pedidoChamado && !s.relato?.texto) {
+        const primeiroNome=String(id.solicitante?.nome||'').trim().split(/\s+/)[0];
+        const saud=primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! ';
+        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}. Pode me descrever qual é o problema ou solicitação para abrirmos o chamado?`);
+      }
     }
     const relato=id.confirmadoAgora ? s.relato : null;
     if ((codigo || id.confirmadoAgora) && !relato)

@@ -75,6 +75,32 @@ test('escolher "1" após saudação pede e-mail diretamente sem tratar como rela
   assert.equal(transferencias.length, 0);
 });
 
+test('escolher "1" quando telefone já está ativo no SoftExpert libera direto sem código por e-mail', async () => {
+  const enviadas = [];
+  const { tratar } = criarConsumidor({
+    OrquestradorJaade: function () { this.exportarEstadoConversa = () => ({}); },
+    entregar: async ({ texto }) => { enviadas.push(texto); return true; },
+    registrarDecisao: async () => true,
+    resolver: async ({ tentarPorTelefone }) => (tentarPorTelefone
+      ? { status: 'verificado', fonte: 'f1', cliente: 'J2A Consultoria', solicitante: { id: '1', iduser: 'ana', nome: 'Ana Luiza', cddepartment: '10' } }
+      : { status: 'verificacao_necessaria' }),
+    encaminharHumano: async () => true,
+    humanoDisponivel: () => true,
+  });
+
+  const ev = (id, texto) => tratar('mensagem.recebida', {
+    empresa: 1, aplicacao: 'app1', canal: 'can1', conversa: 'cv-tel-1', contato: 'cont-tel-1',
+    evento: id, responsavel: 'jaade', donoCanal: 'talk', responsavel_versao: 1,
+    tipo: 'texto', texto, instante: Date.now(),
+  }, '5565988881362');
+
+  await ev('ev-t1', 'oi');
+  await ev('ev-t2', '1');
+  assert.equal(enviadas.length, 2);
+  assert.match(enviadas[1], /Perfeito, Ana! Já identifiquei seu cadastro \(J2A Consultoria\)/);
+  assert.match(enviadas[1], /descrever qual é o problema/);
+});
+
 test('escolher "mandar mensagem para um atendente" ou "2" transfere para atendente humano', async () => {
   for (const [idx, frase] of ['mandar mensagem para um atendente', '2', 'atendente'].entries()) {
     const { enviar, transferencias } = criarAmbienteSimulado();

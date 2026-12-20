@@ -191,7 +191,13 @@
       <div class="tlk-painel-aba" id="painel-conexao" role="tabpanel" aria-labelledby="aba-conexao">
         <div class="tlk-alerta tlk-alerta--erro" id="alerta-conexao" role="alert" hidden></div>
 
-        <div class="meta-grid" id="meta-canal"></div>
+        <section class="tlk-grupo recolhido" id="bloco-meta-canal" style="margin-bottom:12px;">
+          <h3><button type="button" class="tlk-grupo-toggle" id="btn-toggle-meta-canal" onclick="(function(b){var g=document.getElementById('bloco-meta-canal');var rec=g.classList.toggle('recolhido');b.setAttribute('aria-expanded',String(!rec));})(this)" aria-expanded="false"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>Detalhes da conexão</span></button></h3>
+          <div class="tlk-grupo-resumo" id="tlk-resumo-meta">Estado, número, provedor, fila pendente e última mensagem</div>
+          <div class="tlk-grupo-corpo">
+            <div class="meta-grid" id="meta-canal"></div>
+          </div>
+        </section>
 
         <div class="tlk-alerta tlk-alerta--aviso" id="alerta-sem-numero" role="status" hidden>
           Cadastre o número do WhatsApp deste canal para poder conectar. Só o celular desse número poderá ler o QR Code.

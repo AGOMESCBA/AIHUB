@@ -34,6 +34,32 @@ function buscar(chave) {
   return getDB().prepare('SELECT * FROM jaade_talk_contatos WHERE '+filtro).get(...chave);
 }
 
+function mascararEmail(email) {
+  const [local, dom] = normal(email).split('@');
+  if (!local || !dom) return '';
+  const visivel = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visivel}***@${dom}`;
+}
+
+function normalizarDigitosTel(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  return d.startsWith('55') && d.length >= 12 ? d.slice(2) : d;
+}
+
+async function localizarPorTelefone(empresa, fonte, telefone) {
+  const semDdi = normalizarDigitosTel(telefone);
+  if (semDdi.length < 10) return [];
+  const ddd = semDdi.slice(0, 2);
+  const ultimos8 = semDdi.slice(-8);
+  const sql = "SELECT TOP 2 CDUSER, DSUSEREMAIL, IDPHONE FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL IS NOT NULL " +
+    "AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(IDPHONE,''),' ',''),'-',''),'(',''),')',''),'+','') LIKE @tel";
+  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { tel: `%${ddd}%${ultimos8}` }, limit: 2 });
+  return rows.filter(r => {
+    const d = normalizarDigitosTel(r.IDPHONE);
+    return d.length >= 10 && d.slice(0, 2) === ddd && d.slice(-8) === ultimos8;
+  });
+}
+
 // O nome só restringe a busca. A posse do e-mail continua obrigatória.
 async function localizar(empresa,fonte,email,cliente) {
   const sql=cliente
@@ -152,6 +178,37 @@ async function resolver(ctx) {
     return {status:'selecao_necessaria'};
   }
   if (vinculos.length===1) return identificar(vinculos[0].x);
+  if (ctx.tentarPorTelefone && candidatos.length) {
+    const achados=[];
+    for (const x of candidatos) {
+      const rows=await localizarPorTelefone(x.empresa,x.fonte,ctx.telefone);
+      if (rows.length>1) return pendente();
+      if (rows.length===1 && /^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(normal(rows[0].DSUSEREMAIL))) {
+        achados.push({x,email:normal(rows[0].DSUSEREMAIL)});
+      }
+    }
+    if (achados.length===1) {
+      const {x,email}=achados[0];
+      const chave=escopo(x);
+      if (chave) {
+        const rows=await localizar(x.empresa,x.fonte,email,'');
+        if (rows.length===1) {
+          const pessoas=await clientes.buscar(x.empresa,x.fonte,rows[0].CDUSER,true);
+          const p=pessoas[0];
+          if (pessoas.length===1 && p.cddepartment && p.cduser && p.iduser && normal(p.email)===email) {
+            const db=getDB(), now=Date.now(), hash=marca(x.empresa,x.fonte,email);
+            db.prepare(`INSERT INTO jaade_talk_contatos
+              (empresa,fonte,contato,departamento,usuario,email_hash,desafio,tentativas,criado,expira,verificado)
+              VALUES (?,?,?,?,?,?,NULL,0,?,?,?) ON CONFLICT(empresa,fonte,contato) DO UPDATE SET
+              departamento=excluded.departamento,usuario=excluded.usuario,email_hash=excluded.email_hash,
+              desafio=NULL,tentativas=0,criado=excluded.criado,expira=excluded.expira,verificado=excluded.verificado
+              WHERE revogado IS NULL`).run(...chave,p.cddepartment,p.cduser,hash,now,now+86400000,now);
+            return identificar(x);
+          }
+        }
+      }
+    }
+  }
   return pendente();
 }
 
