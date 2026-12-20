@@ -181,33 +181,35 @@ async function resolver(ctx) {
     return {status:'selecao_necessaria'};
   }
   if (vinculos.length===1) return identificar(vinculos[0].x);
-  if (ctx.tentarPorTelefone && candidatos.length) {
+  if (ctx.tentarPorTelefone) {
+    const fontesTel=fontes.listarFontes(ctx.empresa,{ativo:true}).map(f=>({...ctx,fonte:f.id})).filter(x=>escopo(x));
     const achados=[];
-    for (const x of candidatos) {
-      const rows=await localizarPorTelefone(x.empresa,x.fonte,ctx.telefone);
-      if (rows.length>1) return pendente();
+    for (const x of fontesTel) {
+      let rows=[];
+      try { rows=await localizarPorTelefone(x.empresa,x.fonte,ctx.telefone); }
+      catch (err) { console.warn('[Jaade telefone] erro consulta ADUSER:', err?.message || err); continue; }
+      if (rows.length>1) { console.warn('[Jaade telefone] multiplos usuarios:', rows.length); return pendente(); }
       if (rows.length===1 && /^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(normal(rows[0].DSUSEREMAIL))) {
-        achados.push({x,email:normal(rows[0].DSUSEREMAIL)});
+        achados.push({x,email:normal(rows[0].DSUSEREMAIL),cduser:String(rows[0].CDUSER)});
       }
     }
+    console.log('[Jaade telefone] fontes:', fontesTel.length, 'achados:', achados.length);
     if (achados.length===1) {
-      const {x,email}=achados[0];
+      const {x,email,cduser}=achados[0];
       const chave=escopo(x);
       if (chave) {
-        const rows=await localizar(x.empresa,x.fonte,email,'');
-        if (rows.length===1) {
-          const pessoas=await clientes.buscar(x.empresa,x.fonte,rows[0].CDUSER,true);
-          const p=pessoas[0];
-          if (pessoas.length===1 && p.cddepartment && p.cduser && p.iduser && normal(p.email)===email) {
-            const db=getDB(), now=Date.now(), hash=marca(x.empresa,x.fonte,email);
-            db.prepare(`INSERT INTO jaade_talk_contatos
-              (empresa,fonte,contato,departamento,usuario,email_hash,desafio,tentativas,criado,expira,verificado)
-              VALUES (?,?,?,?,?,?,NULL,0,?,?,?) ON CONFLICT(empresa,fonte,contato) DO UPDATE SET
-              departamento=excluded.departamento,usuario=excluded.usuario,email_hash=excluded.email_hash,
-              desafio=NULL,tentativas=0,criado=excluded.criado,expira=excluded.expira,verificado=excluded.verificado
-              WHERE revogado IS NULL`).run(...chave,p.cddepartment,p.cduser,hash,now,now+86400000,now);
-            return identificar(x);
-          }
+        const pessoas=await clientes.buscar(x.empresa,x.fonte,cduser,true).catch(()=>[]);
+        const p=pessoas[0];
+        console.log('[Jaade telefone] pessoas:', pessoas.length, 'dept:', !!p?.cddepartment);
+        if (pessoas.length===1 && p.cddepartment && p.cduser && p.iduser && normal(p.email)===email) {
+          const db=getDB(), now=Date.now(), hash=marca(x.empresa,x.fonte,email);
+          db.prepare(`INSERT INTO jaade_talk_contatos
+            (empresa,fonte,contato,departamento,usuario,email_hash,desafio,tentativas,criado,expira,verificado)
+            VALUES (?,?,?,?,?,?,NULL,0,?,?,?) ON CONFLICT(empresa,fonte,contato) DO UPDATE SET
+            departamento=excluded.departamento,usuario=excluded.usuario,email_hash=excluded.email_hash,
+            desafio=NULL,tentativas=0,criado=excluded.criado,expira=excluded.expira,verificado=excluded.verificado
+            WHERE revogado IS NULL`).run(...chave,p.cddepartment,p.cduser,hash,now,now+86400000,now);
+          return identificar(x);
         }
       }
     }
