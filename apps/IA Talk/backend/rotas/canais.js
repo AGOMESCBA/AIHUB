@@ -445,6 +445,7 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console })
     const urlSugerida = `${/^127\.0\.0\.1|^localhost/i.test(host) ? 'http' : proto}://${host}/api/ia-service/jaade/talk/${hubId}`;
     return {
       ativo: !!(app && app.situacao === 'ativa' && app.webhook_ativo && autorizada && setorVinculado),
+      hub_empresa_id: hubId,
       aplicacao_id: app?.id || null,
       aplicacao_nome: app?.nome || 'Jaade IA',
       setor_jaade_id: setorVinculado?.id || null,

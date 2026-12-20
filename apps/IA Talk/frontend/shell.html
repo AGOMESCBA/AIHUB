@@ -51,6 +51,9 @@
     .shell-nav-btn.primary:hover { filter:brightness(.92); color:#fff; }
     .tlk-topbar .topbar-title { display:flex; align-items:baseline; gap:4px; }
     .tlk-topbar .topbar-user { font-weight:500; color:var(--text-md); font-size:13px; overflow:hidden; text-overflow:ellipsis; }
+    .tlk-btn-sistema { height:34px; display:inline-flex; align-items:center; gap:7px; padding:0 12px; border-radius:9px; border:1px solid var(--accent); background:var(--accent-glow); color:var(--accent); font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap; }
+    .tlk-btn-sistema[hidden] { display:none; }
+    .tlk-menu-sistemas { right:140px; min-width:250px; }
     @media (max-width: 760px) { .shell-nav-btn span, .tlk-topbar .topbar-user { display:none; } }
   </style>
 </head>
@@ -83,6 +86,11 @@
       <!-- Cabeçalho igual ao do IA Command: título + usuário · IAHub · Guia · tema · empresa -->
       <span class="topbar-title"><span id="shell-title">Início</span><span class="topbar-user" id="shell-usuario"></span></span>
       <div class="tlk-acoes">
+        <button class="tlk-btn-sistema" type="button" id="btn-seletor-sistemas" aria-controls="menu-sistemas" aria-expanded="false" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
+          <span>IA Talk</span>
+          <span aria-hidden="true" style="font-size:11px">▾</span>
+        </button>
         <a class="shell-nav-btn" id="btn-iahub" href="/iahub.html" title="Voltar ao IAHub" hidden>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
           <span>IAHub</span>
@@ -97,6 +105,7 @@
         </button>
         <button class="tlk-empresa" type="button" id="btn-empresa" aria-controls="menu-empresas" aria-expanded="false" hidden></button>
       </div>
+      <div class="tlk-menu-empresas seletor-empresa-painel tlk-menu-sistemas" id="menu-sistemas" role="region" aria-label="Trocar de sistema" hidden></div>
       <div class="tlk-menu-empresas seletor-empresa-painel" id="menu-empresas" role="region" aria-label="Empresas disponíveis" hidden></div>
     </div>
 
@@ -167,6 +176,53 @@
     });
   }
 
+  async function montarSeletorSistemas(sessao) {
+    const btn = $('btn-seletor-sistemas');
+    const menu = $('menu-sistemas');
+    if (!btn || !menu) return;
+    const hubEmpId = sessao?.empresa?.hub_empresa_id || '';
+    const qs = hubEmpId ? `?empresa_id=${encodeURIComponent(hubEmpId)}` : '';
+    let sistemas = null;
+    try {
+      const r = await fetch(`/api/sistemas/disponiveis${qs}`, { credentials: 'include' });
+      if (r.ok) sistemas = await r.json();
+    } catch (_) {}
+    if (!Array.isArray(sistemas)) return;
+
+    $('btn-iahub').hidden = true;
+    btn.hidden = false;
+    const outros = sistemas.filter((s) => s.code !== 'ia-talk');
+    menu.innerHTML = `<div class="seletor-empresa-ativa"><small>Sistema ativo</small><strong>IA Talk</strong></div>`
+      + (outros.length ? `<div class="seletor-empresa-rotulo">Trocar de sistema</div><div class="seletor-empresa-lista">${outros.map((s) => `<button type="button" class="seletor-empresa-opcao" data-code="${esc(s.code)}" data-url="${esc(s.url || '/iahub.html')}">${esc(s.name)} <span aria-hidden="true">›</span></button>`).join('')}</div>` : '')
+      + `<div class="seletor-empresa-lista" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><button type="button" class="seletor-empresa-opcao" data-url="/iahub.html">🏠 Página inicial do IAHub <span aria-hidden="true">›</span></button></div>`;
+
+    const mostrar = (aberto, foco = false) => {
+      menu.hidden = !aberto;
+      btn.setAttribute('aria-expanded', String(aberto));
+      if (aberto) menu.querySelector('button')?.focus();
+      if (foco) btn.focus();
+    };
+    btn.addEventListener('click', (ev) => { ev.stopPropagation(); mostrar(menu.hidden); });
+    document.addEventListener('click', (ev) => { if (!ev.target.closest('#btn-seletor-sistemas, #menu-sistemas')) mostrar(false); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !menu.hidden) mostrar(false, true); });
+    menu.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button[data-url]');
+      if (!b) return;
+      const code = b.dataset.code;
+      const url = b.dataset.url || '/iahub.html';
+      if (code && hubEmpId) {
+        try {
+          await fetch('/api/sistemas/selecionar', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ system_code: code, empresa_id: Number(hubEmpId) }),
+          });
+        } catch (_) {}
+      }
+      location.href = url;
+    });
+  }
+
   // Alterar senha: rotina única do IAHub (dono do cadastro de usuários), em nova aba.
   $('btn-alterar-senha').addEventListener('click', () => {
     const tema = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -195,8 +251,10 @@
       TalkMenu.iniciar(sessao.rotinas);
       montarEmpresa(sessao);
       $('shell-usuario').textContent = sessao.usuario?.nome ? ` - ${sessao.usuario.nome}` : '';
-      // Voltar ao IAHub: só para quem entrou pelo card (cliente externo não tem IAHub).
-      $('btn-iahub').hidden = !(sessao.origem === 'hub' || sessao.usuario?.administrador_plataforma);
+      // Voltar ao IAHub / Seletor de sistemas: só para quem entrou pelo card (cliente externo não tem IAHub).
+      const podeHub = !!(sessao.origem === 'hub' || sessao.usuario?.administrador_plataforma);
+      $('btn-iahub').hidden = !podeHub;
+      if (podeHub) montarSeletorSistemas(sessao);
       $('vazio-titulo').textContent = 'Nenhuma rotina aberta';
       $('vazio-sub').textContent = 'Escolha uma opção no menu lateral para começar.';
       // Abre na tela Início (cards do menu já filtrado pelas rotinas desta pessoa nesta empresa).

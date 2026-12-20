@@ -17,6 +17,17 @@
   <link rel="stylesheet" href="/app/ia-talk/css/telas/g16.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/grupos-corporativos.css">
   <link rel="stylesheet" href="/app/ia-talk/css/telas/auditoria-mensagens.css">
+  <style>
+    .tlk-grupo { border:1px solid var(--border); border-radius:10px; background:var(--bg-card); padding:12px 14px; margin-bottom:12px; }
+    .tlk-grupo > h3 { margin:0; font-size:14px; }
+    .tlk-grupo-toggle { width:100%; display:flex; align-items:center; gap:8px; background:none; border:0; padding:0; font:inherit; font-weight:800; color:var(--text-hi); cursor:pointer; text-align:left; }
+    .tlk-grupo-seta { transition:transform .15s; flex:none; color:var(--text-lo); }
+    .tlk-grupo.recolhido .tlk-grupo-seta { transform:rotate(-90deg); }
+    .tlk-grupo-resumo { display:none; font-size:12px; color:var(--text-lo); margin-top:4px; padding-left:22px; }
+    .tlk-grupo.recolhido .tlk-grupo-resumo { display:block; }
+    .tlk-grupo.recolhido .tlk-grupo-corpo { display:none; }
+    .tlk-grupo-corpo { margin-top:12px; }
+  </style>
 </head>
 <body class="tlk-pagina">
 <main class="tlk-conteudo">
@@ -239,48 +250,73 @@
 
           <form id="form-regras" novalidate>
             <fieldset class="tlk-envio-fieldset" id="fieldset-regras">
-              <div class="tlk-form">
-                <div class="tlk-campo">
-                  <label for="r-envio">Envio de mensagens</label>
-                  <select class="form-control" id="r-envio" name="envio_modo">
-                    <option value="desligado">Desligado</option>
-                    <option value="teste">Só números de teste</option>
-                    <option value="qualquer">Qualquer número</option>
-                  </select>
-                  <span class="form-hint" id="r-envio-dica"></span>
+              <!-- Grupo 1: Envio, recebimento e lista de teste -->
+              <section class="tlk-grupo" data-tlk-grupo="envio">
+                <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('envio')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>1. Envio, recebimento e números de teste</span></button></h3>
+                <div class="tlk-grupo-resumo" id="tlk-resumo-envio"></div>
+                <div class="tlk-grupo-corpo tlk-form">
+                  <div class="tlk-campo">
+                    <label for="r-envio">Envio de mensagens</label>
+                    <select class="form-control" id="r-envio" name="envio_modo">
+                      <option value="desligado">Desligado</option>
+                      <option value="teste">Só números de teste</option>
+                      <option value="qualquer">Qualquer número</option>
+                    </select>
+                    <span class="form-hint" id="r-envio-dica"></span>
+                  </div>
+                  <div class="tlk-campo">
+                    <label for="r-recebimento">Mensagens recebidas</label>
+                    <select class="form-control" id="r-recebimento" name="recebimento_modo">
+                      <option value="teste">Só números de teste</option>
+                      <option value="todos">Todos os números</option>
+                    </select>
+                    <span class="form-hint" id="r-recebimento-dica"></span>
+                  </div>
+                  <div class="tlk-campo tlk-largo">
+                    <label for="r-novo-numero">Números de teste</label>
+                    <ul class="tlk-regras-lista" id="r-lista" aria-live="polite"></ul>
+                    <div class="tlk-regras-incluir">
+                      <input class="form-control" id="r-novo-numero" name="numeros_teste_adicionar" inputmode="tel" autocomplete="off" placeholder="Ex.: 5565999990000">
+                      <button class="btn btn-ghost" type="button" id="btn-r-incluir" title="Incluir: põe o número digitado na lista de teste (vale ao salvar)" aria-label="Incluir: põe o número digitado na lista de teste (vale ao salvar)"><span data-ico="mais"></span> Incluir</button>
+                    </div>
+                    <span class="form-hint">Os números aparecem mascarados. Para incluir, digite com DDI e DDD. As mudanças valem ao salvar.</span>
+                  </div>
                 </div>
-                <div class="tlk-campo">
-                  <label for="r-recebimento">Mensagens recebidas</label>
-                  <select class="form-control" id="r-recebimento" name="recebimento_modo">
-                    <option value="teste">Só números de teste</option>
-                    <option value="todos">Todos os números</option>
-                  </select>
-                  <span class="form-hint" id="r-recebimento-dica"></span>
-                </div>
-                <div class="tlk-campo">
-                  <label for="r-uso">Uso do número</label>
-                  <select class="form-control" id="r-uso" name="uso">
-                    <option value="integracao">Só integração</option>
-                    <option value="atendimento">Atendimento (número só do Talk)</option>
-                    <option value="compartilhado">Compartilhado com o IA Command</option>
-                  </select>
-                  <span class="form-hint" id="r-uso-dica"></span>
-                </div>
-                <div class="tlk-campo" id="campo-r-setor" hidden>
-                  <label for="r-setor">Setor que recebe as conversas novas</label>
-                  <select class="form-control" id="r-setor" name="setor_padrao_id">
-                    <option value="">Escolha um setor…</option>
-                  </select>
-                  <span class="form-hint" id="r-setor-dica">Conversas novas deste número entram na fila deste setor ativo.</span>
-                </div>
-                <div class="tlk-alerta tlk-alerta--aviso tlk-largo tlk-regras-aviso-uso" id="r-uso-aviso-compartilhado" role="status" hidden>
-                  Para funcionar, ligue também 'Deixar para o IA Talk atender' no canal do IA Command.
-                </div>
+              </section>
 
-                <!-- G16 · Menu de setores no WhatsApp (§9.3 — visível quando uso é atendimento ou compartilhado) -->
-                <div class="g16-menu-canal" id="bloco-menu-canal" hidden>
+              <!-- Grupo 2: Atendimento e setorização -->
+              <section class="tlk-grupo" data-tlk-grupo="atendimento">
+                <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('atendimento')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>2. Uso do número e setorização</span></button></h3>
+                <div class="tlk-grupo-resumo" id="tlk-resumo-atendimento"></div>
+                <div class="tlk-grupo-corpo tlk-form">
+                  <div class="tlk-campo">
+                    <label for="r-uso">Uso do número</label>
+                    <select class="form-control" id="r-uso" name="uso">
+                      <option value="integracao">Só integração</option>
+                      <option value="atendimento">Atendimento (número só do Talk)</option>
+                      <option value="compartilhado">Compartilhado com o IA Command</option>
+                    </select>
+                    <span class="form-hint" id="r-uso-dica"></span>
+                  </div>
+                  <div class="tlk-campo" id="campo-r-setor" hidden>
+                    <label for="r-setor">Setor que recebe as conversas novas</label>
+                    <select class="form-control" id="r-setor" name="setor_padrao_id">
+                      <option value="">Escolha um setor…</option>
+                    </select>
+                    <span class="form-hint" id="r-setor-dica">Conversas novas deste número entram na fila deste setor ativo.</span>
+                  </div>
+                  <div class="tlk-alerta tlk-alerta--aviso tlk-largo tlk-regras-aviso-uso" id="r-uso-aviso-compartilhado" role="status" hidden>
+                    Para funcionar, ligue também 'Deixar para o IA Talk atender' no canal do IA Command.
+                  </div>
+                </div>
+              </section>
+
+              <!-- Grupo 3: Menu de setores no WhatsApp -->
+              <section class="tlk-grupo" id="bloco-menu-canal" data-tlk-grupo="menu" hidden>
+                <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('menu')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>3. Menu de setores no WhatsApp</span></button></h3>
+                <div class="tlk-grupo-resumo" id="tlk-resumo-menu"></div>
+                <div class="tlk-grupo-corpo">
                   <div class="g16-menu-canal-cab">
-                    <h3>Menu de setores no WhatsApp</h3>
                     <p>Envia uma lista numerada de setores para a pessoa escolher antes de entrar na fila.</p>
                   </div>
 
@@ -337,12 +373,15 @@
                     <div class="g16-whats-balao" id="r-menu-previa"></div>
                   </div>
                 </div>
+              </section>
 
-                <!-- Jaade IA neste canal em 1 clique -->
-                <div class="g16-menu-canal" id="bloco-jaade-canal" hidden>
+              <!-- Grupo 4: Jaade IA neste canal (automático) -->
+              <section class="tlk-grupo" id="bloco-jaade-canal" data-tlk-grupo="jaade" hidden>
+                <h3><button type="button" class="tlk-grupo-toggle" onclick="alternarGrupoRegras('jaade')" aria-expanded="true"><svg class="tlk-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>4. Jaade IA neste canal (automático)</span></button></h3>
+                <div class="tlk-grupo-resumo" id="tlk-resumo-jaade"></div>
+                <div class="tlk-grupo-corpo">
                   <div class="g16-menu-canal-cab">
-                    <h3>Jaade IA neste canal (1 clique)</h3>
-                    <p>Cria e autoriza a aplicação da Jaade, configura o webhook e vincula ao setor automaticamente — sem precisar ir em Aplicações.</p>
+                    <p>Configura a aplicação no IA Talk e grava os parâmetros da Jaade no IAHub automaticamente — sem precisar ir em Aplicações nem em Parâmetros por Empresa.</p>
                   </div>
                   <div class="tlk-campo">
                     <label class="tlk-check-card" style="max-width:680px;">
@@ -361,23 +400,20 @@
                       </select>
                       <span class="form-hint">Ex.: Suporte Jaade (suporte-jaade).</span>
                     </div>
-                    <div class="tlk-campo" style="display:flex;align-items:flex-end;">
-                      <button type="button" class="btn btn-primary" id="btn-aplicar-jaade">Aplicar Jaade no canal</button>
+                    <div class="tlk-campo">
+                      <label for="r-jaade-humano">Transferir para qual setor humano</label>
+                      <select class="form-control" id="r-jaade-humano">
+                        <option value="">Escolha o setor humano…</option>
+                      </select>
+                      <span class="form-hint">Para onde a Jaade encaminha quando precisar de atendente.</span>
                     </div>
+                  </div>
+                  <div class="tlk-campo" style="margin-top:8px;">
+                    <button type="button" class="btn btn-primary" id="btn-aplicar-jaade">Aplicar Jaade no canal</button>
                   </div>
                   <div id="r-jaade-status" class="tlk-alerta tlk-alerta--info" hidden style="margin-top:8px;"></div>
                 </div>
-
-                <div class="tlk-campo tlk-largo">
-                  <label for="r-novo-numero">Números de teste</label>
-                  <ul class="tlk-regras-lista" id="r-lista" aria-live="polite"></ul>
-                  <div class="tlk-regras-incluir">
-                    <input class="form-control" id="r-novo-numero" name="numeros_teste_adicionar" inputmode="tel" autocomplete="off" placeholder="Ex.: 5565999990000">
-                    <button class="btn btn-ghost" type="button" id="btn-r-incluir" title="Incluir: põe o número digitado na lista de teste (vale ao salvar)" aria-label="Incluir: põe o número digitado na lista de teste (vale ao salvar)"><span data-ico="mais"></span> Incluir</button>
-                  </div>
-                  <span class="form-hint">Os números aparecem mascarados. Para incluir, digite com DDI e DDD. As mudanças valem ao salvar.</span>
-                </div>
-              </div>
+              </section>
 
               <div class="tlk-alerta tlk-alerta--aviso tlk-regras-confirmar" id="regras-confirmar" role="alert" hidden>
                 <p id="regras-confirmar-texto"></p>
@@ -2338,24 +2374,56 @@
     await abrirDetalhe(id, { manterAba: 'terminal' });
   }
 
+  window.alternarGrupoRegras = function (id) {
+    const grupo = document.querySelector(`.tlk-grupo[data-tlk-grupo="${id}"]`);
+    if (!grupo) return;
+    const rec = !grupo.classList.contains('recolhido');
+    grupo.classList.toggle('recolhido', rec);
+    grupo.querySelector('.tlk-grupo-toggle')?.setAttribute('aria-expanded', String(!rec));
+  };
+
+  function resumirGruposRegras() {
+    const txt = (id) => { const s = $(id); return s?.options?.[s.selectedIndex]?.textContent || '—'; };
+    const setResumo = (id, partes) => { const el = $(`tlk-resumo-${id}`); if (el) el.textContent = partes.filter(Boolean).join(' · '); };
+    setResumo('envio', [`Envio: ${txt('r-envio')}`, `Recebimento: ${txt('r-recebimento')}`]);
+    setResumo('atendimento', [`Uso: ${txt('r-uso')}`, $('r-setor')?.value ? `Setor: ${txt('r-setor')}` : '']);
+    setResumo('menu', [$('r-menu-ligado')?.checked ? 'Menu ligado' : 'Menu desligado']);
+    setResumo('jaade', [$('r-jaade-ligado')?.checked ? 'Jaade ligada' : 'Jaade desligada', $('r-jaade-setor')?.value ? `Setor: ${txt('r-jaade-setor')}` : '']);
+  }
+  $('form-regras')?.addEventListener('change', resumirGruposRegras);
+
   async function carregarJaadeCanal(canalId) {
     const sel = $('r-jaade-setor');
+    const selHum = $('r-jaade-humano');
     const chk = $('r-jaade-ligado');
     const statusEl = $('r-jaade-status');
-    if (!sel || !chk || !statusEl || !canalId) return;
+    if (!sel || !selHum || !chk || !statusEl || !canalId) return;
     sel.replaceChildren(new Option('Escolha o setor da Jaade…', ''));
-    for (const s of setoresAtivos) sel.appendChild(new Option(s.nome, s.id));
+    selHum.replaceChildren(new Option('Escolha o setor humano…', ''));
+    for (const s of setoresAtivos) {
+      sel.appendChild(new Option(s.nome, s.id));
+      selHum.appendChild(new Option(s.nome, s.codigo || s.id));
+    }
     statusEl.hidden = true;
     try {
       const st = await TalkApi.get(`/canais/${encodeURIComponent(canalId)}/jaade`);
       chk.checked = !!st.ativo;
       if (st.setor_jaade_id) sel.value = st.setor_jaade_id;
+      if (st.hub_empresa_id) {
+        const pRes = await fetch(`/api/iahub/parametros?empresa_id=${encodeURIComponent(st.hub_empresa_id)}`, { credentials: 'include' }).catch(() => null);
+        if (pRes?.ok) {
+          const pData = await pRes.json().catch(() => null);
+          const setorHum = pData?.valores?.['iatalk.jaade.setor_humano'];
+          if (setorHum) selHum.value = setorHum;
+        }
+      }
       if (st.ativo && st.aplicacao_id) {
         statusEl.hidden = false;
         statusEl.className = 'tlk-alerta tlk-alerta--info';
         statusEl.innerHTML = `<strong>Jaade vinculada neste canal.</strong> ID da aplicação: <code>${esc(st.aplicacao_id)}</code> · Webhook ativo.`;
       }
     } catch (_) {}
+    resumirGruposRegras();
   }
 
   $('btn-aplicar-jaade')?.addEventListener('click', async () => {
@@ -2364,6 +2432,7 @@
     const statusEl = $('r-jaade-status');
     const ativo = !!$('r-jaade-ligado')?.checked;
     const setorId = $('r-jaade-setor')?.value || '';
+    const setorHumano = $('r-jaade-humano')?.value || '';
     if (ativo && !setorId) {
       statusEl.hidden = false;
       statusEl.className = 'tlk-alerta tlk-alerta--aviso';
@@ -2376,16 +2445,42 @@
         ativo,
         setor_jaade_id: setorId || null,
       });
+
+      let hubOk = false;
+      if (resp.hub_empresa_id) {
+        const alteracoes = resp.ativo ? {
+          'iatalk.jaade.aplicacao': resp.aplicacao_id,
+          'iatalk.jaade.ativo': true,
+          'iatalk.jaade.atendimento': true,
+          ...(resp.segredo_gerado ? { 'iatalk.jaade.segredo': resp.segredo_gerado } : {}),
+          ...(setorHumano ? { 'iatalk.jaade.setor_humano': setorHumano } : {}),
+        } : {
+          'iatalk.jaade.atendimento': false,
+        };
+        const hubRes = await fetch('/api/iahub/parametros', {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ empresaId: resp.hub_empresa_id, alteracoes }),
+        }).catch(() => null);
+        hubOk = !!hubRes?.ok;
+      }
+
       statusEl.hidden = false;
       statusEl.className = 'tlk-alerta tlk-alerta--info';
       if (resp.ativo) {
-        const segredoHtml = resp.segredo_gerado
-          ? `<br><strong>Segredo do webhook (copie agora):</strong> <code>${esc(resp.segredo_gerado)}</code>`
-          : '';
-        statusEl.innerHTML = `<strong>✔ Jaade ligada no canal e vinculada ao setor!</strong><br>Em <em>IA Gestão › Parâmetros por Empresa</em>, use:<br>• <strong>Aplicação:</strong> <code>${esc(resp.aplicacao_id)}</code>${segredoHtml}`;
+        if (hubOk) {
+          statusEl.innerHTML = `<strong>✔ Tudo configurado automaticamente!</strong> Jaade ligada no canal, vinculada ao setor e parâmetros gravados no IAHub (<em>IA Gestão › Parâmetros por Empresa</em>).`;
+        } else {
+          const segredoHtml = resp.segredo_gerado
+            ? `<br><strong>Segredo do webhook (copie agora):</strong> <code>${esc(resp.segredo_gerado)}</code>`
+            : '';
+          statusEl.innerHTML = `<strong>✔ Jaade ligada no canal e vinculada ao setor!</strong><br>Em <em>IA Gestão › Parâmetros por Empresa</em>, use:<br>• <strong>Aplicação:</strong> <code>${esc(resp.aplicacao_id)}</code>${segredoHtml}`;
+        }
       } else {
-        statusEl.textContent = 'Jaade desligada neste canal.';
+        statusEl.textContent = hubOk ? 'Jaade desligada neste canal e nos parâmetros do IAHub.' : 'Jaade desligada neste canal.';
       }
+      resumirGruposRegras();
     } catch (err) {
       statusEl.hidden = false;
       statusEl.className = 'tlk-alerta tlk-alerta--aviso';
