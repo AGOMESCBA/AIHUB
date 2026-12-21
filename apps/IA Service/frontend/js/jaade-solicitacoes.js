@@ -306,6 +306,12 @@
 
     // Cabeçalho
     $('protocolo').textContent = r.protocolo || '—';
+    const seNumeroCab = r.chamadoSoftExpert || r.protocoloSE;
+    const seBadge = $('chamado-se');
+    if (seBadge) {
+      seBadge.hidden = !seNumeroCab;
+      seBadge.textContent = seNumeroCab ? `Chamado SE #${seNumeroCab}` : '';
+    }
     $('situacao').replaceChildren(el('span', situacaoTexto(r), `jw-selo ${situacaoClasse(r)}`));
     $('det-cliente').textContent = `Cliente: ${r.cliente || sol.cddepartment || 'Não informado'}`;
     $('det-data').textContent = r.atualizado
