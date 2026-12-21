@@ -306,3 +306,36 @@ test('limite máximo de 3 anexos por chamado no consultor e no cliente', async (
   assert.match(respostas.at(-1), /Limite de 3 anexos atingido/);
   assert.match(respostas.at(-1), /Anexos:\* 3 arquivo\(s\) \(f1\.png, f2\.png, f3\.png\)/);
 });
+
+test('reidentifica contato por telefone quando departamento salvo no cache muda no SoftExpert', async (t) => {
+  registrarProva('seed_reid');
+  const contatos = require('../backend/services/jaade-talk-contatos');
+  const ctx = {
+    empresa: 1, aplicacao: 'app_1', canal: 'cn_123', conversa: 'cv_reid', contato: 'c_reid',
+    telefone: '5565999875116', texto: '1', tentarPorTelefone: true,
+  };
+  const ref = contatos.referencia({ ...ctx, fonte: 'f' });
+  const now = Date.now();
+  const email = 'alessandro@j2aconsultoria.com.br';
+  const emailHash = crypto.createHmac('sha256', process.env.SVC_DATA_CRYPTO_KEY)
+    .update(JSON.stringify(['jaade-contato-v1', 1, 'f', email])).digest('hex');
+
+  // Simula vínculo antigo gravado com departamento 39 (DIRETOR EXECUTIVO)
+  db.prepare(`INSERT INTO jaade_talk_contatos
+    (empresa, fonte, contato, departamento, usuario, email_hash, desafio, tentativas, criado, expira, verificado)
+    VALUES (1, 'f', ?, '39', '4', ?, NULL, 0, ?, ?, ?)`)
+    .run(ref, emailHash, now - 1000, now + 86400000, now - 1000);
+
+  t.mock.method(agente, 'executarSelectNaFonte', async () => [{ CDUSER: 4, DSUSEREMAIL: email, IDPHONE: '(65)99987-5116' }]);
+  t.mock.method(clientes, 'buscar', async () => [{
+    cduser: '4', iduser: '78195241115', solicitante: 'Alessandro Gomes', email,
+    cddepartment: '100', documento: '99999999999999', cliente: 'J2A EMPRESA', area: '53',
+  }]);
+
+  const res = await contatos.resolver(ctx);
+  assert.equal(res.status, 'verificado');
+  assert.equal(res.cliente, 'J2A EMPRESA');
+  assert.equal(res.solicitante.cddepartment, '100');
+  const row = db.prepare('SELECT departamento FROM jaade_talk_contatos WHERE empresa=1 AND fonte=? AND contato=?').get('f', ref);
+  assert.equal(row.departamento, '100');
+});

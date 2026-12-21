@@ -182,7 +182,7 @@ async function resolver(ctx) {
   }
   if (vinculos.length===1) {
     const resVinculo=await identificar(vinculos[0].x);
-    if (resVinculo.status!=='pendente' || !ctx.tentarPorTelefone) return resVinculo;
+    if (resVinculo.status==='verificado' || !ctx.tentarPorTelefone) return resVinculo;
   }
   if (ctx.tentarPorTelefone) {
     const todasFontes=fontes.listarFontes(ctx.empresa,{ativo:true});
