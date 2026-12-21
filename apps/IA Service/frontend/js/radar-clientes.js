@@ -47,7 +47,9 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
   };
   function editar(registro = null, origem = null) {
     origemRadar = origem;
-    $('voltar').textContent = origem ? '← Voltar ao Radar' : '← Voltar à lista';
+    const voltarRotulo = $('voltar').querySelector('.btn-rotulo');
+    if (voltarRotulo) voltarRotulo.textContent = origem ? 'Voltar ao Radar' : 'Voltar à lista';
+    else $('voltar').textContent = origem ? '← Voltar ao Radar' : '← Voltar à lista';
     fechar?.();
     editando = registro;
     $('form').reset();

@@ -11,6 +11,9 @@
     cancelada: 'Cancelada',
     expirada: 'Expirada',
   };
+  const temChamadoSE = r => !!(r?.chamadoSoftExpert || r?.protocoloSE || r?.integracao === 'aberta');
+  const situacaoTexto = r => temChamadoSE(r) ? 'Chamado aberto' : (SITUACOES[r?.estado] || r?.estado || '—');
+  const situacaoClasse = r => temChamadoSE(r) ? 'aberta' : (r?.estado || '');
 
   const COLUNAS_DEF = [
     { field: 'protocolo', title: 'Protocolo', minWidth: 105, visivel: true, fixa: true },
@@ -186,6 +189,7 @@
   function mostrarErro(mensagem) {
     const box = $('status');
     if (!box) return;
+    box.classList.remove('sucesso');
     if (!mensagem) {
       box.hidden = true;
       box.replaceChildren();
@@ -302,7 +306,7 @@
 
     // Cabeçalho
     $('protocolo').textContent = r.protocolo || '—';
-    $('situacao').replaceChildren(el('span', SITUACOES[r.estado] || r.estado || '—', `jw-selo ${r.estado || ''}`));
+    $('situacao').replaceChildren(el('span', situacaoTexto(r), `jw-selo ${situacaoClasse(r)}`));
     $('det-cliente').textContent = `Cliente: ${r.cliente || sol.cddepartment || 'Não informado'}`;
     $('det-data').textContent = r.atualizado
       ? `Atualizado em: ${formatarData(r.atualizado)}`
@@ -383,8 +387,9 @@
 
     const btn = $('btn-integrar-se');
     const btnPrevia = $('btn-previa-se');
+    const rotulo = (b, t) => { const s = b?.querySelector('.btn-rotulo'); if (s) s.textContent = t; else if (b) b.textContent = t; };
     btn.disabled = r.estado !== 'confirmada' || !r.vinculada || !!(seNumero && r.aviso !== 'pendente');
-    btn.textContent = seNumero ? 'Reenviar aviso' : r.integracao === 'abrindo' ? 'Conferir SE' : 'Integrar SE';
+    rotulo(btn, seNumero ? 'Reenviar aviso' : r.integracao === 'abrindo' ? 'Conferir SE' : 'Integrar SE');
     if (btnPrevia) btnPrevia.disabled = r.estado !== 'confirmada' || !r.vinculada || !!seNumero;
     const ticket = sequencia, fonte = fonteAtual, empresa = empresaAtual;
     const vigente = () => ticket === sequencia && window._iahubEmpresa?.id === empresa && $('fonte').value === fonte;
@@ -406,7 +411,7 @@
       const url = '/api/ia-service/base-historica/radar-email/' + encodeURIComponent(fonte) + '/solicitacoes-whatsapp/' + r.id + '/chamado?empresa_id=' + encodeURIComponent(empresa);
       try {
         if (!window.confirm('Tentar enviar o aviso do chamado ' + seNumero + '?')) return;
-        btn.textContent = 'Processando…';
+        rotulo(btn, 'Processando…');
         const resp = await fetch(url, {
           cache: 'no-store',
           method: 'POST',
@@ -417,7 +422,7 @@
         if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível confirmar a operação. Atualize a tela.');
         if (vigente()) await carregar(r.id);
       } catch (err) { if (vigente()) mostrarErro(err.message); }
-      finally { if (vigente()) { btn.disabled = false; btn.textContent = seNumero ? 'Reenviar aviso' : 'Integrar SE'; } }
+      finally { if (vigente()) { btn.disabled = false; rotulo(btn, seNumero ? 'Reenviar aviso' : 'Integrar SE'); } }
     };
     if (aba === 'previa') abrirPreviaInline(r);
     else alternarAbaDetalhe('detalhes', r);
@@ -480,11 +485,13 @@
       const descTexto = String(p.descricao || r.assunto || '—');
       const descEsc = descTexto.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       $('previa-desc').innerHTML = descEsc.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      $('previa-confirmar').disabled = p.pode === false;
-      $('previa-confirmar').textContent = p.pode === false ? 'Abertura desativada' : 'Abrir chamado no SE';
-      $('previa-confirmar').onclick = async () => {
-        $('previa-confirmar').disabled = true;
-        $('previa-confirmar').textContent = 'Abrindo…';
+      const btnConf = $('previa-confirmar');
+      const rotConf = t => { const s = btnConf?.querySelector('.btn-rotulo'); if (s) s.textContent = t; else if (btnConf) btnConf.textContent = t; };
+      btnConf.disabled = p.pode === false;
+      rotConf(p.pode === false ? 'Abertura desativada' : 'Abrir chamado no SE');
+      btnConf.onclick = async () => {
+        btnConf.disabled = true;
+        rotConf('Abrindo…');
         try {
           await chamarChamadoSE(r.id, {
             method: 'POST',
@@ -494,8 +501,8 @@
           await carregar(r.id);
         } catch (err) {
           mostrarErro(err.message);
-          $('previa-confirmar').disabled = false;
-          $('previa-confirmar').textContent = 'Abrir chamado no SE';
+          btnConf.disabled = false;
+          rotConf('Abrir chamado no SE');
         }
       };
     } catch (err) {
@@ -519,10 +526,12 @@
     ocupado = true;
     atualizarSelecao();
     const resumo = [];
+    let falhou = false;
     for (const [i, r] of elegiveis.entries()) {
       const box = $('status');
       if (box) {
         box.hidden = false;
+        box.classList.remove('sucesso');
         box.replaceChildren(el('span', `Integrando ${i + 1} de ${elegiveis.length} (${r.protocolo})…`));
       }
       try {
@@ -534,6 +543,7 @@
         });
         resumo.push(`${r.protocolo}: integrado ao SE`);
       } catch (err) {
+        falhou = true;
         resumo.push(`${r.protocolo}: ${err.message}`);
       }
     }
@@ -542,6 +552,7 @@
     const box = $('status');
     if (box) {
       box.hidden = false;
+      box.classList.toggle('sucesso', !falhou);
       box.replaceChildren(el('span', resumo.join(' | ')));
     }
   }
@@ -617,7 +628,8 @@
       await grade.replaceData(linhas.map(r => ({
         ...r,
         protocolo: r.protocolo || '—',
-        situacao: SITUACOES[r.estado] || r.estado || '—',
+        situacao: situacaoTexto(r),
+        situacaoClasse: situacaoClasse(r),
         data: formatarData(r.atualizado),
         canal: r.canal || (r.origem === 'whatsapp' ? 'WhatsApp' : r.origem) || '—',
         responsavel: r.responsavel || '—',
@@ -705,7 +717,7 @@
               ? (_a, _b, a, b) => (a.getData().ultimaInteracao || 0) - (b.getData().ultimaInteracao || 0)
               : 'string',
           formatter: col.field === 'situacao'
-            ? c => el('span', c.getValue(), `jw-selo ${c.getRow().getData().estado || ''}`)
+            ? c => el('span', c.getValue(), `jw-selo ${c.getRow().getData().situacaoClasse || c.getRow().getData().estado || ''}`)
             : 'plaintext',
         })),
         {

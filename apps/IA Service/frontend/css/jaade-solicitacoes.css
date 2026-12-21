@@ -100,6 +100,11 @@
   color: var(--danger, #dc2626);
   font-size: 13px;
 }
+#jw .jw-status.sucesso {
+  border-color: rgba(22, 163, 74, .35);
+  background: rgba(22, 163, 74, .08);
+  color: #16a34a;
+}
 
 /* Selos */
 #jw .jw-selo {
@@ -116,6 +121,7 @@
 }
 #jw .jw-selo.confirmada,
 #jw .jw-selo.verificada { background: rgba(22, 163, 74, .14); color: #16a34a; }
+#jw .jw-selo.aberta { background: rgba(37, 99, 235, .12); color: #2563eb; }
 #jw .jw-selo.rascunho { background: var(--accent-glow); color: var(--accent-light); }
 #jw .jw-selo.expirada { background: rgba(217, 119, 6, .15); color: #d97706; }
 #jw .jw-selo.cancelada { background: rgba(220, 38, 38, .12); color: #dc2626; }

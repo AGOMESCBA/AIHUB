@@ -493,14 +493,14 @@
                   <h3>Triagem e SoftExpert</h3><p>O protocolo JA é gerado após a confirmação do cliente. Use Prévia do chamado ou Abrir chamado para conferir os dados e abrir em PA. No modo automático, a fila recebe as novas solicitações confirmadas com essa opção ativa. O número oficial aparece após a conferência no SoftExpert. Um aviso aceito pelo IA Talk ainda pode estar aguardando entrega.</p>
                   <h3>Colunas e filtros</h3><p>Use os filtros por coluna, arraste títulos para agrupar ou clique em Colunas para personalizar a grade.</p>
                 </div></details>
-                <button type="button" class="btn btn-ghost" id="jw-atualizar" data-atualizar>↻ Atualizar</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="jw-atualizar" data-atualizar><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg> Atualizar</button>
                 <div class="jw-colunas-wrap">
-                  <button type="button" class="btn btn-ghost" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis">Colunas</button>
+                  <button type="button" class="btn btn-ghost btn-icon" id="jw-colunas-btn" aria-expanded="false" aria-controls="jw-colunas-painel" title="Personalizar colunas visíveis"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg> Colunas</button>
                   <div id="jw-colunas-painel" class="jw-colunas-painel" hidden role="dialog" aria-label="Personalizar colunas"></div>
                 </div>
-                <button type="button" class="btn btn-ghost" id="jw-previa-se" disabled title="Selecione uma solicitação para conferir a prévia do chamado">Prévia do chamado</button>
-                <button type="button" class="btn btn-ghost" id="jw-integrar-lote" disabled title="Marque uma ou mais solicitações confirmadas para abrir chamado no SoftExpert">Abrir chamado</button>
-                <button type="button" class="btn btn-ghost" id="jw-excluir-lote" disabled title="Marque uma ou mais solicitações para excluir">Excluir</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="jw-previa-se" disabled title="Selecione uma solicitação para conferir a prévia do chamado"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Prévia do chamado</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="jw-integrar-lote" disabled title="Marque uma ou mais solicitações confirmadas para abrir chamado no SoftExpert"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Abrir chamado</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="jw-excluir-lote" disabled title="Marque uma ou mais solicitações para excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir</button>
               </div>
             </header>
             <div id="jw-status" class="jw-status" role="status" hidden></div>
@@ -526,7 +526,7 @@
                   <span id="jw-det-canal"></span>
                 </div>
               </div>
-              <button type="button" class="btn btn-ghost" id="jw-voltar">← Voltar à lista</button>
+              <button type="button" class="btn btn-ghost btn-icon" id="jw-voltar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Voltar à lista</button>
             </header>
 
             <div class="log-abas jw-det-abas" role="tablist" aria-label="Visões da solicitação">
@@ -572,8 +572,8 @@
                   <p id="jw-orientacao" class="jw-se-aviso"></p>
                   <dl id="jw-registro"></dl>
                   <div class="jw-se-rodape">
-                    <button type="button" class="btn btn-ghost" id="jw-btn-previa-se" disabled>Prévia do chamado</button>
-                    <button type="button" class="btn btn-primary" id="jw-btn-integrar-se" disabled>Integrar SE</button>
+                    <button type="button" class="btn btn-ghost btn-icon" id="jw-btn-previa-se" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Prévia do chamado</button>
+                    <button type="button" class="btn btn-primary btn-icon" id="jw-btn-integrar-se" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> <span class="btn-rotulo">Integrar SE</span></button>
                   </div>
                 </article>
               </aside>
@@ -585,7 +585,7 @@
                   <h3 id="jw-previa-titulo">Prévia do chamado no SoftExpert</h3>
                   <p id="jw-previa-sub" class="jw-se-aviso" style="margin:4px 0 0">Prévia local. Nenhum chamado foi enviado ao SoftExpert ainda.</p>
                 </div>
-                <button type="button" class="btn btn-primary" id="jw-previa-confirmar">Abrir chamado no SE</button>
+                <button type="button" class="btn btn-primary btn-icon" id="jw-previa-confirmar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> <span class="btn-rotulo">Abrir chamado no SE</span></button>
               </div>
               <dl id="jw-previa-dados" class="log-dados"></dl>
               <div style="margin-top:12px">
@@ -604,8 +604,8 @@
         <h3>Como vincular</h3><p>Informe o remetente do Protheus e selecione o solicitante do cliente no SoftExpert. A caixa de monitoramento continua a mesma.</p>
         <h3>Ambientes</h3><p>Deixe em branco para todos os ambientes do remetente ou crie um vínculo por ambiente. Mensagens sem correspondência ficam pendentes para conferência.</p>
       </div></details>
-      <button type="button" class="btn btn-ghost" id="rc-atualizar">Atualizar</button>
-      <button type="button" class="btn btn-primary" id="rc-novo">Novo vínculo</button>
+      <button type="button" class="btn btn-ghost btn-icon" id="rc-atualizar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg> Atualizar</button>
+      <button type="button" class="btn btn-primary btn-icon" id="rc-novo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Novo vínculo</button>
     </div>
   </header>
   <div class="aviso" role="status" id="rc-status"></div>
@@ -616,7 +616,7 @@
 </section>
 <form id="rc-form" class="editor-shell" hidden autocomplete="off">
   <div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="rc-titulo"></strong><span id="rc-sub"></span></div>
-    <div class="editor-actions"><button class="btn btn-ghost" type="button" id="rc-voltar">← Voltar à lista</button><button class="btn btn-primary" type="submit">Salvar</button></div>
+    <div class="editor-actions"><button class="btn btn-ghost btn-icon" type="button" id="rc-voltar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> <span class="btn-rotulo">Voltar à lista</span></button><button class="btn btn-primary btn-icon" type="submit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Salvar</button></div>
   </div>
   <div id="rc-feedback" class="aviso" role="status"></div>
   <div class="editor-grid editor-grid-wide"><main class="editor-main">
@@ -631,7 +631,7 @@
     </section>
     <section class="form-section"><div class="form-section-header"><div class="form-section-title">Cliente e solicitante no SoftExpert</div></div>
       <div class="form-section-body">
-        <div class="rc-pesquisa"><input id="rc-termo" class="form-control" aria-label="Buscar cliente ou solicitante" placeholder="Empresa, nome, e-mail, domínio ou CDUSER" maxlength="100"><button class="btn btn-ghost" type="button" id="rc-buscar">Buscar no SE</button></div>
+        <div class="rc-pesquisa"><input id="rc-termo" class="form-control" aria-label="Buscar cliente ou solicitante" placeholder="Empresa, nome, e-mail, domínio ou CDUSER" maxlength="100"><button class="btn btn-ghost btn-icon" type="button" id="rc-buscar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Buscar no SE</button></div>
         <label for="rc-pessoa">Solicitante do chamado</label><select class="form-control" id="rc-pessoa" required></select>
         <dl class="log-dados" id="rc-dados"></dl>
       </div>
@@ -645,13 +645,13 @@
 <div class="titulo"><h1 class="page-title">E-mails de Error.log</h1><span class="orientacao" id="nome-fonte-radar"></span></div>
 <div class="acoes">
 <details class="listagem-ajuda" data-guia="/iaservice/guia#radar-email"><summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>O que é esta tela</h3><p>Consulte os e-mails de erro da fonte selecionada. Abra os detalhes para ver as ocorrências e baixar o log original.</p><h3>Como configurar</h3><p>Informe a conta da Jaade, teste os servidores e salve. A senha fica protegida no IA Service.</p><h3>Leitura</h3><p>A primeira conexão de coleta define o início. As próximas leem logs anexados ou no corpo da mensagem. Use Clientes e remetentes para associar o solicitante. Ler agora executa um lote. A leitura periódica é ativada em Ritmo na aba Agendamento.</p></div></details>
-<button class="btn btn-ghost" id="btn-atualizar">↻ Atualizar</button>
-<button class="btn btn-ghost" id="ler">Ler agora</button>
-<button type="button" class="btn btn-ghost" id="rc-vincular" disabled title="Selecione um e-mail com remetente ou use o lápis na linha">Vincular cliente</button>
-<button type="button" class="btn btn-ghost" id="integrar-se" disabled title="Selecione um e-mail com erros para conferir os dados sem enviar">Prévia do chamado</button>
-<button type="button" class="btn btn-ghost" id="radar-chamado" disabled title="Marque um ou mais e-mails com erros para abrir chamado no SoftExpert">Abrir chamado</button>
-<button type="button" class="btn btn-ghost" id="radar-excluir" disabled title="Marque um ou mais e-mails para excluir">Excluir</button>
-<button class="btn btn-primary" id="configurar">Configurar e-mail</button>
+<button class="btn btn-ghost btn-icon" id="btn-atualizar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg> Atualizar</button>
+<button class="btn btn-ghost btn-icon" id="ler"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Ler agora</button>
+<button type="button" class="btn btn-ghost btn-icon" id="rc-vincular" disabled title="Selecione um e-mail com remetente ou use o lápis na linha"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Vincular cliente</button>
+<button type="button" class="btn btn-ghost btn-icon" id="integrar-se" disabled title="Selecione um e-mail com erros para conferir os dados sem enviar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Prévia do chamado</button>
+<button type="button" class="btn btn-ghost btn-icon" id="radar-chamado" disabled title="Marque um ou mais e-mails com erros para abrir chamado no SoftExpert"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Abrir chamado</button>
+<button type="button" class="btn btn-ghost btn-icon" id="radar-excluir" disabled title="Marque um ou mais e-mails para excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir</button>
+<button class="btn btn-primary btn-icon" id="configurar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Configurar e-mail</button>
 </div></header>
 <div class="aviso" id="status" role="status"></div>
 <section class="card" id="cartao" data-sem-tela-cheia>
@@ -661,7 +661,7 @@
 </section>
 <form class="editor-shell" id="editor" hidden autocomplete="off">
 <div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="titulo">Configurar e-mail</strong><span id="sub"></span></div>
-<div class="editor-actions"><button type="button" class="btn btn-ghost" id="voltar">← Voltar à lista</button><button type="button" class="btn btn-ghost" id="excluir">Excluir configuração</button><button class="btn btn-primary" type="submit">Salvar</button></div></div>
+<div class="editor-actions"><button type="button" class="btn btn-ghost btn-icon" id="voltar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Voltar à lista</button><button type="button" class="btn btn-ghost btn-icon" id="excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir configuração</button><button class="btn btn-primary btn-icon" type="submit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Salvar</button></div></div>
 <div class="aviso" role="status" id="feedback"></div>
 <div class="editor-grid editor-grid-wide"><main class="editor-main">
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Conta de monitoramento</div></div>
@@ -676,16 +676,16 @@
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Recebimento por IMAP</div><div class="form-section-subtitle">Conexão segura com validação do certificado</div></div>
 <div class="form-section-body"><div class="campos">
 <label>Servidor IMAP<input class="form-control" id="imap" required></label><label>Porta e segurança<select class="form-control" id="portaImap"><option value="993">993 · TLS</option><option value="143">143 · STARTTLS</option></select></label><label>Pasta de leitura<input class="form-control" id="pasta" required></label>
-</div><div class="testes"><button class="btn btn-ghost" type="button" id="testar">Testar IMAP</button><span class="aviso" role="status" id="resultado-testar"></span></div></div></section>
+</div><div class="testes"><button class="btn btn-ghost btn-icon" type="button" id="testar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> <span class="btn-rotulo">Testar IMAP</span></button><span class="aviso" role="status" id="resultado-testar"></span></div></div></section>
 <section class="form-section"><div class="form-section-header"><div class="form-section-title">Envio por SMTP</div></div>
 <div class="form-section-body"><div class="campos">
 <label>Servidor SMTP<input class="form-control" id="smtp" required></label>
 <label>Porta e segurança<select class="form-control" id="portaSmtp"><option value="465">465 · TLS</option><option value="587">587 · STARTTLS</option></select></label>
-</div><div class="testes"><button class="btn btn-ghost" id="enviar" type="button">Enviar teste para a própria conta</button><span class="aviso" role="status" id="resultado-enviar"></span></div></div></section>
+</div><div class="testes"><button class="btn btn-ghost btn-icon" id="enviar" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> <span class="btn-rotulo">Enviar teste para a própria conta</span></button><span class="aviso" role="status" id="resultado-enviar"></span></div></div></section>
 </main><aside class="editor-side"><section class="form-section"><div class="form-section-header"><div class="form-section-title">Como iniciar</div></div>
 <div class="form-section-body orientacao"><p id="origem"></p><p>Prefira uma pasta exclusiva para os logs. A primeira coleta marca o início da leitura e preserva as mensagens anteriores.</p><p>Use <b>Ler agora</b> para coletar sem executar o PA. Para automatizar, habilite a coleta em <b>Agendamento → Ritmo</b>.</p></div></section></aside></div>
 </form>
-<section class="editor-shell" id="detalhes" hidden><div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="assunto"></strong><span id="remetente"></span></div><button class="btn btn-ghost" id="fechar">← Voltar à lista</button></div><div id="conteudo" class="card"></div></section>
+<section class="editor-shell" id="detalhes" hidden><div class="editor-actionbar"><div class="editor-actionbar-title"><strong id="assunto"></strong><span id="remetente"></span></div><button class="btn btn-ghost btn-icon" id="fechar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Voltar à lista</button></div><div id="conteudo" class="card"></div></section>
         </div>
         <section class="jade-barra" aria-label="Controle da Jaade">
           <div class="jade-barra-esq">
@@ -699,7 +699,7 @@
             <span id="jade-pill-servico" class="jade-pill erro" hidden></span>
           </div>
           <div class="jade-barra-dir">
-            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" onclick="salvarJadePa()">Salvar</button>
+            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" onclick="salvarJadePa()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Salvar</button>
             <button class="btn btn-ghost btn-icon" type="button" id="btn-jade-atualizar" onclick="atualizarJadePa()">
               <svg class="jade-giro" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
               <span id="jade-atualizar-rotulo">Atualizar</span>
@@ -712,7 +712,7 @@
               <svg id="jade-job-icone" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg>
               <span id="jade-job-rotulo">Iniciar job</span>
             </button>
-            <button class="btn btn-icon jade-btn-limpar" type="button" onclick="abrirLimparJade()" title="Apaga lotes e auditoria da Jaade no IA Service (o SoftExpert não é alterado)">Limpar logs</button>
+            <button class="btn btn-icon jade-btn-limpar" type="button" onclick="abrirLimparJade()" title="Apaga lotes e auditoria da Jaade no IA Service (o SoftExpert não é alterado)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Limpar logs</button>
           </div>
           <div id="jw-previa-modal" class="jw-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="jw-previa-titulo">
             <div class="jw-modal">

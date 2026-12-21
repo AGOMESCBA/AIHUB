@@ -420,9 +420,10 @@
     executar(async () => {
       visibilidadeSenha(false);
       const botao = $(id), resultado = $('resultado-' + id), enviar = id === 'enviar';
-      const original = botao.textContent;
+      const alvo = botao.querySelector('.btn-rotulo') || botao;
+      const original = alvo.textContent;
       botao.setAttribute('aria-busy', 'true');
-      botao.textContent = enviar ? 'Enviando teste…' : 'Testando IMAP…';
+      alvo.textContent = enviar ? 'Enviando teste…' : 'Testando IMAP…';
       resultado.className = 'aviso';
       resultado.textContent = enviar ? 'Aguardando confirmação do servidor SMTP…' : 'Verificando o acesso à pasta…';
       try {
@@ -434,7 +435,7 @@
         resultado.textContent = e instanceof TypeError ? 'Conexão interrompida. Não foi possível confirmar o teste.' : e.message;
       } finally {
         botao.removeAttribute('aria-busy');
-        botao.textContent = original;
+        alvo.textContent = original;
       }
     });
   };
