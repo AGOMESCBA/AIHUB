@@ -877,7 +877,7 @@ class OrquestradorJaade {
             ? 'Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert'
             : falta === 'ambiente'
               ? 'Qual é o *ambiente*?\n1 - Produção\n2 - Homologação (testes)'
-              : 'O que aconteceu?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
+              : 'Pode me contar com suas palavras o que está acontecendo? 😊';
           respostaTexto = [contexto.rascunho.gerarResumoTexto(), pergunta].filter(Boolean).join('\n\n');
         } else if (ativo) {
           this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
@@ -1101,7 +1101,7 @@ class OrquestradorJaade {
             respostaTexto = 'Qual é o *ambiente*?\n1 - Produção\n2 - Homologação (testes)';
           } else {
             proximoPasso = 'perguntar_detalhe_problema';
-            respostaTexto = 'Pode me descrever brevemente o que está acontecendo?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
+            respostaTexto = 'Pode me contar com suas palavras o que está acontecendo para eu registrar certinho para você? 😊';
           }
         } else {
           this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
@@ -1201,7 +1201,7 @@ class OrquestradorJaade {
       else {
         this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
         proximoPasso = 'solicitar_esclarecimento';
-        respostaTexto = 'Pode me contar o que você estava tentando fazer e o que aconteceu?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
+        respostaTexto = 'Com certeza! 😊 Me conta com suas palavras o que está acontecendo para que eu possa te ajudar da melhor forma.';
       }
 
       contexto.atualizadoEm = new Date(agoraMs).toISOString();

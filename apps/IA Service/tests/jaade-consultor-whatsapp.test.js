@@ -287,7 +287,7 @@ test('anexo de mídia enviado pelo consultor é baixado do IA Talk e enviado ao 
   assert.equal(aberturas[0].arquivo.conteudo.toString(), 'PNG_FAKE_BYTES');
 });
 
-test('limite máximo de 3 anexos por chamado no consultor e no cliente', async (t) => {
+test('limite máximo de 2 anexos por chamado no consultor e no cliente', async (t) => {
   const pessoa = {
     cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
     cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
@@ -302,9 +302,8 @@ test('limite máximo de 3 anexos por chamado no consultor e no cliente', async (
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l4', mensagem: { texto: 'Erro fiscal', midia: { id: 'a1', nome: 'f1.png' } } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l5', mensagem: { texto: '', midia: { id: 'a2', nome: 'f2.png' } } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l6', mensagem: { texto: '', midia: { id: 'a3', nome: 'f3.png' } } }, { envioFn });
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'l7', mensagem: { texto: '', midia: { id: 'a4', nome: 'f4.png' } } }, { envioFn });
-  assert.match(respostas.at(-1), /Limite de 3 anexos atingido/);
-  assert.match(respostas.at(-1), /Anexos:\* 3 arquivo\(s\) \(f1\.png, f2\.png, f3\.png\)/);
+  assert.match(respostas.at(-1), /Limite de 2 anexos atingido/);
+  assert.match(respostas.at(-1), /Anexos:\* 2 arquivo\(s\) \(f1\.png, f2\.png\)/);
 });
 
 test('reidentifica contato por telefone quando departamento salvo no cache muda no SoftExpert', async (t) => {

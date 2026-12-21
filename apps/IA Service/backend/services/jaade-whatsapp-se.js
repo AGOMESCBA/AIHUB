@@ -165,7 +165,7 @@ async function preparar(e,f,id) {
     '',
     obsModulo,
   ].join('\n');
-  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 3) : [];
+  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 2) : [];
   const arquivo = anexosLista.length ? { nome: anexosLista[0].nome || 'anexo', midiaId: anexosLista[0].id } : null;
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
@@ -302,7 +302,7 @@ async function executar(e,f,id,op={}) {
   const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
     " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
   if (!ok.changes) erro('Abertura em andamento. Atualize a tela.');
-  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 3) : [];
+  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 2) : [];
   let arquivoReal = null;
   const extras = [];
   if (anexosLista.length) {

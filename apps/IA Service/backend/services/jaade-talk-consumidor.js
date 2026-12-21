@@ -83,6 +83,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
     }
     const pedidoChamado = s.saudou && ctx.tipo==='texto' && ehPedidoChamado(ctx.texto);
+    if (pedidoChamado) s.saudou=false;
     const id=await resolver({...ctx,telefone,fonteSelecionada:s.fonte,tentarPorTelefone:pedidoChamado});
     const codigo=/^\s*\d{6}\s*$/.test(ctx.texto);
     if (id.confirmadoAgora) s.exigirCodigo=false;
@@ -153,10 +154,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (anterior?.snapshot && !orq.restaurarEstadoConversa(anterior.snapshot,{...ctx,fonte:id.fonte}).restaurado)
         throw new Error('Não foi possível recuperar o atendimento.');
       s.orq=orq;
-      if (pedidoChamado && !s.relato?.texto) {
+      if (pedidoChamado && !anterior?.snapshot && !s.relato?.texto) {
         const primeiroNome=String(id.solicitante?.nome||'').trim().split(/\s+/)[0];
         const saud=primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! ';
-        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}. Pode me descrever qual é o problema ou solicitação para abrirmos o chamado? Se quiser, pode enviar até 3 prints ou documentos.`);
+        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}.\n\nPode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊`);
       }
     }
     if (local && s.aguardandoAnexos) {
@@ -166,10 +167,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
           if (emRascunho.limiteAtingido) {
             delete s.aguardandoAnexos;
             s.etapaAnexosConcluida=true;
-            return responder(`Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros.\n\n${emRascunho.resumo||''}`.trim());
+            return responder(`Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros.\n\n${emRascunho.resumo||''}`.trim());
           }
           const nome=ctx.midia.nome||'arquivo';
-          return responder(`Anexo recebido (${emRascunho.total}/3): ${nome}. Pode enviar mais (máx. 3) ou responder *1* (ou *não*) para ver o resumo e confirmar.`);
+          return responder(`Anexo recebido (${emRascunho.total}/2): ${nome}. Pode enviar mais (máx. 2) ou responder *1* (ou *não*) para ver o resumo e confirmar.`);
         }
       }
       const respAnexo=normalizarTexto(ctx.texto);
@@ -186,14 +187,14 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       const emRascunho=await local.anexarMidia(ctx,id);
       if (emRascunho?.tratado) return responder(emRascunho.resposta);
       if (!Array.isArray(s.anexosPendentes)) s.anexosPendentes=[];
-      const limiteAtingido=s.anexosPendentes.length>=3;
+      const limiteAtingido=s.anexosPendentes.length>=2;
       if (!limiteAtingido && !s.anexosPendentes.some(a=>a.id===ctx.midia.id)) {
         s.anexosPendentes.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
       }
       const nome=ctx.midia.nome||'arquivo';
       return responder(limiteAtingido
-        ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; agora me descreva em poucas palavras qual é o problema.'
-        : `Recebi o anexo (${s.anexosPendentes.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema ou solicitação.`);
+        ? 'Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; agora me descreva em poucas palavras qual é o problema.'
+        : `Recebi o anexo (${s.anexosPendentes.length}/2): ${nome}. Agora me descreva em poucas palavras qual é o problema ou solicitação.`);
     }
     const relato=id.confirmadoAgora ? s.relato : null;
     if ((codigo || id.confirmadoAgora) && !relato)
@@ -224,7 +225,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.processando;
       if (r.proximoPasso==='apresentar_previa_para_confirmacao' && !s.etapaAnexosConcluida) {
         s.aguardandoAnexos=true;
-        resposta='Deseja enviar algum print ou documento para ajudar na análise? (máximo de 3 arquivos)\n\nEnvie os arquivos aqui ou responda *1* (ou *não*) para ver o resumo e confirmar.';
+        resposta='Entendi tudo! 😊\n\nAntes de eu montar o resumo, você gostaria de enviar algum print ou documento para ajudar na análise? (máximo de 2 arquivos)\n\nEnvie os arquivos por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.';
       }
     }
     delete s.relato;

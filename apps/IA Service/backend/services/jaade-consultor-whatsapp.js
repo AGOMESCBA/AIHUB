@@ -242,7 +242,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (!resposta && !salvo.dados.relato) {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
-        const limiteAtingido = salvo.anexos.length >= 3;
+        const limiteAtingido = salvo.anexos.length >= 2;
         if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
@@ -252,8 +252,8 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         } else {
           salvo.etapa = 'relato';
           resposta = limiteAtingido
-            ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; agora informe o *relato* do problema/solicitação:'
-            : `Anexo recebido (${salvo.anexos.length}/3): ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
+            ? 'Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; agora informe o *relato* do problema/solicitação:'
+            : `Anexo recebido (${salvo.anexos.length}/2): ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
         }
       } else if (entrada && entrada.length >= 5) {
         salvo.dados.relato = protegerTexto(entrada);
@@ -262,20 +262,20 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         salvo.etapa = 'relato';
         resposta = entrada
           ? 'Descreva o problema com um pouco mais de detalhe (mínimo 5 caracteres):'
-          : 'Qual é o *relato* do problema/solicitação?\n_(Opcional: você pode enviar até 3 imagens ou documentos antes de confirmar)_';
+          : 'Qual é o *relato* do problema/solicitação?\n_(Opcional: você pode enviar até 2 imagens ou documentos antes de confirmar)_';
       }
     }
     if (!resposta && salvo.etapa === 'confirmar') {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
-        const limiteAtingido = salvo.anexos.length >= 3;
+        const limiteAtingido = salvo.anexos.length >= 2;
         if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
         if (entrada && !CONFIRMAR_RE.test(entrada)) salvo.dados.relato = protegerTexto(`${salvo.dados.relato}\n${entrada}`.trim());
         resposta = limiteAtingido
-          ? `Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
-          : `Anexo adicionado (${salvo.anexos.length}/3): ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
+          ? `Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
+          : `Anexo adicionado (${salvo.anexos.length}/2): ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
       } else if (CONFIRMAR_RE.test(entrada)) {
         novoEstado = 'confirmada';
         salvo.previa = true;

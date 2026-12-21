@@ -10,6 +10,8 @@ const clientes = require('./radar-clientes-service');
 const correio = require('./radar-email-service');
 const fila = require('./jaade-talk-fila');
 const minuto = 60000;
+const CACHE_IDENTIFICAR_MS = 5 * minuto;
+const _cacheIdentificar = new Map();
 const pendente = () => ({status:'verificacao_necessaria'});
 const normal = v => String(v||'').trim().toLowerCase();
 function marca(...partes) {
@@ -123,16 +125,24 @@ async function identificar(ctx,codigo) {
       WHERE ${filtro} AND desafio=? AND tentativas<5 AND revogado IS NULL AND expira>?`)
       .run(agora,agora+30*86400000,...chave,r.desafio,agora).changes) return pendente();
   } else if (!r.verificado) return pendente();
+  if (codigo==null) {
+    const cacheKey=chave.join(':');
+    const hit=_cacheIdentificar.get(cacheKey);
+    if (hit && hit.expira>Date.now() && hit.criado===r.criado && hit.departamento===r.departamento) return hit.valor;
+  }
   const pessoas=await clientes.buscar(ctx.empresa,ctx.fonte,r.usuario,true);
   const p=pessoas[0], atual=buscar(chave);
   if (!escopo(ctx) || !atual?.verificado || atual.revogado || atual.criado!==r.criado || atual.expira<=Date.now() ||
       pessoas.length!==1 || p.cduser!==r.usuario || p.cddepartment!==r.departamento ||
       marca(ctx.empresa,ctx.fonte,normal(p.email))!==r.email_hash) return pendente();
-  return {status:'verificado',fonte:ctx.fonte,cliente:p.cliente,solicitante:{id:p.cduser,iduser:p.iduser,nome:p.solicitante,cddepartment:p.cddepartment}};
+  const res={status:'verificado',fonte:ctx.fonte,cliente:p.cliente,solicitante:{id:p.cduser,iduser:p.iduser,nome:p.solicitante,cddepartment:p.cddepartment}};
+  _cacheIdentificar.set(chave.join(':'),{criado:r.criado,departamento:r.departamento,expira:Date.now()+CACHE_IDENTIFICAR_MS,valor:res});
+  return res;
 }
 
 function revogar(ctx) {
   const chave=escopo(ctx);
+  if (chave) _cacheIdentificar.delete(chave.join(':'));
   return !!chave && getDB().prepare('UPDATE jaade_talk_contatos SET desafio=NULL,verificado=NULL,revogado=? WHERE '+filtro)
     .run(Date.now(),...chave).changes===1;
 }

@@ -560,6 +560,7 @@ class ProvedorWweb extends ProvedorBase {
             this._enviadasPeloTalk = this._enviadasPeloTalk || new Set();
             this._enviadasPeloTalk.add(idTexto);
           }
+          await new Promise(resolve => setTimeout(resolve, 350));
         }
         r = await this.client.sendMessage(destino, new Poll(enquete.pergunta, enquete.opcoes, { allowMultipleAnswers: false }));
       } else {
