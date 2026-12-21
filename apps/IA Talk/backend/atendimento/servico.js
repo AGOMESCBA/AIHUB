@@ -257,13 +257,14 @@ class Atendimento {
     const appId = this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
     if (!appId) return null;
     const texto = String(m.texto || '');
-    const ehComando = /^\s*\/(chamado|itsm)(?:\s|$)/i.test(texto);
+    const ehComando = /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto);
     if (!this._sessoesConsultorChamado) this._sessoesConsultorChamado = new Map();
     const chaveSessao = `${empresaId}:${canalId}:${consultor.usuario_id}`;
     const agoraMs = Date.now();
     const sessaoAtiva = (this._sessoesConsultorChamado.get(chaveSessao) || 0) > agoraMs;
     const p = intermediacao.interpretar(texto);
-    if (!ehComando && (!sessaoAtiva || m.citada || p.marca || p.malformado)) return null;
+    if (m.citada || p.marca || p.malformado) return null;
+    if (!ehComando && !sessaoAtiva) return null;
     if (/^\s*(?:cancelar|sair|parar|0)\s*$/i.test(texto)) this._sessoesConsultorChamado.delete(chaveSessao);
     else this._sessoesConsultorChamado.set(chaveSessao, agoraMs + 15 * 60000);
     webhooks.enfileirar(this.db, {

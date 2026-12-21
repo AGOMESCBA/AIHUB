@@ -194,6 +194,22 @@ test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no S
   assert.equal(row.aviso_cliente_status, 'sem_telefone');
 });
 
+test('reconhece itsm e chamado mesmo sem barra inicial', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons2', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'sb1', mensagem: { texto: 'Itsm' } }, { envioFn });
+  assert.match(respostas.at(-1), /Caieira \| Elson/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'sb2', mensagem: { texto: 'Chamado Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /Qual é o \*sistema\*/);
+});
+
 test('jaade-talk-fila aceita evento consultor.chamado quando parâmetro está ativo', () => {
   const cfgFila = fila.configuracao(1);
   const ev = {

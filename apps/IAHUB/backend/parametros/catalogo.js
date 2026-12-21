@@ -172,39 +172,75 @@ const PARAMETROS = [
   {
     chave: 'iaservice.abertura.softexpert', grupo: 'iaservice', secao: 'abertura', titulo: 'Abrir chamados no SoftExpert (Radar e WhatsApp)', tipo: 'booleano', padrao: false,
     descricao: 'Ligado, permite abrir chamados no SoftExpert pelo Radar de Erros e pelas Solicitações WhatsApp (manualmente pela tela ou nos ciclos agendados do IAHub-Jobs). Desligado, nenhum chamado é enviado ao SoftExpert.',
+    ajuda: [
+      'Antes de ligar, confira na tela do IA Service (Jaade IA › Primeiro Atendimento) se o usuário da Jaade no SoftExpert e os módulos padrão estão preenchidos.',
+      'Teste a prévia de um chamado real (Radar de Erros ou Solicitações WhatsApp) com o responsável pelo SoftExpert.',
+      'Com tudo validado, ligue esta chave e salve para liberar a criação real no processo ITSM-02.',
+    ],
   },
 
-  // ── IA Talk ────────────────────────────────────────────────────────────
+  // ── IA Talk (Jaade — configurados na tela da Jaade IA) ───────────────────
   {
-    chave: 'iatalk.jaade.ativo', grupo: 'iatalk', secao: 'envio', titulo: 'Receber eventos da Jaade', tipo: 'booleano', padrao: false,
+    chave: 'iatalk.jaade.ativo', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Receber eventos da Jaade', tipo: 'booleano', padrao: false,
     descricao: 'Ative somente após homologar o canal, o setor automatizado e o receptor. Exige o canal de envio explícito.',
+    ajuda: [
+      'Preencha primeiro a Aplicação da Jaade, o Segredo do webhook e o Canal de envio.',
+      'Ligue esta chave para o IA Service aceitar e guardar os webhooks enviados pelo IA Talk.',
+    ],
   },
   {
-    chave: 'iatalk.jaade.aplicacao', grupo: 'iatalk', secao: 'envio', titulo: 'Aplicação da Jaade no IA Talk', tipo: 'texto', padrao: '',
+    chave: 'iatalk.jaade.aplicacao', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Aplicação da Jaade no IA Talk', tipo: 'texto', padrao: '',
     descricao: 'Identificador da aplicação autorizada nesta empresa para o canal de envio.',
+    exemplos: ['app_JaadeProd01'],
+    ajuda: [
+      'No IA Talk, abra Aplicações e copie o ID da aplicação da Jaade (começa com "app_").',
+    ],
     validar: v => !v || /^app_[A-Za-z0-9_-]{1,100}$/.test(v) ? null : 'Informe o identificador da aplicação do IA Talk.',
   },
   {
-    chave: 'iatalk.jaade.segredo', grupo: 'iatalk', secao: 'envio', titulo: 'Segredo do webhook da Jaade', tipo: 'segredo', padrao: '',
+    chave: 'iatalk.jaade.segredo', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Segredo do webhook da Jaade', tipo: 'segredo', padrao: '',
     descricao: 'Use o segredo de assinatura exclusivo da aplicação desta empresa. Não reutilize o token de envio.',
+    exemplos: ['whsec_...'],
+    ajuda: [
+      'No IA Talk › Aplicações › Webhook da aplicação da Jaade, copie o segredo HMAC (começa com "whsec_").',
+      'Ele é diferente do token de envio ("tk_live_...") cadastrado nos Parâmetros do IAHub.',
+    ],
     validar: v => /^whsec_[A-Za-z0-9_-]{43}$/.test(v) ? null : 'Informe o segredo de webhook gerado pelo IA Talk.',
   },
   {
-    chave: 'iatalk.jaade.atendimento', grupo: 'iatalk', secao: 'envio', titulo: 'Jaade responde pelo WhatsApp (piloto)', tipo: 'booleano', padrao: false,
-    descricao: 'Liga a conversa em tempo real e o registro local das solicitações (protocolo JA). Exige "Receber eventos da Jaade". Desligado, os eventos ficam guardados e o IA Talk devolve a conversa à fila humana pelo prazo de contingência do setor. Nada é gravado no SoftExpert.',
+    chave: 'iatalk.jaade.atendimento', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Jaade responde clientes pelo WhatsApp', tipo: 'booleano', padrao: false,
+    descricao: 'Liga a conversa em tempo real com clientes e o registro local das solicitações (protocolo JA). Exige "Receber eventos da Jaade". Desligado, os eventos ficam guardados e o IA Talk devolve a conversa à fila humana.',
+    ajuda: [
+      'Exige "Receber eventos da Jaade" ligado.',
+      'Desligado, o cliente não fica sem resposta: o IA Talk devolve a conversa para a fila humana após o prazo de contingência do setor.',
+    ],
   },
   {
-    chave: 'iatalk.jaade.interpretacao', grupo: 'iatalk', secao: 'envio', titulo: 'Interpretar mensagens ambíguas com IA', tipo: 'booleano', padrao: false,
+    chave: 'iatalk.jaade.abertura_consultor', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Abertura emergencial por consultor (/itsm e /chamado)', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, permite que consultores ativos da empresa iniciem a abertura emergencial de chamados para clientes pelo WhatsApp usando /chamado ou /itsm. Desligado, mensagens de consultores continuam bloqueadas.',
+    ajuda: [
+      'O consultor precisa estar ativo no IA Talk com seu telefone cadastrado.',
+      'No WhatsApp do canal, o consultor envia "/itsm Cliente | Usuário" (ou "/chamado") e confirma os dados.',
+      'Mensagens comuns de consultor sem comando continuam bloqueadas normalmente.',
+    ],
+  },
+  {
+    chave: 'iatalk.jaade.interpretacao', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Interpretar mensagens ambíguas com IA', tipo: 'booleano', padrao: false,
     descricao: 'Após identificar o solicitante, envia a mensagem e trechos recentes da solicitação ao provedor de IA da empresa, com mascaramento de credenciais. A IA não autoriza ações. Desligado, a conversa continua com as regras locais.',
+    ajuda: [
+      'Requer um provedor de IA configurado para a empresa no IA Service.',
+      'Credenciais e e-mails são mascarados antes de qualquer envio à IA.',
+    ],
   },
   {
-    chave: 'iatalk.jaade.setor_humano', grupo: 'iatalk', secao: 'envio', titulo: 'Setor humano da Jaade', tipo: 'texto', padrao: '',
-    descricao: 'Código do setor do IA Talk atendido por pessoas que recebe a conversa quando a Jaade não consegue confirmar a identidade. Em branco, a Jaade só orienta o cliente a procurar a equipe.',
+    chave: 'iatalk.jaade.setor_humano', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Setor humano da Jaade', tipo: 'texto', padrao: '',
+    descricao: 'Código do setor do IA Talk atendido por pessoas que recebe a conversa quando a Jaade não consegue confirmar a identidade ou o cliente pede atendente. Em branco, a Jaade só orienta o cliente a procurar a equipe.',
+    exemplos: ['suporte_n1', 'atendimento'],
+    ajuda: [
+      'No IA Talk › Setores, confira o código do setor humano (ex.: suporte_n1).',
+      'Deixe em branco se não quiser transferência automática para fila humana.',
+    ],
     validar: v => !v || /^[A-Za-z0-9_.-]{1,64}$/.test(v) ? null : 'Informe o código do setor do IA Talk.',
-  },
-  {
-    chave: 'iatalk.jaade.abertura_consultor', grupo: 'iatalk', secao: 'envio', titulo: 'Abertura emergencial por consultor no WhatsApp', tipo: 'booleano', padrao: false,
-    descricao: 'Ligado, permite que consultores ativos da empresa iniciem a abertura emergencial de chamados pelo WhatsApp usando /chamado ou /itsm. Desligado, mensagens de consultores continuam bloqueadas.',
   },
   {
     chave: 'iatalk.envio.token', grupo: 'iatalk', secao: 'envio', titulo: 'Token da aplicação', tipo: 'segredo', padrao: '',

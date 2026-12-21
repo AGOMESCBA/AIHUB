@@ -9,7 +9,7 @@ const { protegerTexto } = require('./jaade-protecao');
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TTL_MS = 15 * 60000;
-const CMD_RE = /^\s*\/(chamado|itsm)(?:\s+([\s\S]*))?$/i;
+const CMD_RE = /^\s*\/?(chamado|itsm)(?:\s+([\s\S]*))?$/i;
 const CANCELAR_RE = /^\s*(?:cancelar|sair|parar|0)\s*$/i;
 const CONFIRMAR_RE = /^\s*(?:1|sim|s|confirmar|confirmo|ok)\s*$/i;
 

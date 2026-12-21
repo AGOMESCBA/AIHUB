@@ -14,124 +14,146 @@
   <link rel="stylesheet" href="/css/iahub.css">
   <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.3.1/dist/css/tabulator.min.css">
   <style>
-    :root { --accent:#7c3aed; --accent-light:#a78bfa; --accent-glow:rgba(124,58,237,.1); }
-    /* O iahub.css trava a rolagem do body (telas com painéis próprios); esta página rola inteira. */
+    :root { --accent:#2563eb; --accent-light:#3b82f6; --accent-glow:rgba(37,99,235,.10); }
     html, body { height:auto; min-height:100%; overflow:auto; }
     body { background:var(--bg-base); }
-    .pagina { max-width:1400px; margin:0 auto; padding:20px 24px 120px; }
+    .pagina { max-width:1360px; margin:0 auto; padding:20px 24px 120px; }
     html.embedded .pagina { padding:12px 16px 110px; max-width:none; }
 
-    /* Cabeçalho */
-    .topo { background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--bg-card)), var(--bg-card) 60%); border:1px solid var(--border); border-radius:14px; padding:18px 20px; margin-bottom:14px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 20px; align-items:end; }
-    .topo h1 { margin:0; font-size:20px; font-weight:800; color:var(--text-hi); display:flex; align-items:center; gap:10px; }
-    .topo p { margin:4px 0 0; color:var(--text-md); font-size:13px; max-width:760px; line-height:1.5; }
-    .topo-ctrl { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    /* Cabeçalho enxuto */
+    .topo { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:16px 20px; margin-bottom:16px; display:flex; flex-direction:column; gap:14px; box-shadow:var(--shadow-sm); }
+    .topo-linha { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+    .topo h1 { margin:0; font-size:19px; font-weight:800; color:var(--text-hi); display:flex; align-items:center; gap:8px; }
+    .topo p { margin:3px 0 0; color:var(--text-md); font-size:13px; max-width:660px; line-height:1.45; }
+    .topo-ctrl { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
     .rot-campo { display:block; font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--text-md); margin-bottom:4px; }
-    .topo select, .topo input { height:38px; font-size:13.5px; }
-    #empresa { min-width:260px; font-weight:700; }
-    #busca { min-width:260px; }
-    .filtros { display:flex; gap:6px; flex-wrap:wrap; grid-column:1 / -1; }
-    .chip-filtro { border:1px solid var(--border); background:var(--bg-card); color:var(--text-md); border-radius:20px; padding:5px 12px; font-size:12px; font-weight:700; cursor:pointer; }
+    .topo select, .topo input { height:36px; font-size:13px; }
+    #empresa { min-width:240px; font-weight:700; }
+    #busca { min-width:230px; }
+    .topo-ctrl .btn { height:36px; padding:0 12px; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; }
+    .filtros-linha { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--border); }
+    .filtros { display:flex; gap:6px; flex-wrap:wrap; }
+    .chip-filtro { border:1px solid var(--border); background:var(--bg-base); color:var(--text-md); border-radius:20px; padding:4px 12px; font-size:12px; font-weight:700; cursor:pointer; transition:all .15s; }
+    .chip-filtro:hover { border-color:var(--border-hi, var(--border)); color:var(--text-hi); }
     .chip-filtro.ativo { background:var(--accent); border-color:var(--accent); color:#fff; }
     .chip-filtro .n { opacity:.75; margin-left:4px; }
 
-    .corpo { display:grid; grid-template-columns:250px minmax(0,1fr); gap:16px; align-items:start; }
-    /* Índice */
-    .indice { position:sticky; top:12px; background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:10px; max-height:calc(100vh - 24px); overflow:auto; }
-    .indice-tit { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--text-lo); padding:4px 6px 8px; }
-    .indice a { display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:8px; color:var(--text-md); text-decoration:none; font-size:13px; }
+    .corpo { display:grid; grid-template-columns:250px minmax(0,1fr); gap:18px; align-items:start; }
+
+    /* Índice lateral */
+    .indice { position:sticky; top:14px; background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:10px; max-height:calc(100vh - 28px); overflow:auto; box-shadow:var(--shadow-sm); }
+    .indice-tit { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--text-lo); padding:4px 8px 8px; }
+    .indice a { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; color:var(--text-md); text-decoration:none; font-size:12.5px; transition:background .12s; }
     .indice a:hover { background:var(--bg-hover); color:var(--text-hi); }
-    .indice a.grupo-link { font-weight:800; color:var(--text-hi); }
-    .indice a.secao-link { padding-left:26px; font-size:12.5px; }
+    .indice a.ativo-nav { background:var(--bg-active, var(--accent-glow)); color:var(--accent); font-weight:700; }
+    .indice a.grupo-link { font-weight:800; color:var(--text-hi); margin-top:4px; }
+    .indice a.secao-link { padding-left:24px; font-size:12px; }
     .indice .cont { margin-left:auto; font-size:11px; color:var(--text-lo); font-variant-numeric:tabular-nums; }
-    .ponto { width:8px; height:8px; border-radius:50%; background:var(--border-hi, #cbd5e1); flex-shrink:0; }
+    .ponto { width:7px; height:7px; border-radius:50%; background:var(--border-hi, #cbd5e1); flex-shrink:0; }
     .ponto.ok { background:var(--success); } .ponto.pend { background:var(--warning); } .ponto.erro { background:var(--error); } .ponto.off { background:var(--text-lo); opacity:.4; }
 
-    /* Lego: blocos que abrem e fecham */
-    .grupo { background:var(--bg-card); border:1px solid var(--border); border-radius:14px; margin-bottom:16px; overflow:hidden; }
-    .grupo-cab { display:flex; gap:14px; align-items:center; padding:16px 18px; cursor:pointer; user-select:none; }
-    .grupo-icone { width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:22px; background:var(--accent-glow); flex-shrink:0; }
-    .grupo-tit { font-size:16px; font-weight:800; color:var(--text-hi); }
-    .grupo-desc { font-size:12.5px; color:var(--text-md); line-height:1.5; margin-top:2px; }
-    .barra { height:6px; border-radius:6px; background:var(--bg-hover); overflow:hidden; margin-top:8px; max-width:340px; }
-    .barra > span { display:block; height:100%; background:var(--accent); border-radius:6px; transition:width .2s; }
-    .barra-txt { font-size:11.5px; color:var(--text-lo); margin-top:4px; }
+    /* Grupos e Seções colapsáveis */
+    .grupo { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; margin-bottom:16px; overflow:hidden; box-shadow:var(--shadow-sm); }
+    .grupo-cab { display:flex; gap:12px; align-items:center; padding:14px 18px; cursor:pointer; user-select:none; background:var(--bg-card); border-bottom:1px solid var(--border); }
+    .recolhido > .grupo-cab { border-bottom-color:transparent; }
+    .grupo-icone { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:19px; background:var(--accent-glow); flex-shrink:0; }
+    .grupo-tit { font-size:15.5px; font-weight:800; color:var(--text-hi); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .grupo-desc { font-size:12.5px; color:var(--text-md); line-height:1.45; margin-top:2px; }
+    .grupo-meta { display:flex; align-items:center; gap:10px; margin-top:6px; }
+    .barra { height:5px; border-radius:5px; background:var(--bg-hover); overflow:hidden; width:160px; }
+    .barra > span { display:block; height:100%; background:var(--accent); border-radius:5px; transition:width .2s; }
+    .barra-txt { font-size:11.5px; color:var(--text-lo); }
     .seta { flex-shrink:0; transition:transform .15s; color:var(--text-lo); }
     .recolhido > .grupo-cab .seta, .recolhido > .secao-cab .seta { transform:rotate(-90deg); }
     .recolhido > .grupo-corpo, .recolhido > .secao-corpo { display:none; }
-    .grupo-corpo { padding:0 18px 18px; display:flex; flex-direction:column; gap:12px; }
+    .grupo-corpo { padding:14px 18px 18px; display:flex; flex-direction:column; gap:12px; background:var(--bg-base); }
 
-    .secao { border:1px solid var(--border); border-radius:12px; background:var(--bg-base); }
-    .secao-cab { display:flex; gap:10px; align-items:center; padding:12px 14px; cursor:pointer; user-select:none; flex-wrap:wrap; }
-    .secao-tit { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); }
-    .secao-desc { font-size:12.5px; color:var(--text-md); flex-basis:100%; padding-left:22px; margin-top:-4px; }
+    .secao { border:1px solid var(--border); border-radius:10px; background:var(--bg-card); overflow:hidden; }
+    .secao-cab { display:flex; gap:10px; align-items:center; padding:11px 14px; cursor:pointer; user-select:none; flex-wrap:wrap; background:var(--bg-base); border-bottom:1px solid var(--border); }
+    .recolhido > .secao-cab { border-bottom-color:transparent; }
+    .secao-tit { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); }
+    .secao-desc { font-size:12.5px; color:var(--text-md); flex-basis:100%; padding-left:26px; margin-top:-4px; }
     .secao-cab .esp { flex:1; }
-    .secao-cab .btn { height:30px; padding:0 12px; font-size:12px; }
+    .secao-cab .btn { height:28px; padding:0 10px; font-size:12px; }
     .teste-res { font-size:12px; font-weight:700; }
     .teste-res.ok { color:var(--success-text); } .teste-res.ruim { color:var(--error-text); }
-    .secao-corpo { padding:2px 14px 14px; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
-    .secao-corpo > .cheio { grid-column:1 / -1; }
+    .secao-corpo { display:flex; flex-direction:column; }
 
-    /* Cartão do parâmetro */
-    .param { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:14px 15px; display:flex; flex-direction:column; gap:9px; min-width:0; transition:border-color .15s, box-shadow .15s; }
-    .param:hover { border-color:var(--border-hi, var(--border)); box-shadow:var(--shadow-sm); }
-    .param.sujo { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-glow); }
-    .param.com-erro { border-color:var(--error); box-shadow:0 0 0 3px color-mix(in srgb, var(--error) 14%, transparent); }
-    .param.inativo { opacity:.62; }
-    .param-cab { display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; }
-    .param-tit { font-size:14px; font-weight:800; color:var(--text-hi); flex:1; min-width:140px; }
-    .param-chave { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:10.5px; color:var(--text-lo); flex-basis:100%; margin-top:-6px; }
-    .param-desc { font-size:12.5px; color:var(--text-md); line-height:1.55; margin:0; }
-    .pill { display:inline-flex; align-items:center; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; padding:2px 8px; border-radius:20px; background:var(--bg-hover); color:var(--text-md); white-space:nowrap; }
-    .pill.ok { background:color-mix(in srgb, var(--success) 18%, transparent); color:var(--success-text); }
-    .pill.atencao { background:color-mix(in srgb, var(--warning) 20%, transparent); color:var(--warning-text); }
-    .pill.ruim { background:color-mix(in srgb, var(--error) 18%, transparent); color:var(--error-text); }
-    .pill.info { background:var(--accent-glow); color:var(--accent); }
-    .param .form-control { height:38px; font-size:13.5px; }
-    .param textarea.form-control { height:auto; min-height:78px; font-family:inherit; line-height:1.5; resize:vertical; }
+    /* Settings Rows: linha alinhada (Esquerda: info + ? Ajuda | Direita: controle) */
+    .param { padding:14px 16px; border-bottom:1px solid var(--border); transition:background .15s; }
+    .param:last-child { border-bottom:none; }
+    .param:hover { background:color-mix(in srgb, var(--bg-hover) 55%, var(--bg-card)); }
+    .param.sujo { background:color-mix(in srgb, var(--accent) 5%, var(--bg-card)); box-shadow:inset 3px 0 0 var(--accent); }
+    .param.com-erro { background:color-mix(in srgb, var(--error) 5%, var(--bg-card)); box-shadow:inset 3px 0 0 var(--error); }
+    .param.inativo .param-esq { opacity:.65; }
+
+    .param-grade { display:grid; grid-template-columns:minmax(0,1fr) minmax(240px, 340px); gap:14px 24px; align-items:start; }
+    .param.cheio .param-grade { grid-template-columns:1fr; gap:10px; }
+
+    .param-esq { min-width:0; display:flex; flex-direction:column; gap:5px; }
+    .param-cab { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+    .param-tit { font-size:14px; font-weight:700; color:var(--text-hi); }
+    .param-desc { font-size:12.5px; color:var(--text-md); line-height:1.5; margin:0; }
+
+    .param-dir { display:flex; flex-direction:column; gap:6px; align-items:stretch; }
+    .param-dir .form-control { height:36px; font-size:13px; }
+    .param-dir textarea.form-control { height:auto; min-height:74px; font-family:inherit; line-height:1.5; resize:vertical; }
     .linha-input { display:flex; gap:6px; }
     .linha-input .form-control { flex:1; min-width:0; }
-    .linha-input .btn { height:38px; padding:0 12px; font-size:12px; }
+    .linha-input .btn { height:36px; padding:0 11px; font-size:12px; }
 
-    .chave-liga { display:inline-flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px; font-weight:700; color:var(--text-hi); }
+    .pill { display:inline-flex; align-items:center; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:20px; background:var(--bg-hover); color:var(--text-md); white-space:nowrap; }
+    .pill.ok { background:color-mix(in srgb, var(--success) 16%, transparent); color:var(--success-text); }
+    .pill.atencao { background:color-mix(in srgb, var(--warning) 18%, transparent); color:var(--warning-text); }
+    .pill.ruim { background:color-mix(in srgb, var(--error) 16%, transparent); color:var(--error-text); }
+    .pill.info { background:var(--accent-glow); color:var(--accent); }
+
+    .btn-ajuda { border:1px solid var(--border); background:var(--bg-base); color:var(--text-md); border-radius:20px; padding:2px 9px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:all .15s; }
+    .btn-ajuda:hover, .btn-ajuda.aberto { border-color:var(--accent); color:var(--accent); background:var(--accent-glow); }
+
+    .chave-liga { display:inline-flex; align-items:center; gap:10px; cursor:pointer; font-size:13px; font-weight:700; color:var(--text-hi); padding:4px 0; }
     .chave-liga input { display:none; }
-    .trilho { width:44px; height:24px; border-radius:24px; background:var(--bg-hover); border:1px solid var(--border); position:relative; transition:background .15s; }
-    .trilho::after { content:''; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:left .15s; }
-    .chave-liga input:checked + .trilho { background:var(--accent); border-color:var(--accent); }
-    .chave-liga input:checked + .trilho::after { left:22px; }
+    .trilho { width:42px; height:24px; border-radius:24px; background:var(--border-hi, #cbd5e1); position:relative; transition:background .15s; flex-shrink:0; }
+    .trilho::after { content:''; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:left .15s; }
+    .chave-liga input:checked + .trilho { background:var(--accent); }
+    .chave-liga input:checked + .trilho::after { left:21px; }
 
-    .opcoes { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; }
-    .opcao { border:1px solid var(--border); border-radius:10px; padding:9px 11px; cursor:pointer; display:flex; gap:9px; align-items:flex-start; background:var(--bg-base); }
+    .opcoes { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; }
+    .opcao { border:1px solid var(--border); border-radius:8px; padding:9px 11px; cursor:pointer; display:flex; gap:8px; align-items:flex-start; background:var(--bg-base); transition:border-color .15s; }
     .opcao:hover { border-color:var(--accent-light); }
     .opcao.marcada { border-color:var(--accent); background:var(--accent-glow); }
     .opcao input { margin-top:3px; accent-color:var(--accent); }
-    .opcao strong { display:block; font-size:13px; color:var(--text-hi); }
-    .opcao span { display:block; font-size:12px; color:var(--text-md); line-height:1.45; margin-top:2px; }
+    .opcao strong { display:block; font-size:12.5px; color:var(--text-hi); }
+    .opcao span { display:block; font-size:12px; color:var(--text-md); line-height:1.4; margin-top:2px; }
     .opcao .padrao-tag { display:inline; font-size:10px; font-weight:800; color:var(--accent); margin-left:6px; text-transform:uppercase; }
 
+    /* Painel ? Ajuda expansível por parâmetro */
+    .painel-ajuda { margin-top:10px; padding:12px 14px; border-radius:8px; background:var(--bg-base); border:1px solid var(--border); display:flex; flex-direction:column; gap:8px; font-size:12.5px; color:var(--text-md); }
+    .painel-ajuda[hidden] { display:none; }
     .exemplos { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-    .exemplos .rot { font-size:11.5px; color:var(--text-lo); font-weight:700; }
-    .exemplo { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11.5px; border:1px dashed var(--border); background:var(--bg-base); color:var(--text-hi); border-radius:6px; padding:3px 8px; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .exemplos .rot { font-size:12px; color:var(--text-hi); font-weight:700; }
+    .exemplo { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11.5px; border:1px dashed var(--border-hi, var(--border)); background:var(--bg-card); color:var(--text-hi); border-radius:6px; padding:3px 8px; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .exemplo:hover { border-color:var(--accent); color:var(--accent); }
     .significados { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:4px; }
     .significados li { font-size:12px; color:var(--text-md); line-height:1.45; }
     .significados b { color:var(--text-hi); font-family:ui-monospace, SFMono-Regular, Consolas, monospace; }
-    details.ajuda { border-radius:8px; background:var(--bg-base); border:1px solid var(--border); padding:7px 10px; }
-    details.ajuda summary { cursor:pointer; font-size:12px; font-weight:800; color:var(--accent); list-style:none; }
-    details.ajuda summary::-webkit-details-marker { display:none; }
-    details.ajuda summary::before { content:'▸ '; }
-    details.ajuda[open] summary::before { content:'▾ '; }
-    details.ajuda ol { margin:8px 0 2px; padding-left:20px; }
-    details.ajuda li { font-size:12.5px; color:var(--text-md); line-height:1.55; margin-bottom:4px; }
-    .param-erro { font-size:12px; color:var(--error-text); font-weight:700; }
-    .param-rodape { display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:11.5px; color:var(--text-lo); border-top:1px dashed var(--border); padding-top:8px; }
+    .ajuda-passos { margin:2px 0 0; padding-left:18px; }
+    .ajuda-passos li { font-size:12px; color:var(--text-md); line-height:1.5; margin-bottom:3px; }
+    .ajuda-meta { display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--text-lo); }
+    .ajuda-meta code { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11.5px; color:var(--text-hi); background:var(--bg-card); padding:1px 6px; border-radius:4px; border:1px solid var(--border); }
+
+    .param-erro { font-size:12px; color:var(--error-text); font-weight:700; margin-top:4px; }
+    .param-rodape { display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:11.5px; color:var(--text-lo); margin-top:6px; }
     .param-rodape .esp { flex:1; }
     .link { background:none; border:none; padding:0; color:var(--accent); font-size:11.5px; font-weight:700; cursor:pointer; }
     .link:hover { text-decoration:underline; }
     .contagem { font-size:11.5px; color:var(--text-lo); }
 
+    .nota-jaade { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:10px; background:var(--bg-card); border:1px dashed var(--border-hi, var(--border)); font-size:12.5px; color:var(--text-md); }
+    .nota-jaade strong { color:var(--text-hi); }
+
     /* Barra de salvar */
-    .salvar-barra { position:fixed; left:50%; bottom:16px; transform:translate(-50%, 140%); transition:transform .2s; z-index:40; background:var(--text-hi); color:var(--bg-card); border-radius:14px; padding:10px 12px 10px 18px; display:flex; gap:12px; align-items:center; box-shadow:0 12px 30px rgba(0,0,0,.3); max-width:calc(100% - 32px); flex-wrap:wrap; }
+    .salvar-barra { position:fixed; left:50%; bottom:16px; transform:translate(-50%, 140%); transition:transform .2s; z-index:40; background:var(--text-hi); color:var(--bg-card); border-radius:12px; padding:10px 12px 10px 18px; display:flex; gap:12px; align-items:center; box-shadow:0 12px 30px rgba(0,0,0,.3); max-width:calc(100% - 32px); flex-wrap:wrap; }
     .salvar-barra:not(.visivel) { visibility:hidden; }
     .salvar-barra.visivel { transform:translate(-50%, 0); }
     .salvar-barra .txt { font-size:13px; font-weight:700; }
@@ -147,7 +169,7 @@
     /* Histórico */
     .modal-fundo { position:fixed; inset:0; background:rgba(15,23,42,.55); display:none; align-items:flex-start; justify-content:center; padding:5vh 16px; z-index:50; overflow:auto; }
     .modal-fundo.aberto { display:flex; }
-    .modal { background:var(--bg-card); border:1px solid var(--border); border-radius:14px; width:min(1000px, 100%); box-shadow:var(--shadow-md); }
+    .modal { background:var(--bg-card); border:1px solid var(--border); border-radius:12px; width:min(1000px, 100%); box-shadow:var(--shadow-md); }
     .modal-cab { display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--border); }
     .modal-cab h2 { flex:1; margin:0; font-size:15px; font-weight:800; color:var(--text-hi); }
     .modal-cab .btn { height:30px; padding:0 12px; font-size:12px; }
@@ -164,11 +186,10 @@
     @media (max-width:980px) {
       .corpo { grid-template-columns:1fr; }
       .indice { position:static; max-height:none; }
-      .topo { grid-template-columns:1fr; }
+      .param-grade { grid-template-columns:1fr; gap:10px; }
     }
     @media (max-width:760px) {
       .pagina { padding:12px 16px 120px; }
-      .secao-corpo { grid-template-columns:1fr; }
       #empresa, #busca { min-width:0; width:100%; }
       .topo-ctrl > div { flex:1 1 100%; }
     }
@@ -177,23 +198,28 @@
 <body>
 <div class="pagina">
   <div class="topo">
-    <div>
-      <h1>⚙️ Parâmetros por Empresa</h1>
-      <p>Configurações de cada empresa usadas pelas aplicações do IAHub. Cada parâmetro explica o que faz, traz exemplos e o significado de cada opção. Nada é aplicado até você salvar.</p>
+    <div class="topo-linha">
+      <div>
+        <h1>⚙️ Parâmetros por Empresa</h1>
+        <p>Configurações globais de cada empresa. Clique em <strong>? Ajuda</strong> em qualquer item para ver dependências, exemplos e passo a passo.</p>
+      </div>
+      <div class="topo-ctrl">
+        <div><label class="rot-campo" for="empresa">Empresa</label><select id="empresa" class="form-control"></select></div>
+        <div><label class="rot-campo" for="busca">Buscar</label><input id="busca" class="form-control" type="search" placeholder="Nome, descrição ou chave…" autocomplete="off"></div>
+        <div><label class="rot-campo">&nbsp;</label><button class="btn btn-ghost" type="button" id="btn-historico">🕘 Histórico</button></div>
+        <div><label class="rot-campo">&nbsp;</label><button class="btn btn-primary" type="button" id="btn-salvar-topo">Salvar alterações</button></div>
+        <div><label class="rot-campo">&nbsp;</label><a class="btn btn-ghost" id="btn-guia" href="/iahub/guia-jobs#e3-1" target="_blank" rel="noopener" title="Guia de uso: Jobs e Parâmetros por Empresa">❔ Guia</a></div>
+      </div>
     </div>
-    <div class="topo-ctrl">
-      <div><label class="rot-campo" for="empresa">Empresa</label><select id="empresa" class="form-control"></select></div>
-      <div><label class="rot-campo" for="busca">Buscar</label><input id="busca" class="form-control" type="search" placeholder="Nome, descrição ou chave…" autocomplete="off"></div>
-      <div><label class="rot-campo">&nbsp;</label><button class="btn btn-ghost" type="button" id="btn-historico" style="height:38px">🕘 Histórico</button></div>
-      <div><label class="rot-campo">&nbsp;</label><button class="btn btn-primary" type="button" id="btn-salvar-topo" style="height:38px">Salvar alterações</button></div>
-      <div><label class="rot-campo">&nbsp;</label><a class="btn btn-ghost" id="btn-guia" href="/iahub/guia-jobs#e3-1" target="_blank" rel="noopener" style="height:38px;display:inline-flex;align-items:center" title="Guia de uso: Jobs e Parâmetros por Empresa">❔ Guia</a></div>
-    </div>
-    <div class="filtros" id="filtros">
-      <button class="chip-filtro ativo" type="button" data-filtro="todos">Todos<span class="n" id="n-todos"></span></button>
-      <button class="chip-filtro" type="button" data-filtro="personalizados">Personalizados<span class="n" id="n-personalizados"></span></button>
-      <button class="chip-filtro" type="button" data-filtro="pendentes">Pendentes<span class="n" id="n-pendentes"></span></button>
-      <button class="chip-filtro" type="button" data-filtro="problemas">Com problema<span class="n" id="n-problemas"></span></button>
-      <button class="chip-filtro" type="button" data-filtro="alterados">Não salvos<span class="n" id="n-alterados"></span></button>
+    <div class="filtros-linha">
+      <div class="filtros" id="filtros">
+        <button class="chip-filtro ativo" type="button" data-filtro="todos">Todos<span class="n" id="n-todos"></span></button>
+        <button class="chip-filtro" type="button" data-filtro="personalizados">Personalizados<span class="n" id="n-personalizados"></span></button>
+        <button class="chip-filtro" type="button" data-filtro="pendentes">Pendentes<span class="n" id="n-pendentes"></span></button>
+        <button class="chip-filtro" type="button" data-filtro="problemas">Com problema<span class="n" id="n-problemas"></span></button>
+        <button class="chip-filtro" type="button" data-filtro="alterados">Não salvos<span class="n" id="n-alterados"></span></button>
+      </div>
+      <button class="btn btn-ghost" type="button" id="btn-alternar-todos" style="height:30px;padding:0 12px;font-size:12px;">Recolher tudo</button>
     </div>
   </div>
 
@@ -227,16 +253,18 @@
   const API = '/api/iahub/parametros';
   const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
   const SETA = '<svg class="seta" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-  let dados = null;           // { grupos, parametros }
+  let dados = null;
   let empresaId = null;
   let filtro = 'todos';
-  const rascunho = new Map(); // chave → valor digitado (não salvo)
+  const rascunho = new Map();
   const restaurar = new Set();
+  const ajudasAbertas = new Set();
   let errosServidor = {};
   let tabelaHist = null;
 
   const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '');
   const porChave = (c) => dados.parametros.find(p => p.chave === c);
+  const visivelNaTela = (p) => p.destino !== 'jaade';
 
   async function api(caminho, opts = {}) {
     const r = await fetch(`${API}${caminho}`, { cache: 'no-store', headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -275,7 +303,6 @@
     return p.tipo === 'segredo' ? !segredoDefinido(p) : vazio(valorAtual(p));
   }
 
-  // Validação na tela (o servidor confere de novo ao salvar).
   function validar(p) {
     if (errosServidor[p.chave] && !sujo(p)) return errosServidor[p.chave];
     const v = valorAtual(p);
@@ -308,6 +335,7 @@
 
   // ── Desenho ─────────────────────────────────────────────────────────────
   function passaFiltro(p) {
+    if (!visivelNaTela(p)) return false;
     const termo = $('busca').value.trim().toLowerCase();
     if (termo && !`${p.titulo} ${p.descricao} ${p.chave} ${(p.exemplos || []).join(' ')}`.toLowerCase().includes(termo)) return false;
     if (filtro === 'personalizados') return p.personalizado;
@@ -325,13 +353,17 @@
     return e.replace(re, '<mark>$1</mark>');
   }
 
-  function recolhido(id) { try { return localStorage.getItem(`iahub-param-${id}`) === '1'; } catch (_) { return false; } }
+  function recolhido(id) {
+    if ($('busca').value.trim()) return false;
+    try { return localStorage.getItem(`iahub-param-${id}`) === '1'; } catch (_) { return false; }
+  }
   function guardarRecolhido(id, v) { try { localStorage.setItem(`iahub-param-${id}`, v ? '1' : '0'); } catch (_) { /* conveniência */ } }
 
   function desenhar() {
-    const paramsVisiveis = dados.parametros.filter(passaFiltro);
+    const paramsTela = dados.parametros.filter(visivelNaTela);
+    const paramsVisiveis = paramsTela.filter(passaFiltro);
     const html = dados.grupos.map((g) => {
-      const doGrupo = dados.parametros.filter(p => p.grupo === g.id);
+      const doGrupo = paramsTela.filter(p => p.grupo === g.id);
       const visiveisGrupo = paramsVisiveis.filter(p => p.grupo === g.id);
       if (!visiveisGrupo.length) return '';
       const c = contar(doGrupo);
@@ -360,45 +392,78 @@
           <div style="flex:1;min-width:0">
             <div class="grupo-tit">${esc(g.titulo)}</div>
             <div class="grupo-desc">${esc(g.descricao)}</div>
-            <div class="barra"><span style="width:${pct}%"></span></div>
-            <div class="barra-txt">${c.ok} de ${c.total} em ordem${c.pend ? ` · ${c.pend} pendente(s)` : ''}${c.erro ? ` · ${c.erro} com problema` : ''}</div>
+            <div class="grupo-meta">
+              <div class="barra"><span style="width:${pct}%"></span></div>
+              <div class="barra-txt">${c.ok} de ${c.total} em ordem${c.pend ? ` · ${c.pend} pendente(s)` : ''}${c.erro ? ` · ${c.erro} com problema` : ''}</div>
+            </div>
           </div>
           ${SETA}
         </div>
         <div class="grupo-corpo">${secoes}</div>
       </section>`;
     }).join('');
-    $('conteudo').innerHTML = html || '<div class="vazio">Nenhum parâmetro com esse filtro.</div>';
+
+    const notaJaade = `<div class="nota-jaade">
+      <div><strong>💬 Parâmetros da Jaade no WhatsApp</strong><br>As configurações específicas da Jaade (recepção de eventos, atendimento automático, setor humano e abertura emergencial por consultor) agora ficam organizadas dentro da própria tela da <strong>Jaade IA › Agendamento</strong>.</div>
+      ${document.documentElement.classList.contains('embedded') ? '' : '<a class="btn btn-ghost" href="/app/ia-service/base-historica.html" style="height:32px;display:inline-flex;align-items:center">Abrir Jaade IA</a>'}
+    </div>`;
+
+    $('conteudo').innerHTML = (html ? html + notaJaade : '<div class="vazio">Nenhum parâmetro com esse filtro.</div>');
     desenharIndice();
     atualizarContadores();
     atualizarBarra();
+    atualizarBotaoAlternarTodos();
+  }
+
+  function temAjuda(p) {
+    return !!(p.ajuda?.length || (p.exemplos?.length && p.tipo !== 'opcoes') || (p.opcoes?.length && p.tipo !== 'opcoes'));
   }
 
   function cartao(p) {
     const v = valorAtual(p);
     const msgErro = validar(p);
     const inativo = p.exigeQuando && !ligadoAgora(p.exigeQuando);
+    const aberta = ajudasAbertas.has(p.chave);
     const pills = [
       sujo(p) ? '<span class="pill info">Não salvo</span>' : '',
       obrigatorio(p) ? '<span class="pill atencao">Obrigatório</span>' : '',
-      p.tipo === 'segredo' ? (segredoDefinido(p) ? '<span class="pill ok">Definido</span>' : '<span class="pill">Vazio</span>') : (p.personalizado && !restaurar.has(p.chave) ? '<span class="pill ok">Personalizado</span>' : '<span class="pill">Padrão</span>'),
-    ].join(' ');
-    const cheio = ['opcoes'].includes(p.tipo) || p.tipo === 'emails';
+      p.tipo === 'segredo'
+        ? (segredoDefinido(p) ? '<span class="pill ok">Definido</span>' : '<span class="pill">Vazio</span>')
+        : (p.personalizado && !restaurar.has(p.chave) ? '<span class="pill ok">Personalizado</span>' : '<span class="pill">Padrão</span>'),
+    ].filter(Boolean).join('');
+    const cheio = p.tipo === 'opcoes' || p.tipo === 'emails';
+
     return `<article class="param ${cheio ? 'cheio' : ''} ${sujo(p) ? 'sujo' : ''} ${msgErro ? 'com-erro' : ''} ${inativo ? 'inativo' : ''}" data-chave="${esc(p.chave)}">
-      <div class="param-cab"><span class="param-tit">${marcar(p.titulo)}</span>${pills}<span class="param-chave">${marcar(p.chave)}</span></div>
-      <p class="param-desc">${marcar(p.descricao)}${inativo ? ` <em>(usado só com "${esc(porChave(p.exigeQuando).titulo)}" ligado)</em>` : ''}</p>
-      ${controle(p, v)}
-      ${p.exemplos?.length && p.tipo !== 'opcoes' ? `<div class="exemplos"><span class="rot">Exemplos:</span>${p.exemplos.map(e => `<button type="button" class="exemplo" data-exemplo="${esc(e)}" title="Usar este exemplo">${esc(e)}</button>`).join('')}</div>` : ''}
-      ${p.opcoes?.length && p.tipo !== 'opcoes' ? `<ul class="significados">${p.opcoes.map(o => `<li><b>${esc(o.rotulo)}</b> — ${esc(o.significado)}</li>`).join('')}</ul>` : ''}
-      ${p.ajuda?.length ? `<details class="ajuda"><summary>Como obter / passo a passo</summary><ol>${p.ajuda.map(a => `<li>${esc(a)}</li>`).join('')}</ol></details>` : ''}
-      ${msgErro ? `<div class="param-erro">⚠ ${esc(msgErro)}</div>` : ''}
-      <div class="param-rodape">
-        <span>Padrão: <b>${esc(rotuloValor(p, p.padrao))}</b></span>
-        ${p.atualizadoPor ? `<span>· alterado por ${esc(p.atualizadoPor)} em ${dataHora(p.atualizadoEm)}</span>` : ''}
-        <span class="esp"></span>
-        <button type="button" class="link" data-historico="${esc(p.chave)}">Histórico</button>
-        ${p.personalizado && !restaurar.has(p.chave) ? `<button type="button" class="link" data-restaurar="${esc(p.chave)}">${p.tipo === 'segredo' ? 'Apagar' : 'Restaurar padrão'}</button>` : ''}
-        ${sujo(p) ? `<button type="button" class="link" data-desfazer="${esc(p.chave)}">Desfazer</button>` : ''}
+      <div class="param-grade">
+        <div class="param-esq">
+          <div class="param-cab">
+            <span class="param-tit">${marcar(p.titulo)}</span>
+            ${pills}
+            <button type="button" class="btn-ajuda ${aberta ? 'aberto' : ''}" data-ajuda="${esc(p.chave)}" aria-expanded="${aberta}">${aberta ? '✕ Fechar ajuda' : '? Ajuda'}</button>
+          </div>
+          <p class="param-desc">${marcar(p.descricao)}${inativo ? ` <em>(usado só com "${esc(porChave(p.exigeQuando).titulo)}" ligado)</em>` : ''}</p>
+          <div class="param-rodape">
+            <span>Padrão: <b>${esc(rotuloValor(p, p.padrao))}</b></span>
+            ${p.atualizadoPor ? `<span>· alterado por ${esc(p.atualizadoPor)} em ${dataHora(p.atualizadoEm)}</span>` : ''}
+            <button type="button" class="link" data-historico="${esc(p.chave)}">Histórico</button>
+            ${p.personalizado && !restaurar.has(p.chave) ? `<button type="button" class="link" data-restaurar="${esc(p.chave)}">${p.tipo === 'segredo' ? 'Apagar' : 'Restaurar padrão'}</button>` : ''}
+            ${sujo(p) ? `<button type="button" class="link" data-desfazer="${esc(p.chave)}">Desfazer</button>` : ''}
+          </div>
+        </div>
+        <div class="param-dir">
+          ${controle(p, v)}
+          ${msgErro ? `<div class="param-erro">⚠ ${esc(msgErro)}</div>` : ''}
+        </div>
+      </div>
+
+      <div class="painel-ajuda" ${aberta ? '' : 'hidden'}>
+        ${p.exemplos?.length && p.tipo !== 'opcoes' ? `<div class="exemplos"><span class="rot">Exemplos (clique para preencher):</span>${p.exemplos.map(e => `<button type="button" class="exemplo" data-exemplo="${esc(e)}" title="Usar este exemplo">${esc(e)}</button>`).join('')}</div>` : ''}
+        ${p.opcoes?.length && p.tipo !== 'opcoes' ? `<ul class="significados">${p.opcoes.map(o => `<li><b>${esc(o.rotulo)}</b> — ${esc(o.significado)}</li>`).join('')}</ul>` : ''}
+        ${p.ajuda?.length ? `<div><strong>Como configurar:</strong><ol class="ajuda-passos">${p.ajuda.map(a => `<li>${esc(a)}</li>`).join('')}</ol></div>` : ''}
+        <div class="ajuda-meta">
+          <span>Chave técnica: <code>${marcar(p.chave)}</code></span>
+          <button type="button" class="link" data-copiar="${esc(p.chave)}">Copiar chave</button>
+        </div>
       </div>
     </article>`;
   }
@@ -425,7 +490,7 @@
     }
     if (p.tipo === 'segredo') {
       const ph = segredoDefinido(p) && !rascunho.has(p.chave) ? '•••••••• definido — digite para trocar' : 'Digite o valor';
-      return `<div class="linha-input"><input id="${id}" type="password" class="form-control" data-campo="${esc(p.chave)}" value="${esc(rascunho.get(p.chave) || '')}" placeholder="${esc(ph)}" autocomplete="new-password" spellcheck="false"><button type="button" class="btn btn-ghost" data-ver="${id}" title="Mostrar token" aria-label="Mostrar token">👁</button></div>${p.chave === 'iatalk.envio.token' ? '<button type="button" class="btn btn-ghost" data-testar-iatalk>Testar conexão com IA Talk</button><div class="teste-res" id="teste-iatalk" role="status"></div>' : ''}`;
+      return `<div class="linha-input"><input id="${id}" type="password" class="form-control" data-campo="${esc(p.chave)}" value="${esc(rascunho.get(p.chave) || '')}" placeholder="${esc(ph)}" autocomplete="new-password" spellcheck="false"><button type="button" class="btn btn-ghost" data-ver="${id}" title="Mostrar token" aria-label="Mostrar token">👁</button></div>${p.chave === 'iatalk.envio.token' ? '<button type="button" class="btn btn-ghost" style="height:32px;font-size:12px" data-testar-iatalk>Testar conexão com IA Talk</button><div class="teste-res" id="teste-iatalk" role="status"></div>' : ''}`;
     }
     if (p.tipo === 'emails') {
       const texto = Array.isArray(v) ? v.join('\n') : String(v ?? '');
@@ -436,13 +501,16 @@
   }
 
   function desenharIndice() {
+    const paramsTela = dados.parametros.filter(visivelNaTela);
     $('indice').innerHTML = '<div class="indice-tit">Índice</div>' + dados.grupos.map((g) => {
-      const doGrupo = dados.parametros.filter(p => p.grupo === g.id);
+      const doGrupo = paramsTela.filter(p => p.grupo === g.id);
+      if (!doGrupo.length) return '';
       const c = contar(doGrupo);
       const corGrupo = c.erro ? 'erro' : c.pend ? 'pend' : 'ok';
       return `<a href="#g-${g.id}" class="grupo-link" data-ir="g-${g.id}"><span class="ponto ${corGrupo}"></span>${esc(g.icone || '')} ${esc(g.titulo)}<span class="cont">${c.ok}/${c.total}</span></a>`
         + g.secoes.map((s) => {
           const ps = doGrupo.filter(p => p.secao === s.id);
+          if (!ps.length) return '';
           const cs = contar(ps);
           const ativo = ps.find(p => p.tipo === 'booleano');
           const cor = ativo && valorAtual(ativo) !== true ? 'off' : cs.erro ? 'erro' : cs.pend ? 'pend' : 'ok';
@@ -452,7 +520,7 @@
   }
 
   function atualizarContadores() {
-    const ps = dados.parametros;
+    const ps = dados.parametros.filter(visivelNaTela);
     $('n-todos').textContent = ps.length;
     $('n-personalizados').textContent = ps.filter(p => p.personalizado).length;
     $('n-pendentes').textContent = ps.filter(pendente).length;
@@ -466,13 +534,26 @@
     $('salvar-txt').textContent = `${n} alteração(ões) não salva(s)`;
   }
 
-  // Redesenha só o cartão (mantém o foco enquanto digita) e os resumos.
+  function atualizarBotaoAlternarTodos() {
+    const blocos = [...document.querySelectorAll('[data-bloco]')];
+    const todosRecolhidos = blocos.length > 0 && blocos.every(b => b.classList.contains('recolhido'));
+    $('btn-alternar-todos').textContent = todosRecolhidos ? 'Expandir tudo' : 'Recolher tudo';
+  }
+
+  $('btn-alternar-todos').addEventListener('click', () => {
+    const blocos = [...document.querySelectorAll('[data-bloco]')];
+    const todosRecolhidos = blocos.length > 0 && blocos.every(b => b.classList.contains('recolhido'));
+    for (const b of blocos) {
+      b.classList.toggle('recolhido', !todosRecolhidos);
+      guardarRecolhido(b.dataset.bloco, !todosRecolhidos);
+    }
+    atualizarBotaoAlternarTodos();
+  });
+
   function redesenharCartao(chave) {
     const el = document.querySelector(`.param[data-chave="${CSS.escape(chave)}"]`);
     if (!el) return desenhar();
     const p = porChave(chave);
-    // O campo em que a pessoa digita é o MESMO elemento (texto, cursor e foco
-    // intactos); só o resto do cartão é refeito.
     const campoVivo = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches('[data-campo]')
       ? document.activeElement : null;
     const novo = document.createElement('div');
@@ -508,23 +589,37 @@
     if (!el || el.type === 'radio' || el.type === 'checkbox') return;
     delete el.dataset.revelado;
     definir(el.dataset.campo, lerCampo(el));
-    // Texto: atualiza selos e erro sem perder o cursor.
     redesenharCartao(el.dataset.campo);
   });
   $('conteudo').addEventListener('change', (ev) => {
     const el = ev.target.closest('[data-campo]');
     if (!el || (el.type !== 'radio' && el.type !== 'checkbox')) return;
     definir(el.dataset.campo, el.type === 'checkbox' ? el.checked : porChave(el.dataset.campo).opcoes.find(o => String(o.valor) === el.value).valor);
-    // Ligar/desligar um canal muda obrigatórios e o selo da seção.
     desenhar();
   });
   $('conteudo').addEventListener('click', async (ev) => {
     const t = ev.target;
+    const aj = t.closest('[data-ajuda]');
+    if (aj) {
+      const ch = aj.dataset.ajuda;
+      if (ajudasAbertas.has(ch)) ajudasAbertas.delete(ch);
+      else ajudasAbertas.add(ch);
+      redesenharCartao(ch);
+      return;
+    }
+    const cp = t.closest('[data-copiar]');
+    if (cp) {
+      navigator.clipboard?.writeText(cp.dataset.copiar);
+      cp.textContent = 'Copiada!';
+      setTimeout(() => { cp.textContent = 'Copiar chave'; }, 1200);
+      return;
+    }
     const alternar = t.closest('[data-alternar]');
     if (alternar && !t.closest('button, a, input, label, details')) {
       const bloco = document.querySelector(`[data-bloco="${alternar.dataset.alternar}"]`);
       bloco.classList.toggle('recolhido');
       guardarRecolhido(alternar.dataset.alternar, bloco.classList.contains('recolhido'));
+      atualizarBotaoAlternarTodos();
       return;
     }
     const ex = t.closest('[data-exemplo]');
@@ -570,10 +665,13 @@
     const a = ev.target.closest('[data-ir]');
     if (!a) return;
     ev.preventDefault();
+    for (const el of document.querySelectorAll('#indice a')) el.classList.remove('ativo-nav');
+    a.classList.add('ativo-nav');
     const alvo = $(a.dataset.ir);
     if (!alvo) return;
     alvo.classList.remove('recolhido');
     alvo.closest('.grupo')?.classList.remove('recolhido');
+    atualizarBotaoAlternarTodos();
     alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
@@ -715,7 +813,6 @@
 })();
 </script>
 <script>
-  // Guia no mesmo tema da tela (escuro dentro do IA Service).
   (function () { const a = document.getElementById("btn-guia"); if (a && document.documentElement.getAttribute("data-theme") === "dark") a.href = a.href.replace("#", "?tema=dark#"); })();
 </script>
 </body>

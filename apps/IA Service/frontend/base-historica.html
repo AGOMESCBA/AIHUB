@@ -884,6 +884,52 @@
               <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()">Atualizar grupos</button></div>
             </div>
           </section>
+
+          <section class="jade-grupo" data-grupo="whatsapp-iatalk">
+            <h3><button type="button" class="jade-grupo-toggle" onclick="alternarGrupoJade('whatsapp-iatalk')" aria-expanded="true"><svg class="jade-grupo-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span>WhatsApp · Recepção e Atendimento (IA Talk)</span></button></h3>
+            <div class="jade-grupo-resumo" id="jade-resumo-whatsapp-iatalk"></div>
+            <div class="form-field">
+              <label for="jade-wa-ativo">Receber eventos da Jaade<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Habilita a entrada dos webhooks enviados pelo IA Talk para esta empresa. Exige Aplicação, Segredo do webhook e Canal de envio configurados.</div>
+              <select id="jade-wa-ativo" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select>
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-aplicacao">Aplicação da Jaade no IA Talk<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>No IA Talk › Aplicações, copie o identificador da aplicação da Jaade (começa com <b>app_</b>).</div>
+              <input id="jade-wa-aplicacao" type="text" class="form-control" placeholder="app_...">
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-segredo">Segredo do webhook da Jaade<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Segredo HMAC gerado em IA Talk › Aplicações › Webhook (começa com <b>whsec_</b>). Em branco mantém o atual.</div>
+              <input id="jade-wa-segredo" type="password" class="form-control" placeholder="Digite para definir ou trocar (whsec_...)" autocomplete="new-password">
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-atendimento">Jaade responde clientes pelo WhatsApp<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Ativa o atendimento conversacional para clientes finais (protocolo JA). Desligado, o IA Talk devolve a conversa para a fila humana.</div>
+              <select id="jade-wa-atendimento" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select>
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-consultor">Abertura emergencial por consultor (/itsm e /chamado)<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Permite que consultores ativos enviem <b>/itsm</b> ou <b>/chamado</b> (ex.: <code>/itsm Caieira | Elson</code>) para abrir chamado em nome do cliente. Mensagens comuns de consultor seguem bloqueadas.</div>
+              <select id="jade-wa-consultor" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select>
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-interpretacao">Interpretar mensagens ambíguas com IA<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Após identificar o solicitante, envia trechos protegidos (sem credenciais) ao provedor de IA da empresa para ajudar a entender mensagens ambíguas.</div>
+              <select id="jade-wa-interpretacao" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select>
+            </div>
+            <div class="form-field">
+              <label for="jade-wa-setor">Setor humano da Jaade<button type="button" class="jade-ajuda-btn" onclick="alternarDicaJade(this)" aria-expanded="false">?</button></label>
+              <div class="jade-ajuda-dica" hidden>Código do setor no IA Talk que recebe o cliente quando ele pede atendente ou não consegue se identificar. Em branco, apenas orienta a procurar a equipe.</div>
+              <input id="jade-wa-setor" type="text" class="form-control" placeholder="ex.: suporte_n1">
+            </div>
+            <div class="form-field">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary" id="jade-wa-salvar" onclick="salvarParametrosWhatsappJaade()">Salvar parâmetros WhatsApp</button>
+                <span id="jade-wa-param-status" class="form-hint"></span>
+              </div>
+            </div>
+          </section>
         </div>
 
           <div class="jade-param-rodape">
@@ -1545,6 +1591,82 @@
     document.getElementById('jade-iatalk-canais').innerHTML = '';
     mostrarCanalAvisoJade();
     _desenharGruposAvisoJade();
+    carregarParametrosWhatsappJaade();
+  }
+
+  let _waParamsCarregados = null;
+  async function carregarParametrosWhatsappJaade() {
+    const empresaId = window._iahubEmpresa?.id;
+    const status = document.getElementById('jade-wa-param-status');
+    if (!empresaId) return;
+    try {
+      const r = await fetch(`/api/iahub/parametros?empresa_id=${encodeURIComponent(empresaId)}`, { cache: 'no-store' });
+      if (r.status === 403) {
+        if (status) status.textContent = 'Apenas administradores do IAHub podem alterar estes parâmetros.';
+        document.getElementById('jade-wa-salvar').disabled = true;
+        return;
+      }
+      if (!r.ok) return;
+      const d = await r.json();
+      const map = new Map((d.parametros || []).map(p => [p.chave, p]));
+      _waParamsCarregados = map;
+      document.getElementById('jade-wa-ativo').value = map.get('iatalk.jaade.ativo')?.valor ? '1' : '0';
+      document.getElementById('jade-wa-aplicacao').value = map.get('iatalk.jaade.aplicacao')?.valor || '';
+      const seg = map.get('iatalk.jaade.segredo');
+      document.getElementById('jade-wa-segredo').value = '';
+      document.getElementById('jade-wa-segredo').placeholder = seg?.definido ? '•••••••• definido — digite para trocar' : 'Digite o segredo (whsec_...)';
+      document.getElementById('jade-wa-atendimento').value = map.get('iatalk.jaade.atendimento')?.valor ? '1' : '0';
+      document.getElementById('jade-wa-consultor').value = map.get('iatalk.jaade.abertura_consultor')?.valor ? '1' : '0';
+      document.getElementById('jade-wa-interpretacao').value = map.get('iatalk.jaade.interpretacao')?.valor ? '1' : '0';
+      document.getElementById('jade-wa-setor').value = map.get('iatalk.jaade.setor_humano')?.valor || '';
+      document.getElementById('jade-wa-salvar').disabled = false;
+      if (status) status.textContent = '';
+      const resumo = document.getElementById('jade-resumo-whatsapp-iatalk');
+      if (resumo) {
+        resumo.textContent = [
+          map.get('iatalk.jaade.ativo')?.valor ? 'Recepção ligada' : 'Recepção desligada',
+          map.get('iatalk.jaade.atendimento')?.valor ? 'Cliente: ligado' : 'Cliente: desligado',
+          map.get('iatalk.jaade.abertura_consultor')?.valor ? 'Consultor: ligado' : 'Consultor: desligado',
+        ].join(' · ');
+      }
+    } catch (_) { /* silencioso se indisponível */ }
+  }
+
+  async function salvarParametrosWhatsappJaade() {
+    const empresaId = window._iahubEmpresa?.id;
+    const btn = document.getElementById('jade-wa-salvar');
+    const status = document.getElementById('jade-wa-param-status');
+    if (!empresaId) return;
+    const alteracoes = {
+      'iatalk.jaade.ativo': document.getElementById('jade-wa-ativo').value === '1',
+      'iatalk.jaade.aplicacao': document.getElementById('jade-wa-aplicacao').value.trim(),
+      'iatalk.jaade.atendimento': document.getElementById('jade-wa-atendimento').value === '1',
+      'iatalk.jaade.abertura_consultor': document.getElementById('jade-wa-consultor').value === '1',
+      'iatalk.jaade.interpretacao': document.getElementById('jade-wa-interpretacao').value === '1',
+      'iatalk.jaade.setor_humano': document.getElementById('jade-wa-setor').value.trim(),
+    };
+    const segredo = document.getElementById('jade-wa-segredo').value.trim();
+    if (segredo) alteracoes['iatalk.jaade.segredo'] = segredo;
+    btn.disabled = true;
+    status.textContent = 'Salvando…';
+    try {
+      const r = await fetch('/api/iahub/parametros', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ empresaId, alteracoes }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const primeiroErro = d.erros ? Object.values(d.erros)[0] : null;
+        throw new Error(primeiroErro || d.error || 'Falha ao salvar parâmetros.');
+      }
+      status.textContent = '✓ Parâmetros WhatsApp salvos.';
+      await carregarParametrosWhatsappJaade();
+    } catch (err) {
+      status.textContent = '✗ ' + (err.message || 'Erro ao salvar.');
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // Pessoas do aviso pelo IA Talk: "nome; telefone", uma por linha (o servidor valida e põe o 55).
