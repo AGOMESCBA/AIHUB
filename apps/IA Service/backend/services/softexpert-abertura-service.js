@@ -480,7 +480,10 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
         { etapa: 'criacao', resultado: 'conferido', detalhe: 'Reserva anterior descartada após atualização do arquivo.' });
       return _linha(r);
     }
-    erro('O arquivo mudou desde a reserva. Reabra a prévia e confira de novo.', { conflito: true });
+    // No WhatsApp o .txt é gerado dinamicamente; em 'indeterminada' é preciso conciliar na origem.
+    if (r.canal !== 'IA-WHATSAPP' && r.estado !== 'indeterminada') {
+      erro('O arquivo mudou desde a reserva. Reabra a prévia e confira de novo.', { conflito: true });
+    }
   }
 
   if (['reservada', 'indeterminada'].includes(r.estado)) {
@@ -529,8 +532,9 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
       r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, { etapa: 'anexo', resultado: 'conferido', detalhe: origem.anexos + ' anexo(s) na origem.' });
     } else {
       if (!arquivo?.conteudo) erro('Arquivo indisponível para anexar. Reabra a prévia para retomar o envio do anexo.');
+      const nomeBase = r.canal === 'IA-WHATSAPP' ? String(arquivo?.nome || r.arquivo_nome || '').replace(/\.txt$/i, '.TXT') : r.arquivo_nome;
       const { resposta, falha } = await _enviar(transporte,
-        soap.montarAnexoGradeAbertura({ workflowId: r.protocolo, nome: nomeComChamado(r.arquivo_nome, r.protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
+        soap.montarAnexoGradeAbertura({ workflowId: r.protocolo, nome: nomeComChamado(nomeBase, r.protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
           texto: 'Error.log recebido pelo IA Service (' + r.canal + ')' }), 'newChildEntityRecord');
       const ok = !falha && resposta.Status === 'SUCCESS' && String(resposta.Code) === '1';
       if (!ok) {

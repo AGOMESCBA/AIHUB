@@ -177,12 +177,17 @@ async function lerEmail(client, msg) {
     messageId: env.messageId?.slice(0, 512) || null,
     recebido: msg.internalDate instanceof Date ? msg.internalDate.toISOString() : null, anexos: [], motivo: null
   };
+  const assunto = redigirTexto(String(env.subject || '').slice(0, 300)).trim();
+  if (!assunto) {
+    email.motivo = 'sem_log';
+    return email;
+  }
+  email.assunto = assunto;
   const { partes, corpos } = partesLog(msg.bodyStructure);
   if ((!partes.length && !corpos.length) || partes.length > 5) {
     email.motivo = partes.length ? 'excesso_de_anexos' : 'sem_log';
     return email;
   }
-  email.assunto = redigirTexto(String(env.subject || '').slice(0, 300));
   let restante = LIMITE;
   const vistos = new Map();
   const chave = o => JSON.stringify([o.thread,o.data,o.mensagem.replace(/\s+/g,' ').trim(),o.assinatura,
@@ -237,7 +242,8 @@ async function lerEmail(client, msg) {
 
 // O UID já foi confirmado no banco. Uma falha de STORE nunca refaz a importação.
 async function marcarLida(client, uid, email, resultado, resumo) {
-  if (!resultado.ocorrencias || email.motivo) return;
+  const descartado = email.motivo === 'sem_log' && !email.corpoExcedido;
+  if (!descartado && (!resultado?.ocorrencias || email.motivo)) return;
   try {
     const ok = await client.messageFlagsAdd(uid, ['\\Seen'], { uid:true });
     if (!ok) throw new Error('STORE sem confirmação');
@@ -299,12 +305,15 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
         conferir();
         const email = await lerEmail(client, msg);
         conferir();
-        // Em caixa compartilhada, mensagens alheias ao Radar não entram no banco.
+        // Mensagens sem assunto ou sem log (propagandas/alheias ao Radar) não entram no banco e são marcadas como lidas.
         const ignorar = email.motivo === 'sem_log';
         const r = repo.gravar(db, cfg, validade, anterior, msg.uid, ignorar ? null : email);
         anterior = msg.uid;
         if (email.corpoExcedido) resumo.corposExcedidos = (resumo.corposExcedidos || 0) + 1;
-        if (ignorar) continue;
+        if (ignorar) {
+          await marcarLida(client, msg.uid, email, null, resumo);
+          continue;
+        }
         await marcarLida(client, msg.uid, email, r, resumo);
         resumo.emails++;
         resumo.anexos += r.salvos - r.corpos;

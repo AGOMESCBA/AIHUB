@@ -119,7 +119,7 @@ async function preparar(e,f,id) {
     '',
     obsModulo,
   ].join('\n');
-  const arquivo={nome:chave+'.txt',conteudo:Buffer.from(descricao)};
+  const arquivo={nome:chave+'.TXT',conteudo:Buffer.from(descricao)};
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
   const habilitada = se.habilitada(e);

@@ -42,7 +42,7 @@ class Caixa extends EventEmitter {
     assert.ok(opts.uid && query.bodyStructure);
     const [a,b] = range.split(':').map(Number);
     return this.uids.filter(n => n >= a && n <= b).map(uid => ({
-      uid, flags: new Set(['\\Seen']), envelope: { from: [{ address: 'erp@example.org' }], messageId: 'id1' },
+      uid, flags: new Set(['\\Seen']), envelope: { from: [{ address: 'erp@example.org' }], subject: 'TOTVS ERROR.LOG', messageId: 'id1' },
       internalDate: new Date(), bodyStructure: { childNodes: [
         { part: '1', type: 'text/plain' }, { part: '2', type: 'text/plain', disposition: 'attachment',
           dispositionParameters: { filename: '../error.log.txt' } }
@@ -291,12 +291,18 @@ test('lote limitado continua após lacunas de UID', async t => {
   assert.equal((await ler(db, caixa)).ocorrencias, 2);
 });
 
-test('a caixa compartilhada não grava remetente, assunto ou arquivos sem log', async t => {
+test('e-mails sem log (propaganda) ou com assunto vazio não gravam no banco e são marcados como lidos', async t => {
   const db = banco(t);
-  const caixa = new Caixa([1]);
-  caixa.fetchAll = async () => [{ uid:1, envelope:{ subject:'Assunto particular' },
-    bodyStructure:{ type:'application/pdf', dispositionParameters:{ filename:'arquivo.pdf' } } }];
+  const caixa = new Caixa([1, 2]);
+  caixa.fetchAll = async () => [
+    { uid:1, envelope:{ subject:'Promoção imperdível' },
+      bodyStructure:{ type:'application/pdf', dispositionParameters:{ filename:'arquivo.pdf' } } },
+    { uid:2, envelope:{ subject:'   ' },
+      bodyStructure:{ type:'text/plain', disposition:'attachment', dispositionParameters:{ filename:'error.log' } } }
+  ];
+  caixa.download = async () => { throw Error('Não deve baixar anexo de e-mail sem assunto'); };
   assert.equal((await ler(db, caixa, { ...cfg, uidInicial:1 })).emails, 0);
   assert.equal(db.prepare('SELECT count(*) n FROM radar_log_emails').get().n, 0);
-  assert.equal(db.prepare('SELECT ultimo_uid FROM radar_log_caixas').get().ultimo_uid, 1);
+  assert.equal(db.prepare('SELECT ultimo_uid FROM radar_log_caixas').get().ultimo_uid, 2);
+  assert.deepEqual(caixa.marcadas, [1, 2]);
 });

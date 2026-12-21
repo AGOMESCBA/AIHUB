@@ -1042,3 +1042,39 @@ test('"gerar outro" avisa o chamado do problema em andamento e cita a reincidên
   assert.equal((await abrirEmail(970,{ confirmar:true, repetir:true, assinatura:p.assinatura })).status,200);
   assert.equal(criacoes(),2);
 });
+
+test('IA-WHATSAPP: arquivo dinâmico alterado na retomada não trava em indeterminada nem em criada', async t => {
+  simular(t);
+  const origExec = agente.executarSelectNaFonte;
+  t.mock.method(agente, 'executarSelectNaFonte', async (e, f, q) => {
+    const rows = await origExec(e, f, q);
+    if (/WFPROCATTACHMENT/.test(q.sql) && rows[0]) rows[0].TEXTO77 = 'IA-WHATSAPP';
+    return rows;
+  });
+  const campos = abertura.montarCampos({
+    canal:'IA-WHATSAPP', area:'53', coordenador:'03000000647', titulo:'Relato WhatsApp', descricao:'Relato',
+    solicitante:{ cduser:'27', iduser:'00047', nome:'Ana', email:'ana@example.org', cargo:'Analista', telefone:'65999990000' },
+    cliente:{ nome:'Cliente Teste', documento:'001' }, servico:{ oid:'oid-1', nome:'Erro', nivel:'1058', sla:'Médio', horas:16 },
+    modulo:{ nome:'Faturamento', familia:'Comercial', papel:'COMERCIAL' }, data:'2026-12-17'
+  });
+  const arq1 = { nome:'JA-00000001.txt', conteudo:Buffer.from('versao 1') };
+  const arq2 = { nome:'JA-00000001.txt', conteudo:Buffer.from('versao 2 atualizada') };
+
+  // 1) Indeterminada sem chamado na origem: concilia e libera (recusada) mesmo com arquivo atualizado.
+  estado.respostas.newWorkflowEditData = () => { throw Object.assign(new Error('timeout'),{ resultadoIndeterminado:true }); };
+  let r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000001', campos, arquivo:arq1 });
+  assert.equal(r.estado,'indeterminada');
+  envelhecer();
+  delete estado.respostas.newWorkflowEditData;
+  r = await abertura.retomar({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000001', arquivo:arq2 });
+  assert.equal(r.estado,'recusada');
+
+  // 2) Criada (falha prévia no anexo): retoma com arquivo atualizado e conclui sem travar.
+  estado.respostas.newChildEntityRecord = { Status:'FAILURE', Code:'-9', Detail:'falhou' };
+  r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000002', campos, arquivo:arq1 });
+  assert.equal(r.estado,'criada');
+  delete estado.respostas.newChildEntityRecord;
+  r = await abertura.retomar({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000002', arquivo:arq2 });
+  assert.equal(r.estado,'concluida');
+  assert.equal(r.protocolo,'037999');
+});
