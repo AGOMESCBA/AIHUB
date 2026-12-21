@@ -34,6 +34,7 @@ const TIPOS_EVENTO_WEBHOOK = congelar([
   'mensagem.estado_alterado',
   'canal.estado_alterado',
   'conversa.responsavel_alterado',
+  'consultor.chamado',
 ]);
 
 const TIPOS_LOG_CANAL = congelar(['info', 'success', 'warning', 'error', 'received', 'sent', 'system']);

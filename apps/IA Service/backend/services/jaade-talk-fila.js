@@ -7,6 +7,7 @@ const { encryptSecret, decryptSecret } = require('./crypto-envelope');
 const id = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,110}$/.test(v);
 const DONO = 'conversa.responsavel_alterado';
 const MENSAGEM = 'mensagem.recebida';
+const CONSULTOR = 'consultor.chamado';
 const decisoes = new Set(['transferencia.aceita','transferencia.recusada','transferencia.expirada','transferencia.cancelada']);
 
 function configuracao(empresa) {
@@ -28,10 +29,16 @@ function receber(cfg,ev,bytes) {
   const d = ev.dados, cv = d?.conversa;
   if (!id(ev.id) || !Number.isFinite(Date.parse(ev.em))) return 400;
   const decisao=decisoes.has(ev.tipo);
-  if (![DONO,MENSAGEM].includes(ev.tipo) && !decisao) return 204;
-  if (!id(cv?.id) || cv.canal !== canal) return 403;
+  const ehConsultor=ev.tipo===CONSULTOR;
+  if (![DONO,MENSAGEM,CONSULTOR].includes(ev.tipo) && !decisao) return 204;
+  if (ehConsultor) {
+    if (d?.canal !== canal || !id(String(d?.consultor?.id || '')) || typeof d?.consultor?.telefone !== 'string' ||
+        typeof d?.mensagem?.texto !== 'string') return 400;
+  } else {
+    if (!id(cv?.id) || cv.canal !== canal) return 403;
+  }
   const troca = ev.tipo === DONO;
-  const versao = troca ? d.responsavel_versao : cv.responsavel_versao;
+  const versao = ehConsultor ? 0 : (troca ? d.responsavel_versao : cv.responsavel_versao);
   if (!Number.isSafeInteger(versao) || versao < 0) return 400;
   if (troca && (typeof d.com_esta_aplicacao !== 'boolean' || !['automacao','pessoa','fila'].includes(d.responsavel?.tipo))) return 400;
   if (decisao && (!id(d.transferencia?.id) || d.transferencia.conversa!==cv.id ||
@@ -39,13 +46,16 @@ function receber(cfg,ev,bytes) {
   if (ev.tipo===MENSAGEM && (!id(d.contato?.id) || !id(d.mensagem?.id) || typeof d.mensagem.tipo !== 'string' ||
       (d.mensagem.texto != null && typeof d.mensagem.texto !== 'string'))) return 400;
   const hash = crypto.createHash('sha256').update(bytes).digest('hex');
-  const db = getDB(), escopo = [empresa,aplicacao,canal,cv.id];
+  const conversaId = ehConsultor ? 'consultor:' + d.consultor.id : cv.id;
+  const db = getDB(), escopo = [empresa,aplicacao,canal,conversaId];
   return db.transaction(()=>{
     const anterior = db.prepare('SELECT hash FROM jaade_talk_eventos WHERE empresa=? AND aplicacao=? AND evento=?').get(empresa,aplicacao,ev.id);
     if (anterior) return anterior.hash === hash ? 204 : 409;
     const estado = atual(db,escopo);
     let processar = true;
-    if (troca) {
+    if (ehConsultor) {
+      processar = parametros.valores(empresa)['iatalk.jaade.abertura_consultor'] === true;
+    } else if (troca) {
       let dono = d.com_esta_aplicacao && d.responsavel.tipo==='automacao' &&
         d.responsavel.aplicacao_id===aplicacao && cv.situacao==='aberta' ? 'jaade' : 'humano';
       if (estado && versao < estado.versao) processar=false;
@@ -95,10 +105,12 @@ async function processarProximo(empresa, tratar) {
   let fim='ignorado';
   try {
     const decisao=decisoes.has(item.tipo);
-    if ((decisao || (dono?.versao===versao && (item.tipo===DONO || dono.dono==='jaade'))) && item.recebido>agora-86400000) {
+    const ehConsultor=item.tipo===CONSULTOR;
+    if ((ehConsultor || decisao || (dono?.versao===versao && (item.tipo===DONO || dono.dono==='jaade'))) && item.recebido>agora-86400000) {
       const ev=JSON.parse(decryptSecret(item.envelope)), d=ev.dados;
       const contexto={empresa,aplicacao,canal,conversa,evento,instante:ev.em,donoCanal:'talk',
         responsavel:dono?.dono || 'humano',responsavel_versao:versao,com_esta_aplicacao:dono?.dono==='jaade'};
+      if (ehConsultor) Object.assign(contexto,{consultor:d.consultor,mensagem:d.mensagem});
       // A decisão é um fato histórico para F09. Nunca reativa o diálogo.
       if (decisao) Object.assign(contexto,{transferencia:d.transferencia,na_fila:d.na_fila,
         reconciliacaoPendente:dono?.versao!==versao,com_esta_aplicacao:false});

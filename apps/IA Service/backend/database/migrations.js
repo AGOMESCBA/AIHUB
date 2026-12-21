@@ -2197,6 +2197,16 @@ const MIGRATIONS = [
     descricao: 'Jaade WhatsApp: destinatários da equipe avisados quando um chamado é aberto pelo canal WhatsApp (IA Talk).',
     sql: 'ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_whatsapp TEXT DEFAULT NULL;',
   },
+  {
+    version: 119,
+    descricao: 'Jaade WhatsApp: rastreio de entrega das notificações ao cliente e ao consultor (abertura emergencial).',
+    sql: `ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_msg_id TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_status TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_em INTEGER DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_msg_id TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_status TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_em INTEGER DEFAULT NULL;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

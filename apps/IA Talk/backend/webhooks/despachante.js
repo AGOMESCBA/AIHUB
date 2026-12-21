@@ -27,7 +27,7 @@ function corpoFinal(corpo) {
     if (c?.dados?.contato?.telefone) c.dados.contato.telefone = telefone.mascarar(c.dados.contato.telefone);
     if (c?.tipo === 'mensagem.recebida' && ehCodigoVerificacao(c?.dados?.mensagem?.texto)) c.dados.mensagem.texto = TEXTO_CODIGO_OCULTO;
     // Credenciais (piloto 1.0, RC2): o corpo guardado para diagnóstico também sai protegido após a entrega.
-    else if (c?.tipo === 'mensagem.recebida' && typeof c?.dados?.mensagem?.texto === 'string') c.dados.mensagem.texto = protegerCredenciais(c.dados.mensagem.texto);
+    else if ((c?.tipo === 'mensagem.recebida' || c?.tipo === 'consultor.chamado') && typeof c?.dados?.mensagem?.texto === 'string') c.dados.mensagem.texto = protegerCredenciais(c.dados.mensagem.texto);
     return JSON.stringify(c);
   } catch (_) { return corpo; }
 }

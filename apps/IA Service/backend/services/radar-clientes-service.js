@@ -19,7 +19,7 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
     erro('Informe o CDUSER ou pelo menos três caracteres do nome do cliente ou do solicitante.');
   }
   const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
-    (porCodigo ? ', u.IDPHONE ' : '') +
+    (porCodigo || aberturaRadar ? ', u.IDPHONE ' : '') +
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
@@ -37,7 +37,7 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
   return rows.map(r => ({
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
     cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
-    ...(porCodigo ? { telefone:texto(r.IDPHONE) } : {}),
+    ...(porCodigo || aberturaRadar ? { telefone:texto(r.IDPHONE) } : {}),
     ...(aberturaRadar ? { cargo:texto(r.NMPOSITION), funcao:texto(r.IDPOSITION),
       area:texto(r.AREA), areaNome:texto(r.AREANOME) } : {})
   }));
@@ -202,4 +202,33 @@ async function servicoPorOid(empresa, fonte, oid, produto = 'Protheus') {
     horas:Number(s.UNIDADE)===1 && Number(s.MINUTOS)>0 ? Number(s.MINUTOS)/60 : null };
 }
 
-module.exports = { buscar, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid };
+async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aberturaRadar = true } = {}) {
+  const c = texto(cliente), u = texto(usuario);
+  if (c.length < 2 || c.length > 100 || /[\x00-\x1f]/.test(c) || u.length < 2 || u.length > 100 || /[\x00-\x1f]/.test(u)) {
+    erro('Informe pelo menos dois caracteres do nome do cliente e do usuário.');
+  }
+  const sql = 'SELECT TOP 21 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
+    (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
+    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
+    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
+    (aberturaRadar ? 'JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN (71,77) ' +
+      'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
+    'WHERE u.FGUSERENABLED=1 AND ' +
+    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN (52,53) AND ' : '') +
+    'd.NMDEPARTMENT LIKE @cliente AND (u.NMUSER LIKE @usuario OR u.DSUSEREMAIL LIKE @usuario) ' +
+    'ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+  let rows;
+  try {
+    const like = v => '%' + v.replace(/[\[%_]/g, ch => '[' + ch + ']') + '%';
+    rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { cliente: like(c), usuario: like(u) }, limit: 21 });
+  } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
+  return rows.map(r => ({
+    cduser: texto(r.CDUSER), iduser: texto(r.IDUSER), solicitante: texto(r.NMUSER), email: texto(r.DSUSEREMAIL),
+    cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
+    telefone: texto(r.IDPHONE),
+    ...(aberturaRadar ? { cargo: texto(r.NMPOSITION), funcao: texto(r.IDPOSITION),
+      area: texto(r.AREA), areaNome: texto(r.AREANOME) } : {})
+  }));
+}
+
+module.exports = { buscar, buscarPorClienteEUsuario, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid };

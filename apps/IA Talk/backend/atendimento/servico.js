@@ -239,10 +239,46 @@ class Atendimento {
   }
 
   // Algum setor ativo da empresa é atendido por automação pronta neste canal? (liga a regra do consultor)
-  _automacaoNoCanal(canalId, empresaId) {
+  _aplicacaoAutomacaoNoCanal(canalId, empresaId) {
     const apps = this.db.prepare(`SELECT DISTINCT automacao_aplicacao_id AS id FROM setores
         WHERE empresa_id = ? AND situacao = 'ativo' AND automacao_aplicacao_id IS NOT NULL`).all(empresaId);
-    return apps.some(a => webhooks.aplicacaoPronta(this.db, { aplicacaoId: a.id, empresaId, canalId }));
+    const pronta = apps.find(a => webhooks.aplicacaoPronta(this.db, { aplicacaoId: a.id, empresaId, canalId }));
+    return pronta ? pronta.id : null;
+  }
+
+  _automacaoNoCanal(canalId, empresaId) {
+    return !!this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
+  }
+
+  _tentarComandoConsultor(canal, m, consultor) {
+    if (m.tipo !== 'texto') return null;
+    const canalId = canal.id;
+    const empresaId = canal.atendimento_empresa_id;
+    const appId = this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
+    if (!appId) return null;
+    const texto = String(m.texto || '');
+    const ehComando = /^\s*\/(chamado|itsm)(?:\s|$)/i.test(texto);
+    if (!this._sessoesConsultorChamado) this._sessoesConsultorChamado = new Map();
+    const chaveSessao = `${empresaId}:${canalId}:${consultor.usuario_id}`;
+    const agoraMs = Date.now();
+    const sessaoAtiva = (this._sessoesConsultorChamado.get(chaveSessao) || 0) > agoraMs;
+    const p = intermediacao.interpretar(texto);
+    if (!ehComando && (!sessaoAtiva || m.citada || p.marca || p.malformado)) return null;
+    if (/^\s*(?:cancelar|sair|parar|0)\s*$/i.test(texto)) this._sessoesConsultorChamado.delete(chaveSessao);
+    else this._sessoesConsultorChamado.set(chaveSessao, agoraMs + 15 * 60000);
+    webhooks.enfileirar(this.db, {
+      aplicacaoId: appId,
+      empresaId,
+      tipo: 'consultor.chamado',
+      chave: `consultor-chamado:${canalId}:${m.id_provedor || agora()}`,
+      conversaId: null,
+      dados: {
+        canal: canalId,
+        consultor: { id: consultor.usuario_id, nome: consultor.nome, telefone: m.de.valor },
+        mensagem: { id: m.id_provedor || null, tipo: m.tipo, texto, em: m.em || agora() },
+      },
+    });
+    return { consultor: true, comando: 'chamado' };
   }
 
   // Conversa sem pessoa chegou a um setor: se ele é atendido por automação, ela passa a responder.
@@ -961,6 +997,8 @@ class Atendimento {
       const consultor = consultorDoRemetente(this.db, empresaId, m.de);
       if (consultor) {
         recebimento.resolver(this.db, canalId, chave, 'consultor');
+        const cmd = this._tentarComandoConsultor(canal, m, consultor);
+        if (cmd) return cmd;
         if (comIntermediacao) return this._mensagemDoConsultor(canal, m, consultor);
         this._avisarConsultorSemAbertura(canalId, empresaId, m.de.valor, consultor.usuario_id);
         this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) no número atendido pela automação: não virou conversa de cliente.`);

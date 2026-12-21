@@ -1,0 +1,214 @@
+'use strict';
+
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const dbs = require('../backend/database');
+const clientes = require('../backend/services/radar-clientes-service');
+const agente = require('../backend/services/agente-local-service');
+const consultorSvc = require('../backend/services/jaade-consultor-whatsapp');
+const fila = require('../backend/services/jaade-talk-fila');
+const se = require('../backend/services/softexpert-abertura-service');
+const whatsSe = require('../backend/services/jaade-whatsapp-se');
+const solicitacoes = require('../backend/services/jaade-solicitacoes');
+
+let db, respostas, enviosParaPessoas, cfg;
+
+function registrarProva(chave, protocolo = '000999') {
+  if (!db.prepare("SELECT 1 FROM fontes_historicas WHERE id='f'").get()) {
+    const fonte = require('../backend/repositories/agente-local-repository').criarFonte(1, { connectionKey: 'se', nome: 'SE', sistemaOrigem: 'softexpert', adapter: 'softexpert-sqlserver', ativo: true });
+    db.prepare("UPDATE fontes_historicas SET id='f' WHERE id=?").run(fonte.id);
+  }
+  const agora = new Date().toISOString();
+  const ev = JSON.stringify([{
+    em: agora, etapa: 'conferencia', resultado: 'conferido', protocolo,
+    origem: { existe: true, protocolo, idprocess: protocolo, canal: 'IA-WHATSAPP', cduser: '444', idslapa: 'PA', aberto: true, anexos: 1 },
+  }]);
+  db.prepare(`INSERT INTO softexpert_aberturas
+    (empresa_id, fonte_id, canal, chave, referencia, estado, protocolo, dados_json, eventos_json, criado_em, atualizado_em)
+    VALUES (1, 'f', 'IA-WHATSAPP', ?, ?, 'concluida', ?, ?, ?, ?, ?)`)
+    .run(chave, 'REF-' + chave, protocolo, JSON.stringify({ cduser: '444' }), ev, agora, agora);
+}
+
+beforeEach((t) => {
+  process.env.SVC_DATA_CRYPTO_KEY = crypto.randomBytes(32).toString('hex');
+  db = dbs.inicializarDB(':memory:');
+  respostas = [];
+  enviosParaPessoas = [];
+  cfg = { ativo: true, modo: 'publicar', aberturaWhatsapp: true, aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, intervaloMinutos: 10 };
+
+  t.mock.method(require('../../IAHUB/backend/parametros/store'), 'valores', () => ({
+    'iatalk.jaade.ativo': true,
+    'iatalk.jaade.aplicacao': 'app_1',
+    'iatalk.jaade.segredo': 'whsec_' + 'a'.repeat(43),
+    'iatalk.jaade.atendimento': true,
+    'iatalk.jaade.abertura_consultor': true,
+    'iatalk.envio.canal': 'cn_123',
+    'iaservice.abertura.softexpert': true,
+  }));
+  t.mock.method(require('../backend/repositories/agente-local-repository'), 'listarFontes', () => [
+    { id: 'f', nome: 'SE', sistemaOrigem: 'softexpert', ativo: true },
+  ]);
+  t.mock.method(require('../backend/repositories/agente-local-repository'), 'getFonte', () => ({
+    id: 'f', nome: 'SE', sistemaOrigem: 'softexpert', ativo: true,
+  }));
+  t.mock.method(require('../backend/repositories/jade-pa-repository'), 'getConfig', () => cfg);
+  t.mock.method(clientes, 'catalogoProtheus', async () => ({ modulos: [{ nome: 'Fiscal', familia: 'F', papel: 'F' }] }));
+  t.mock.method(clientes, 'modulosSoftexpert', async () => ({ modulos: [{ nome: 'Workflow', familia: '' }] }));
+  cfg.aberturaModuloPadraoSe = { nome: 'Workflow', familia: '' };
+  t.mock.method(clientes, 'servicoPorOid', async () => ({ oid: 'srv', nome: 'Serviço', horas: 4, sla: '4h', nivel: '1' }));
+  t.mock.method(se, 'habilitada', () => true);
+  t.mock.method(se, 'coordenador', async () => 'coord');
+  t.mock.method(se, 'conferir', async () => ({
+    existe: true, protocolo: '000999', idprocess: '000999', canal: 'IA-WHATSAPP', cduser: '444', idslapa: 'PA', aberto: true, anexos: 1,
+  }));
+  t.mock.method(se, 'abrir', async (x) => {
+    registrarProva(x.chave, '000999');
+    return { estado: 'concluida', protocolo: '000999' };
+  });
+  t.mock.method(require('../backend/services/iatalk-envio-service'), 'enviarParaPessoas', async (empresa, pessoas, texto, op) => {
+    enviosParaPessoas.push({ empresa, pessoas, texto, op });
+    return {
+      total: pessoas.length,
+      enviados: pessoas.length,
+      falhas: [],
+      destinatarios: pessoas.map((p, i) => ({ nome: p.nome, telefone: p.telefone, mensagemId: `msg_${enviosParaPessoas.length}_${i}`, estado: 'enfileirado' })),
+    };
+  });
+});
+
+test('buscarPorClienteEUsuario consulta ADDEPARTMENT e ADUSER combinados com IDPHONE', async (t) => {
+  let capturado = null;
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, q) => {
+    capturado = q;
+    return [{
+      CDUSER: 444, IDUSER: '123', NMUSER: 'Elson Silva', DSUSEREMAIL: 'elson@caieira.com',
+      IDPHONE: '65999991111', CDDEPARTMENT: 65, IDDEPARTMENT: '65', NMDEPARTMENT: 'Caieira Ltda',
+      NMPOSITION: 'Analista', IDPOSITION: 'ANA', AREA: 53, AREANOME: 'SETOR PRIVADO',
+    }];
+  });
+  const res = await clientes.buscarPorClienteEUsuario(1, 'f', 'Caieira', 'Elson', { aberturaRadar: true });
+  assert.match(capturado.sql, /d\.NMDEPARTMENT LIKE @cliente AND \(u\.NMUSER LIKE @usuario/);
+  assert.match(capturado.sql, /u\.IDPHONE/);
+  assert.equal(capturado.params.cliente, '%Caieira%');
+  assert.equal(capturado.params.usuario, '%Elson%');
+  assert.equal(res.length, 1);
+  assert.equal(res[0].telefone, '65999991111');
+  assert.equal(res[0].cduser, '444');
+});
+
+test('fluxo /itsm em uma linha confirma, grava na fila e job avisa consultor e cliente', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  t.mock.method(clientes, 'buscar', async () => [pessoa]);
+
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const baseCtx = {
+    empresa: 1, aplicacao: 'app_1', canal: 'cn_123',
+    consultor: { id: 'u_cons', nome: 'Carlos Consultor', telefone: '5565988887777' },
+  };
+
+  await consultorSvc.tratarEvento({
+    ...baseCtx, evento: 'ev1',
+    mensagem: { texto: '/itsm Caieira | Elson | Protheus | Producao | Erro ao emitir NFe' },
+  }, { envioFn });
+  assert.match(respostas.at(-1), /Confira os dados para abertura do chamado/);
+  assert.match(respostas.at(-1), /Elson Silva/);
+  assert.match(respostas.at(-1), /sim \(WhatsApp cadastrado\)/);
+
+  await consultorSvc.tratarEvento({
+    ...baseCtx, evento: 'ev2',
+    mensagem: { texto: '1' },
+  }, { envioFn });
+  assert.match(respostas.at(-1), /Protocolo local: \*JA-00000001\*/);
+
+  const resumo = await whatsSe.ciclo(1, 'f', () => true);
+  assert.equal(resumo.processadas, 1);
+  assert.equal(enviosParaPessoas.length, 2);
+  assert.equal(enviosParaPessoas[0].pessoas[0].telefone, '5565988887777');
+  assert.match(enviosParaPessoas[0].texto, /000999/);
+  assert.equal(enviosParaPessoas[1].pessoas[0].telefone, '5565999991111');
+  assert.match(enviosParaPessoas[1].texto, /000999/);
+
+  const row = db.prepare('SELECT * FROM jaade_solicitacoes WHERE id=1').get();
+  assert.equal(row.idprocess, '000999');
+  assert.equal(row.aviso, 'enfileirado');
+  assert.equal(row.aviso_consultor_status, 'enfileirado');
+  assert.equal(row.aviso_cliente_status, 'enfileirado');
+
+  t.mock.method(require('../backend/services/iatalk-envio-service'), 'situacaoDasMensagens', async (_e, ids) => {
+    const out = {};
+    for (const id of ids) out[id] = { estado: 'entregue' };
+    return out;
+  });
+  const atualizadas = await whatsSe.atualizarStatusAvisos(1, 'f');
+  assert.equal(atualizadas, 1);
+
+  const item = solicitacoes.consultar(1, 'f', 1);
+  assert.equal(item.avisoClienteStatus, 'entregue');
+  assert.equal(item.avisoConsultorStatus, 'entregue');
+  assert.equal(item.consultorNome, 'Carlos Consultor');
+  assert.equal(item.vinculada, true);
+});
+
+test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no SoftExpert', async (t) => {
+  const opcoes = [
+    { cduser: '444', iduser: '123', solicitante: 'Elson Matriz', email: 'e1@caieira.com', cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', telefone: '', area: '53' },
+    { cduser: '445', iduser: '124', solicitante: 'Elson Filial', email: 'e2@caieira.com', cddepartment: '66', documento: '66', cliente: 'Caieira Filial', telefone: '', area: '53' },
+  ];
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => opcoes);
+  t.mock.method(clientes, 'buscar', async () => [opcoes[0]]);
+
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g1', mensagem: { texto: '/chamado' } }, { envioFn });
+  assert.match(respostas.at(-1), /Caieira \| Elson/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /1 - Elson Matriz/);
+  assert.match(respostas.at(-1), /2 - Elson Filial/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g3', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Qual é o \*sistema\*/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g4', mensagem: { texto: '2' } }, { envioFn });
+  assert.match(respostas.at(-1), /Qual é o \*ambiente\*/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g5', mensagem: { texto: '2' } }, { envioFn });
+  assert.match(respostas.at(-1), /Qual é o \*relato\*/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g6', mensagem: { texto: 'Workflow travado na atividade' } }, { envioFn });
+  assert.match(respostas.at(-1), /não \(sem telefone no SoftExpert\)/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'g7', mensagem: { texto: 'sim' } }, { envioFn });
+  assert.match(respostas.at(-1), /JA-00000001/);
+
+  await whatsSe.ciclo(1, 'f', () => true);
+  assert.equal(enviosParaPessoas.length, 1);
+  const row = db.prepare('SELECT * FROM jaade_solicitacoes WHERE id=1').get();
+  assert.equal(row.aviso_consultor_status, 'enfileirado');
+  assert.equal(row.aviso_cliente_status, 'sem_telefone');
+});
+
+test('jaade-talk-fila aceita evento consultor.chamado quando parâmetro está ativo', () => {
+  const cfgFila = fila.configuracao(1);
+  const ev = {
+    id: 'evt_cons_1',
+    tipo: 'consultor.chamado',
+    em: new Date().toISOString(),
+    dados: {
+      canal: 'cn_123',
+      consultor: { id: 'u1', nome: 'Carlos', telefone: '5565988887777' },
+      mensagem: { id: 'm1', tipo: 'texto', texto: '/itsm Caieira | Elson' },
+    },
+  };
+  const status = fila.receber(cfgFila, ev, Buffer.from(JSON.stringify(ev)));
+  assert.equal(status, 202);
+  const row = db.prepare("SELECT * FROM jaade_talk_eventos WHERE evento='evt_cons_1'").get();
+  assert.equal(row.estado, 'pendente');
+  assert.equal(row.conversa, 'consultor:u1');
+});

@@ -203,6 +203,10 @@ const PARAMETROS = [
     validar: v => !v || /^[A-Za-z0-9_.-]{1,64}$/.test(v) ? null : 'Informe o código do setor do IA Talk.',
   },
   {
+    chave: 'iatalk.jaade.abertura_consultor', grupo: 'iatalk', secao: 'envio', titulo: 'Abertura emergencial por consultor no WhatsApp', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, permite que consultores ativos da empresa iniciem a abertura emergencial de chamados pelo WhatsApp usando /chamado ou /itsm. Desligado, mensagens de consultores continuam bloqueadas.',
+  },
+  {
     chave: 'iatalk.envio.token', grupo: 'iatalk', secao: 'envio', titulo: 'Token da aplicação', tipo: 'segredo', padrao: '',
     descricao: 'Chave da aplicação do IA Talk que envia as mensagens. Fica gravada cifrada; administradores podem visualizá-la pelo olho, com registro em auditoria. Em branco mantém a atual.',
     exemplos: ['tk_live_exemploDoTokenDaAplicacao1234567890abcdefgh'],

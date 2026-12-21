@@ -21,11 +21,18 @@ function intervalo(e,f) {
   return c.ativo && c.modo==='publicar' && c.aberturaWhatsapp && se.habilitada(e) &&
     fontes.getFonte(e,f)?.ativo && c.intervaloMinutos>0 ? c.intervaloMinutos : null;
 }
+const ehConsultor = d => d?.rota?.tipo === 'consultor';
+function _normalizarTelefoneBr(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (!d) return null;
+  if ((d.length === 10 || d.length === 11) && !d.startsWith('55')) d = '55' + d;
+  return d.length >= 12 && d.length <= 13 ? d : null;
+}
 function ler(e,f,id) {
   const r=getDB().prepare('SELECT * FROM jaade_solicitacoes WHERE '+filtro).get(e,f,id);
   if (!r) erro('Solicitação confirmada não encontrada.');
   const d=JSON.parse(decryptSecret(r.conteudo));
-  if (!d.rota?.ref) erro('Registro antigo sem vínculo de envio. Confira o solicitante.');
+  if (!d.rota?.ref && !ehConsultor(d)) erro('Registro antigo sem vínculo de envio. Confira o solicitante.');
   return {r,d};
 }
 async function pessoa(e,f,d) {
@@ -33,7 +40,7 @@ async function pessoa(e,f,d) {
   const lista=await clientes.buscar(e,f,s.id,true,{aberturaRadar:true});
   const p=lista[0];
   if (lista.length!==1 || p.cduser!==s.id || p.iduser!==s.iduser || p.cddepartment!==s.cddepartment ||
-      !contatos.vigente(e,f,d.rota.ref,p)) erro('Confira o vínculo e o cadastro do solicitante.');
+      (!ehConsultor(d) && !contatos.vigente(e,f,d.rota.ref,p))) erro('Confira o vínculo e o cadastro do solicitante.');
   return p;
 }
 const REGRAS_MODULO_PROTHEUS = [
@@ -142,8 +149,11 @@ async function preparar(e,f,id) {
     : origemModulo === 'informado'
       ? `**OBSERVAÇÃO DE TRIAGEM (N1):** Confirme o módulo **${modulo.nome}** e a classificação do serviço antes de prosseguir.`
       : `**OBSERVAÇÃO DE TRIAGEM (N1):** Foi aplicado o módulo padrão (**${modulo.nome}**) porque o módulo específico não foi identificado automaticamente no relato. **Ajuste para o módulo correto do atendimento** antes de encaminhar, garantindo o direcionamento à equipe certa e indicadores corretos.`;
+  const canalLabel = ehConsultor(d)
+    ? `WhatsApp (Emergencial por consultor: ${d.consultor?.nome || 'Consultor'})`
+    : 'WhatsApp';
   const descricao = [
-    `Protocolo local: ${chave}   |   Canal: WhatsApp`,
+    `Protocolo local: ${chave}   |   Canal: ${canalLabel}`,
     `Produto: ${produto}   |   Ambiente: ${ambienteFmt}`,
     `Módulo: ${modulo.nome}`,
     '',
@@ -185,33 +195,90 @@ async function avisar(e,f,id) {
   if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
   const db=getDB();
   let aviso='pendente';
+  let clienteMsgId = null, clienteStatus = null, clienteEm = null;
+  let consultorMsgId = null, consultorStatus = null, consultorEm = null;
+  const agoraMs = Date.now();
   try {
-    await pessoa(e,f,d);
+    const p = await pessoa(e,f,d);
     // Depois da consulta do solicitante: a solicitação e a abertura podem ter mudado.
     const atual=ler(e,f,id).r;
     if (atual.idprocess!==r.idprocess || atual.aviso!=='pendente') return;
-    const {aplicacao,versaoDono}=d.rota;
-    const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
-      .get(e,aplicacao,d.canal,d.conversa);
-    if (dono?.dono!=='jaade' || dono.versao!==versaoDono) aviso='revisar';
-    else if (require('../../../IAHUB/backend/parametros/store').valores(e)['iatalk.jaade.atendimento']===true) {
-      const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,
-        idempotencyKey:'abertura-'+f+'-'+r.id,
-        texto:'Seu chamado foi aberto no SoftExpert! O número é '+r.idprocess+'. Ele corresponde à solicitação JA-'+String(r.id).padStart(8,'0')+'.'};
-      // Última conferência local, sem nenhuma espera entre ela e o envio.
+    const protLocal = 'JA-'+String(r.id).padStart(8,'0');
+    const textoCliente = `Seu chamado foi aberto no SoftExpert! O número é ${r.idprocess}. Ele corresponde à solicitação ${protLocal}.`;
+    const envio = require('./iatalk-envio-service');
+
+    if (ehConsultor(d)) {
       if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
-      const a=await require('./iatalk-envio-service').criarTransporteJaade(x).enviarResposta(x);
-      if (a?.sucesso && [200,202].includes(a.status)) aviso='enfileirado';
-      else if (a?.status===409) aviso='revisar';
+      const telConsultor = _normalizarTelefoneBr(d.consultor?.telefone);
+      if (telConsultor) {
+        try {
+          const resCons = await envio.enviarParaPessoas(e, [{ nome: d.consultor?.nome || 'Consultor', telefone: telConsultor }],
+            `Chamado aberto no SoftExpert!\nNúmero: *${r.idprocess}* (${protLocal})\nCliente: ${d.cliente || p.cliente}\nSolicitante: ${p.solicitante}`,
+            { chaveBase: `abertura-cons-${f}-${r.id}`, origem: 'iaservice-jaade-consultor' });
+          const dest = resCons?.destinatarios?.[0];
+          consultorMsgId = dest?.mensagemId || null;
+          consultorStatus = consultorMsgId ? 'enfileirado' : 'falhou';
+          consultorEm = Date.now();
+        } catch (_) {
+          consultorStatus = 'falhou';
+          consultorEm = Date.now();
+        }
+      }
+      const telCliente = _normalizarTelefoneBr(p.telefone);
+      if (telCliente) {
+        try {
+          const resCli = await envio.enviarParaPessoas(e, [{ nome: p.solicitante, telefone: telCliente }],
+            textoCliente, { chaveBase: `abertura-cli-${f}-${r.id}`, origem: 'iaservice-jaade-abertura' });
+          const destCli = resCli?.destinatarios?.[0];
+          clienteMsgId = destCli?.mensagemId || null;
+          clienteStatus = clienteMsgId ? 'enfileirado' : 'falhou';
+          clienteEm = Date.now();
+        } catch (_) {
+          clienteStatus = 'falhou';
+          clienteEm = Date.now();
+        }
+      } else {
+        clienteStatus = 'sem_telefone';
+        clienteEm = Date.now();
+      }
+      if (consultorMsgId || clienteMsgId) aviso = 'enfileirado';
+    } else {
+      const {aplicacao,versaoDono}=d.rota;
+      const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
+        .get(e,aplicacao,d.canal,d.conversa);
+      if (dono?.dono!=='jaade' || dono.versao!==versaoDono) aviso='revisar';
+      else if (require('../../../IAHUB/backend/parametros/store').valores(e)['iatalk.jaade.atendimento']===true) {
+        const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,
+          idempotencyKey:'abertura-'+f+'-'+r.id,
+          texto:textoCliente};
+        // Última conferência local, sem nenhuma espera entre ela e o envio.
+        if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
+        const a=await envio.criarTransporteJaade(x).enviarResposta(x);
+        if (a?.sucesso && [200,202].includes(a.status)) {
+          aviso='enfileirado';
+          clienteMsgId = a?.dados?.id || a?.id || null;
+          clienteStatus = 'enfileirado';
+          clienteEm = Date.now();
+        }
+        else if (a?.status===409) aviso='revisar';
+      }
     }
   } catch { /* Falha de envio não reabre o processo. */ }
-  db.prepare("UPDATE jaade_solicitacoes SET aviso=?,tentativa_em=? WHERE "+filtro+" AND aviso='pendente'").run(aviso,Date.now(),e,f,id);
+  db.prepare(`UPDATE jaade_solicitacoes SET aviso=?,tentativa_em=?,
+    aviso_cliente_msg_id=COALESCE(?,aviso_cliente_msg_id),
+    aviso_cliente_status=COALESCE(?,aviso_cliente_status),
+    aviso_cliente_em=COALESCE(?,aviso_cliente_em),
+    aviso_consultor_msg_id=COALESCE(?,aviso_consultor_msg_id),
+    aviso_consultor_status=COALESCE(?,aviso_consultor_status),
+    aviso_consultor_em=COALESCE(?,aviso_consultor_em)
+    WHERE `+filtro+" AND aviso='pendente'")
+    .run(aviso,agoraMs,clienteMsgId,clienteStatus,clienteEm,consultorMsgId,consultorStatus,consultorEm,e,f,id);
   if (aviso === 'enfileirado') {
     try {
       const cfg = repo.getConfig(e, f);
       if (cfg.canalAviso === 'iatalk' && Array.isArray(cfg.destinatariosAvisoWhatsapp) && cfg.destinatariosAvisoWhatsapp.length) {
-        const clienteNome = String(d?.cliente?.nome || d?.dados?.cliente || '').trim();
-        const produto = String(d?.dados?.produto || '').trim();
+        const clienteNome = String(d?.cliente?.nome || d?.cliente || d?.dados?.cliente || '').trim();
+        const produto = String(d?.dados?.produto || d?.dados?.sistema || '').trim();
         const textoEquipe = `Jaade IA: novo chamado aberto pelo WhatsApp.\nChamado: ${r.idprocess} (JA-${String(r.id).padStart(8, '0')})${clienteNome ? `\nCliente: ${clienteNome}` : ''}${produto ? `\nSistema: ${produto}` : ''}`;
         await require('./iatalk-envio-service').enviarParaPessoas(e, cfg.destinatariosAvisoWhatsapp, textoEquipe, { chaveBase: `jaade-wa-equipe-${f}-${r.id}` });
       }
@@ -226,7 +293,7 @@ async function executar(e,f,id,op={}) {
   if (op.job) {
     if (!op.continuar() || !intervalo(e,f) || !['fila','manual','abrindo'].includes(r.integracao)) return;
   } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
-  if (!contatos.vigente(e,f,d.rota.ref,p)) erro('Vínculo indisponível.');
+  if (!ehConsultor(d) && !contatos.vigente(e,f,d.rota.ref,p)) erro('Vínculo indisponível.');
   const agora=Date.now();
   const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
     " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
@@ -284,6 +351,40 @@ function sincronizarConcluidas(e,f) {
   }
   return ligadas;
 }
+const ESTADOS_PENDENTES_ENTREGA = new Set(['enfileirado', 'pendente', 'aceita', 'enviada']);
+async function atualizarStatusAvisos(e, f) {
+  const db = getDB();
+  const rows = db.prepare(`SELECT id, aviso_cliente_msg_id, aviso_cliente_status, aviso_consultor_msg_id, aviso_consultor_status
+    FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada'
+      AND ((aviso_cliente_msg_id IS NOT NULL AND aviso_cliente_status IN ('enfileirado','pendente','aceita','enviada'))
+        OR (aviso_consultor_msg_id IS NOT NULL AND aviso_consultor_status IN ('enfileirado','pendente','aceita','enviada')))
+    ORDER BY id DESC LIMIT 30`).all(e, f);
+  if (!rows.length) return 0;
+  const ids = [];
+  for (const r of rows) {
+    if (r.aviso_cliente_msg_id && ESTADOS_PENDENTES_ENTREGA.has(r.aviso_cliente_status)) ids.push(r.aviso_cliente_msg_id);
+    if (r.aviso_consultor_msg_id && ESTADOS_PENDENTES_ENTREGA.has(r.aviso_consultor_status)) ids.push(r.aviso_consultor_msg_id);
+  }
+  if (!ids.length) return 0;
+  let mapa;
+  try { mapa = await require('./iatalk-envio-service').situacaoDasMensagens(e, ids); } catch { return 0; }
+  const agoraMs = Date.now();
+  let atualizadas = 0;
+  for (const r of rows) {
+    const stCli = r.aviso_cliente_msg_id && mapa[r.aviso_cliente_msg_id]?.estado;
+    const stCons = r.aviso_consultor_msg_id && mapa[r.aviso_consultor_msg_id]?.estado;
+    if ((stCli && stCli !== r.aviso_cliente_status) || (stCons && stCons !== r.aviso_consultor_status)) {
+      db.prepare(`UPDATE jaade_solicitacoes SET
+        aviso_cliente_status=COALESCE(?,aviso_cliente_status),
+        aviso_cliente_em=CASE WHEN ? IS NOT NULL THEN ? ELSE aviso_cliente_em END,
+        aviso_consultor_status=COALESCE(?,aviso_consultor_status),
+        aviso_consultor_em=CASE WHEN ? IS NOT NULL THEN ? ELSE aviso_consultor_em END
+        WHERE id=?`).run(stCli || null, stCli || null, agoraMs, stCons || null, stCons || null, agoraMs, r.id);
+      atualizadas++;
+    }
+  }
+  return atualizadas;
+}
 async function ciclo(e,f,continuar) {
   const db=getDB(), resumo={processadas:0,falhas:0};
   resumo.ligadas=sincronizarConcluidas(e,f);
@@ -299,6 +400,7 @@ async function ciclo(e,f,continuar) {
       resumo.falhas++;
     }
   }
+  resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar};
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos};

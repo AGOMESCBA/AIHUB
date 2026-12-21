@@ -38,6 +38,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     const chave=JSON.stringify([empresa,aplicacao,canal,conversa]);
     const agora=Date.now();
     for (const [id,s] of sessoes) if (s.ate<=agora) sessoes.delete(id);
+    if (tipo==='consultor.chamado') return require('./jaade-consultor-whatsapp').tratarEvento(ctx);
     if (tipo.startsWith('transferencia.')) return registrarDecisao(tipo,ctx);
     if (tipo==='conversa.responsavel_alterado') {
       sessoes.delete(chave);

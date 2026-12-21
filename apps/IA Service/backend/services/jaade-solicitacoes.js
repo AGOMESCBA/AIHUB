@@ -133,7 +133,10 @@ function consultar(empresa,fonte,id,antes) {
         resposta:h.resposta==null?h.resposta:protegerRelato(h.resposta)}))};
     const expirado=d.expirado || (r.estado==='rascunho' && d.snapshot?.rascunho?.expiraEmMs<=Date.now());
     return {id:r.id,protocolo:protocolo(r),chamadoSoftExpert:r.idprocess,integracao:r.integracao,aviso:r.aviso,
-      vinculada:!!d.rota?.ref,origem:'whatsapp',estado:expirado?'expirada':r.estado,versao:r.versao,criado:r.criado,atualizado:r.atualizado,
+      avisoClienteStatus:r.aviso_cliente_status??null,avisoClienteEm:r.aviso_cliente_em??null,
+      avisoConsultorStatus:r.aviso_consultor_status??null,avisoConsultorEm:r.aviso_consultor_em??null,
+      vinculada:!!(d.rota?.ref || d.rota?.tipo==='consultor'),origem:d.origem||'whatsapp',
+      consultorNome:d.consultor?.nome||null,estado:expirado?'expirada':r.estado,versao:r.versao,criado:r.criado,atualizado:r.atualizado,
       cliente:d.cliente||d.solicitante.cddepartment,nome:d.solicitante.nome,sistema:d.dados.sistema,
       ambiente:d.dados.ambiente,assunto:d.dados.relato.slice(0,160),
       ...(detalhe?{dados:d.dados,historico:d.historico,solicitante:d.solicitante,

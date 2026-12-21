@@ -3,7 +3,7 @@
 
   const $ = id => document.getElementById('jw-' + id);
   const helper = window.IaServiceGrade;
-  const STORAGE_COLS = 'ia_service_jw_colunas_v1';
+  const STORAGE_COLS = 'ia_service_jw_colunas_v2';
 
   const SITUACOES = {
     rascunho: 'Rascunho',
@@ -28,7 +28,28 @@
     { field: 'responsavel', title: 'Responsável', minWidth: 110, visivel: false },
     { field: 'ultimaInteracao', title: 'Última interação', minWidth: 125, visivel: false },
     { field: 'integracaoSE', title: 'Chamado SE', minWidth: 115, visivel: true },
+    { field: 'retornoWhatsapp', title: 'Retorno WhatsApp', minWidth: 130, visivel: true },
   ];
+
+  const ROTULOS_ENTREGA = {
+    entregue: 'Entregue',
+    lida: 'Lida',
+    enviada: 'Enviada',
+    enfileirado: 'Na fila do Talk',
+    aceita: 'Aceito pelo Talk',
+    pendente: 'Envio pendente',
+    revisar: 'Revisar envio',
+    falhou: 'Falha no envio',
+    recusada: 'Recusada',
+    sem_telefone: 'Sem telefone no SE',
+  };
+  function formatarRetornoWhatsapp(r) {
+    if (!temChamadoSE(r)) return '—';
+    const st = r?.avisoClienteStatus;
+    if (st && ROTULOS_ENTREGA[st]) return ROTULOS_ENTREGA[st];
+    if (st) return st;
+    return ({ pendente: 'Envio pendente', enfileirado: 'Na fila do Talk', revisar: 'Revisar envio' })[r?.aviso] || '—';
+  }
 
   const altura = 'max(320px, calc(100dvh - 174px))';
   let grade, sairTelaCheia, sequencia = 0, total = 0, empresaAtual = null, fonteAtual = null, marcados = [], marcarTodos = null, ocupado = false;
@@ -383,6 +404,11 @@
 
     lista('registro', [
       ['Protocolo oficial SE', seNumero || 'Ainda não integrado'],
+      ['Aviso ao cliente', formatarRetornoWhatsapp(r)],
+      ['Aviso cliente em', r.avisoClienteEm ? formatarData(r.avisoClienteEm) : null],
+      ['Aviso ao consultor', r.avisoConsultorStatus ? (ROTULOS_ENTREGA[r.avisoConsultorStatus] || r.avisoConsultorStatus) : null],
+      ['Aviso consultor em', r.avisoConsultorEm ? formatarData(r.avisoConsultorEm) : null],
+      ['Consultor (emergencial)', r.consultorNome || null],
       ['Aviso no WhatsApp', ({pendente:'Envio pendente',enfileirado:'Aceito pelo IA Talk',revisar:'Revisar atendimento'})[r.aviso] || '—'],
       ['Início', formatarData(r.criado)],
       ['Última atualização', formatarData(r.atualizado)],
@@ -641,6 +667,7 @@
         responsavel: r.responsavel || '—',
         ultimaInteracao: r.ultimaInteracao ? formatarData(r.ultimaInteracao) : '—',
         integracaoSE: r.chamadoSoftExpert || r.protocoloSE || (r.estado==='confirmada' && estadosSE[r.integracao]) || 'Registro local',
+        retornoWhatsapp: formatarRetornoWhatsapp(r),
       })));
       contar();
     } catch (e) {
