@@ -421,3 +421,28 @@ test('PA4-C: solicitação já ligada a uma concluída antiga sem prova não avi
   assert.equal(avisos.length, 1, 'só depois da prova válida');
   assert.equal(aberturas.length, 0);
 });
+
+test('classificação de módulo percorre tabela via IA e usa padrão quando não encontra nada próximo', async t => {
+  await confirmar();
+  const aiCfg = require('../backend/services/ai-config-service');
+  const aiCli = require('../backend/services/ai-provider-client');
+  t.mock.method(clientes, 'catalogoProtheus', async () => ({
+    servicos: [{ oid: 's1', nome: 'Apoio nas Rotinas Padrões' }],
+    modulos: [
+      { nome: 'Fiscal', familia: 'F', papel: 'F' },
+      { nome: 'SIGAFIN', familia: 'Financeiro', papel: 'FIN' },
+    ],
+  }));
+  t.mock.method(aiCfg, 'resolverKeysEOrdem', () => ({ keys: { gemini: 'k' }, cfg: { ordem: ['gemini'] } }));
+  t.mock.method(aiCli, 'candidatosElegiveis', () => ['gemini']);
+  let respostaIA = '{"indice": 1}';
+  t.mock.method(aiCli, 'chamarIA', async () => ({ texto: respostaIA }));
+
+  const p1 = await fila.previa(1, 'f', 1);
+  assert.equal(p1.modulo, 'SIGAFIN');
+
+  // Sem nada próximo: IA retorna null e relato genérico sem palavra-chave -> cai no padrão configurado.
+  respostaIA = '{"indice": null}';
+  const p2 = await fila.previa(1, 'f', 1);
+  assert.equal(p2.modulo, 'Fiscal');
+});

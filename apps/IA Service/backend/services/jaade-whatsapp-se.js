@@ -10,6 +10,8 @@ const contatos=require('./jaade-talk-contatos');
 const repo=require('../repositories/jade-pa-repository');
 const fontes=require('../repositories/agente-local-repository');
 const {protegerTexto}=require('./jaade-protecao');
+const aiConfigService=require('./ai-config-service');
+const aiProviderClient=require('./ai-provider-client');
 const canal='IA-WHATSAPP';
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const erro=message=>{throw Object.assign(new Error(message),{radar:true});};
@@ -78,6 +80,37 @@ function _inferirModuloPorRelato(relato, modulosCatalogo, produto, moduloInforma
   return melhor ? { modulo: melhor, origem: 'inferido' } : null;
 }
 
+async function _classificarModuloPorIA(empresaId, relato, modulosCatalogo, produto, moduloInformado) {
+  const lista = Array.isArray(modulosCatalogo) ? modulosCatalogo : [];
+  if (!lista.length) return null;
+  if (moduloInformado) {
+    const alvo = _normalizarTexto(moduloInformado);
+    const direto = lista.find(m => _normalizarTexto(m.nome) === alvo) || lista.find(m => _normalizarTexto(m.nome).includes(alvo));
+    if (direto) return { modulo: direto, origem: 'informado' };
+  }
+  try {
+    const { keys, cfg } = aiConfigService.resolverKeysEOrdem(empresaId);
+    if (aiProviderClient.candidatosElegiveis(keys, cfg).length) {
+      const catalogoTexto = lista.map((m, i) => `${i}: ${m.nome}${m.familia ? ` (${m.familia})` : ''}`).join('\n');
+      const systemPrompt = 'Você classifica solicitações de suporte escolhendo o módulo exato na tabela do SoftExpert. Responda APENAS um JSON válido no formato {"indice": <numero_inteiro_ou_null>}. Escolha o índice do módulo mais aderente ao relato. Se nenhum módulo tiver relação clara com o relato, retorne {"indice": null}.';
+      const userPrompt = `Produto: ${produto}\n\nRelato do solicitante:\n"""\n${String(relato || '').slice(0, 1500)}\n"""\n\nTabela de módulos disponíveis:\n${catalogoTexto}`;
+      const res = await aiProviderClient.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
+        maxTokens: 120,
+        timeoutMs: 8000,
+        totalTimeoutMs: 10000,
+        maxProviderRounds: 1,
+      });
+      const bruto = String(res?.texto || '');
+      const match = bruto.match(/\{[\s\S]*\}/);
+      const json = match ? JSON.parse(match[0]) : null;
+      if (json && Number.isInteger(json.indice) && lista[json.indice]) {
+        return { modulo: lista[json.indice], origem: 'ia' };
+      }
+    }
+  } catch { /* fallback para regras locais e módulo padrão */ }
+  return _inferirModuloPorRelato(relato, lista, produto, moduloInformado);
+}
+
 async function preparar(e,f,id) {
   const {r,d}=ler(e,f,id);
   if (r.idprocess) erro('Esta solicitação já possui chamado.');
@@ -91,7 +124,7 @@ async function preparar(e,f,id) {
   if (!padrao) erro('Configure o módulo padrão de '+produto+' no Agendamento.');
   const cat=await (pro?clientes.catalogoProtheus:clientes.modulosSoftexpert)(e,f);
   const relato=protegerTexto(d.dados.relato);
-  const sugerido=_inferirModuloPorRelato(relato, cat.modulos, produto, d.dados.modulo);
+  const sugerido=await _classificarModuloPorIA(e, relato, cat.modulos, produto, d.dados.modulo);
   let modulo = sugerido?.modulo || null;
   let origemModulo = sugerido?.origem || 'padrao';
   if (!modulo) {
@@ -104,7 +137,7 @@ async function preparar(e,f,id) {
   const coordenador=await se.coordenador(e,f,p.area);
   const chave='JA-'+String(r.id).padStart(8,'0');
   const ambienteFmt = { producao: 'Produção', homologacao: 'Homologação' }[String(d.dados.ambiente || '').toLowerCase()] || d.dados.ambiente || '—';
-  const obsModulo = origemModulo === 'inferido'
+  const obsModulo = ['ia', 'inferido'].includes(origemModulo)
     ? `**OBSERVAÇÃO DE TRIAGEM (N1):** O módulo **${modulo.nome}** foi identificado automaticamente a partir do relato. Confirme se ele corresponde exatamente à rotina atendida antes de encaminhar.`
     : origemModulo === 'informado'
       ? `**OBSERVAÇÃO DE TRIAGEM (N1):** Confirme o módulo **${modulo.nome}** e a classificação do serviço antes de prosseguir.`
