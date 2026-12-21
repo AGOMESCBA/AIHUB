@@ -96,6 +96,9 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     const altura = 'max(320px, calc(100dvh - 174px))';
     fechar = helper.telaCheia($('cartao'),$('expandir'),ativa=>grade.setHeight(ativa?'100%':altura));
     grade = new Tabulator('#rc-grade',{
+      movableColumns: true,
+      persistenceID: 'ia_service_rc_tab_v1',
+      persistence: { columns: true },
       height:altura,layout:'fitColumns',placeholder:'Nenhum vínculo cadastrado para esta fonte.',
       groupHeader:(v,n)=>{const span=document.createElement('span');span.textContent=(v||'Todos')+' · '+n;return span.outerHTML;},
       columns:[...colunas.map(([field,title,minWidth])=>({

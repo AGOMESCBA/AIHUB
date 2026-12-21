@@ -2128,6 +2128,9 @@
   function _iniciarTabulatorJade(linhas, primeiroGrupoValor) {
     if (jadeTabulator) return jadeTabulator;
     jadeTabulator = new Tabulator('#jade-tabulator', {
+      movableColumns: true,
+      persistenceID: 'ia_service_jade_pa_tab_v1',
+      persistence: { columns: true },
       data: linhas,
       layout: 'fitColumns',
       height: gradeJade.classList.contains('iasvc-em-tela-cheia') ? '100%' : '520px',

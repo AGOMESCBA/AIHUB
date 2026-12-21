@@ -154,6 +154,19 @@ test('fluxo /itsm em uma linha confirma, grava na fila e job avisa consultor e c
   assert.equal(item.vinculada, true);
 });
 
+test('consultar não lança erro 500 quando há rascunho de consultor com solicitante null', async () => {
+  const envioFn = async () => {};
+  await consultorSvc.tratarEvento({
+    empresa: 1, aplicacao: 'app_1', canal: 'cn_123', evento: 'ev_rasc_null',
+    consultor: { id: 'u_null', nome: 'Carlos', telefone: '5565988887777' },
+    mensagem: { texto: 'Itsm' },
+  }, { envioFn });
+  const lista = solicitacoes.consultar(1, 'f');
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].nome, 'Consultor: Carlos');
+  assert.equal(lista[0].cliente, '—');
+});
+
 test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no SoftExpert', async (t) => {
   const opcoes = [
     { cduser: '444', iduser: '123', solicitante: 'Elson Matriz', email: 'e1@caieira.com', cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', telefone: '', area: '53' },

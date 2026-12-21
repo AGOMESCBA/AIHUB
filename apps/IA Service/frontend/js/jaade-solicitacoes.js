@@ -701,6 +701,9 @@
     sairTelaCheia = helper.telaCheia($('cartao'), $('expandir'), ativa => grade.setHeight(ativa ? '100%' : altura));
 
     grade = new Tabulator('#jw-grade', {
+      movableColumns: true,
+      persistenceID: 'ia_service_jw_tab_v1',
+      persistence: { columns: true },
       selectableRows: true,
       selectableRowsPersistence: false,
       rowFormatter: row => {
