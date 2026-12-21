@@ -118,6 +118,7 @@ async function registrar(ctx,id,resultado,snapshot=null) {
           `• *Ambiente:* ${dados.ambiente || '—'}`,
           `• *Relato:* ${dados.relato || '—'}`,
           ...(anexos.length ? [`• *Anexos:* ${anexos.length} arquivo(s) (${anexos.map(a => a.nome).join(', ')})`] : []),
+          ...(ofereceuFila ? ['_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_'] : []),
           '',
           '1 - *Confirmar abertura*',
           '2 - *Cancelar*',
@@ -126,8 +127,7 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     const resposta=confirmar ? 'Registrei sua solicitação!\nProtocolo local '+protocolo({...r,estado})+
       (minutos ? '\nSua solicitação entrou na fila de abertura (verificada a cada '+minutos+' min) e logo você receberá o número do chamado por aqui.'
         : '\nGuarde esse número para acompanhar o atendimento. Logo você receberá o número do chamado.')
-      : ofereceuFila ? resumo.trim()+
-        '\n_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_' : resumo;
+      : resumo;
     const historico=antigo?.historico||[];
     historico.push({em:agora,texto:protegerRelato(ctx.texto),resposta,versao:versao||r?.versao});
     const conteudo=encryptSecret(JSON.stringify({cliente:atual.cliente,solicitante:atual.solicitante,
@@ -233,10 +233,11 @@ async function anexarMidia(ctx,id) {
       `• *Ambiente:* ${antigo.dados?.ambiente || '—'}`,
       `• *Relato:* ${antigo.dados?.relato || '—'}`,
       ...(anexos.length ? [`• *Anexos:* ${anexos.length} arquivo(s) (${anexos.map(a => a.nome).join(', ')})`] : []),
+      ...(antigo.ofereceuFila ? ['_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_'] : []),
       '',
       '1 - *Confirmar abertura*',
       '2 - *Cancelar*',
-    ].join('\n')+(antigo.ofereceuFila?'\n_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_':'') : antigo.resposta;
+    ].join('\n') : antigo.resposta;
     if (antigo.previa) {
       const conteudoComResumo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta:resumoAtualizado}));
       db.prepare('UPDATE jaade_solicitacoes SET conteudo=? WHERE id=?').run(conteudoComResumo,r.id);
