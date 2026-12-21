@@ -9,6 +9,13 @@
   },
   {
     "sistema": "TOTVS Protheus",
+    "nome": "TOTVS — Blog (Todos os módulos)",
+    "url": "https://www.totvs.com/blog/",
+    "observacao": "Blog oficial da TOTVS com publicações de Fiscal, Reforma Tributária, RH, Manufatura e demais módulos.",
+    "ativa": false
+  },
+  {
+    "sistema": "TOTVS Protheus",
     "nome": "Protheus — novidades do release",
     "url": "https://protheus-release.totvs.io/",
     "observacao": "Portal oficial com documentação de melhorias, legislação e manutenção.",

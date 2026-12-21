@@ -111,7 +111,8 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
       $('contagem').textContent = (n===total ? total : n+' de '+total)+(total===1?' vínculo':' vínculos');
     }));
     return new Promise(resolve=>grade.on('tableBuilt',()=>{
-      helper.painel({grade:$('cartao'),barra:$('barra'),campos:colunas.map(c=>c.slice(0,2)),aplicar:c=>grade.setGroupBy(c.length?c:false)});
+      const agruparDia = campo => row => { const m = /\d{2}\/\d{2}\/\d{4}/.exec(String(row?.[campo] || '')); return m ? m[0] : (row?.[campo] || 'Sem data'); };
+      helper.painel({grade:$('cartao'),barra:$('barra'),campos:colunas.map(c=>c.slice(0,2)),aplicar:c=>grade.setGroupBy(c.length?c.map(x=>x==='ultimo'?agruparDia(x):x):false)});
       resolve();
     }));
   }

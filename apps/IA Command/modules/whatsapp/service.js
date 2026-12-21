@@ -1,4 +1,4 @@
-﻿const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode               = require('qrcode');
 const { EventEmitter }     = require('events');
 const path                 = require('path');
@@ -4452,7 +4452,10 @@ class IACWhatsAppService extends EventEmitter {
       }
       try {
         await this._finalizeProgressMessage(progressMessage, '✅ *IA Command* consulta concluída');
-        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, resposta);
+        const respostaFinal = (talkCompartilhado.chaveAtiva(this._channelId) && talkCompartilhado.ehSaudacao(texto) && typeof resposta === 'string' && resposta.trim())
+          ? `${resposta.trim()}\n\n${talkCompartilhado.DICA_SUPORTE}`
+          : resposta;
+        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, respostaFinal);
         const entregueMs = Date.now() - t0;
         if (partesEnviadas > 1) this.log(`Resposta dividida em ${partesEnviadas} partes para ${sender}.`, 'info');
         this.log(`✅ Resposta enviada para ${this._contatoParaLog(sender)} (${entregueMs}ms)`, 'success');

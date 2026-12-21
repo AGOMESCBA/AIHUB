@@ -341,11 +341,11 @@
 
     if (usuario) {
       form.nome.value = usuario.nome || '';
-      form.telefone.value = '';
-      form.telefone.placeholder = 'Deixe vazio para manter o número atual';
+      form.telefone.value = usuario.telefone || '';
+      form.telefone.placeholder = '(65) 99999-0000';
       $('dica-telefone').textContent = /sem celular/i.test(usuario.telefone_mascarado || '')
         ? 'Ainda sem celular: preencha para poder entrar pelo celular (DDD + número, ex.: (65) 99999-0000).'
-        : `Número atual: ${usuario.telefone_mascarado}. Preencha só se quiser trocar o celular.`;
+        : 'DDI + DDD + número, como no WhatsApp (ex.: 5565999990000). Recebe o código de login.';
       form.email.value = usuario.email || '';
       form.papel.value = usuario.papel || (papeis[0]?.codigo || '');
       form.situacao.value = usuario.situacao || 'ativo';
@@ -381,7 +381,8 @@
     };
     if (atual) {
       corpo.situacao = form.situacao.value;
-      if (telDigitos) corpo.telefone = telDigitos;
+      const telAtual = String(atual.telefone || '').replace(/\D/g, '');
+      if (telDigitos && telDigitos !== telAtual) corpo.telefone = telDigitos;
     } else {
       corpo.telefone = telDigitos.length === 10 || telDigitos.length === 11 ? `55${telDigitos}` : telDigitos;
     }

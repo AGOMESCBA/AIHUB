@@ -775,11 +775,12 @@
     });
 
     grade.on('tableBuilt', () => {
+      const agruparDia = campo => row => { const m = /\d{2}\/\d{2}\/\d{4}/.exec(String(row?.[campo] || '')); return m ? m[0] : (row?.[campo] || 'Sem data'); };
       helper.painel({
         grade: $('cartao'),
         barra: $('barra'),
         campos: COLUNAS_DEF.map(c => [c.field, c.title]),
-        aplicar: grupos => grade.setGroupBy(grupos.length ? grupos : false),
+        aplicar: grupos => grade.setGroupBy(grupos.length ? grupos.map(c => (c === 'data' || c === 'ultimaInteracao') ? agruparDia(c) : c) : false),
       });
       carregar();
     });

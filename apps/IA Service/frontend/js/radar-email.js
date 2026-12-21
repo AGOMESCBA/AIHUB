@@ -223,8 +223,9 @@
       queueMicrotask(contar);
     });
     grade.on('tableBuilt', () => {
+      const agruparDia = campo => row => { const m = /\d{2}\/\d{2}\/\d{4}/.exec(String(row?.[campo] || '')); return m ? m[0] : (row?.[campo] || 'Sem data'); };
       helper.painel({ grade:$('cartao'), barra:$('barra'), campos:colunas.map(c => c.slice(0,2)),
-        aplicar: campos => grade.setGroupBy(campos.length ? campos : false) });
+        aplicar: campos => grade.setGroupBy(campos.length ? campos.map(c => c === 'data' ? agruparDia(c) : c) : false) });
       executar(carregar);
     });
   }

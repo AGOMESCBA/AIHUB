@@ -56,6 +56,9 @@ function normalizarTexto(texto) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 const pedeAtendimento = (texto) => GATILHOS.has(normalizarTexto(texto));
+const SAUDACOES = new Set(['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'hello', 'hi']);
+const ehSaudacao = (texto) => SAUDACOES.has(normalizarTexto(texto));
+const DICA_SUPORTE = 'Se precisar abrir chamado ou falar com o suporte, digite *jaade* ou *chamado*.';
 const ehComandoJaade = (texto) => /^\s*(?:\/?itsm|\/chamado)(?:\s|$)/i.test(String(texto || ''));
 
 const telefoneResolvido = (sender) => /^\d{10,15}@c\.us$/.test(String(sender || ''));
@@ -316,7 +319,7 @@ function encerrarPorNumero(numeroCanal, numero) {
 }
 
 module.exports = {
-  VALIDADE_MS, BATIMENTO_MS, TEXTOS, normalizarTexto, pedeAtendimento,
+  VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
   mensagemNoTalk, decidirMensagem, estadoDoNumero, registrarBatimento, iniciarPorNumero, encerrarPorNumero,
   _test: { emAtendimento, iniciar, encerrar, canalPorNumero, definirEsperaRecibo: (ms) => { esperaReciboMs = ms; } },

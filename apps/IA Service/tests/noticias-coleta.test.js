@@ -1610,3 +1610,43 @@ test('patchbulletin.html da SoftExpert extrai versões recentes da seção pt-BR
   assert.equal(rows[1].url, 'https://documentation.softexpert.com/pb/patchbulletin.html?v=3.2.26');
   assert.match(rows[1].conteudo, /Compartilhamento: checagem de permissão\./);
 });
+
+test('TOTVS Blog: lê sitemap_index.xml, prioriza post-sitemap mais recente e coleta artigos dos módulos', async () => {
+  const empresa = 399;
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS — Blog (Todos os módulos)', url: 'https://www.totvs.com/blog/' });
+  const artigoUrl = 'https://www.totvs.com/blog/fiscal-clientes/proposta-de-prorrogacao-do-periodo-de-testes-da-reforma-tributaria/';
+  const buscar = async url => {
+    if (url === 'https://www.totvs.com/sitemap_index.xml') {
+      return {
+        finalUrl: url,
+        raw: `<?xml version="1.0"?><sitemapindex>
+          <sitemap><loc>https://www.totvs.com/post-sitemap.xml</loc><lastmod>${hojeIso}T16:00:00+00:00</lastmod></sitemap>
+          <sitemap><loc>https://www.totvs.com/post-sitemap5.xml</loc><lastmod>${hojeIso}T16:00:00+00:00</lastmod></sitemap>
+        </sitemapindex>`,
+      };
+    }
+    if (url === 'https://www.totvs.com/post-sitemap5.xml') {
+      return {
+        finalUrl: url,
+        raw: `<?xml version="1.0"?><urlset>
+          <url><loc>${artigoUrl}</loc><lastmod>${hojeIso}T15:30:00+00:00</lastmod></url>
+        </urlset>`,
+      };
+    }
+    if (url === artigoUrl) {
+      return {
+        finalUrl: url,
+        raw: `<meta property="article:published_time" content="${hojeIso}T15:30:00+00:00"><h1>Proposta de prorrogação do período de testes da Reforma Tributária</h1><article>${'Reforma Tributária no Protheus com impactos fiscais e obrigações acessórias. '.repeat(4)}</article>`,
+      };
+    }
+    throw new Error('URL inesperada: ' + url);
+  };
+  const res = await coleta.executar(empresa, fonte.id, { buscar });
+  assert.equal(res.total, 1);
+  const rows = db.prepare('SELECT url, titulo, publicada_em FROM noticias_registros WHERE empresa_id=?').all(empresa);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].url, artigoUrl);
+  assert.match(rows[0].titulo, /Reforma Tributária/);
+  assert.equal(rows[0].publicada_em, hojeIso);
+});

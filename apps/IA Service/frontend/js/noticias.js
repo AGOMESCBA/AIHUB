@@ -669,9 +669,15 @@
     const botao = formBusca.querySelector('[type=submit]');
     revisaoBusca++;
     encontradas = [];
-    resultadosBusca.replaceChildren();
     seletor.replaceChildren(new Option('Selecione o sistema', ''));
     atualizarCampoOutroSistema();
+    const contagemBusca = document.getElementById('busca-fontes-contagem');
+    const vazioBusca = () => {
+      const p = texto('p', 'Selecione um sistema acima e clique em Buscar fontes para ver sugestões.', 'busca-vazio');
+      resultadosBusca.replaceChildren(p);
+      if (contagemBusca) contagemBusca.textContent = '';
+    };
+    vazioBusca();
     seletor.disabled = botao.disabled = adicionarFontes.disabled = true;
     estadoBusca.textContent = 'Carregando sistemas…';
     buscaFontes.showModal();
@@ -707,7 +713,9 @@
     const revisao = ++revisaoBusca;
     const abertura = aberturaBusca;
     botao.disabled = adicionarFontes.disabled = true;
-    resultadosBusca.replaceChildren();
+    const contagemBusca = document.getElementById('busca-fontes-contagem');
+    if (contagemBusca) contagemBusca.textContent = '';
+    resultadosBusca.replaceChildren(texto('p', 'Buscando sugestões de fontes…', 'busca-vazio'));
     estadoBusca.textContent = 'Buscando fontes…';
     try {
       const r = await api(base+'/buscar', {
@@ -720,6 +728,11 @@
         ? `${encontradas.length} fonte(s) encontrada(s). Selecione até 10 para adicionar.`
         : 'Nenhuma fonte técnica nova encontrada. Confira o nome do sistema e o site do fornecedor.';
       estadoBusca.textContent = orientacao;
+      if (contagemBusca) contagemBusca.textContent = encontradas.length ? `${encontradas.length} sugestão(ões)` : '';
+      resultadosBusca.replaceChildren();
+      if (!encontradas.length) {
+        resultadosBusca.append(texto('p', 'Nenhuma sugestão encontrada para esta pesquisa.', 'busca-vazio'));
+      }
       for (const [i, f] of encontradas.entries()) {
         const endereco = enderecoSeguro(f.url);
         if (!endereco) continue;
@@ -736,8 +749,9 @@
         link.href = endereco;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        conteudo.append(texto('strong', f.nome), document.createElement('br'), link);
-        if (f.noSiteInformado) conteudo.append(texto('p', 'No domínio do fornecedor informado.'));
+        const tituloEl = texto('strong', f.nome);
+        if (f.noSiteInformado) tituloEl.append(texto('span', 'No domínio informado', 'fonte-encontrada-badge'));
+        conteudo.append(tituloEl, document.createElement('br'), link);
         if (f.descricao) conteudo.append(texto('p', f.descricao));
         linha.append(check, conteudo);
         resultadosBusca.append(linha);
@@ -753,7 +767,9 @@
     if (e.target.name === 'sistema') atualizarCampoOutroSistema();
     revisaoBusca++;
     encontradas = [];
-    resultadosBusca.replaceChildren();
+    resultadosBusca.replaceChildren(texto('p', 'Selecione um sistema acima e clique em Buscar fontes para ver sugestões.', 'busca-vazio'));
+    const contagemBusca = document.getElementById('busca-fontes-contagem');
+    if (contagemBusca) contagemBusca.textContent = '';
     adicionarFontes.disabled = true;
     if (!formBusca.elements.sistema.disabled) estadoBusca.textContent = '';
   });

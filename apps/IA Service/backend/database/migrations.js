@@ -2207,6 +2207,13 @@ const MIGRATIONS = [
     ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_status TEXT DEFAULT NULL;
     ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_em INTEGER DEFAULT NULL;`,
   },
+  {
+    version: 120,
+    descricao: 'Cadastra fonte TOTVS Blog (todos os módulos) desligada por padrão na Central de Notícias.',
+    sql: `INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
+      SELECT DISTINCT f.empresa_id, 'TOTVS Protheus', 'TOTVS — Blog (Todos os módulos)', 'https://www.totvs.com/blog/', 'Blog oficial da TOTVS com publicações de Fiscal, Reforma Tributária, RH, Manufatura e demais módulos.', 0, 0, datetime('now'), datetime('now')
+      FROM noticias_fontes f;`,
+  },
 ];
 
 module.exports = MIGRATIONS;

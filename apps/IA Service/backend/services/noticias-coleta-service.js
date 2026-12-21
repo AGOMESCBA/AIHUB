@@ -127,7 +127,55 @@ function extrairPatchesSoftExpert(html, baseUrl, limite = 15) {
   }
   return saida;
 }
+async function lerBlogTotvs(url, u, buscar) {
+  try {
+    const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const idx = await buscar('https://www.totvs.com/sitemap_index.xml', OPCOES);
+    const sitemaps = [...String(idx.raw || '').matchAll(/<sitemap\b[^>]*>[\s\S]*?<loc>(https:\/\/www\.totvs\.com\/post-sitemap(\d*)\.xml)<\/loc>[\s\S]*?<lastmod>([^<]+)<\/lastmod>[\s\S]*?<\/sitemap>/gi)]
+      .map(m => ({ loc: m[1], num: Number(m[2] || 0), mod: m[3] }))
+      .sort((a, b) => b.mod.localeCompare(a.mod) || (b.num - a.num));
+    if (!sitemaps.length) return null;
+    const prefixo = u.pathname.replace(/\/+$/, '');
+    const posts = [];
+    for (const sm of sitemaps.slice(0, 2)) {
+      let pag;
+      try { pag = await buscar(sm.loc, OPCOES); } catch (_) { continue; }
+      for (const m of String(pag.raw || '').matchAll(/<url\b[^>]*>[\s\S]*?<loc>(https:\/\/www\.totvs\.com\/blog\/[^<]+)<\/loc>[\s\S]*?<lastmod>([^<]+)<\/lastmod>[\s\S]*?<\/url>/gi)) {
+        try {
+          const pu = new URL(m[1]);
+          const segs = pu.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+          if (segs.length < 3) continue;
+          if (prefixo !== '/blog' && !pu.pathname.toLowerCase().startsWith(prefixo.toLowerCase() + '/')) continue;
+          posts.push({ url: pu.href, mod: m[2], titulo: segs[segs.length - 1].replace(/-/g, ' ') });
+        } catch (_) { /* URL inválida no sitemap */ }
+      }
+      if (posts.length >= 30) break;
+    }
+    if (!posts.length) return null;
+    const unicos = [];
+    const vistos = new Set();
+    for (const p of posts.sort((a, b) => b.mod.localeCompare(a.mod))) {
+      if (vistos.has(p.url)) continue;
+      vistos.add(p.url);
+      unicos.push(p);
+      if (unicos.length >= 30) break;
+    }
+    const itens = unicos.map(p => `<li><a href="${esc(p.url)}">${esc(p.titulo)}</a></li>`).join('');
+    return { ...idx, finalUrl: url, indice: true, raw: `<h1>TOTVS Blog</h1><article><ul>${itens}</ul></article>` };
+  } catch (_) {
+    return null;
+  }
+}
 async function lerPagina(url, buscar) {
+  try {
+    const uInicial = new URL(url);
+    if ((uInicial.hostname === 'www.totvs.com' || uInicial.hostname === 'totvs.com') &&
+        /^\/blog(?:\/|$)/i.test(uInicial.pathname) &&
+        uInicial.pathname.replace(/\/+$/, '').split('/').filter(Boolean).length <= 2) {
+      const blog = await lerBlogTotvs(url, uInicial, buscar);
+      if (blog) return blog;
+    }
+  } catch (_) { /* segue para coleta padrão */ }
   try { return await buscar(url, OPCOES); }
   catch (erroOriginal) {
     const u = new URL(url);
@@ -357,11 +405,13 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const baseUrl = new URL(base);
         const host = baseUrl.hostname;
         const mSoftExpertVersao = host === 'documents.softexpert.com' && /\/(sesuite-\d+)\/news_\d+\/?$/i.exec(baseUrl.pathname);
+        const mBlogTotvs = (host === 'www.totvs.com' || host === 'totvs.com') && /^\/blog(?:\/|$)/i.test(baseUrl.pathname);
         const semNavegacao = origem.raw.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
         const encontrados = links(semNavegacao, base).filter(l => {
           const u = new URL(l.url);
           if (!hostPermitido(host, u.hostname) || u.href === base || /\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv)(?:$)/i.test(u.pathname)) return false;
           if (mSoftExpertVersao && u.hostname === 'documents.softexpert.com' && u.pathname.toLowerCase().startsWith(`/${mSoftExpertVersao[1].toLowerCase()}/`)) return true;
+          if (mBlogTotvs && (u.hostname === 'www.totvs.com' || u.hostname === 'totvs.com') && /^\/blog\/[^/]+\/[^/]+/i.test(u.pathname)) return true;
           return RELEVANCIA.test(`${l.titulo} ${u.pathname}`);
         });
         if (host === 'protheus-release.totvs.io') {
@@ -401,7 +451,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       }
     }
     const descartadasFila = [];
-    if (!artigosProntos && paginas.length && /softexpert\.com\/.*noticias|informa\.totvs\.com/i.test(fonte.url)) {
+    if (!artigosProntos && paginas.length && /softexpert\.com\/.*noticias|informa\.totvs\.com|totvs\.com\/blog/i.test(fonte.url)) {
       const extraidos = paginas.map(p => ({ p, a: artigo(p.raw, p.url) }));
       const validos = extraidos.filter(x => x.a.titulo && x.a.conteudo.length >= 100);
       if (validos.length) {

@@ -69,6 +69,7 @@ const empresaPublica = (e) => ({
 
 const usuarioPublico = (r) => ({
   id: r.id, nome: r.nome,
+  telefone: String(r.telefone || '').startsWith('hub:') ? '' : (r.telefone || ''),
   telefone_mascarado: String(r.telefone).startsWith('hub:') ? 'Sem celular (entra pelo IAHub)' : telefone.mascarar(r.telefone),
   email: r.email, papel: r.papel, situacao: r.membro_situacao, ultimo_acesso_em: r.ultimo_acesso_em, criado_em: r.membro_criado_em,
 });
