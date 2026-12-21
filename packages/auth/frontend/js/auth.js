@@ -868,7 +868,7 @@ async function _injetarEmpresaTopbar() {
       const ativo = lista.find(s => s.code === codeAtual);
       const outros = lista.filter(s => s.code !== codeAtual);
       const nomeAtivo = ativo ? ativo.name : 'Sistemas';
-      const nomeSpan = document.getElementById('_sistemas-nome');
+      const nomeSpan = btnSis.querySelector('#_sistemas-nome');
       if (nomeSpan) nomeSpan.textContent = nomeAtivo;
 
       const secLbl = txt => `<div style="font-size:11.5px;font-weight:600;color:var(--text-lo);margin:2px 0 6px 2px">${txt}</div>`;
