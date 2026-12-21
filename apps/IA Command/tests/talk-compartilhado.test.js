@@ -563,3 +563,26 @@ test('migração 101 roda de novo sem erro', () => {
   const cols = db.prepare('PRAGMA table_info(talk_decisoes_mensagem)').all().map(c => c.name);
   assert.ok(cols.includes('nao_autorizado') && cols.includes('respondida_em'));
 });
+
+test('comandos itsm, /itsm e /chamado passam silenciosamente ao IA Talk sem afetar perguntas de ERP', () => {
+  limparEstado();
+  ligarChave(1);
+  talk.registrarBatimento(NUMERO_CANAL);
+  const numero = '5565999995116';
+
+  // Pergunta normal de ERP continua no assistente
+  assert.equal(talk.decidirMensagem(NUMERO_CANAL, numero, 'erp-q1', 'faturamento hoje').dono, 'assistente');
+  assert.equal(talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'faturamento hoje'), null);
+
+  // itsm passa direto para o Talk em silêncio (resposta: null)
+  const desvio = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'itsm');
+  assert.equal(desvio.resposta, null);
+  assert.equal(desvio.aguardarRecibo, true);
+  assert.equal(talk.decidirMensagem(NUMERO_CANAL, numero, 'cmd-itsm', 'itsm').dono, 'talk');
+
+  // /chamado também passa direto sem responder texto de transbordo
+  talk.encerrarPorNumero(NUMERO_CANAL, numero);
+  const desvio2 = talk.desvioAutorizado(CANAL, `${numero}@c.us`, '/chamado Caieira | Elson');
+  assert.equal(desvio2.resposta, null);
+  assert.equal(talk.decidirMensagem(NUMERO_CANAL, numero, 'cmd-chamado', '/chamado Caieira | Elson').dono, 'talk');
+});

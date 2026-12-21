@@ -117,6 +117,7 @@
     <a href="#canais">Canais de WhatsApp</a>
     <a href="#teste">Regras do canal</a>
     <a href="#aplicacoes">Aplicações e tokens</a>
+    <a href="#abertura-chamados">Abertura de chamados (WhatsApp e E-mail)</a>
     <a href="#api">API para integradores</a>
     <a class="sub-item" href="#api-auth">Token e escopos</a>
     <a class="sub-item" href="#api-rotas">Rotas e exemplos</a>
@@ -283,6 +284,37 @@ C:\Web\iahub\deploy\7-instalar-servico-talk.ps1</code></pre></div>
         <li><strong>Trocar o token sem parar o sistema:</strong> gere um novo, atualize o sistema e só então revogue o antigo.</li>
         <li><strong>Webhook:</strong> endereço que recebe os avisos do IA Talk. O segredo também aparece uma única vez.</li>
       </ul>
+    </section>
+
+    <section id="abertura-chamados">
+      <h2>Abertura de chamados (WhatsApp e E-mail)</h2>
+      <p>Checklist completo do que precisa estar configurado entre <strong>IA Talk</strong>, <strong>IAHub</strong> e <strong>IA Service (Jaade IA)</strong> para que a abertura automática no SoftExpert (<code>ITSM-02</code>) funcione pelos dois canais.</p>
+
+      <h3>1. Abertura pelo WhatsApp (Cliente e Consultor)</h3>
+      <ol>
+        <li><strong>IA Talk › Aplicações:</strong> crie uma aplicação (ex.: <em>Jaade IA</em>), autorize o canal institucional e gere o token (<code>tk_live_...</code>) com os escopos <code>mensagens:enviar</code>, <code>mensagens:ler</code>, <code>canais:ler</code>, <code>conversas:responder</code> e <code>atendimento:transferir</code>.</li>
+        <li><strong>IA Talk › Webhook da Aplicação:</strong> ative o webhook apontando para o endereço interno do IAHub/IA Service: <code>http://127.0.0.1:3000/api/ia-service/jaade/talk/&lt;ID_EMPRESA&gt;</code> (evite IP externo) e copie o segredo gerado (<code>whsec_...</code>).</li>
+        <li><strong>IA Talk › Canais e Setores:</strong> conecte o canal WhatsApp, deixe <strong>Envio</strong> em <code>qualquer</code> e <strong>Recebimento</strong> em <code>todos</code>. No <strong>Setor</strong> de entrada, vincule a aplicação da Jaade como automação.</li>
+        <li><strong>IAHub › Parâmetros por Empresa:</strong> preencha <code>Token da aplicação</code> (<code>tk_live_...</code>), <code>Canal que envia</code> (se houver mais de um) e, após validar a prévia, ligue <code>Abrir chamados no SoftExpert</code>.</li>
+        <li><strong>IA Service › Jaade IA › Agendamento:</strong>
+          <ul>
+            <li>Em <strong>WhatsApp · Recepção e Atendimento (IA Talk)</strong>: ligue <em>Receber eventos da Jaade</em>, informe <em>Aplicação</em> (<code>app_...</code>) e <em>Segredo</em> (<code>whsec_...</code>), ligue <em>Jaade responde clientes</em> e, para a equipe interna usar <code>itsm</code> / <code>chamado</code>, ligue <em>Abertura emergencial por consultor</em>.</li>
+            <li>Em <strong>Funcionamento</strong>: marque <em>Abrir chamado no SoftExpert — WhatsApp = Abrir nos ciclos agendados</em> e defina o <strong>Módulo padrão do Protheus</strong> e o <strong>Módulo padrão do SoftExpert</strong>.</li>
+          </ul>
+        </li>
+      </ol>
+      <div class="dica"><strong>Canal compartilhado com o IA Command:</strong> se o número estiver em uso <code>compartilhado</code> e o telefone do remetente for autorizado no IA Command, a 1ª mensagem cai no IA Command. Para passar para a Jaade, envie <code>Chamado</code> ou <code>atendente</code>; a partir da mensagem seguinte, o IA Talk assume e aceita <code>itsm</code>, <code>/itsm</code>, <code>chamado</code> ou <code>/chamado</code> para consultores ativos.</div>
+
+      <h3>2. Abertura por E-mail (Radar de Erros)</h3>
+      <ol>
+        <li><strong>IA Service › Jaade IA › Configuração de e-mail:</strong> cadastre a conta IMAP/SMTP que recebe os logs de erro (ex.: <code>Error.log</code>) e teste a conexão.</li>
+        <li><strong>IA Service › Jaade IA › Clientes e remetentes:</strong> associe os e-mails ou domínios corporativos ao cliente e solicitante do SoftExpert.</li>
+        <li><strong>IA Service › Jaade IA › Agendamento:</strong> ative a coleta por IMAP, marque <em>Abrir chamado no SoftExpert — Error.log por e-mail = Abrir nos ciclos agendados</em>, selecione o <strong>Módulo padrão do Protheus</strong> e mantenha <code>Abrir chamados no SoftExpert</code> ligado nos Parâmetros por Empresa.</li>
+      </ol>
+
+      <div class="aviso">
+        <strong>Conferência rápida no SoftExpert se algo não abrir:</strong> o solicitante precisa estar ativo (<code>FGUSERENABLED = 1</code>), vinculado a um departamento ativo nas áreas <code>52</code> (Sistema S) ou <code>53</code> (Setor Privado) e com cargo <code>71</code> ou <code>77</code>. A fonte cadastrada no IA Service deve estar ativa com sistema de origem SoftExpert.
+      </div>
     </section>
 
     <section id="api">

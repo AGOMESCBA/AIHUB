@@ -56,6 +56,7 @@ function normalizarTexto(texto) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 const pedeAtendimento = (texto) => GATILHOS.has(normalizarTexto(texto));
+const ehComandoJaade = (texto) => /^\s*(?:\/?itsm|\/chamado)(?:\s|$)/i.test(String(texto || ''));
 
 const telefoneResolvido = (sender) => /^\d{10,15}@c\.us$/.test(String(sender || ''));
 const digitos = (sender) => String(sender || '').split('@')[0].replace(/\D/g, '');
@@ -145,6 +146,11 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
       return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
+    }
+    if (ehComandoJaade(texto)) {
+      if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
+      iniciar(channelId, numero, agoraMs);
+      return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
     }
     return null;
   } catch (_) {
@@ -240,7 +246,7 @@ function mensagemNoTalk(numeroCanal, numero, texto, { recibo = true, agoraMs = D
   const canal = canalPorNumero(numeroCanal);
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, autorizado: false, em_atendimento: false };
   const e = _estado(canal, numero, agoraMs);
-  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && pedeAtendimento(texto) && talkVivo(canal, agoraMs)) {
+  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && (pedeAtendimento(texto) || ehComandoJaade(texto)) && talkVivo(canal, agoraMs)) {
     e.em_atendimento = true;
   }
   return e;
@@ -253,7 +259,7 @@ function decidirMensagem(numeroCanal, numero, mensagemId, texto) {
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
   const desejado = VOLTAR.has(normalizarTexto(texto)) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
   let dono = escolherDono(canal.id, numero, mensagemId, desejado, { naoAutorizado: !estado.autorizado });
-  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && pedeAtendimento(texto)) iniciar(canal.id, digitos(numero));
+  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && (pedeAtendimento(texto) || ehComandoJaade(texto))) iniciar(canal.id, digitos(numero));
   // O assistente ficou com a mensagem de quem NÃO é autorizado e ainda não respondeu: o Talk espera
   // (aguardar) e, passados alguns minutos sem resposta (IA Command caiu), assume — essa pessoa só
   // receberia o aviso de "não autorizado". Pergunta de usuário do ERP nunca é assumida pelo Talk.
