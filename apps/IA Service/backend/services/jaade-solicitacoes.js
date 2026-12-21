@@ -109,14 +109,25 @@ async function registrar(ctx,id,resultado,snapshot=null) {
         anexos.push({id:ax.id,nome:ax.nome||'anexo',mime:ax.mime||null});
       }
     }
-    const linhaAnexos=previa && anexos.length
-      ? `\nAnexos (${anexos.length}/3): ${anexos.map(a=>a.nome).join(', ')}` : '';
-    const resumo=protegerRelato(resultado.respostaTexto||'');
+    const resumo = previa
+      ? [
+          '*Confira os dados para abertura do chamado:*',
+          `• *Cliente:* ${atual.cliente || '—'}`,
+          `• *Solicitante:* ${atual.solicitante?.nome || '—'}`,
+          `• *Sistema:* ${dados.sistema || '—'}`,
+          `• *Ambiente:* ${dados.ambiente || '—'}`,
+          `• *Relato:* ${dados.relato || '—'}`,
+          ...(anexos.length ? [`• *Anexos:* ${anexos.length} arquivo(s) (${anexos.map(a => a.nome).join(', ')})`] : []),
+          '',
+          '1 - *Confirmar abertura*',
+          '2 - *Cancelar*',
+        ].join('\n')
+      : protegerRelato(resultado.respostaTexto||'');
     const resposta=confirmar ? 'Registrei sua solicitação!\nProtocolo local '+protocolo({...r,estado})+
       (minutos ? '\nSua solicitação entrou na fila de abertura (verificada a cada '+minutos+' min) e logo você receberá o número do chamado por aqui.'
         : '\nGuarde esse número para acompanhar o atendimento. Logo você receberá o número do chamado.')
-      : ofereceuFila ? resumo.trim()+linhaAnexos+
-        '\nCom sua confirmação, vou colocar a solicitação na fila para abrir o chamado no SoftExpert.' : (resumo+linhaAnexos);
+      : ofereceuFila ? resumo.trim()+
+        '\n_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_' : resumo;
     const historico=antigo?.historico||[];
     historico.push({em:agora,texto:protegerRelato(ctx.texto),resposta,versao:versao||r?.versao});
     const conteudo=encryptSecret(JSON.stringify({cliente:atual.cliente,solicitante:atual.solicitante,
@@ -214,8 +225,31 @@ async function anexarMidia(ctx,id) {
     const conteudo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta}));
     db.prepare('UPDATE jaade_solicitacoes SET evento=?,atualizado=?,conteudo=? WHERE id=?')
       .run(evento,agora,conteudo,r.id);
-    return {tratado:true,resposta};
+    const resumoAtualizado=antigo.previa ? [
+      '*Confira os dados para abertura do chamado:*',
+      `• *Cliente:* ${antigo.cliente || '—'}`,
+      `• *Solicitante:* ${antigo.solicitante?.nome || '—'}`,
+      `• *Sistema:* ${antigo.dados?.sistema || '—'}`,
+      `• *Ambiente:* ${antigo.dados?.ambiente || '—'}`,
+      `• *Relato:* ${antigo.dados?.relato || '—'}`,
+      ...(anexos.length ? [`• *Anexos:* ${anexos.length} arquivo(s) (${anexos.map(a => a.nome).join(', ')})`] : []),
+      '',
+      '1 - *Confirmar abertura*',
+      '2 - *Cancelar*',
+    ].join('\n')+(antigo.ofereceuFila?'\n_(Com sua confirmação, a solicitação entra na fila para abrir o chamado no SoftExpert)_':'') : antigo.resposta;
+    if (antigo.previa) {
+      const conteudoComResumo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta:resumoAtualizado}));
+      db.prepare('UPDATE jaade_solicitacoes SET conteudo=? WHERE id=?').run(conteudoComResumo,r.id);
+    }
+    return {tratado:true,limiteAtingido,total:anexos.length,resposta,resumo:resumoAtualizado};
   }).immediate();
 }
 
-module.exports={registrar,anexarMidia,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};
+function resumoPrevia(ctx,id) {
+  const escopo=chave(ctx,id);
+  const r=getDB().prepare("SELECT * FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND escopo=? AND estado='rascunho'")
+    .get(ctx.empresa,id.fonte,escopo);
+  return r ? ler(r).resposta : null;
+}
+
+module.exports={registrar,anexarMidia,resumoPrevia,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};

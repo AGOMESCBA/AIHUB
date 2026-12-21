@@ -104,7 +104,8 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
 
   // 2. Cancelamento explícito (prioridade alta para evitar ações indesejadas)
   if (/^(cancelar|cancela|desistir|nao quero mais|deixa pra la|esquece|parar)$/.test(norm) ||
-      /\b(cancelar atendimento|cancelar chamado|pode cancelar|quero cancelar)\b/.test(norm)) {
+      /\b(cancelar atendimento|cancelar chamado|pode cancelar|quero cancelar)\b/.test(norm) ||
+      (estadoAtual === 'AGUARDANDO_CONFIRMACAO' && norm === '2')) {
     return { intencao: INTENCOES.CANCELAMENTO, confianca: 0.96, entidades, motivo: 'expressao_cancelamento' };
   }
 
@@ -127,7 +128,8 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
     // Nunca confirmar por um trecho de frase negativa, condicional ou interrogativa.
     const frase = norm.replace(/\s+/g, ' ').replace(/[!.]+$/, '').replace(/,? (por favor|por gentileza|obrigad[oa])$/, '');
     if (/^(?:sim,? )?(?:sim|pode|pode sim|confirmo|ok|beleza|fechado|pode abrir|manda ver|isso mesmo|correto|confirmar abertura|esta correto|esta certo|pode registrar|pode registrar a solicitacao|pode abrir o chamado)(?: v\d+)?$/.test(frase) ||
-        /^confirmo (?:o )?resumo \d+$/.test(frase)) {
+        /^confirmo (?:o )?resumo \d+$/.test(frase) ||
+        (estadoAtual === 'AGUARDANDO_CONFIRMACAO' && frase === '1')) {
       return { intencao: INTENCOES.CONFIRMACAO, confianca: 0.95, entidades, motivo: 'confirmacao_em_aguardo' };
     }
     if (estadoAtual === 'AGUARDANDO_CONFIRMACAO' &&

@@ -1,7 +1,9 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id === 'fonte' ? 'jade-fonte' : id);
-  const trocar = vista => document.querySelector('.jade-abas [data-vista="' + vista + '"]').click();
+  const trocar = vista => window.abrirAreaJaade
+    ? window.abrirAreaJaade(vista)
+    : document.querySelector('.jade-abas [data-vista="' + vista + '"]').click();
   let fonteAtual, carregou = false, selecionado, marcarTodos;
   let marcados = [];
   const helper = window.IaServiceGrade;

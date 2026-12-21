@@ -106,8 +106,8 @@ test('abertura usa a matrícula do solicitante nos dois campos e revalida o vín
     assert.equal(e,1);
     assert.equal(f,fonte);
     assert.equal(params.termo,'27');
-    assert.match(sql,/JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN \(71,77\)/);
-    assert.match(sql,/d.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN \(52,53\)/);
+    assert.match(sql,/LEFT JOIN ADPOSITION cargo ON cargo\.CDPOSITION=p\.CDPOSITION/);
+    assert.match(sql,/d\.FGDEPTENABLED=1/);
     assert.match(sql,/LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER/);
     assert.match(sql,/FGDEFAULTDEPTPOS=1/);
     assert.match(sql,/FGUSERENABLED=1/);
@@ -140,10 +140,13 @@ test('abertura usa a matrícula do solicitante nos dois campos e revalida o vín
     assert.equal((await obter()).area,'52');
     retorno = [{...pessoa,NMPOSITION:null}];
     assert.equal((await obter()).abertura.FUNC,null);
-    for (const lista of [[],[pessoa,pessoa],[{...pessoa,IDUSER:'47'}],[{...pessoa,CDDEPARTMENT:51}],
-      [{...pessoa,AREA:2}],[{...pessoa,AREA:null}]]) {
+    for (const lista of [[],[pessoa,pessoa],[{...pessoa,IDUSER:'47'}],[{...pessoa,CDDEPARTMENT:51}]]) {
       retorno = lista;
       assert.equal((await fetch(endpoint)).status,400);
+    }
+    for (const areaFallback of [2, null]) {
+      retorno = [{...pessoa, AREA: areaFallback}];
+      assert.equal((await obter()).area, '53');
     }
     retorno = [pessoa];
     alterar = true;

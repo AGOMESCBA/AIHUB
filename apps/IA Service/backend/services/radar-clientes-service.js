@@ -23,10 +23,10 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
-    (aberturaRadar ? 'JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN (71,77) ' +
+    (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
     'WHERE u.FGUSERENABLED=1 AND ' +
-    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN (52,53) AND ' : '') +
+    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND ' : '') +
     (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
     ' ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
@@ -38,8 +38,12 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
     cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
     ...(porCodigo || aberturaRadar ? { telefone:texto(r.IDPHONE) } : {}),
-    ...(aberturaRadar ? { cargo:texto(r.NMPOSITION), funcao:texto(r.IDPOSITION),
-      area:texto(r.AREA), areaNome:texto(r.AREANOME) } : {})
+    ...(aberturaRadar ? (() => {
+      const areaBruta = texto(r.AREA);
+      const area = (areaBruta === '52' || areaBruta === '53') ? areaBruta : '53';
+      const areaNome = (areaBruta === '52' || areaBruta === '53') ? texto(r.AREANOME) : 'SETOR PRIVADO';
+      return { cargo:texto(r.NMPOSITION), funcao:texto(r.IDPOSITION), area, areaNome };
+    })() : {})
   }));
 }
 
@@ -211,10 +215,10 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
-    (aberturaRadar ? 'JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION AND p.CDPOSITION IN (71,77) ' +
+    (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
     'WHERE u.FGUSERENABLED=1 AND ' +
-    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND d.CDDEPTOWNER IN (52,53) AND ' : '') +
+    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND ' : '') +
     'd.NMDEPARTMENT LIKE @cliente AND (u.NMUSER LIKE @usuario OR u.DSUSEREMAIL LIKE @usuario) ' +
     'ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
@@ -226,8 +230,12 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
     cduser: texto(r.CDUSER), iduser: texto(r.IDUSER), solicitante: texto(r.NMUSER), email: texto(r.DSUSEREMAIL),
     cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
     telefone: texto(r.IDPHONE),
-    ...(aberturaRadar ? { cargo: texto(r.NMPOSITION), funcao: texto(r.IDPOSITION),
-      area: texto(r.AREA), areaNome: texto(r.AREANOME) } : {})
+    ...(aberturaRadar ? (() => {
+      const areaBruta = texto(r.AREA);
+      const area = (areaBruta === '52' || areaBruta === '53') ? areaBruta : '53';
+      const areaNome = (areaBruta === '52' || areaBruta === '53') ? texto(r.AREANOME) : 'SETOR PRIVADO';
+      return { cargo: texto(r.NMPOSITION), funcao: texto(r.IDPOSITION), area, areaNome };
+    })() : {})
   }));
 }
 

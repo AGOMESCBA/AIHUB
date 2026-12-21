@@ -1402,7 +1402,29 @@
     if (email) window.radarJaade.abrir(vista);
     if (vista === 'pa') jadeTabulator?.redraw(true);
   }
-  document.querySelectorAll('.jade-abas button').forEach(b => b.addEventListener('click', () => abrirAreaJaade(b.dataset.vista)));
+  window.abrirAreaJaade = abrirAreaJaade;
+
+  const JAADE_ICONES_ABA = {
+    agenda: '⏱️',
+    email: '✉️',
+    pa: '🤖',
+    radar: '📡',
+    whatsapp: '💬',
+    clientes: '👥',
+  };
+  function abrirAbaJaade(vista) {
+    const botao = document.querySelector(`.jade-abas button[data-vista="${vista}"]`);
+    if (!MODO_JAADE || !botao || botao.hidden || botao.disabled) return;
+    if (window.parent === window) { abrirAreaJaade(vista); return; }
+    const vistaAtual = document.getElementById('tab-jade-pa')?.dataset.vista || 'pa';
+    if (vista === vistaAtual) return;
+    const base = '/app/ia-service/jaade-primeiro-atendimento.html';
+    const url = vista === 'pa' ? base : `${base}?vista=${encodeURIComponent(vista)}`;
+    const label = vista === 'pa' ? 'Jaade IA – Atendimento Inteligente' : botao.textContent.trim();
+    const icon = JAADE_ICONES_ABA[vista] || '🤖';
+    window.parent.postMessage({ type: 'mdi:open-tab', url, label, icon }, location.origin);
+  }
+  document.querySelectorAll('.jade-abas button').forEach(b => b.addEventListener('click', () => abrirAbaJaade(b.dataset.vista)));
 
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));
@@ -1513,12 +1535,17 @@
     if (MODO_JAADE && window._iahubUser?.role === 'admin') {
       for (const id of ['email','radar','clientes','whatsapp']) document.querySelector(`.jade-abas button[data-vista="${id}"]`).hidden = false;
       document.getElementById('jade-previa-se').hidden = false;
-      if (location.hash === '#radar' && !jadePainel) abrirAreaJaade('radar');
+    }
+    if (MODO_JAADE && !jadeVistaInicialAplicada) {
+      jadeVistaInicialAplicada = true;
+      const vistaInicial = new URLSearchParams(location.search).get('vista') || (location.hash === '#radar' ? 'radar' : '');
+      if (vistaInicial && vistaInicial !== 'pa') abrirAreaJaade(vistaInicial);
     }
     carregarJadePa();
   }
 
   let jadePainel = null;
+  let jadeVistaInicialAplicada = false;
   let jadeDifRelogio = 0; // servidor - navegador (ms): o contador usa a hora do servidor
   const jadeLotesAbertos = new Set();
   let jadeLotesIniciados = false;

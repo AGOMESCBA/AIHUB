@@ -628,6 +628,16 @@ class OrquestradorJaade {
       const frase = normalizarTexto(entrada.texto);
       const ativo = contexto.rascunho && !contexto.rascunho.cancelado &&
         !contexto.rascunho.chamadoRegistradoProtocolo && contexto.estado !== ESTADOS.EXPIRADO;
+      if (ativo && contexto.estado === ESTADOS.COLETANDO_INFORMACOES && /^[12]$/.test(frase)) {
+        const faltaEscolha = this._calcularDadosFaltantesAbertura(contexto)[0];
+        if (faltaEscolha === 'sistema') {
+          analise.entidades.sistema = frase === '1' ? 'TOTVS Protheus' : 'SoftExpert';
+          analise.intencao = INTENCOES.COMPLEMENTACAO_DADOS;
+        } else if (faltaEscolha === 'ambiente') {
+          analise.entidades.ambiente = frase === '1' ? 'Producao' : 'Homologacao';
+          analise.intencao = INTENCOES.COMPLEMENTACAO_DADOS;
+        }
+      }
       const emRevisao = ativo && contexto.estado === ESTADOS.AGUARDANDO_CONFIRMACAO;
       const lembra = /^(onde paramos|o que eu disse|qual (?:e )?o resumo|me (?:mostra|mostre|lembra) (?:o )?resumo|pode repetir)[?.! ]*$/.test(frase);
       if (ativo && (lembra || analise.intencao === INTENCOES.SAUDACAO)) {
@@ -863,8 +873,11 @@ class OrquestradorJaade {
         } else if (ativo && !contexto.rascunho.previaId) {
           const falta = this._calcularDadosFaltantesAbertura(contexto)[0];
           proximoPasso = falta === 'sistema' ? 'perguntar_sistema' : falta === 'ambiente' ? 'perguntar_ambiente' : 'perguntar_detalhe_problema';
-          const pergunta = falta === 'sistema' ? 'Em qual sistema isso aconteceu?' : falta === 'ambiente'
-            ? 'Foi no ambiente de produção ou no de testes?' : 'O que aconteceu?';
+          const pergunta = falta === 'sistema'
+            ? 'Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert'
+            : falta === 'ambiente'
+              ? 'Qual é o *ambiente*?\n1 - Produção\n2 - Homologação (testes)'
+              : 'O que aconteceu?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
           respostaTexto = [contexto.rascunho.gerarResumoTexto(), pergunta].filter(Boolean).join('\n\n');
         } else if (ativo) {
           this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
@@ -1082,13 +1095,13 @@ class OrquestradorJaade {
           const primeiroFaltante = dadosFaltantes[0];
           if (primeiroFaltante === 'sistema') {
             proximoPasso = 'perguntar_sistema';
-            respostaTexto = 'Em qual sistema isso aconteceu?';
+            respostaTexto = 'Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert';
           } else if (primeiroFaltante === 'ambiente') {
             proximoPasso = 'perguntar_ambiente';
-            respostaTexto = 'Isso aconteceu no ambiente de produção ou no de testes (homologação)?';
+            respostaTexto = 'Qual é o *ambiente*?\n1 - Produção\n2 - Homologação (testes)';
           } else {
             proximoPasso = 'perguntar_detalhe_problema';
-            respostaTexto = 'Pode me descrever brevemente o que está acontecendo?';
+            respostaTexto = 'Pode me descrever brevemente o que está acontecendo?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
           }
         } else {
           this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
@@ -1188,7 +1201,7 @@ class OrquestradorJaade {
       else {
         this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
         proximoPasso = 'solicitar_esclarecimento';
-        respostaTexto = 'Pode me contar o que você estava tentando fazer e o que aconteceu?';
+        respostaTexto = 'Pode me contar o que você estava tentando fazer e o que aconteceu?\n_(Opcional: você pode enviar até 3 prints ou documentos antes de confirmar)_';
       }
 
       contexto.atualizadoEm = new Date(agoraMs).toISOString();

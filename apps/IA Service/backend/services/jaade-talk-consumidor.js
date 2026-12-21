@@ -129,6 +129,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.orq;
       delete s.processando;
       delete s.relato;
+      delete s.aguardandoAnexos;
+      delete s.etapaAnexosConcluida;
     }
     if (anterior?.repetido) {
       s.fonte=id.fonte;
@@ -156,6 +158,29 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         const saud=primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! ';
         return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}. Pode me descrever qual é o problema ou solicitação para abrirmos o chamado? Se quiser, pode enviar até 3 prints ou documentos.`);
       }
+    }
+    if (local && s.aguardandoAnexos) {
+      if (ctx.midia?.id) {
+        const emRascunho=await local.anexarMidia(ctx,id);
+        if (emRascunho?.tratado) {
+          if (emRascunho.limiteAtingido) {
+            delete s.aguardandoAnexos;
+            s.etapaAnexosConcluida=true;
+            return responder(`Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros.\n\n${emRascunho.resumo||''}`.trim());
+          }
+          const nome=ctx.midia.nome||'arquivo';
+          return responder(`Anexo recebido (${emRascunho.total}/3): ${nome}. Pode enviar mais (máx. 3) ou responder *1* (ou *não*) para ver o resumo e confirmar.`);
+        }
+      }
+      const respAnexo=normalizarTexto(ctx.texto);
+      if (/^(1|nao|n|sem anexos?|nenhum|continuar|prosseguir|seguir|pular|ok)$/.test(respAnexo)) {
+        delete s.aguardandoAnexos;
+        s.etapaAnexosConcluida=true;
+        const resumo=local.resumoPrevia(ctx,id);
+        if (resumo) return responder(resumo);
+      }
+      delete s.aguardandoAnexos;
+      s.etapaAnexosConcluida=true;
     }
     if (local && ctx.midia?.id && !String(ctx.texto||'').trim()) {
       const emRascunho=await local.anexarMidia(ctx,id);
@@ -197,6 +222,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       resposta=await local.registrar({...entrada,telefone,anexosExtras:s.anexosPendentes||[]},id,r,snapshot);
       delete s.anexosPendentes;
       delete s.processando;
+      if (r.proximoPasso==='apresentar_previa_para_confirmacao' && !s.etapaAnexosConcluida) {
+        s.aguardandoAnexos=true;
+        resposta='Deseja enviar algum print ou documento para ajudar na análise? (máximo de 3 arquivos)\n\nEnvie os arquivos aqui ou responda *1* (ou *não*) para ver o resumo e confirmar.';
+      }
     }
     delete s.relato;
     return responder(resposta);
