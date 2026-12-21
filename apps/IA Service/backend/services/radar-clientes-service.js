@@ -21,20 +21,28 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
   const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
     (porCodigo || aberturaRadar ? ', u.IDPHONE ' : '') +
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
-    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
+    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
     (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
-    'WHERE u.FGUSERENABLED=1 AND ' +
-    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND ' : '') +
+    'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
     (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
-    ' ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+    ' ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
   try {
     const termoLike = q.replace(/[\[%_]/g, c=>'['+c+']');
     rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params:{termo:porCodigo ? q : '%'+termoLike+'%'}, limit:51 });
   } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
-  return rows.map(r => ({
+  const porUsuario = new Map();
+  const unicos = [];
+  for (const r of rows) {
+    const u = texto(r.CDUSER), d = texto(r.CDDEPARTMENT);
+    if (!u) { unicos.push(r); continue; }
+    const prev = porUsuario.get(u);
+    if (!prev) { porUsuario.set(u, d); unicos.push(r); }
+    else if (prev === d) unicos.push(r);
+  }
+  return unicos.map(r => ({
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
     cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
     ...(porCodigo || aberturaRadar ? { telefone:texto(r.IDPHONE) } : {}),
@@ -213,20 +221,28 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
   }
   const sql = 'SELECT TOP 21 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
-    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER AND p.FGDEFAULTDEPTPOS=1 ' +
+    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
     (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
-    'WHERE u.FGUSERENABLED=1 AND ' +
-    (aberturaRadar ? 'd.FGDEPTENABLED=1 AND ' : '') +
+    'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
     'd.NMDEPARTMENT LIKE @cliente AND (u.NMUSER LIKE @usuario OR u.DSUSEREMAIL LIKE @usuario) ' +
-    'ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+    'ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
   try {
     const like = v => '%' + v.replace(/[\[%_]/g, ch => '[' + ch + ']') + '%';
     rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { cliente: like(c), usuario: like(u) }, limit: 21 });
   } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
-  return rows.map(r => ({
+  const porUsuario = new Map();
+  const unicos = [];
+  for (const r of rows) {
+    const u = texto(r.CDUSER), d = texto(r.CDDEPARTMENT);
+    if (!u) { unicos.push(r); continue; }
+    const prev = porUsuario.get(u);
+    if (!prev) { porUsuario.set(u, d); unicos.push(r); }
+    else if (prev === d) unicos.push(r);
+  }
+  return unicos.map(r => ({
     cduser: texto(r.CDUSER), iduser: texto(r.IDUSER), solicitante: texto(r.NMUSER), email: texto(r.DSUSEREMAIL),
     cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
     telefone: texto(r.IDPHONE),
