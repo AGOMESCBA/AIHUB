@@ -241,3 +241,68 @@ test('jaade-talk-fila aceita evento consultor.chamado quando parâmetro está at
   assert.equal(row.estado, 'pendente');
   assert.equal(row.conversa, 'consultor:u1');
 });
+
+test('anexo de mídia enviado pelo consultor é baixado do IA Talk e enviado ao SoftExpert', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  t.mock.method(clientes, 'buscar', async () => [pessoa]);
+
+  const iatalkEnvio = require('../backend/services/iatalk-envio-service');
+  const baixadas = [];
+  t.mock.method(iatalkEnvio, 'baixarMidia', async (empresa, midiaId) => {
+    baixadas.push({ empresa, midiaId });
+    return { nome: 'danfe.png', mime: 'image/png', conteudo: Buffer.from('PNG_FAKE_BYTES') };
+  });
+
+  const aberturas = [];
+  t.mock.method(se, 'abrir', async (x) => {
+    aberturas.push(x);
+    registrarProva(x.chave, '000999');
+    return { estado: 'concluida', protocolo: '000999' };
+  });
+
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_mid', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm1', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm2', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm3', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({
+    ...ctx,
+    evento: 'm4',
+    mensagem: { texto: 'Erro no DANFE', midia: { id: 'mid_99', nome: 'danfe.png', mime: 'image/png' } },
+  }, { envioFn });
+  assert.match(respostas.at(-1), /Anexos:\* 1 arquivo\(s\) \(danfe\.png\)/);
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm5', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /JA-00000001/);
+
+  await whatsSe.ciclo(1, 'f', () => true);
+  assert.deepEqual(baixadas, [{ empresa: 1, midiaId: 'mid_99' }]);
+  assert.equal(aberturas.length, 1);
+  assert.equal(aberturas[0].arquivo.nome, 'danfe.png');
+  assert.equal(aberturas[0].arquivo.conteudo.toString(), 'PNG_FAKE_BYTES');
+});
+
+test('limite máximo de 3 anexos por chamado no consultor e no cliente', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_lim', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l1', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l2', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l3', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l4', mensagem: { texto: 'Erro fiscal', midia: { id: 'a1', nome: 'f1.png' } } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l5', mensagem: { texto: '', midia: { id: 'a2', nome: 'f2.png' } } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l6', mensagem: { texto: '', midia: { id: 'a3', nome: 'f3.png' } } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'l7', mensagem: { texto: '', midia: { id: 'a4', nome: 'f4.png' } } }, { envioFn });
+  assert.match(respostas.at(-1), /Limite de 3 anexos atingido/);
+  assert.match(respostas.at(-1), /Anexos:\* 3 arquivo\(s\) \(f1\.png, f2\.png, f3\.png\)/);
+});

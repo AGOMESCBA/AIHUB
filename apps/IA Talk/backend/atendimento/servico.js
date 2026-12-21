@@ -251,22 +251,25 @@ class Atendimento {
   }
 
   _tentarComandoConsultor(canal, m, consultor) {
-    if (m.tipo !== 'texto') return null;
     const canalId = canal.id;
     const empresaId = canal.atendimento_empresa_id;
     const appId = this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
     if (!appId) return null;
     const texto = String(m.texto || '');
-    const ehComando = /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto);
+    const ehComando = m.tipo === 'texto' && /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto);
     if (!this._sessoesConsultorChamado) this._sessoesConsultorChamado = new Map();
     const chaveSessao = `${empresaId}:${canalId}:${consultor.usuario_id}`;
     const agoraMs = Date.now();
     const sessaoAtiva = (this._sessoesConsultorChamado.get(chaveSessao) || 0) > agoraMs;
+    const ehMidia = ['imagem', 'documento'].includes(m.tipo) || !!m.midia;
+    if (m.tipo !== 'texto' && (!sessaoAtiva || !ehMidia)) return null;
     const p = intermediacao.interpretar(texto);
     if (m.citada || p.marca || p.malformado) return null;
     if (!ehComando && !sessaoAtiva) return null;
     if (/^\s*(?:cancelar|sair|parar|0)\s*$/i.test(texto)) this._sessoesConsultorChamado.delete(chaveSessao);
     else this._sessoesConsultorChamado.set(chaveSessao, agoraMs + 15 * 60000);
+    const md = ehMidia ? this._midiaDaEntrada(empresaId, canalId, 'consultor_' + consultor.usuario_id, m) : null;
+    const tipoMsg = md?.caminho ? armazem.tipoDoMime(md.mime) : (m.tipo || 'texto');
     webhooks.enfileirar(this.db, {
       aplicacaoId: appId,
       empresaId,
@@ -276,7 +279,13 @@ class Atendimento {
       dados: {
         canal: canalId,
         consultor: { id: consultor.usuario_id, nome: consultor.nome, telefone: m.de.valor },
-        mensagem: { id: m.id_provedor || null, tipo: m.tipo, texto, em: m.em || agora() },
+        mensagem: {
+          id: m.id_provedor || null,
+          tipo: tipoMsg,
+          texto,
+          em: m.em || agora(),
+          midia: md?.id ? { id: md.id, nome: md.nome || null, mime: md.mime || null } : null,
+        },
       },
     });
     this.webhooksDespachante?.acordar();

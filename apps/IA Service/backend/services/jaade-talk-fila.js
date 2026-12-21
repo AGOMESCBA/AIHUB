@@ -33,7 +33,8 @@ function receber(cfg,ev,bytes) {
   if (![DONO,MENSAGEM,CONSULTOR].includes(ev.tipo) && !decisao) return 204;
   if (ehConsultor) {
     if (d?.canal !== canal || !id(String(d?.consultor?.id || '')) || typeof d?.consultor?.telefone !== 'string' ||
-        typeof d?.mensagem?.texto !== 'string') return 400;
+        (d?.mensagem?.texto != null && typeof d.mensagem.texto !== 'string') ||
+        (d?.mensagem?.texto == null && !d?.mensagem?.midia?.id)) return 400;
   } else {
     if (!id(cv?.id) || cv.canal !== canal) return 403;
   }

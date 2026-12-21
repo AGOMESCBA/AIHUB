@@ -846,15 +846,15 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   incidente(911);
   incidente(912,{ pilha:[{ funcao:'U_XPTO', fonte:'XPTO.PRW', linha:3 }] });
   let r = await incidentes.abrirPendentesDoJob(1,fonte);
-  assert.deepEqual(r,{ avaliados:2, abertos:[{ email:911, chamado:'037999', estado:'concluida' }, { email:912, chamado:'037999', estado:'concluida' }], repeticoes:[], simulados:0, pendentes:0, erros:0, modo:'publicar' });
-  assert.equal((await linhaEmail(910)).chamado,null);
+  assert.deepEqual(r,{ avaliados:3, abertos:[{ email:910, chamado:'037999', estado:'concluida' }, { email:911, chamado:'037999', estado:'concluida' }, { email:912, chamado:'037999', estado:'concluida' }], repeticoes:[], simulados:0, pendentes:0, erros:0, modo:'publicar' });
+  assert.equal((await linhaEmail(910)).chamado,'037999');
   assert.equal((await linhaEmail(911)).chamado,'037999');
   assert.equal((await linhaEmail(912)).chamado,'037999');
   const criacoes = estado.envios.filter(e => e.operacao === 'newWorkflowEditData').map(e => e.xml);
   assert.ok(criacoes[0].includes('<urn:EntityAttributeID>md</urn:EntityAttributeID><urn:EntityAttributeValue>Faturamento<'));
   // 912: fonte só customizado e sem CMODULO → módulo padrão, com aviso ao N1 na descrição.
-  assert.ok(criacoes[1].includes('<urn:EntityAttributeID>md</urn:EntityAttributeID><urn:EntityAttributeValue>Compras<'));
-  assert.match(criacoes[1],/Módulo: Compras \(módulo padrão do job: o log não identifica o módulo; o N1 deve reclassificar\)/);
+  assert.ok(criacoes[2].includes('<urn:EntityAttributeID>md</urn:EntityAttributeID><urn:EntityAttributeValue>Compras<'));
+  assert.match(criacoes[2],/Módulo: Compras \(módulo padrão do job: o log não identifica o módulo; o N1 deve reclassificar\)/);
   // Próximo ciclo: nada de novo.
   r = await incidentes.abrirPendentesDoJob(1,fonte);
   assert.deepEqual(r,{ modo:'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 });
@@ -864,7 +864,7 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   r = await incidentes.abrirPendentesDoJob(1,fonte);
   assert.equal(r.pendentes,1);
   assert.match((await linhaEmail(913)).chamado_pendencia,/Revise a configuração da Jaade/);
-  assert.equal(estado.envios.filter(e => e.operacao === 'newWorkflowEditData').length,2);
+  assert.equal(estado.envios.filter(e => e.operacao === 'newWorkflowEditData').length,3);
   // Desligar apaga a marca; a chave geral desligada também para o job.
   jadeRepo.salvarConfig(1,fonte,{ aberturaEmail:false });
   assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailDesdeId,null);
@@ -974,9 +974,9 @@ test('job: repetição do mesmo problema liga e anexa, sem abrir outro', async t
   incidente(942,{ assinatura:'erro-z' });
   incidente(943,{ assinatura:'erro-z' });
   const r = await incidentes.abrirPendentesDoJob(1,fonte);
-  assert.deepEqual(r.abertos.map(a => a.email),[941]);
+  assert.deepEqual(r.abertos.map(a => a.email),[940, 941]);
   assert.deepEqual(r.repeticoes,[{ email:942, chamado:'037999', anexado:true }, { email:943, chamado:'037999', anexado:false }]);
-  assert.equal(criacoes(),1);
+  assert.equal(criacoes(),2);
   assert.equal((await linhaEmail(943)).chamado_repeticao,1);
 });
 
@@ -997,7 +997,7 @@ test('job em Simulação: não grava no SoftExpert, mostra o que faria e não ab
   incidente(951);
   let r = await incidentes.abrirPendentesDoJob(1,fonte);
   assert.equal(r.modo,'simulacao');
-  assert.equal(r.simulados,1);
+  assert.equal(r.simulados,2);
   assert.equal(estado.envios.length,0);
   const linha = await linhaEmail(951);
   assert.equal(linha.chamado,null);

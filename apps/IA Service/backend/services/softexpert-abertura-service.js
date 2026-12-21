@@ -180,7 +180,7 @@ function reservar({ empresaId, fonteId, canal, chave, itens = [], dados, arquivo
     if (outros.length) erro('Parte das ocorrências já pertence a outra abertura' + (outros[0].protocolo ? ' (chamado ' + outros[0].protocolo + ')' : '') + '.', { conflito: true });
     const agora = new Date().toISOString();
     const referencia = 'IAS-' + crypto.randomBytes(6).toString('hex').toUpperCase();
-    const valores = [referencia, JSON.stringify(dados), JSON.stringify(itens.map(String)), arquivo.nome, arquivo.sha256, arquivo.bytes, autor || null, agora];
+    const valores = [referencia, JSON.stringify(dados), JSON.stringify(itens.map(String)), arquivo?.nome || null, arquivo?.sha256 || null, arquivo?.bytes ?? null, autor || null, agora];
     if (existente) {
       db.prepare(`UPDATE softexpert_aberturas SET estado='reservada', protocolo=NULL, problema=?, reincidencia_de=?, referencia=?, dados_json=?, itens_json=?, arquivo_nome=?,
         arquivo_sha256=?, arquivo_bytes=?, autor=?, atualizado_em=?, versao=versao+1, ultimo_erro=NULL WHERE id=?`).run(problema, reincidenciaDe, ...valores, existente.id);
@@ -258,7 +258,8 @@ function divergenciasConclusao(r, origem) {
   if (!origem.idprocess && !d.includes('IDPROCESS do formulário')) d.push('IDPROCESS do formulário');
   if (origem.idslapa !== 'PA') d.push('Primeiro Atendimento');
   if (!origem.aberto) d.push('Abrir Chamado');
-  if (!(Number(origem.anexos) > 0)) d.push('anexo');
+  const exigeAnexo = r.canal !== 'IA-WHATSAPP' || Boolean(r.arquivo_nome || r.arquivo);
+  if (exigeAnexo && !(Number(origem.anexos) > 0)) d.push('anexo');
   return d;
 }
 /**
@@ -530,12 +531,14 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
     if (idp.parar) return _linha(r);
     if (origem.anexos > 0) {
       r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, { etapa: 'anexo', resultado: 'conferido', detalhe: origem.anexos + ' anexo(s) na origem.' });
+    } else if (r.canal === 'IA-WHATSAPP' && !r.arquivo_nome && !arquivo?.conteudo) {
+      r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, { etapa: 'anexo', resultado: 'dispensado', detalhe: 'Sem anexo enviado pelo WhatsApp.' });
     } else {
       if (!arquivo?.conteudo) erro('Arquivo indisponível para anexar. Reabra a prévia para retomar o envio do anexo.');
       const nomeBase = r.canal === 'IA-WHATSAPP' ? String(arquivo?.nome || r.arquivo_nome || '').replace(/\.txt$/i, '.TXT') : r.arquivo_nome;
       const { resposta, falha } = await _enviar(transporte,
         soap.montarAnexoGradeAbertura({ workflowId: r.protocolo, nome: nomeComChamado(nomeBase, r.protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
-          texto: 'Error.log recebido pelo IA Service (' + r.canal + ')' }), 'newChildEntityRecord');
+          texto: r.canal === 'IA-WHATSAPP' ? 'Anexo enviado pelo WhatsApp (IA Service)' : 'Error.log recebido pelo IA Service (' + r.canal + ')' }), 'newChildEntityRecord');
       const ok = !falha && resposta.Status === 'SUCCESS' && String(resposta.Code) === '1';
       if (!ok) {
         r = _atualizar(r.id, r.versao, { ultimo_erro: 'Anexo não confirmado: ' + (falha?.message || texto(resposta?.Detail) || resposta?.Code) },
@@ -587,17 +590,18 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
  * bytes e hash conferidos. Revalide no servidor antes de chamar: aqui só se
  * garante unicidade, ordem das etapas e conferência na origem.
  */
-async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null }) {
+async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo = null, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null }) {
   if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
-  if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo)) erro('Arquivo da abertura ausente.');
-  const sha256 = crypto.createHash('sha256').update(arquivo.conteudo).digest('hex');
+  const temArquivo = Boolean(arquivo?.conteudo && Buffer.isBuffer(arquivo.conteudo));
+  if (!temArquivo && canal !== 'IA-WHATSAPP') erro('Arquivo da abertura ausente.');
+  const sha256 = temArquivo ? crypto.createHash('sha256').update(arquivo.conteudo).digest('hex') : null;
   _transporte(empresaId, fonteId);
   const registro = reservar({ empresaId, fonteId, canal, chave, itens, repetida, problema, anteriorId, reincidenciaDe,
-    dados: { ...campos }, arquivo: { nome: arquivo.nome, sha256, bytes: arquivo.conteudo.length }, autor });
+    dados: { ...campos }, arquivo: temArquivo ? { nome: arquivo.nome, sha256, bytes: arquivo.conteudo.length } : null, autor });
   // A referência entra na descrição: é por ela que a origem é consultada se a resposta se perder.
   const dados = { ...campos, paragrafo3: campos.paragrafo3 + '\n\nReferência IA Service: ' + registro.referencia };
   const r = _atualizar(registro.id, registro.versao, { dados_json: JSON.stringify(dados) }, { etapa: 'reserva', resultado: 'reservado', autor: autor || null });
-  return _prosseguir({ empresaId, fonteId, registro: r, arquivo: { ...arquivo, sha256 } });
+  return _prosseguir({ empresaId, fonteId, registro: r, arquivo: temArquivo ? { ...arquivo, sha256 } : null });
 }
 
 
@@ -761,7 +765,16 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
   return resumo;
 }
 
+async function anexarExtra({ empresaId, fonteId, protocolo, arquivo }) {
+  if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo) || !protocolo) return false;
+  const { transporte } = _transporte(empresaId, fonteId);
+  const { resposta, falha } = await _enviar(transporte,
+    soap.montarAnexoGradeAbertura({ workflowId: protocolo, nome: nomeComChamado(arquivo.nome || 'anexo', protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
+      texto: 'Anexo adicional enviado pelo WhatsApp (IA Service)' }), 'newChildEntityRecord');
+  return !falha && resposta?.Status === 'SUCCESS' && String(resposta?.Code) === '1';
+}
+
 module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,
   divergenciasIdentidade, divergenciasConclusao, conclusaoComprovada, registrarDivergencia,
   provaParaAviso, concluidasSemProva, haConcluidasParaSanear, sanearConcluidasSemProva, sanearConcluidas,
-  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };
+  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, anexarExtra, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };

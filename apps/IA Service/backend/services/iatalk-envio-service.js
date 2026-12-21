@@ -280,4 +280,11 @@ function criarTransporteJaade(escopo) {
   };
 }
 
-module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar };
+async function baixarMidia(empresaId, midiaId) {
+  const { token } = _credencial(empresaId);
+  const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`);
+  if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.');
+  return { id: r.id, nome: r.nome || 'anexo', mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
+}
+
+module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };

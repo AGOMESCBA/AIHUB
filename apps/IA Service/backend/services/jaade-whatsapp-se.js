@@ -162,7 +162,8 @@ async function preparar(e,f,id) {
     '',
     obsModulo,
   ].join('\n');
-  const arquivo={nome:chave+'.TXT',conteudo:Buffer.from(descricao)};
+  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 3) : [];
+  const arquivo = anexosLista.length ? { nome: anexosLista[0].nome || 'anexo', midiaId: anexosLista[0].id } : null;
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
   const habilitada = se.habilitada(e);
@@ -170,7 +171,7 @@ async function preparar(e,f,id) {
     coordenador:coordenador?.nome||coordenador?.id||'',
     cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
     email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
-    titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao,arquivo:arquivo.nome,
+    titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao,arquivo:arquivo ? arquivo.nome : 'Sem anexo',
     pode: habilitada,
     bloqueio: habilitada ? null : 'Abertura no SoftExpert desativada para a empresa. Ative em IA Gestão › Parâmetros (iaservice.abertura.softexpert).',
     assinatura:hash([e,f,chave,campos,r.versao])};
@@ -298,7 +299,20 @@ async function executar(e,f,id,op={}) {
   const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
     " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
   if (!ok.changes) erro('Abertura em andamento. Atualize a tela.');
-  const args={empresaId:e,fonteId:f,canal,chave,arquivo};
+  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 3) : [];
+  let arquivoReal = null;
+  const extras = [];
+  if (anexosLista.length) {
+    const envio = require('./iatalk-envio-service');
+    for (let i = 0; i < anexosLista.length; i++) {
+      try {
+        const baixado = await envio.baixarMidia(e, anexosLista[i].id);
+        if (i === 0) arquivoReal = baixado;
+        else extras.push(baixado);
+      } catch (_) { /* anexo indisponível não trava abertura */ }
+    }
+  }
+  const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal};
   try {
     const anterior=se.consultar(e,f,canal,chave);
     let a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
@@ -307,6 +321,9 @@ async function executar(e,f,id,op={}) {
       a=await se.abrir({...args,campos,autor:op.autor||null});
     }
     if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
+    for (const extra of extras) {
+      try { await se.anexarExtra({ empresaId: e, fonteId: f, protocolo: a.protocolo, arquivo: extra }); } catch (_) {}
+    }
     // Critério único de conclusão (PA4-B). Recusa explícita devolve a abertura à espera da
     // origem: nada liga, libera para o PA ou avisa até uma nova conferência válida.
     const origem=await se.conferir(e,f,a.protocolo);

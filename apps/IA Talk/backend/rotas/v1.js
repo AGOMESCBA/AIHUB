@@ -230,6 +230,20 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     res.set('Cache-Control','no-store').json(resposta);
   });
 
+  r.get('/midias/:id', exigirEscopo('mensagens:ler'), (req, res) => {
+    const m = armazem.buscar(db, req.aplicacao.empresaId, req.params.id);
+    if (!m) throw erro('nao_encontrado', 'Mídia não encontrada.');
+    const buf = armazem.ler(m);
+    if (!buf) throw erro('nao_encontrado', 'Arquivo da mídia indisponível.');
+    res.set('Cache-Control', 'no-store').json({
+      id: m.id,
+      nome: m.nome || 'anexo',
+      mime: m.mime,
+      bytes: buf.length,
+      dados_base64: buf.toString('base64'),
+    });
+  });
+
   // A aplicação só cancela suas próprias mensagens ainda não encaminhadas ao provedor.
   r.post('/mensagens/:id/cancelar', exigirEscopo('mensagens:enviar'), (req,res) => {
     const m=repo.buscar(db,String(req.params.id));

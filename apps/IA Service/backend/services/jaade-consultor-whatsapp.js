@@ -42,6 +42,7 @@ function ambienteLabel(v) {
 
 function resumoPrevia(salvo) {
   const telAviso = salvo.solicitante?.telefone ? 'sim (WhatsApp cadastrado)' : 'não (sem telefone no SoftExpert)';
+  const qtdAnexos = Array.isArray(salvo.anexos) ? salvo.anexos.length : 0;
   return [
     '*Confira os dados para abertura do chamado:*',
     `• *Cliente:* ${salvo.cliente}`,
@@ -50,6 +51,7 @@ function resumoPrevia(salvo) {
     `• *Sistema:* ${salvo.dados.sistema}`,
     `• *Ambiente:* ${ambienteLabel(salvo.dados.ambiente)}`,
     `• *Relato:* ${salvo.dados.relato}`,
+    ...(qtdAnexos ? [`• *Anexos:* ${qtdAnexos} arquivo(s) (${salvo.anexos.map(a => a.nome || 'anexo').join(', ')})`] : []),
     '',
     '1 - *Confirmar abertura*',
     '2 - *Cancelar*',
@@ -137,6 +139,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     canal,
     rota: { tipo: 'consultor', aplicacao, consultor: { id: String(consultor.id), nome: String(consultor.nome || ''), telefone: String(consultor.telefone || '') } },
     dados: { sistema: '', ambiente: '', relato: '', urgencia: '', chamadoRelacionado: '' },
+    anexos: [],
     etapa: 'identificar_pessoa',
     opcoesPessoa: null,
     historico: [],
@@ -237,23 +240,50 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       }
     }
     if (!resposta && !salvo.dados.relato) {
-      if (entrada && entrada.length >= 5) {
+      if (mensagem?.midia?.id) {
+        if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
+        const limiteAtingido = salvo.anexos.length >= 3;
+        if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
+          salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
+        }
+        if (entrada && entrada.length >= 5) {
+          salvo.dados.relato = protegerTexto(entrada);
+          entrada = '';
+        } else {
+          salvo.etapa = 'relato';
+          resposta = limiteAtingido
+            ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; agora informe o *relato* do problema/solicitação:'
+            : `Anexo recebido (${salvo.anexos.length}/3): ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
+        }
+      } else if (entrada && entrada.length >= 5) {
         salvo.dados.relato = protegerTexto(entrada);
         entrada = '';
       } else {
         salvo.etapa = 'relato';
-        resposta = entrada ? 'Descreva o problema com um pouco mais de detalhe (mínimo 5 caracteres):' : 'Qual é o *relato* do problema/solicitação?';
+        resposta = entrada
+          ? 'Descreva o problema com um pouco mais de detalhe (mínimo 5 caracteres):'
+          : 'Qual é o *relato* do problema/solicitação?\n_(Opcional: você pode enviar até 3 imagens ou documentos antes de confirmar)_';
       }
     }
     if (!resposta && salvo.etapa === 'confirmar') {
-      if (CONFIRMAR_RE.test(entrada)) {
+      if (mensagem?.midia?.id) {
+        if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
+        const limiteAtingido = salvo.anexos.length >= 3;
+        if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
+          salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
+        }
+        if (entrada && !CONFIRMAR_RE.test(entrada)) salvo.dados.relato = protegerTexto(`${salvo.dados.relato}\n${entrada}`.trim());
+        resposta = limiteAtingido
+          ? `Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
+          : `Anexo adicionado (${salvo.anexos.length}/3): ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
+      } else if (CONFIRMAR_RE.test(entrada)) {
         novoEstado = 'confirmada';
         salvo.previa = true;
       } else if (/^\s*2\s*$/.test(entrada)) {
         novoEstado = 'cancelada';
         resposta = 'Abertura emergencial cancelada.';
       } else {
-        resposta = 'Responda *1* para confirmar a abertura ou *2* (ou `cancelar`) para desistir.';
+        resposta = 'Responda *1* para confirmar, envie mais algum anexo ou digite *2* (`cancelar`) para desistir.';
       }
     } else if (!resposta) {
       salvo.etapa = 'confirmar';

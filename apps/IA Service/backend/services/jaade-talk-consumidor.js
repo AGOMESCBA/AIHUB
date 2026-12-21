@@ -154,8 +154,21 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (pedidoChamado && !s.relato?.texto) {
         const primeiroNome=String(id.solicitante?.nome||'').trim().split(/\s+/)[0];
         const saud=primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! ';
-        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}. Pode me descrever qual é o problema ou solicitação para abrirmos o chamado?`);
+        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}. Pode me descrever qual é o problema ou solicitação para abrirmos o chamado? Se quiser, pode enviar até 3 prints ou documentos.`);
       }
+    }
+    if (local && ctx.midia?.id && !String(ctx.texto||'').trim()) {
+      const emRascunho=await local.anexarMidia(ctx,id);
+      if (emRascunho?.tratado) return responder(emRascunho.resposta);
+      if (!Array.isArray(s.anexosPendentes)) s.anexosPendentes=[];
+      const limiteAtingido=s.anexosPendentes.length>=3;
+      if (!limiteAtingido && !s.anexosPendentes.some(a=>a.id===ctx.midia.id)) {
+        s.anexosPendentes.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
+      }
+      const nome=ctx.midia.nome||'arquivo';
+      return responder(limiteAtingido
+        ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; agora me descreva em poucas palavras qual é o problema.'
+        : `Recebi o anexo (${s.anexosPendentes.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema ou solicitação.`);
     }
     const relato=id.confirmadoAgora ? s.relato : null;
     if ((codigo || id.confirmadoAgora) && !relato)
@@ -181,7 +194,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     } else if (local && r.status==='aceita') {
       s.processando={evento,resultado:r};
       const snapshot=s.orq.exportarEstadoConversa(entrada);
-      resposta=await local.registrar({...entrada,telefone},id,r,snapshot);
+      resposta=await local.registrar({...entrada,telefone,anexosExtras:s.anexosPendentes||[]},id,r,snapshot);
+      delete s.anexosPendentes;
       delete s.processando;
     }
     delete s.relato;

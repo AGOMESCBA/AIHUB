@@ -102,16 +102,25 @@ async function registrar(ctx,id,resultado,snapshot=null) {
       require('./jaade-whatsapp-se').intervalo(empresa,fonte);
     const ofereceuFila=!!(previa && intervalo);
     const minutos=confirmar && intervalo;
+    const anexos=[...(Array.isArray(antigo?.anexos)?antigo.anexos:[])];
+    const extras=Array.isArray(ctx.anexosExtras)?ctx.anexosExtras:[];
+    for (const ax of [...extras, ...(ctx.midia?.id?[ctx.midia]:[])]) {
+      if (ax?.id && anexos.length<3 && !anexos.some(a=>a.id===ax.id)) {
+        anexos.push({id:ax.id,nome:ax.nome||'anexo',mime:ax.mime||null});
+      }
+    }
+    const linhaAnexos=previa && anexos.length
+      ? `\nAnexos (${anexos.length}/3): ${anexos.map(a=>a.nome).join(', ')}` : '';
     const resumo=protegerRelato(resultado.respostaTexto||'');
     const resposta=confirmar ? 'Registrei sua solicitação!\nProtocolo local '+protocolo({...r,estado})+
       (minutos ? '\nSua solicitação entrou na fila de abertura (verificada a cada '+minutos+' min) e logo você receberá o número do chamado por aqui.'
         : '\nGuarde esse número para acompanhar o atendimento. Logo você receberá o número do chamado.')
-      : ofereceuFila ? resumo.trim()+
-        '\nCom sua confirmação, vou colocar a solicitação na fila para abrir o chamado no SoftExpert.' : resumo;
+      : ofereceuFila ? resumo.trim()+linhaAnexos+
+        '\nCom sua confirmação, vou colocar a solicitação na fila para abrir o chamado no SoftExpert.' : (resumo+linhaAnexos);
     const historico=antigo?.historico||[];
     historico.push({em:agora,texto:protegerRelato(ctx.texto),resposta,versao:versao||r?.versao});
     const conteudo=encryptSecret(JSON.stringify({cliente:atual.cliente,solicitante:atual.solicitante,
-      conversa,canal,rota,ofereceuFila,dados:cancelar?antigo.dados:dados,historico,previa,resposta,
+      conversa,canal,rota,ofereceuFila,dados:cancelar?antigo.dados:dados,anexos,historico,previa,resposta,
       snapshot:estado==='rascunho'?protegerSnapshot(snapshot):null}));
     if (r) db.prepare('UPDATE jaade_solicitacoes SET evento=?,estado=?,versao=?,atualizado=?,conteudo=? WHERE id=?')
       .run(evento,estado,versao||r.versao,agora,conteudo,r.id);
@@ -169,4 +178,44 @@ function excluir(empresa, fonte, ids) {
   return { excluidas: r.changes };
 }
 
-module.exports={registrar,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};
+async function anexarMidia(ctx,id) {
+  if (!ctx.midia?.id) return null;
+  const {empresa,aplicacao,canal,conversa,evento,responsavel_versao:versaoDono}=ctx;
+  const {fonte,solicitante:p}=id;
+  const atual=await contatos.identificar({...ctx,fonte});
+  if (atual.status!=='verificado' || atual.solicitante.id!==p.id ||
+      atual.solicitante.cddepartment!==p.cddepartment) throw new Error('Vínculo indisponível.');
+  const escopo=chave(ctx,id);
+  const db=getDB(), filtro=[empresa,fonte,escopo], agora=Date.now();
+  return db.transaction(()=>{
+    const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
+      .get(empresa,aplicacao,canal,conversa);
+    if (dono?.dono!=='jaade' || dono.versao!==versaoDono) throw new Error('Responsável alterado.');
+    const base='SELECT * FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND escopo=?';
+    const repetida=db.prepare(base+' AND evento=?').get(...filtro,evento);
+    if (repetida) return {tratado:true,resposta:ler(repetida).resposta};
+    const r=db.prepare(base+" AND estado='rascunho'").get(...filtro);
+    if (!r || agora-r.atualizado>15*60000) return {tratado:false};
+    const antigo=ler(r);
+    const anexos=[...(Array.isArray(antigo.anexos)?antigo.anexos:[])];
+    const limiteAtingido=anexos.length>=3;
+    if (!limiteAtingido && !anexos.some(a=>a.id===ctx.midia.id)) {
+      anexos.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
+    }
+    const nome=ctx.midia.nome||'arquivo';
+    const resposta=limiteAtingido
+      ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; pode seguir com a confirmação.'
+      : antigo.previa
+        ? `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou confirmar a abertura.`
+        : !antigo.dados?.relato
+          ? `Recebi o anexo (${anexos.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema.`
+          : `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou responder para continuarmos.`;
+    const historico=[...(antigo.historico||[]),{em:agora,texto:`[anexo: ${nome}]`,resposta,versao:r.versao}];
+    const conteudo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta}));
+    db.prepare('UPDATE jaade_solicitacoes SET evento=?,atualizado=?,conteudo=? WHERE id=?')
+      .run(evento,agora,conteudo,r.id);
+    return {tratado:true,resposta};
+  }).immediate();
+}
+
+module.exports={registrar,anexarMidia,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};

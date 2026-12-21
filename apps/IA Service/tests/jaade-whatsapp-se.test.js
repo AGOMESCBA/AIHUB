@@ -81,7 +81,8 @@ test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=
   assert.equal(aberturas[0].campos.idslapa,'PA');
   assert.equal(aberturas[0].campos.matrilogado,'mat3');
   assert.equal(aberturas[0].campos.cdusat,'mat3');
-  assert.match(aberturas[0].arquivo.conteudo.toString(),/Erro ao faturar/);
+  assert.equal(aberturas[0].arquivo, null);
+  assert.match(aberturas[0].campos.paragrafo3, /Erro ao faturar/);
   assert.equal(avisos.length,2);
   assert.equal(avisos[0].idempotencyKey,avisos[1].idempotencyKey);
   assert.match(avisos[0].texto,/000123/);
@@ -318,9 +319,10 @@ test('PA4-B: registro antigo "concluida" sem conferência válida não liga nem 
 
 test('PA4-B: conclusão com outro solicitante, canal ou sem anexo também é recusada no vínculo', async () => {
   for (const [campo, valor] of [['cduser', '99'], ['canal', 'IA-EMAIL'], ['anexos', 0], ['idslapa', ''], ['aberto', false], ['protocolo', '000999']]) {
-    const div = se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, { ...origem, [campo]: valor });
+    const div = se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3', arquivo_nome: 'anexo.png' }, { ...origem, [campo]: valor });
     assert.ok(div.length > 0, campo);
   }
+  assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, { ...origem, anexos: 0 }), []);
   assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, origem), []);
 });
 
