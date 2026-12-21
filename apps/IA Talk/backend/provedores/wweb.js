@@ -615,7 +615,8 @@ function extrairEnquete(texto) {
     }
     const m = /^(\d+)\s*-\s*(.+)$/.exec(l);
     if (m) {
-      opcoes.unshift(`${m[1]} - ${limparMarkdown(m[2])}`.slice(0, 100));
+      const rotulo = limparMarkdown(m[2]).replace(/\s*\(responda [^)]+\)\s*$/i, '').trim();
+      opcoes.unshift(`${m[1]} - ${rotulo}`.slice(0, 100));
       idxInicio = i;
     } else {
       break;

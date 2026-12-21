@@ -180,7 +180,10 @@ async function resolver(ctx) {
     if (escolhido) return identificar(escolhido.x);
     return {status:'selecao_necessaria'};
   }
-  if (vinculos.length===1) return identificar(vinculos[0].x);
+  if (vinculos.length===1) {
+    const resVinculo=await identificar(vinculos[0].x);
+    if (resVinculo.status!=='pendente' || !ctx.tentarPorTelefone) return resVinculo;
+  }
   if (ctx.tentarPorTelefone) {
     const todasFontes=fontes.listarFontes(ctx.empresa,{ativo:true});
     const fontesTel=todasFontes.map(f=>({...ctx,fonte:f.id})).filter(x=>escopo(x));

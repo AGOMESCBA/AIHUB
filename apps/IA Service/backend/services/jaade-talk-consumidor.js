@@ -118,7 +118,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       s.saudou=true;
       const cumprimento = saudacaoDoHorario(ctx.instante);
       return responder(humano
-        ? `${cumprimento}! 😊 Tudo bem?\nSou a *Jaade*, assistente virtual da *J2A*. Será um prazer ajudar você hoje!\n\nComo posso te atender?\n1 - *Abrir um chamado* (responda *1* ou *abrir chamado*)\n2 - *Mandar mensagem para um atendente* (responda *2* ou *atendente*)`
+        ? `${cumprimento}! 😊 Tudo bem?\nSou a *Jaade*, assistente virtual da *J2A*. Será um prazer ajudar você hoje!\n\nComo posso te atender?\n1 - *Abrir um chamado*\n2 - *Mandar mensagem para um atendente*`
         : `${cumprimento}! 😊 Tudo bem?\nSou a *Jaade*, assistente virtual da *J2A*. Para começarmos, qual é o seu e-mail cadastrado no suporte?`);
     }
     delete s.tentativasId;
