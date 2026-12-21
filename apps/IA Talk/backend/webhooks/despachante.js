@@ -101,8 +101,16 @@ class DespachanteWebhooks {
     // Contrato v1.1: a cada tentativa (inclusive reentrega), antes de transmitir dado pessoal, a aplicação
     // ainda precisa ser da empresa do evento e estar autorizada no canal da conversa. Sem isso não sai nada.
     const cv = ev.conversa_id ? this.db.prepare('SELECT empresa_id, canal_id FROM conversas WHERE id = ?').get(ev.conversa_id) : null;
-    if (!cv || app.empresa_id !== ev.empresa_id || cv.empresa_id !== ev.empresa_id
-        || !aplicacaoPronta(this.db, { aplicacaoId: ev.aplicacao_id, empresaId: ev.empresa_id, canalId: cv.canal_id })) {
+    let canalId = cv?.canal_id || null;
+    let empresaAlvo = cv?.empresa_id || null;
+    if (!cv && ev.tipo === 'consultor.chamado') {
+      try {
+        canalId = JSON.parse(ev.corpo)?.dados?.canal || null;
+        empresaAlvo = ev.empresa_id;
+      } catch (_) {}
+    }
+    if (!canalId || app.empresa_id !== ev.empresa_id || empresaAlvo !== ev.empresa_id
+        || !aplicacaoPronta(this.db, { aplicacaoId: ev.aplicacao_id, empresaId: ev.empresa_id, canalId })) {
       return this._reagendar(ev, agoraMs, { status: null, erro: 'nao_autorizado', contar: false });
     }
     // Piloto restrito (17/12): mensagem do cliente só vai à aplicação enquanto a conversa está com ela e o

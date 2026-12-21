@@ -68,14 +68,16 @@ function fonteUnicaOuPadrao(empresa) {
 
 async function responderConsultor(empresa, consultor, evento, texto, envioFn) {
   if (!texto) return true;
+  const tel = String(consultor?.telefone || '').replace(/^\+/, '').replace(/\D/g, '');
   const enviar = envioFn || (async () => {
     const envio = require('./iatalk-envio-service');
-    await envio.enviarParaPessoas(empresa, [{ nome: consultor.nome, telefone: consultor.telefone }], texto, {
+    const r = await envio.enviarParaPessoas(empresa, [{ nome: consultor.nome, telefone: tel }], texto, {
       chaveBase: `consultor-resp-${evento}`,
       origem: 'iaservice-jaade-consultor',
     });
+    if (r?.enviados === 0) console.warn(`[Jaade Consultor] aviso não enviado (empresa ${empresa}):`, r?.falhas);
   });
-  await enviar(empresa, consultor, evento, texto);
+  await enviar(empresa, { ...consultor, telefone: tel }, evento, texto);
   return true;
 }
 

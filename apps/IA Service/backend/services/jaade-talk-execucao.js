@@ -32,7 +32,8 @@ function setorHumano(empresa) {
 }
 
 function ligada(empresa) {
-  return parametros.valores(empresa)['iatalk.jaade.atendimento'] === true && !!fila.configuracao(empresa);
+  const p = parametros.valores(empresa);
+  return (p['iatalk.jaade.atendimento'] === true || p['iatalk.jaade.abertura_consultor'] === true) && !!fila.configuracao(empresa);
 }
 
 function avisar(empresa, motivo) {

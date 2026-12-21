@@ -279,6 +279,7 @@ class Atendimento {
         mensagem: { id: m.id_provedor || null, tipo: m.tipo, texto, em: m.em || agora() },
       },
     });
+    this.webhooksDespachante?.acordar();
     return { consultor: true, comando: 'chamado' };
   }
 
