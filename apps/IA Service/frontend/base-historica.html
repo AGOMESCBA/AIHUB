@@ -26,12 +26,21 @@
     }
     .jade-abas { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; border-bottom:1px solid var(--border); }
     .jade-abas[hidden], .jade-abas [hidden], #jade-email[hidden], #jade-previa-se[hidden] { display:none; }
-    .jade-abas button { font:inherit; font-size:13px; font-weight:600; border:0; border-bottom:2px solid transparent; padding:10px 12px; color:var(--text-md); background:none; cursor:pointer; }
-    .jade-abas button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
+    .jade-aba-item { display:inline-flex; align-items:center; border-bottom:2px solid transparent; }
+    .jade-aba-item:has(> [data-vista][hidden]) { display:none; }
+    .jade-aba-item:has(> [data-vista][aria-pressed="true"]) { border-color:var(--accent); background:var(--accent-glow); }
+    .jade-aba-item > [data-vista] { font:inherit; font-size:13px; font-weight:600; border:0; padding:10px 6px 10px 12px; color:var(--text-md); background:none; cursor:pointer; }
+    .jade-aba-item > [data-vista][aria-pressed=true] { color:var(--accent); }
+    .jade-aba-nova { display:inline-flex; align-items:center; justify-content:center; border:0; background:none; color:var(--text-lo); padding:4px 8px 4px 2px; cursor:pointer; border-radius:4px; opacity:.72; transition:color .15s, opacity .15s, background .15s; }
+    .jade-aba-nova:hover { color:var(--accent); opacity:1; background:rgba(37,99,235,.08); }
+    .jade-aba-nova:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+    .jade-aba-nova svg { width:13px; height:13px; display:block; }
     .modo-jaade #tab-jade-pa:not([data-vista="agenda"]) :is(#jade-parametros,#btn-jade-salvar,#btn-jade-job),
     .modo-jaade #tab-jade-pa:not([data-vista="pa"]) :is(#jade-table-card,#btn-jade-executar,.jade-btn-limpar),
     .modo-jaade #tab-jade-pa:is([data-vista="email"],[data-vista="radar"],[data-vista="clientes"],[data-vista="whatsapp"]) .jade-barra,
     .modo-jaade #jade-params-toggle { display:none; }
+    .modo-jaade-isolado .head-row,
+    .modo-jaade-isolado .jade-abas { display:none !important; }
     .modo-jaade #tab-jade-pa[data-vista="agenda"] #jade-parametros { display:block; }
     .modo-jaade #tab-jade-pa { padding:0; border:none; }
     .modo-jaade .jade-identidade::before {
@@ -471,12 +480,30 @@
       </div>
 
       <nav class="jade-abas" hidden aria-label="Áreas da Jaade">
-        <button type="button" data-vista="agenda">Agendamento</button>
-        <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
-        <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
-        <button type="button" data-vista="radar" hidden>Radar de Erros</button>
-        <button type="button" data-vista="whatsapp" hidden>Solicitações WhatsApp</button>
-        <button type="button" data-vista="clientes" hidden>Clientes e remetentes</button>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="agenda">Agendamento</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="agenda" title="Abrir Agendamento em nova aba do sistema" aria-label="Abrir Agendamento em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="email" hidden>Configuração de e-mail</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="email" title="Abrir Configuração de e-mail em nova aba do sistema" aria-label="Abrir Configuração de e-mail em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="pa" aria-pressed="true">Primeiro Atendimento</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="pa" title="Abrir Primeiro Atendimento em nova aba do sistema" aria-label="Abrir Primeiro Atendimento em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="radar" hidden>Radar de Erros</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="radar" title="Abrir Radar de Erros em nova aba do sistema" aria-label="Abrir Radar de Erros em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="whatsapp" hidden>Solicitações WhatsApp</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="whatsapp" title="Abrir Solicitações WhatsApp em nova aba do sistema" aria-label="Abrir Solicitações WhatsApp em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
+        <span class="jade-aba-item">
+          <button type="button" data-vista="clientes" hidden>Clientes e remetentes</button>
+          <button type="button" class="jade-aba-nova" data-nova-aba="clientes" title="Abrir Clientes e remetentes em nova aba do sistema" aria-label="Abrir Clientes e remetentes em nova aba do sistema"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/></svg></button>
+        </span>
       </nav>
       <div id="tab-jade-pa" class="tab-panel" data-vista="pa">
         <section id="jw" hidden>
@@ -500,6 +527,7 @@
                 </div>
                 <button type="button" class="btn btn-ghost btn-icon" id="jw-previa-se" disabled title="Selecione uma solicitação para conferir a prévia do chamado"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Prévia do chamado</button>
                 <button type="button" class="btn btn-ghost btn-icon" id="jw-integrar-lote" disabled title="Marque uma ou mais solicitações confirmadas para abrir chamado no SoftExpert"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Abrir chamado</button>
+                <button type="button" class="btn btn-ghost btn-icon" id="jw-reenviar-fila" disabled title="Colocar solicitações em revisão novamente na fila automática do job"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg> Reenviar para fila</button>
                 <button type="button" class="btn btn-ghost btn-icon" id="jw-excluir-lote" disabled title="Marque uma ou mais solicitações para excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir</button>
               </div>
             </header>
@@ -590,7 +618,7 @@
               </div>
               <dl id="jw-previa-dados" class="log-dados"></dl>
               <div style="margin-top:12px">
-                <div class="jw-subtitulo" style="margin-bottom:6px">Descrição / conteúdo do anexo</div>
+                <div class="jw-subtitulo" style="margin-bottom:6px">Descrição do chamado</div>
                 <pre id="jw-previa-desc" class="jw-previa-pre"></pre>
               </div>
             </div>
@@ -1367,7 +1395,7 @@
   function aplicarModoDaTela() {
     const abaJade = document.querySelector('.tab-btn[data-tab="tab-jade-pa"]');
     if (!MODO_JAADE) { abaJade?.remove(); return; }
-    const titulo = 'Jaade IA – Atendimento Inteligente';
+    const titulo = 'Jaade IA – Atendimento';
     document.title = `${titulo} - IA Service`;
     const topo = document.querySelector('.topbar-title');
     if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
@@ -1376,6 +1404,7 @@
     document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "Aguardar Retorno JAADE", com leituras, lotes e auditoria.';
     // Ajuda: a gaveta pode já ter sido montada (ajuda-tela.js) ou não — ajusta os dois casos.
     document.body.classList.add('modo-jaade');
+    if (new URLSearchParams(location.search).has('vista')) document.body.classList.add('modo-jaade-isolado');
     const ajudaDet = document.getElementById('ajuda-base');
     if (ajudaDet) { ajudaDet.dataset.guia = '/iaservice/guia#jaade-pa'; ajudaDet.dataset.titulo = `Ajuda — ${titulo}`; }
     const gaveta = document.getElementById('ajuda-base-gaveta');
@@ -1416,15 +1445,26 @@
     const botao = document.querySelector(`.jade-abas button[data-vista="${vista}"]`);
     if (!MODO_JAADE || !botao || botao.hidden || botao.disabled) return;
     if (window.parent === window) { abrirAreaJaade(vista); return; }
-    const vistaAtual = document.getElementById('tab-jade-pa')?.dataset.vista || 'pa';
-    if (vista === vistaAtual) return;
-    const base = '/app/ia-service/jaade-primeiro-atendimento.html';
-    const url = vista === 'pa' ? base : `${base}?vista=${encodeURIComponent(vista)}`;
-    const label = vista === 'pa' ? 'Jaade IA – Atendimento Inteligente' : botao.textContent.trim();
+    const url = `/app/ia-service/jaade-primeiro-atendimento.html?vista=${encodeURIComponent(vista)}`;
+    const label = `Jaade · ${botao.textContent.trim()}`;
     const icon = JAADE_ICONES_ABA[vista] || '🤖';
     window.parent.postMessage({ type: 'mdi:open-tab', url, label, icon }, location.origin);
   }
-  document.querySelectorAll('.jade-abas button').forEach(b => b.addEventListener('click', () => abrirAbaJaade(b.dataset.vista)));
+  document.querySelectorAll('.jade-abas button[data-vista]').forEach(b => b.addEventListener('click', (e) => {
+    if ((e.ctrlKey || e.metaKey) && window.parent !== window) {
+      e.preventDefault();
+      abrirAbaJaade(b.dataset.vista);
+      return;
+    }
+    abrirAreaJaade(b.dataset.vista);
+  }));
+  document.querySelectorAll('.jade-abas button[data-nova-aba]').forEach(b => {
+    if (window.parent === window) b.hidden = true;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      abrirAbaJaade(b.dataset.novaAba);
+    });
+  });
 
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));

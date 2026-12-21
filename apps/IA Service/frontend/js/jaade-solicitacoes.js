@@ -99,9 +99,11 @@
       marcarTodos.indeterminate = marcados.length > 0 && marcados.length < visiveis;
     }
     const elegiveis = marcados.filter(r => r.estado === 'confirmada' && r.vinculada && !r.chamadoSoftExpert && !r.protocoloSE);
+    const reenfileiraveis = elegiveis.filter(r => r.integracao === 'revisar' || r.integracao === 'manual');
     const unicaPrevia = marcados.length === 1 && elegiveis.length === 1;
     if ($('previa-se')) $('previa-se').disabled = ocupado || !unicaPrevia;
     if ($('integrar-lote')) $('integrar-lote').disabled = ocupado || elegiveis.length === 0;
+    if ($('reenviar-fila')) $('reenviar-fila').disabled = ocupado || reenfileiraveis.length === 0;
     if ($('excluir-lote')) $('excluir-lote').disabled = ocupado || marcados.length === 0;
     contar();
   }
@@ -511,9 +513,11 @@
         ['Serviço', p.servico],
         ['Módulo', p.modulo],
         ['Coordenador / Área', p.coordenador],
+        ['Anexos', p.arquivo],
         ['Título do chamado', p.titulo],
-        ['Anexo gerado', p.arquivo],
       ]);
+      const tituloItem = [...($('previa-dados')?.children || [])].find(el => el.querySelector('dt')?.textContent === 'Título do chamado');
+      if (tituloItem) tituloItem.style.gridColumn = '1 / -1';
       const descTexto = String(p.descricao || r.assunto || '—');
       const descEsc = descTexto.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       $('previa-desc').innerHTML = descEsc.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -614,6 +618,41 @@
       if (box) {
         box.hidden = false;
         box.replaceChildren(el('span', dados.excluidas === 1 ? '1 solicitação excluída.' : `${dados.excluidas} solicitações excluídas.`));
+      }
+    } catch (err) {
+      mostrarErro(err.message);
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+    }
+  }
+
+  async function reenviarParaFilaSelecionados() {
+    if (ocupado) return;
+    const ids = marcados
+      .filter(r => r.estado === 'confirmada' && (r.integracao === 'revisar' || r.integracao === 'manual') && !r.chamadoSoftExpert && !r.protocoloSE)
+      .map(r => r.id);
+    if (!ids.length) return;
+    ocupado = true;
+    atualizarSelecao();
+    try {
+      const empresa = window._iahubEmpresa?.id;
+      const fonte = $('fonte')?.value;
+      const url = `/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonte)}/solicitacoes-whatsapp/reenviar-fila?empresa_id=${encodeURIComponent(empresa)}`;
+      const resp = await fetch(url, {
+        cache: 'no-store',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const dados = await resp.json().catch(() => null);
+      if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível reenviar para a fila.');
+      await carregar();
+      const box = $('status');
+      if (box) {
+        box.hidden = false;
+        box.classList.add('sucesso');
+        box.replaceChildren(el('span', dados.reenfileiradas === 1 ? '1 solicitação recolocada na fila do job.' : `${dados.reenfileiradas} solicitações recolocadas na fila do job.`));
       }
     } catch (err) {
       mostrarErro(err.message);
@@ -780,6 +819,7 @@
         grade: $('cartao'),
         barra: $('barra'),
         campos: COLUNAS_DEF.map(c => [c.field, c.title]),
+        chave: 'ia_service_jw_agrup_v1',
         aplicar: grupos => grade.setGroupBy(grupos.length ? grupos.map(c => (c === 'data' || c === 'ultimaInteracao') ? agruparDia(c) : c) : false),
       });
       carregar();
@@ -800,6 +840,7 @@
     if (marcados.length === 1) carregar(marcados[0].id, { aba: 'previa' });
   };
   if ($('integrar-lote')) $('integrar-lote').onclick = () => integrarSelecionados();
+  if ($('reenviar-fila')) $('reenviar-fila').onclick = () => reenviarParaFilaSelecionados();
   if ($('excluir-lote')) $('excluir-lote').onclick = () => excluirSelecionados();
 
   $('voltar').onclick = () => {

@@ -112,7 +112,7 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     }));
     return new Promise(resolve=>grade.on('tableBuilt',()=>{
       const agruparDia = campo => row => { const m = /\d{2}\/\d{2}\/\d{4}/.exec(String(row?.[campo] || '')); return m ? m[0] : (row?.[campo] || 'Sem data'); };
-      helper.painel({grade:$('cartao'),barra:$('barra'),campos:colunas.map(c=>c.slice(0,2)),aplicar:c=>grade.setGroupBy(c.length?c.map(x=>x==='ultimo'?agruparDia(x):x):false)});
+      helper.painel({grade:$('cartao'),barra:$('barra'),campos:colunas.map(c=>c.slice(0,2)),chave:'ia_service_rc_agrup_v1',aplicar:c=>grade.setGroupBy(c.length?c.map(x=>x==='ultimo'?agruparDia(x):x):false)});
       resolve();
     }));
   }

@@ -72,6 +72,13 @@ module.exports = function registrar(app) {
     });
     return resultado;
   });
+  rota('post', '/solicitacoes-whatsapp/reenviar-fila', (e,f,req) => {
+    const resultado = require('../services/jaade-solicitacoes').reenviarParaFila(e, f, req.body?.ids);
+    require('../services/presenca-service').registrarAuditoria({
+      empresaId: e, usuarioId: Number(req.session.user_id) || null, acao: 'jaade_whatsapp_reenviar_fila', alvo: f, detalhe: resultado,
+    });
+    return resultado;
+  });
   rota('get', '/solicitacoes-whatsapp/:id/chamado', (e,f,req) =>
     require('../services/jaade-whatsapp-se').previa(e,f,req.params.id));
   rota('post', '/solicitacoes-whatsapp/:id/chamado', async (e,f,req) => {

@@ -165,7 +165,7 @@
     if (!Array.from(dialogos).some((dialogo) => dialogo.getClientRects().length)) fecharGradeAberta();
   });
 
-  function painel({ grade, barra, campos, selecionados = [], aplicar }) {
+  function painel({ grade, barra, campos, selecionados, chave, aplicar }) {
     const nomes = new Map(campos);
     const detalhes = elemento('details', 'iasvc-grade-grupos');
     const opcoes = elemento('div', 'iasvc-grupo-opcoes');
@@ -173,7 +173,13 @@
     const destino = elemento('div', 'iasvc-grupo-destino');
     const limpar = elemento('button', 'btn btn-ghost', 'Limpar agrupamento');
     const tipoCampo = 'application/x-iasvc-campo';
-    let ativos = [...selecionados];
+    let ativos = [...(selecionados || [])];
+    if (!selecionados && chave) {
+      try {
+        const salvo = JSON.parse(localStorage.getItem(chave) || 'null');
+        if (Array.isArray(salvo)) ativos = salvo.filter((c) => nomes.has(c));
+      } catch (_) {}
+    }
     let arrastado;
 
     function botaoCampo(campo, ativo = false) {
@@ -193,6 +199,9 @@
 
     function mudar(camposAtivos) {
       ativos = camposAtivos;
+      if (chave) {
+        try { localStorage.setItem(chave, JSON.stringify(ativos)); } catch (_) {}
+      }
       aplicar(ativos);
       desenharSelecao();
     }
@@ -205,6 +214,7 @@
     detalhes.append(resumo, opcoes);
     barra.prepend(detalhes);
     desenharSelecao();
+    if (!selecionados && chave && ativos.length) aplicar(ativos);
 
     detalhes.addEventListener('click', (evento) => {
       const campo = evento.target.closest('button[data-iasvc-campo]')?.dataset.iasvcCampo;

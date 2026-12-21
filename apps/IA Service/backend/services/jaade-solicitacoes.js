@@ -252,4 +252,14 @@ function resumoPrevia(ctx,id) {
   return r ? ler(r).resposta : null;
 }
 
-module.exports={registrar,anexarMidia,resumoPrevia,consultar,recuperar,confirmar,excluir,protegerRelato,camposIniciais};
+function reenviarParaFila(empresa, fonte, ids) {
+  const lista = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (!lista.length) return { reenfileiradas: 0 };
+  const db = getDB();
+  const placeholders = lista.map(() => '?').join(',');
+  const r = db.prepare(`UPDATE jaade_solicitacoes SET integracao='fila', erro=NULL, atualizado=? WHERE empresa=? AND fonte=? AND id IN (${placeholders}) AND estado='confirmada' AND integracao IN ('revisar','manual')`)
+    .run(Date.now(), empresa, fonte, ...lista);
+  return { reenfileiradas: r.changes };
+}
+
+module.exports={registrar,anexarMidia,resumoPrevia,consultar,recuperar,confirmar,excluir,reenviarParaFila,protegerRelato,camposIniciais};

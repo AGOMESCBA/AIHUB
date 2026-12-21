@@ -45,8 +45,8 @@ async function pessoa(e,f,d) {
 }
 const REGRAS_MODULO_PROTHEUS = [
   { termos: ['titulo', 'titulos', 'pagar', 'receber', 'baixa', 'baixar', 'banco', 'bancario', 'bamcario', 'extrato', 'conciliacao', 'bordero', 'boleto', 'cnab', 'pix', 'cheque', 'compensacao', 'fluxo de caixa', 'natureza financeira', 'financeiro', 'sigafin'], modulos: ['financeiro'] },
-  { termos: ['nota fiscal', 'nfe', 'nf-e', 'nfse', 'nfs-e', 'faturar', 'faturamento', 'pedido de venda', 'danfe', 'sefaz', 'romaneio', 'expedicao', 'sigafat'], modulos: ['faturamento'] },
-  { termos: ['pedido de compra', 'solicitacao de compra', 'cotacao', 'nota de entrada', 'pre-nota', 'prenota', 'documento de entrada', 'fornecedor', 'sigacom'], modulos: ['compras'] },
+  { termos: ['nota fiscal', 'notas fiscais', 'nfe', 'nf-e', 'nfse', 'nfs-e', 'faturar', 'faturamento', 'pedido de venda', 'danfe', 'sefaz', 'romaneio', 'expedicao', 'sigafat'], modulos: ['faturamento'] },
+  { termos: ['pedido de compra', 'solicitacao de compra', 'cotacao', 'nota de entrada', 'notas de entrada', 'notas de entradas', 'pre-nota', 'prenota', 'documento de entrada', 'documentos de entrada', 'fornecedor', 'sigacom'], modulos: ['compras'] },
   { termos: ['estoque', 'armazem', 'kardex', 'inventario', 'custo medio', 'movimentacao interna', 'requisicao', 'enderecamento', 'sigaest'], modulos: ['estoque', 'custos'] },
   { termos: ['sped', 'efd', 'icms', 'ipi', 'pis', 'cofins', 'iss', 'cfop', 'cst', 'apuracao', 'gia', 'dctf', 'reinf', 'livro fiscal', 'livros fiscais', 'sigafis'], modulos: ['livros fiscais', 'fiscal'] },
   { termos: ['contabil', 'contabilidade', 'lancamento contabil', 'lote contabil', 'balancete', 'dre', 'plano de contas', 'ecd', 'ecf', 'sigactb'], modulos: ['contabilidade'] },
@@ -99,7 +99,10 @@ async function _classificarModuloPorIA(empresaId, relato, modulosCatalogo, produ
     const { keys, cfg } = aiConfigService.resolverKeysEOrdem(empresaId);
     if (aiProviderClient.candidatosElegiveis(keys, cfg).length) {
       const catalogoTexto = lista.map((m, i) => `${i}: ${m.nome}${m.familia ? ` (${m.familia})` : ''}`).join('\n');
-      const systemPrompt = 'Você classifica solicitações de suporte escolhendo o módulo exato na tabela do SoftExpert. Responda APENAS um JSON válido no formato {"indice": <numero_inteiro_ou_null>}. Escolha o índice do módulo mais aderente ao relato. Se nenhum módulo tiver relação clara com o relato, retorne {"indice": null}.';
+      const dicaProtheus = produto === 'Protheus'
+        ? ' Guia Protheus: nota(s) de entrada / pré-nota / documento de entrada / pedido de compra / cotação / fornecedor -> Compras; nota fiscal de saída / faturamento / DANFE / pedido de venda / NF-e / NFS-e -> Faturamento; SPED / EFD / ICMS / IPI / PIS / COFINS / livro fiscal / apuração -> Livros Fiscais / Fiscal; título / pagar / receber / baixa / conciliação / banco / boleto / pix -> Financeiro; estoque / armazém / kardex / inventário / custo médio / requisição -> Estoque / Custos; folha / férias / rescisão / eSocial / ponto -> Gestão de Pessoal.'
+        : '';
+      const systemPrompt = 'Você classifica solicitações de suporte escolhendo o módulo exato na tabela do SoftExpert. Responda APENAS um JSON válido no formato {"indice": <numero_inteiro_ou_null>}. Escolha o índice do módulo mais aderente ao relato. Se nenhum módulo tiver relação clara com o relato, retorne {"indice": null}.' + dicaProtheus;
       const userPrompt = `Produto: ${produto}\n\nRelato do solicitante:\n"""\n${String(relato || '').slice(0, 1500)}\n"""\n\nTabela de módulos disponíveis:\n${catalogoTexto}`;
       const res = await aiProviderClient.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
         maxTokens: 120,
