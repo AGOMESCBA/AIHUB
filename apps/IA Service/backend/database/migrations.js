@@ -2214,6 +2214,11 @@ const MIGRATIONS = [
       SELECT DISTINCT f.empresa_id, 'TOTVS Protheus', 'TOTVS — Blog (Todos os módulos)', 'https://www.totvs.com/blog/', 'Blog oficial da TOTVS com publicações de Fiscal, Reforma Tributária, RH, Manufatura e demais módulos.', 0, 0, datetime('now'), datetime('now')
       FROM noticias_fontes f;`,
   },
+  {
+    version: 121,
+    descricao: 'Lista de destinatários adicionais para retorno no WhatsApp em Clientes e remetentes.',
+    sql: 'ALTER TABLE radar_log_clientes ADD COLUMN destinatarios_whatsapp TEXT DEFAULT NULL;',
+  },
 ];
 
 module.exports = MIGRATIONS;

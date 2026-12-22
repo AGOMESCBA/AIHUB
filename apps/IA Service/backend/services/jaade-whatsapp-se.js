@@ -279,6 +279,25 @@ async function avisar(e,f,id) {
     .run(aviso,agoraMs,clienteMsgId,clienteStatus,clienteEm,consultorMsgId,consultorStatus,consultorEm,e,f,id);
   if (aviso === 'enfileirado') {
     try {
+      const extras = clientes.destinatariosWhatsappDoCliente(e, f, { cddepartment: d?.solicitante?.cddepartment || d?.dados?.cddepartment });
+      if (extras.length) {
+        const enviados = new Set();
+        const addTel = (t) => { const n = _normalizarTelefoneBr(t); if (n) enviados.add(n.slice(-8)); };
+        addTel(d?.consultor?.telefone);
+        if (d?.solicitante?.cduser) {
+          const pAtual = await pessoa(e, f, d).catch(() => null);
+          addTel(pAtual?.telefone);
+        }
+        const filtrar = extras.map(x => ({ nome: x.nome, telefone: _normalizarTelefoneBr(x.telefone) }))
+          .filter(x => x.telefone && !enviados.has(x.telefone.slice(-8)));
+        if (filtrar.length) {
+          const protLocal = 'JA-' + String(r.id).padStart(8, '0');
+          const textoExtra = `Seu chamado foi aberto no SoftExpert! O número é ${r.idprocess}. Ele corresponde à solicitação ${protLocal}.`;
+          await require('./iatalk-envio-service').enviarParaPessoas(e, filtrar, textoExtra, { chaveBase: `abertura-cli-extra-${f}-${r.id}`, origem: 'iaservice-jaade-abertura' });
+        }
+      }
+    } catch (_) { /* Aviso aos destinatários extras não bloqueia nem reabre a solicitação. */ }
+    try {
       const cfg = repo.getConfig(e, f);
       if (cfg.canalAviso === 'iatalk' && Array.isArray(cfg.destinatariosAvisoWhatsapp) && cfg.destinatariosAvisoWhatsapp.length) {
         const clienteNome = String(d?.cliente?.nome || d?.cliente || d?.dados?.cliente || '').trim();

@@ -18,8 +18,7 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
   if (porCodigo ? !/^\d{1,12}$/.test(q) : q.length < 3 || q.length > 100 || /[\x00-\x1f]/.test(q)) {
     erro('Informe o CDUSER ou pelo menos três caracteres do nome do cliente ou do solicitante.');
   }
-  const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
-    (porCodigo || aberturaRadar ? ', u.IDPHONE ' : '') +
+  const sql = 'SELECT TOP 51 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
     'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
@@ -56,8 +55,49 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
   }));
 }
 
+function _lerDestinatariosWhatsapp(raw) {
+  if (!raw) return [];
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr)) return [];
+    const vistos = new Set();
+    const out = [];
+    for (const item of arr) {
+      const nome = texto(item?.nome || item?.solicitante);
+      const tel = texto(item?.telefone).replace(/\D/g, '');
+      const cduser = texto(item?.cduser);
+      if (!nome || tel.length < 10) continue;
+      const chave = tel.slice(-8);
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      out.push({ nome, telefone: tel, ...(cduser ? { cduser } : {}) });
+    }
+    return out;
+  } catch { return []; }
+}
+
 function listar(empresa, fonte) {
-  return getDB().prepare('SELECT * FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? ORDER BY cliente,remetente,ambiente').all(empresa,fonte);
+  return getDB().prepare('SELECT * FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? ORDER BY cliente,remetente,ambiente')
+    .all(empresa, fonte)
+    .map(r => ({ ...r, destinatariosWhatsapp: _lerDestinatariosWhatsapp(r.destinatarios_whatsapp) }));
+}
+
+function destinatariosWhatsappDoCliente(empresa, fonte, { cddepartment } = {}) {
+  const dept = texto(cddepartment);
+  if (!dept) return [];
+  const rows = getDB().prepare('SELECT destinatarios_whatsapp FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? AND cddepartment=? AND ativo=1')
+    .all(empresa, fonte, dept);
+  const vistos = new Set();
+  const out = [];
+  for (const r of rows) {
+    for (const d of _lerDestinatariosWhatsapp(r.destinatarios_whatsapp)) {
+      const chave = d.telefone.slice(-8);
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      out.push(d);
+    }
+  }
+  return out;
 }
 function acompanhamento(empresa, fonte) {
   const registros = listar(empresa,fonte).map(c=>({...c,recebidos:0,ultimo:null}));
@@ -102,19 +142,21 @@ async function salvar(empresa, fonte, id, dados) {
   }
   const db = getDB();
   const ativo = dados.ativo === false ? 0 : 1;
+  const extrasLista = Array.isArray(dados.destinatariosWhatsapp) ? _lerDestinatariosWhatsapp(dados.destinatariosWhatsapp) : [];
+  const extrasJson = extrasLista.length ? JSON.stringify(extrasLista) : null;
   const campos = [remetente,ambiente,pessoa.cddepartment,pessoa.cliente,pessoa.documento,pessoa.cduser,pessoa.iduser,
-    pessoa.solicitante,pessoa.email,ativo,empresa,fonte];
+    pessoa.solicitante,pessoa.email,ativo,extrasJson,empresa,fonte];
   return db.transaction(() => {
     const conflito = db.prepare("SELECT 1 FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? AND remetente=? AND id<>? AND (ambiente=? OR (ativo=1 AND ?=1 AND (ambiente='' OR ?='')))")
       .get(empresa,fonte,remetente,id || 0,ambiente,ativo,ambiente);
     if (conflito) erro('Este remetente já possui um vínculo coincidente. Para compartilhar o endereço, informe ambientes distintos.');
     if (id) {
-      const r = db.prepare('UPDATE radar_log_clientes SET remetente=?, ambiente=?, cddepartment=?, cliente=?, documento=?, cduser=?, iduser=?, solicitante=?, email=?, ativo=?, versao=versao+1 WHERE empresa_id=? AND fonte_id=? AND id=? AND versao=?')
+      const r = db.prepare('UPDATE radar_log_clientes SET remetente=?, ambiente=?, cddepartment=?, cliente=?, documento=?, cduser=?, iduser=?, solicitante=?, email=?, ativo=?, destinatarios_whatsapp=?, versao=versao+1 WHERE empresa_id=? AND fonte_id=? AND id=? AND versao=?')
         .run(...campos,id,dados.versao);
       if (!r.changes) erro('Vínculo alterado ou indisponível. Atualize a lista.');
       return { id };
     }
-    const r = db.prepare('INSERT INTO radar_log_clientes (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,empresa_id,fonte_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...campos);
+    const r = db.prepare('INSERT INTO radar_log_clientes (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,destinatarios_whatsapp,empresa_id,fonte_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...campos);
     return { id:r.lastInsertRowid };
   }).immediate();
 }
@@ -256,4 +298,4 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
   }));
 }
 
-module.exports = { buscar, buscarPorClienteEUsuario, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid };
+module.exports = { buscar, buscarPorClienteEUsuario, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };

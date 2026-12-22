@@ -262,6 +262,17 @@ async function _abrirDaPrevia(empresa, fonte, p, corpo = {}, autor = null, opcoe
       itens:p._interno.itens, campos, arquivo:{ nome:p._interno.arquivo.nome, conteudo:p._interno.arquivo.conteudo }, autor,
       repetida:opcoes.repetida === true, problema:p._interno.problema, anteriorId:p._interno.anteriorId, reincidenciaDe:p._interno.reincidenciaDe });
     registrarNosEmails(empresa, fonte, resultado);
+    if (resultado?.estado === 'concluida' && resultado?.protocolo) {
+      try {
+        const extras = require('./radar-clientes-service').destinatariosWhatsappDoCliente(empresa, fonte, { cddepartment: p.vinculo?.cddepartment });
+        if (extras.length) {
+          const texto = `Chamado aberto no SoftExpert!\nNúmero: *${resultado.protocolo}*\nCliente: ${p.cliente || '—'}\nSolicitante: ${p.solicitante?.nome || '—'}`;
+          await require('./iatalk-envio-service').enviarParaPessoas(empresa, extras, texto, {
+            chaveBase: `abertura-email-cli-${fonte}-${resultado.protocolo}`, origem: 'iaservice-radar-email'
+          });
+        }
+      } catch (_) { /* Aviso WhatsApp não bloqueia abertura de chamado do Radar. */ }
+    }
     return resultado;
   } finally {
     // Falha depois de criar (anexo, IDPROCESS) também já tem número: grava o que houver.

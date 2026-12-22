@@ -466,3 +466,27 @@ test('exclusão em lote apaga e-mail, anexos e ocorrências só da empresa e fon
     assert.equal((await excluir([9101])).status,400);
   } finally { db.exec('ROLLBACK TO excluir_emails; RELEASE excluir_emails'); }
 });
+
+test('destinatariosWhatsapp salva, lista e deduplica múltiplos destinatários por cliente', async () => {
+  const clientes = require('../backend/services/radar-clientes-service');
+  const dbRef = require('../backend/database').getDB();
+  dbRef.exec('SAVEPOINT dest_whats');
+  try {
+    dbRef.prepare(`INSERT INTO radar_log_clientes
+      (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,destinatarios_whatsapp,empresa_id,fonte_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      '@aprosoja.com.br', '', '47', 'APROSOJA', '07265758000109', '160', '001640059199', 'Renner Viana', 'renner.viana@aprosoja.com.br', 1,
+      JSON.stringify([
+        { nome: 'Renner Viana', telefone: '65999875116', cduser: '160' },
+        { nome: 'Maria Silva', telefone: '65999112233', cduser: '161' },
+        { nome: 'Duplicado', telefone: '5565999112233', cduser: '161' },
+      ]),
+      1, fonte
+    );
+    const lista = clientes.destinatariosWhatsappDoCliente(1, fonte, { cddepartment: '47' });
+    assert.deepEqual(lista, [
+      { nome: 'Renner Viana', telefone: '65999875116', cduser: '160' },
+      { nome: 'Maria Silva', telefone: '65999112233', cduser: '161' },
+    ]);
+  } finally { dbRef.exec('ROLLBACK TO dest_whats; RELEASE dest_whats'); }
+});

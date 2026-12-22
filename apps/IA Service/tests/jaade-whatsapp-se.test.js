@@ -448,3 +448,41 @@ test('classificação de módulo percorre tabela via IA e usa padrão quando nã
   const p2 = await fila.previa(1, 'f', 1);
   assert.equal(p2.modulo, 'Fiscal');
 });
+
+test('envia retorno no WhatsApp para todos os destinatários extras configurados em Clientes e remetentes', async t => {
+  const enviadasExtras = [];
+  const envio = require('../backend/services/iatalk-envio-service');
+  t.mock.method(envio, 'enviarParaPessoas', async (_empresa, pessoas, texto, opcoes) => {
+    enviadasExtras.push({ pessoas, texto, opcoes });
+    return { destinatarios: pessoas.map(p => ({ nome: p.nome, telefone: p.telefone, mensagemId: 'msg_ok' })) };
+  });
+
+  db.prepare(`INSERT OR IGNORE INTO fontes_historicas (id, empresa_id, connection_key, nome, sistema_origem, adapter, ativo, criado_em, atualizado_em)
+    VALUES ('f', 1, 'local', 'SE', 'softexpert', 'softexpert-sqlserver', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+  db.prepare(`INSERT INTO radar_log_clientes
+    (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,destinatarios_whatsapp,empresa_id,fonte_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    '@aprosoja.com.br', '', '7', 'Teste', '123', '3', 'mat3', 'Ana', 'teste@example.org', 1,
+    JSON.stringify([
+      { nome: 'Renner Viana', telefone: '65999110001', cduser: '160' },
+      { nome: 'Maria Silva', telefone: '65999110002', cduser: '161' },
+      { nome: 'João Souza', telefone: '5565999110003', cduser: '162' },
+    ]),
+    1, 'f'
+  );
+
+  await confirmar();
+  origemPronta(t);
+  await ciclo();
+
+  assert.equal(ler().aviso, 'enfileirado');
+  assert.equal(avisos.length, 1);
+  assert.equal(enviadasExtras.length, 1);
+  assert.equal(enviadasExtras[0].pessoas.length, 3);
+  assert.deepEqual(
+    enviadasExtras[0].pessoas.map(p => p.nome),
+    ['Renner Viana', 'Maria Silva', 'João Souza']
+  );
+  assert.match(enviadasExtras[0].texto, /000123/);
+  assert.match(enviadasExtras[0].texto, /JA-00000001/);
+});

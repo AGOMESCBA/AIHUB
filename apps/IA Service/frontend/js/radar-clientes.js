@@ -7,9 +7,35 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     ['cliente','Cliente',200],['remetente','E-mail ou domínio',215],['ambiente','Ambiente',140],
     ['recebidos','E-mails com log',140],['ultimo','Último recebimento',180],
     ['cddepartment','Código SE',110],['documento','CNPJ / CPF',155],['solicitante','Solicitante',180],
-    ['cduser','CDUSER',100],['iduser','IDUSER',105],['email','E-mail do solicitante',210],['situacao','Situação',105]
+    ['cduser','CDUSER',100],['iduser','IDUSER',105],['email','E-mail do solicitante',210],['destinatariosResumo','Retorno WhatsApp',150],['situacao','Situação',105]
   ];
-  let grade, fechar, editando, pessoas = [], total = 0;
+  let grade, fechar, editando, pessoas = [], total = 0, whatsLista = [];
+  function renderWhatsLista() {
+    const el = $('whats-lista');
+    if (!el) return;
+    el.replaceChildren();
+    if (!whatsLista.length) {
+      const vazio = document.createElement('span');
+      vazio.className = 'orientacao';
+      vazio.textContent = 'Nenhum destinatário adicional selecionado (somente o solicitante padrão).';
+      el.append(vazio);
+      return;
+    }
+    whatsLista.forEach((d, idx) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border,#e5e7eb);border-radius:6px;background:var(--surface-2,#f8fafc);font-size:13px';
+      const info = document.createElement('span');
+      info.textContent = `${d.nome} · ${d.telefone}${d.cduser ? ' · CDUSER ' + d.cduser : ''}`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn btn-ghost';
+      rm.style.cssText = 'padding:2px 8px;font-size:12px';
+      rm.textContent = 'Remover';
+      rm.onclick = () => { whatsLista.splice(idx, 1); renderWhatsLista(); };
+      row.append(info, rm);
+      el.append(row);
+    });
+  }
   function identidade() {
     const p = pessoas[$('pessoa').value];
     const dl = $('dados');
@@ -28,7 +54,7 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
   function opcoes(rows, selecionar = false) {
     pessoas = rows;
     $('pessoa').replaceChildren(new Option('Selecione o solicitante',''));
-    rows.forEach((p,i)=>$('pessoa').add(new Option(p.cliente+' · '+p.solicitante+' · '+p.cduser,i)));
+    rows.forEach((p,i)=>$('pessoa').add(new Option(p.cliente+' · '+p.solicitante+' · '+p.cduser+(p.telefone?' · '+p.telefone:''),i)));
     if (selecionar && rows.length === 1) $('pessoa').value = '0';
     identidade();
   }
@@ -65,6 +91,8 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     const ambientes = origem?.ambientes || '';
     $('ambiente').value = registro?.ambiente ?? origem?.ambiente ?? (ambientes.includes(',') ? '' : ambientes);
     $('ativo').value = registro?.ativo === 0 ? '0' : '1';
+    whatsLista = Array.isArray(registro?.destinatariosWhatsapp) ? registro.destinatariosWhatsapp.map(d => ({ ...d })) : [];
+    renderWhatsLista();
     opcoes(registro ? [registro] : [],true);
     mostrar('rc-form');
     $('alcance').hidden = !origem;
@@ -123,12 +151,24 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     else grade.redraw(true);
     const rows = await api('/clientes');
     total = rows.length;
-    await grade.replaceData(rows.map(r=>({...r,ultimo:r.ultimo ? new Date(r.ultimo).toLocaleString('pt-BR') : 'Sem registro',situacao:r.ativo?'Ativo':'Inativo'})));
+    await grade.replaceData(rows.map(r=>({...r,
+      destinatariosResumo: Array.isArray(r.destinatariosWhatsapp) && r.destinatariosWhatsapp.length ? r.destinatariosWhatsapp.map(d=>d.nome).join(', ') : '—',
+      ultimo:r.ultimo ? new Date(r.ultimo).toLocaleString('pt-BR') : 'Sem registro',situacao:r.ativo?'Ativo':'Inativo'})));
   }
   $('novo').onclick = ()=>editar();
   $('atualizar').onclick = ()=>executar(listar);
   $('voltar').onclick = ()=>origemRadar ? retornar() : executar(listar);
   $('pessoa').onchange = identidade;
+  if ($('add-whats')) $('add-whats').onclick = () => {
+    const p = pessoas[$('pessoa').value];
+    if (!p) return aviso('Selecione um usuário do SoftExpert no campo acima para adicionar.');
+    const tel = String(p.telefone || '').replace(/\D/g, '');
+    if (tel.length < 10) return aviso(`O usuário ${p.solicitante} não possui telefone válido cadastrado no SoftExpert (IDPHONE).`);
+    if (whatsLista.some(d => String(d.telefone).slice(-8) === tel.slice(-8))) return aviso(`${p.solicitante} já está na lista de retorno WhatsApp.`);
+    whatsLista.push({ nome: p.solicitante, telefone: tel, cduser: p.cduser });
+    renderWhatsLista();
+    aviso('');
+  };
   $('termo').onkeydown = e=>{if(e.key==='Enter'){e.preventDefault();$('buscar').click();}};
   $('buscar').onclick = ()=>executar(async()=>{
     opcoes([]);
@@ -147,7 +187,7 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
       if (origemRadar && !$('ambiente').value.trim() &&
           !confirm('Aplicar este vínculo a todos os ambientes de '+valor+', inclusive nos e-mails já recebidos?')) return;
       const dados = { tipo, remetente:tipo==='dominio' ? '@'+valor.replace(/^@/,'') : valor, ambiente:$('ambiente').value, ativo:$('ativo').value==='1',
-        cduser:p.cduser, cddepartment:p.cddepartment, versao:editando?.versao };
+        cduser:p.cduser, cddepartment:p.cddepartment, destinatariosWhatsapp: whatsLista, versao:editando?.versao };
       aviso('Conferindo o solicitante no SoftExpert…');
       await api(editando ? '/clientes/'+editando.id : '/clientes',editando?'PUT':'POST',dados);
       alterado();
