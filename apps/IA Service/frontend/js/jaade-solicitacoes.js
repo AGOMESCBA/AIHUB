@@ -308,6 +308,30 @@
         }));
       }
     }
+    if (Array.isArray(r.anexos) && r.anexos.length && fonteAtual && empresaAtual) {
+      const box = document.createElement('div');
+      box.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px solid var(--border,#e5e7eb);border-radius:8px;background:var(--surface-2,#f8fafc)';
+      const tit = document.createElement('div');
+      tit.style.cssText = 'font-weight:600;font-size:13px;margin-bottom:6px';
+      tit.textContent = `Anexos recebidos (${r.anexos.length})`;
+      box.append(tit);
+      for (const ax of r.anexos) {
+        const linha = document.createElement('div');
+        linha.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:13px';
+        const nomeEl = document.createElement('span');
+        nomeEl.textContent = ax.nome || ax.id;
+        const link = document.createElement('a');
+        link.href = `/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonteAtual)}/solicitacoes-whatsapp/${r.id}/anexos/${encodeURIComponent(ax.id)}?empresa_id=${encodeURIComponent(empresaAtual)}`;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.className = 'btn btn-ghost';
+        link.style.cssText = 'padding:3px 10px;font-size:12px;text-decoration:none';
+        link.textContent = 'Baixar / Abrir';
+        linha.append(nomeEl, link);
+        box.append(linha);
+      }
+      blocos.push(box);
+    }
     cont.replaceChildren(...blocos);
   }
 

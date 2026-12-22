@@ -331,7 +331,9 @@ async function executar(e,f,id,op={}) {
         const baixado = await envio.baixarMidia(e, anexosLista[i].id);
         if (i === 0) arquivoReal = baixado;
         else extras.push(baixado);
-      } catch (_) { /* anexo indisponível não trava abertura */ }
+      } catch (err) {
+        console.error(`[Jaade WhatsApp] falha ao baixar anexo ${anexosLista[i].id} (empresa ${e}, solicitacao ${r.id}): ${err?.message || err}`);
+      }
     }
   }
   const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal};

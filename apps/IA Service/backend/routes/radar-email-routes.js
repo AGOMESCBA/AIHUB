@@ -88,6 +88,17 @@ module.exports = function registrar(app) {
     });
     return {ok:true};
   });
+  rota('get', '/solicitacoes-whatsapp/:id/anexos/:midiaId', async (e,f,req,res) => {
+    const item = require('../services/jaade-solicitacoes').consultar(e, f, req.params.id);
+    const ax = item?.anexos?.find(a => String(a.id) === String(req.params.midiaId));
+    if (!item || !ax) return res.status(404).json({ error: 'Anexo não encontrado nesta solicitação.' });
+    const baixado = await require('../services/iatalk-envio-service').baixarMidia(e, ax.id);
+    const nome = String(ax.nome || baixado.nome || 'anexo').replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', baixado.mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(baixado.conteudo);
+  });
   rota('get', '/solicitacoes-whatsapp/:id', (e,f,req,res) => {
     const item=require('../services/jaade-solicitacoes').consultar(e,f,req.params.id);
     if (!item) return res.status(404).json({error:'Solicitação indisponível.'});

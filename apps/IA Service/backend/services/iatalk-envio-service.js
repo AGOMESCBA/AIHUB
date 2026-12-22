@@ -281,10 +281,20 @@ function criarTransporteJaade(escopo) {
 }
 
 async function baixarMidia(empresaId, midiaId) {
-  const { token } = _credencial(empresaId);
-  const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`);
-  if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.');
-  return { id: r.id, nome: r.nome || 'anexo', mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
+  const v = parametros.valores(empresaId);
+  const tokens = [...new Set([String(v['iatalk.envio.token'] || '').trim(), String(v['iatalk.jaade.token'] || '').trim()].filter(Boolean))];
+  if (!tokens.length) throw _erro('IA Talk sem token: cadastre em IA Gestão › Parâmetros por Empresa.', { configuracao: true });
+  let ultimoErro = null;
+  for (const token of tokens) {
+    try {
+      const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`);
+      if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.');
+      return { id: r.id, nome: r.nome || 'anexo', mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
+    } catch (err) {
+      ultimoErro = err;
+    }
+  }
+  throw ultimoErro || _erro('Mídia indisponível no IA Talk.');
 }
 
 module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };

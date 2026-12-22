@@ -163,7 +163,7 @@ function consultar(empresa,fonte,id,antes) {
       consultorNome:d.consultor?.nome||null,estado:expirado?'expirada':r.estado,versao:r.versao,criado:r.criado,atualizado:r.atualizado,
       cliente:d.cliente||d.solicitante?.cddepartment||'—',nome:d.solicitante?.nome||(d.consultor?.nome?`Consultor: ${d.consultor.nome}`:'—'),
       sistema:d.dados?.sistema||'—',ambiente:d.dados?.ambiente||'—',assunto:String(d.dados?.relato||'').slice(0,160),
-      ...(detalhe?{dados:d.dados,historico:d.historico,solicitante:d.solicitante,
+      ...(detalhe?{dados:d.dados,anexos:Array.isArray(d.anexos)?d.anexos:[],historico:d.historico,solicitante:d.solicitante,
         previaAbertura:camposIniciais(d.solicitante),conversa:d.conversa,canal:d.canal}:{})};
   }
   if (id!=null) {
