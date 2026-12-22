@@ -586,3 +586,28 @@ test('comandos itsm, /itsm e /chamado passam silenciosamente ao IA Talk sem afet
   assert.equal(desvio2.resposta, null);
   assert.equal(talk.decidirMensagem(NUMERO_CANAL, numero, 'cmd-chamado', '/chamado Caieira | Elson').dono, 'talk');
 });
+
+test('saudacao de autorizado exibe menu de 3 opcoes e frase natural "Bom dia, quero abrir um chamado" passa direto ao IA Talk', () => {
+  limparEstado();
+  ligarChave(1);
+  talk.registrarBatimento(NUMERO_CANAL);
+  const numero = '5565999995116';
+
+  const menu = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'Bom dia');
+  assert.ok(menu && /1 - \*Abrir um novo chamado\*/.test(menu.resposta) && /3 - \*Consultar informações do ERP/.test(menu.resposta));
+
+  const opt3 = talk.desvioAutorizado(CANAL, `${numero}@c.us`, '3');
+  assert.equal(opt3.resposta, talk.TEXTOS.erpAtivo);
+  assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, false);
+
+  const natural = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'Bom dia, quero abrir um chamado');
+  assert.equal(natural.resposta, talk.TEXTOS.passar);
+  assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, true);
+
+  const voltouMenu = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'opções');
+  assert.equal(voltouMenu.resposta, talk.TEXTOS.menuAutorizado);
+  assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, false);
+
+  const opt3DeNovo = talk.desvioAutorizado(CANAL, `${numero}@c.us`, '3');
+  assert.equal(opt3DeNovo.resposta, talk.TEXTOS.erpAtivo);
+});

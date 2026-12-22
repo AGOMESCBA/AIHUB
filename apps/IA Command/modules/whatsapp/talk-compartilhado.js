@@ -45,17 +45,29 @@ const VOLTAR = new Set([
   'voltar ao ia command', 'voltar para o ia command', 'voltar ia command',
   'voltar ao assistente', 'voltar para o assistente', 'voltar assistente',
 ]);
+const MENU_GATILHOS = new Set([
+  'menu', 'opcoes', 'opcao', 'voltar ao menu', 'voltar menu',
+]);
 const TEXTOS = Object.freeze({
-  passar: 'Certo! Vou te passar para o atendimento. Uma pessoa da equipe vai responder por aqui.\nPara voltar ao IA Command, escreva *voltar ao IA Command*.',
+  passar: 'Certo! Vou te passar para o atendimento.\nSe quiser voltar ao menu, escreva *menu* ou *opções*.',
   voltar: 'Pronto, o IA Command voltou. Pode perguntar.',
   indisponivel: 'O atendimento com a equipe não está disponível agora. O IA Command continua por aqui; tente de novo em alguns minutos.',
+  menuAutorizado: 'Olá! 😊 Como posso ajudar você hoje?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
+  erpAtivo: 'Perfeito! Pode enviar sua pergunta sobre o ERP por aqui. 😊',
 });
+const _menuPendente = new Map();
 
 function normalizarTexto(texto) {
   return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
-const pedeAtendimento = (texto) => GATILHOS.has(normalizarTexto(texto));
+function pedeAtendimento(texto) {
+  const norm = normalizarTexto(texto);
+  if (!norm) return false;
+  if (GATILHOS.has(norm)) return true;
+  if (norm.length > 65) return false;
+  return /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm);
+}
 const SAUDACOES = new Set(['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'hello', 'hi']);
 const ehSaudacao = (texto) => SAUDACOES.has(normalizarTexto(texto));
 const DICA_SUPORTE = 'Se precisar abrir chamado ou falar com o suporte, digite *jaade* ou *chamado*.';
@@ -138,14 +150,35 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
         db().prepare('INSERT OR REPLACE INTO talk_retorno_assistente (channel_id, numero, em) VALUES (?, ?, ?)').run(String(channelId), numero, new Date(agoraMs).toISOString());
         return { resposta: TEXTOS.voltar, motivo: 'voltou ao assistente' };
       }
+      if (MENU_GATILHOS.has(t)) {
+        encerrar(channelId, numero);
+        db().prepare('INSERT OR REPLACE INTO talk_retorno_assistente (channel_id, numero, em) VALUES (?, ?, ?)').run(String(channelId), numero, new Date(agoraMs).toISOString());
+        _menuPendente.set(`${channelId}:${numero}`, { ate: agoraMs + 5 * 60000 });
+        return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
+      }
       tocar(channelId, numero, agoraMs);
       // Já em atendimento (inclusive marcado pelo Talk, que recebeu a cópia primeiro): o aviso de
       // passagem sai do mesmo jeito, mas uma falha nele NÃO desfaz o atendimento que já existia.
-      if (GATILHOS.has(t)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
+      if (pedeAtendimento(texto)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
       // Silêncio só com o recibo do Talk (quem chama espera por ele; sem recibo, assistente).
       return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };
     }
-    if (GATILHOS.has(t)) {
+    const chaveMenu = `${channelId}:${numero}`;
+    const pend = _menuPendente.get(chaveMenu);
+    if (pend && pend.ate > agoraMs) {
+      _menuPendente.delete(chaveMenu);
+      if (t === '1' || t === '2') {
+        if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
+        iniciar(channelId, numero, agoraMs);
+        return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
+      }
+      if (t === '3' || t === 'erp' || t === 'ia command') {
+        return { resposta: TEXTOS.erpAtivo, motivo: 'escolheu IA Command' };
+      }
+    } else if (pend) {
+      _menuPendente.delete(chaveMenu);
+    }
+    if (pedeAtendimento(texto)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
       return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
@@ -154,6 +187,11 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
       return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+    }
+    if ((ehSaudacao(texto) || MENU_GATILHOS.has(t)) && talkVivo(c, agoraMs)) {
+      _menuPendente.set(chaveMenu, { ate: agoraMs + 5 * 60000 });
+      if (_menuPendente.size > 500) _menuPendente.delete(_menuPendente.keys().next().value);
+      return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
     }
     return null;
   } catch (_) {
@@ -260,7 +298,8 @@ function decidirMensagem(numeroCanal, numero, mensagemId, texto) {
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, dono: null };
   if (!chaveLigada(canal)) return { canal_encontrado: true, repassar_ligado: false, dono: null };
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
-  const desejado = VOLTAR.has(normalizarTexto(texto)) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
+  const normTexto = normalizarTexto(texto);
+  const desejado = (VOLTAR.has(normTexto) || MENU_GATILHOS.has(normTexto)) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
   let dono = escolherDono(canal.id, numero, mensagemId, desejado, { naoAutorizado: !estado.autorizado });
   if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && (pedeAtendimento(texto) || ehComandoJaade(texto))) iniciar(canal.id, digitos(numero));
   // O assistente ficou com a mensagem de quem NÃO é autorizado e ainda não respondeu: o Talk espera

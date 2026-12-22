@@ -1075,7 +1075,7 @@ class Atendimento {
       } else {
         if (!aberta.responsavel_id && !aberta.automacao_aplicacao_id && (m.tipo || 'texto') === 'texto') {
           const txt = String(m.texto || '').trim();
-          const querJaade = /^(?:jaade|chamado|reset(?:ar)?|reiniciar)$/i.test(txt)
+          const querJaade = /^(?:jaade|chamado|reset(?:ar)?|reiniciar|cancelar?)$/i.test(txt)
             || /\b(?:abrir\s+(?:um\s+)?chamado|novo\s+chamado|falar\s+com\s+(?:a\s+)?jaade)\b/i.test(txt);
           if (querJaade) {
             const padrao = this.db.prepare("SELECT id, nome, automacao_aplicacao_id FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal.setor_padrao_id);
