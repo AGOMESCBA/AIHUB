@@ -601,7 +601,8 @@ test('saudacao de autorizado exibe menu de 3 opcoes e frase natural "Bom dia, qu
   assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, false);
 
   const natural = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'Bom dia, quero abrir um chamado');
-  assert.equal(natural.resposta, talk.TEXTOS.passar);
+  assert.equal(natural.resposta, null);
+  assert.equal(natural.aguardarRecibo, true);
   assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, true);
 
   const voltouMenu = talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'opções');

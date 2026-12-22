@@ -61,12 +61,17 @@ function normalizarTexto(texto) {
   return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
+const pedeChamadoSilencioso = (texto) => {
+  const norm = normalizarTexto(texto);
+  if (!norm || norm.length > 65) return false;
+  return /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm);
+};
 function pedeAtendimento(texto) {
   const norm = normalizarTexto(texto);
   if (!norm) return false;
   if (GATILHOS.has(norm)) return true;
   if (norm.length > 65) return false;
-  return /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm);
+  return pedeChamadoSilencioso(texto);
 }
 const SAUDACOES = new Set(['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'hello', 'hi']);
 const ehSaudacao = (texto) => SAUDACOES.has(normalizarTexto(texto));
@@ -153,7 +158,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       if (MENU_GATILHOS.has(t)) {
         encerrar(channelId, numero);
         db().prepare('INSERT OR REPLACE INTO talk_retorno_assistente (channel_id, numero, em) VALUES (?, ?, ?)').run(String(channelId), numero, new Date(agoraMs).toISOString());
-        _menuPendente.set(`${channelId}:${numero}`, { ate: agoraMs + 5 * 60000 });
+        _menuPendente.set(`${channelId}:${numero}`, { ate: agoraMs + VALIDADE_MS });
         return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
       }
       tocar(channelId, numero, agoraMs);
@@ -167,7 +172,12 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
     const pend = _menuPendente.get(chaveMenu);
     if (pend && pend.ate > agoraMs) {
       _menuPendente.delete(chaveMenu);
-      if (t === '1' || t === '2') {
+      if (t === '1') {
+        if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
+        iniciar(channelId, numero, agoraMs);
+        return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+      }
+      if (t === '2') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
         iniciar(channelId, numero, agoraMs);
         return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
@@ -178,18 +188,18 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
     } else if (pend) {
       _menuPendente.delete(chaveMenu);
     }
+    if (pedeChamadoSilencioso(texto) || ehComandoJaade(texto)) {
+      if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
+      iniciar(channelId, numero, agoraMs);
+      return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+    }
     if (pedeAtendimento(texto)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
       return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
     }
-    if (ehComandoJaade(texto)) {
-      if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
-      iniciar(channelId, numero, agoraMs);
-      return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
-    }
     if ((ehSaudacao(texto) || MENU_GATILHOS.has(t)) && talkVivo(c, agoraMs)) {
-      _menuPendente.set(chaveMenu, { ate: agoraMs + 5 * 60000 });
+      _menuPendente.set(chaveMenu, { ate: agoraMs + VALIDADE_MS });
       if (_menuPendente.size > 500) _menuPendente.delete(_menuPendente.keys().next().value);
       return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
     }

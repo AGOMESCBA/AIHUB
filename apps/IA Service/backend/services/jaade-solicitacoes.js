@@ -105,7 +105,7 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     const anexos=[...(Array.isArray(antigo?.anexos)?antigo.anexos:[])];
     const extras=Array.isArray(ctx.anexosExtras)?ctx.anexosExtras:[];
     for (const ax of [...extras, ...(ctx.midia?.id?[ctx.midia]:[])]) {
-      if (ax?.id && anexos.length<2 && !anexos.some(a=>a.id===ax.id)) {
+      if (ax?.id && anexos.length<3 && !anexos.some(a=>a.id===ax.id)) {
         anexos.push({id:ax.id,nome:ax.nome||'anexo',mime:ax.mime||null});
       }
     }
@@ -209,18 +209,18 @@ async function anexarMidia(ctx,id) {
     if (!r || agora-r.atualizado>15*60000) return {tratado:false};
     const antigo=ler(r);
     const anexos=[...(Array.isArray(antigo.anexos)?antigo.anexos:[])];
-    const limiteAtingido=anexos.length>=2;
+    const limiteAtingido=anexos.length>=3;
     if (!limiteAtingido && !anexos.some(a=>a.id===ctx.midia.id)) {
       anexos.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
     }
     const nome=ctx.midia.nome||'arquivo';
     const resposta=limiteAtingido
-      ? 'Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; pode seguir com a confirmação.'
+      ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; pode seguir com a confirmação.'
       : antigo.previa
-        ? `Anexo adicionado (${anexos.length}/2): ${nome}. Pode enviar mais (máx. 2) ou confirmar a abertura.`
+        ? `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou confirmar a abertura.`
         : !antigo.dados?.relato
-          ? `Recebi o anexo (${anexos.length}/2): ${nome}. Agora me descreva em poucas palavras qual é o problema.`
-          : `Anexo adicionado (${anexos.length}/2): ${nome}. Pode enviar mais (máx. 2) ou responder para continuarmos.`;
+          ? `Recebi o anexo (${anexos.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema.`
+          : `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou responder para continuarmos.`;
     const historico=[...(antigo.historico||[]),{em:agora,texto:`[anexo: ${nome}]`,resposta,versao:r.versao}];
     const conteudo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta}));
     db.prepare('UPDATE jaade_solicitacoes SET evento=?,atualizado=?,conteudo=? WHERE id=?')

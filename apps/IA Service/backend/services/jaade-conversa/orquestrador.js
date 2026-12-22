@@ -262,7 +262,12 @@ class OrquestradorJaade {
     const ambiente = (contexto.rascunho && contexto.rascunho.dados.ambiente) || contexto.dadosConhecidos.ambiente;
     if (!relato) faltantes.push('descricao_problema');
     if (!sistema) faltantes.push('sistema');
-    if (!ambiente) faltantes.push('ambiente');
+    if (!ambiente) {
+      contexto.dadosConhecidos.ambiente = 'Producao';
+      if (contexto.rascunho && !contexto.rascunho.dados.ambiente) {
+        contexto.rascunho.dados.ambiente = 'Producao';
+      }
+    }
     return faltantes;
   }
 
@@ -632,10 +637,10 @@ class OrquestradorJaade {
         const faltaEscolha = this._calcularDadosFaltantesAbertura(contexto)[0];
         if (faltaEscolha === 'sistema') {
           analise.entidades.sistema = frase === '1' ? 'TOTVS Protheus' : 'SoftExpert';
-          analise.intencao = INTENCOES.COMPLEMENTACAO_DADOS;
+          analise.intencao = INTENCOES.ABERTURA_CHAMADO;
         } else if (faltaEscolha === 'ambiente') {
           analise.entidades.ambiente = frase === '1' ? 'Producao' : 'Homologacao';
-          analise.intencao = INTENCOES.COMPLEMENTACAO_DADOS;
+          analise.intencao = INTENCOES.ABERTURA_CHAMADO;
         }
       }
       const emRevisao = ativo && contexto.estado === ESTADOS.AGUARDANDO_CONFIRMACAO;
@@ -1193,13 +1198,13 @@ class OrquestradorJaade {
       }
       // 11. Saudação
       else if (analise.intencao === INTENCOES.SAUDACAO) {
-        this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
+        if (contexto.estado !== ESTADOS.COLETANDO_INFORMACOES) this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
         proximoPasso = 'saudar_e_identificar_necessidade';
         respostaTexto = 'Olá! Sou a Jaade, assistente de atendimento da J2A. Como posso ajudar você hoje?';
       }
       // 12. Sem relação ou ambígua
       else {
-        this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
+        if (contexto.estado !== ESTADOS.COLETANDO_INFORMACOES) this._transicionar(contexto, ESTADOS.EM_ATENDIMENTO);
         proximoPasso = 'solicitar_esclarecimento';
         respostaTexto = 'Com certeza! 😊 Me conta com suas palavras o que está acontecendo para que eu possa te ajudar da melhor forma.';
       }

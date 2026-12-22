@@ -120,3 +120,83 @@ test('comando reset/cancelar limpa o atendimento em andamento sem travar', async
   await enviar('cv-reset', 'reset');
   assert.match(enviadas.at(-1), /e-mail/i);
 });
+
+test('relato de Protheus sem mencionar ambiente assume Producao automaticamente sem perguntar ambiente', async () => {
+  const { OrquestradorJaade } = require('../backend/services/jaade-conversa/orquestrador');
+  const orq = new OrquestradorJaade({
+    agoraProvider: Date.now,
+    rascunhoTtlMs: 15 * 60000,
+    capacidades: { identificarContatoReal: true, abrirChamadoReal: false },
+    adaptadores: {
+      identificarContato: async () => ({
+        status: 'verificado',
+        fonte: 'f1',
+        cliente: 'J2A EMPRESA',
+        solicitante: { id: '1', cduser: '1', cddepartment: '52', nome: 'Alessandro' },
+      }),
+    },
+  });
+
+  const ctx = { empresa: 1, canal: 'cn1', conversa: 'cv-num-1', contato: 'ct-1', fonte: 'f1', donoCanal: 'talk', responsavel: 'jaade', com_esta_aplicacao: true, responsavel_versao: 1 };
+  const r1 = await orq.processarMensagem({ ...ctx, evento: 'e1', tipo: 'texto', texto: 'Meu relatório de saldo em estoque esta aparecendo zerado.' });
+  assert.equal(r1.proximoPasso, 'apresentar_previa_para_confirmacao');
+  assert.equal(r1.dadosConhecidos.sistema, 'TOTVS Protheus');
+  assert.equal(r1.dadosConhecidos.ambiente, 'Producao');
+});
+
+test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 3) -> resumo -> confirmacao "1"', async t => {
+  process.env.SVC_DATA_CRYPTO_KEY = process.env.SVC_DATA_CRYPTO_KEY || Buffer.alloc(32, 7).toString('hex');
+  const { OrquestradorJaade } = require('../backend/services/jaade-conversa/orquestrador');
+  const contatos = require('../backend/services/jaade-talk-contatos');
+  const fontesRepo = require('../backend/repositories/agente-local-repository');
+  const db = getDB();
+  const fonte = fontesRepo.criarFonte(1, { connectionKey: 'local', nome: 'SE', sistemaOrigem: 'softexpert', adapter: 'softexpert-sqlserver', ativo: true });
+  db.prepare("INSERT OR IGNORE INTO jaade_talk_responsaveis VALUES (1, 'app1', 'can1', 'cv-e2e', 1, 'jaade')").run();
+  const idMock = {
+    status: 'verificado',
+    fonte: fonte.id,
+    cliente: 'J2A EMPRESA',
+    solicitante: { id: '160', cduser: '160', iduser: '001', cddepartment: '52', nome: 'Alessandro Gomes' },
+  };
+  t.mock.method(contatos, 'identificar', async () => idMock);
+
+  const enviadas = [];
+  const { tratar } = criarConsumidor({
+    OrquestradorJaade,
+    registroLocal: true,
+    resolver: async () => idMock,
+    registrarDecisao: async () => true,
+    entregar: async ({ texto }) => { enviadas.push(texto); return true; },
+    encaminharHumano: async () => true,
+    humanoDisponivel: () => true,
+  });
+
+  const msg = (ev, texto, midia = null) => tratar('mensagem.recebida', {
+    empresa: 1, aplicacao: 'app1', canal: 'can1', conversa: 'cv-e2e', contato: 'cont-e2e',
+    evento: ev, responsavel: 'jaade', donoCanal: 'talk', responsavel_versao: 1,
+    tipo: midia ? 'imagem' : 'texto', texto, midia, instante: Date.now(),
+  }, '5565999875116');
+
+  // Passo 1: "1" vindo silenciosamente do menu do IA Command -> pede relato direto
+  assert.equal(await msg('ev1', '1'), true);
+  assert.match(enviadas.at(-1), /Pode me contar com suas palavras/);
+
+  // Passo 2: relato de Protheus -> assume Producao e pede anexos (ate 3)
+  assert.equal(await msg('ev2', 'Meu relatório de saldo em estoque esta aparecendo zerado.'), true);
+  assert.match(enviadas.at(-1), /máximo de 3 arquivos/);
+
+  // Passo 3: envia 1 anexo
+  assert.equal(await msg('ev3', '', { id: 'm1', nome: 'erro.png', mime: 'image/png' }), true);
+  assert.match(enviadas.at(-1), /Anexo recebido \(1\/3\): erro\.png/);
+
+  // Passo 4: responde "1" (nao enviar mais anexos) -> mostra resumo
+  assert.equal(await msg('ev4', '1'), true);
+  assert.match(enviadas.at(-1), /\*Confira os dados para abertura do chamado:\*/);
+  assert.match(enviadas.at(-1), /Producao/);
+  assert.match(enviadas.at(-1), /1 arquivo\(s\) \(erro\.png\)/);
+
+  // Passo 5: responde "1" -> confirma abertura e gera protocolo
+  assert.equal(await msg('ev5', '1'), true);
+  assert.match(enviadas.at(-1), /Registrei sua solicitação!/);
+  assert.match(enviadas.at(-1), /JA-00000001/);
+});
