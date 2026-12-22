@@ -68,8 +68,12 @@ async function registrar(ctx,id,resultado,snapshot=null) {
   const {empresa,aplicacao,canal,conversa,contato,evento,responsavel_versao:versaoDono}=ctx;
   const {fonte,solicitante:p}=id;
   const atual=await contatos.identificar({...ctx,fonte});
-  if (atual.status!=='verificado' || atual.solicitante.id!==p.id ||
-      atual.solicitante.cddepartment!==p.cddepartment) throw new Error('Vínculo indisponível.');
+  if (atual.status!=='verificado') {
+    throw new Error(`Vínculo não verificado ao registrar solicitação (status=${atual.status}, telefone=${ctx.telefone?'sim':'ausente'}).`);
+  }
+  if (atual.solicitante.id!==p.id || atual.solicitante.cddepartment!==p.cddepartment) {
+    throw new Error('Vínculo divergente do solicitante ou empresa atual ao registrar solicitação.');
+  }
   const escopo=chave(ctx,id);
   const db=getDB(), filtro=[empresa,fonte,escopo], agora=Date.now();
   return db.transaction(()=>{
@@ -105,7 +109,7 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     const anexos=[...(Array.isArray(antigo?.anexos)?antigo.anexos:[])];
     const extras=Array.isArray(ctx.anexosExtras)?ctx.anexosExtras:[];
     for (const ax of [...extras, ...(ctx.midia?.id?[ctx.midia]:[])]) {
-      if (ax?.id && anexos.length<3 && !anexos.some(a=>a.id===ax.id)) {
+      if (ax?.id && anexos.length<1 && !anexos.some(a=>a.id===ax.id)) {
         anexos.push({id:ax.id,nome:ax.nome||'anexo',mime:ax.mime||null});
       }
     }
@@ -194,8 +198,12 @@ async function anexarMidia(ctx,id) {
   const {empresa,aplicacao,canal,conversa,evento,responsavel_versao:versaoDono}=ctx;
   const {fonte,solicitante:p}=id;
   const atual=await contatos.identificar({...ctx,fonte});
-  if (atual.status!=='verificado' || atual.solicitante.id!==p.id ||
-      atual.solicitante.cddepartment!==p.cddepartment) throw new Error('Vínculo indisponível.');
+  if (atual.status!=='verificado') {
+    throw new Error(`Vínculo não verificado ao anexar mídia (status=${atual.status}, telefone=${ctx.telefone?'sim':'ausente'}).`);
+  }
+  if (atual.solicitante.id!==p.id || atual.solicitante.cddepartment!==p.cddepartment) {
+    throw new Error('Vínculo divergente do solicitante ou empresa atual ao anexar mídia.');
+  }
   const escopo=chave(ctx,id);
   const db=getDB(), filtro=[empresa,fonte,escopo], agora=Date.now();
   return db.transaction(()=>{
@@ -209,18 +217,18 @@ async function anexarMidia(ctx,id) {
     if (!r || agora-r.atualizado>15*60000) return {tratado:false};
     const antigo=ler(r);
     const anexos=[...(Array.isArray(antigo.anexos)?antigo.anexos:[])];
-    const limiteAtingido=anexos.length>=3;
+    const limiteAtingido=anexos.length>=1;
     if (!limiteAtingido && !anexos.some(a=>a.id===ctx.midia.id)) {
       anexos.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
     }
     const nome=ctx.midia.nome||'arquivo';
     const resposta=limiteAtingido
-      ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; pode seguir com a confirmação.'
+      ? 'Este chamado já possui 1 anexo salvo; pode seguir com a confirmação.'
       : antigo.previa
-        ? `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou confirmar a abertura.`
+        ? `Anexo adicionado: ${nome}. Confira o resumo abaixo para confirmar a abertura.`
         : !antigo.dados?.relato
-          ? `Recebi o anexo (${anexos.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema.`
-          : `Anexo adicionado (${anexos.length}/3): ${nome}. Pode enviar mais (máx. 3) ou responder para continuarmos.`;
+          ? `Recebi o anexo: ${nome}. Agora me descreva em poucas palavras qual é o problema.`
+          : `Anexo adicionado: ${nome}. Pode responder para continuarmos.`;
     const historico=[...(antigo.historico||[]),{em:agora,texto:`[anexo: ${nome}]`,resposta,versao:r.versao}];
     const conteudo=encryptSecret(JSON.stringify({...antigo,anexos,historico,resposta}));
     db.prepare('UPDATE jaade_solicitacoes SET evento=?,atualizado=?,conteudo=? WHERE id=?')

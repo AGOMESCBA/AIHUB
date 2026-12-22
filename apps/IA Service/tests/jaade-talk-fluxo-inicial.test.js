@@ -158,7 +158,10 @@ test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 
     cliente: 'J2A EMPRESA',
     solicitante: { id: '160', cduser: '160', iduser: '001', cddepartment: '52', nome: 'Alessandro Gomes' },
   };
-  t.mock.method(contatos, 'identificar', async () => idMock);
+  t.mock.method(contatos, 'identificar', async (arg) => {
+    assert.equal(arg.telefone, '5565999875116');
+    return idMock;
+  });
 
   const enviadas = [];
   const { tratar } = criarConsumidor({
@@ -185,23 +188,20 @@ test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 
   assert.equal(await msg('ev1b', '1'), true);
   assert.match(enviadas.at(-1), /pode me contar com suas palavras/i);
 
-  // Passo 3: relato -> ja tem sistema + assume Producao e pede anexos (ate 3)
+  // Passo 3: relato -> ja tem sistema + assume Producao e pede anexo (max 1)
   assert.equal(await msg('ev2', 'Atualmente quando vou acessar um relatorio do IREPORT esta abortando.'), true);
-  assert.match(enviadas.at(-1), /máximo de 3 arquivos/);
+  assert.match(enviadas.at(-1), /máximo de 1 arquivo/);
 
-  // Passo 4: envia 1 anexo
+  // Passo 4: envia 1 anexo -> ja conclui etapa de anexo e mostra o resumo direto
   assert.equal(await msg('ev3', '', { id: 'm1', nome: 'ERROR_CAIEIRA.LOG.txt', mime: 'text/plain' }), true);
-  assert.match(enviadas.at(-1), /Anexo recebido \(1\/3\): ERROR_CAIEIRA\.LOG\.txt/);
-
-  // Passo 5: responde "1" (nao enviar mais anexos) -> mostra resumo
-  assert.equal(await msg('ev4', '1'), true);
+  assert.match(enviadas.at(-1), /Anexo recebido: ERROR_CAIEIRA\.LOG\.txt/);
   assert.match(enviadas.at(-1), /\*Confira os dados para abertura do chamado:\*/);
   assert.match(enviadas.at(-1), /TOTVS Protheus/);
   assert.match(enviadas.at(-1), /Producao/);
   assert.match(enviadas.at(-1), /1 arquivo\(s\) \(ERROR_CAIEIRA\.LOG\.txt\)/);
 
-  // Passo 6: responde "1" -> confirma abertura e gera protocolo
-  assert.equal(await msg('ev5', '1'), true);
+  // Passo 5: responde "1" -> confirma abertura e gera protocolo
+  assert.equal(await msg('ev4', '1'), true);
   assert.match(enviadas.at(-1), /Registrei sua solicitação!/);
   assert.match(enviadas.at(-1), /JA-00000001/);
 });

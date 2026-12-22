@@ -122,7 +122,7 @@ async function processarProximo(empresa, tratar) {
       fim='processado';
     }
   } catch (err) {
-    console.error('[Jaade fila] erro ao processar evento:', item.tipo, item.evento, err?.message || err);
+    console.error(`[Jaade fila] falha ao processar ${item.tipo} (empresa ${item.empresa}, conversa ${item.conversa}, tentativa ${item.tentativas}/4, evento ${item.evento}): ${err?.message || err}`);
     db.prepare("UPDATE jaade_talk_eventos SET reserva=NULL,prazo=?,estado=? WHERE id=? AND reserva=?")
       .run(Date.now()+60000,item.tentativas>=4?'falha':'pendente',item.id,reserva);
     return false;

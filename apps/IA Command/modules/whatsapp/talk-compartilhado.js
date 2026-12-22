@@ -164,6 +164,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       tocar(channelId, numero, agoraMs);
       // Já em atendimento (inclusive marcado pelo Talk, que recebeu a cópia primeiro): o aviso de
       // passagem sai do mesmo jeito, mas uma falha nele NÃO desfaz o atendimento que já existia.
+      if (pedeChamadoSilencioso(texto)) return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
       if (pedeAtendimento(texto)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
       // Silêncio só com o recibo do Talk (quem chama espera por ele; sem recibo, assistente).
       return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };

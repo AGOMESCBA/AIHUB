@@ -179,45 +179,42 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     }
     if (local && s.aguardandoAnexos) {
       if (ctx.midia?.id) {
-        const emRascunho=await local.anexarMidia(ctx,id);
+        const emRascunho=await local.anexarMidia({...ctx,telefone},id);
         if (emRascunho?.tratado) {
-          if (emRascunho.limiteAtingido) {
-            delete s.aguardandoAnexos;
-            s.etapaAnexosConcluida=true;
-            return responder(`Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros.\n\n${emRascunho.resumo||''}`.trim());
-          }
+          delete s.aguardandoAnexos;
+          s.etapaAnexosConcluida=true;
           const nome=ctx.midia.nome||'arquivo';
-          return responder(`Anexo recebido (${emRascunho.total}/3): ${nome}. Pode enviar mais (máx. 3) ou responder *1* (ou *não*) para ver o resumo e confirmar.`);
+          return responder(`Anexo recebido: ${nome}\n\n${emRascunho.resumo||''}`.trim());
         }
       }
       if (ctx.tipo && ctx.tipo!=='texto') {
-        return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato suportado, tente enviar outro (máx. 3) ou responda *1* (ou *não*) para ver o resumo e confirmar.');
+        return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato aceito (.txt, .log, .zip, .pdf, .doc, .docx, .xls, .xlsx, imagens ou vídeo .mp4), tente enviar outro ou responda *1* (ou *não*) para ver o resumo e confirmar.');
       }
       const respAnexo=normalizarTexto(ctx.texto);
       if (/^(1|nao|n|sem anexos?|nenhum|continuar|prosseguir|seguir|pular|ok)$/.test(respAnexo)) {
         delete s.aguardandoAnexos;
         s.etapaAnexosConcluida=true;
-        const resumo=local.resumoPrevia(ctx,id);
+        const resumo=local.resumoPrevia({...ctx,telefone},id);
         if (resumo) return responder(resumo);
       }
       delete s.aguardandoAnexos;
       s.etapaAnexosConcluida=true;
     }
     if (local && !ctx.midia?.id && ctx.tipo && ctx.tipo!=='texto') {
-      return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato aceito (.txt, .log, .pdf, .doc, .docx, .xls, .xlsx, imagens), tente enviar outro ou descreva o problema por texto.');
+      return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato aceito (.txt, .log, .zip, .pdf, .doc, .docx, .xls, .xlsx, imagens ou vídeo .mp4), tente enviar outro ou descreva o problema por texto.');
     }
     if (local && ctx.midia?.id && !String(ctx.texto||'').trim()) {
-      const emRascunho=await local.anexarMidia(ctx,id);
+      const emRascunho=await local.anexarMidia({...ctx,telefone},id);
       if (emRascunho?.tratado) return responder(emRascunho.resposta);
       if (!Array.isArray(s.anexosPendentes)) s.anexosPendentes=[];
-      const limiteAtingido=s.anexosPendentes.length>=3;
+      const limiteAtingido=s.anexosPendentes.length>=1;
       if (!limiteAtingido && !s.anexosPendentes.some(a=>a.id===ctx.midia.id)) {
         s.anexosPendentes.push({id:ctx.midia.id,nome:ctx.midia.nome||'anexo',mime:ctx.midia.mime||null});
       }
       const nome=ctx.midia.nome||'arquivo';
       return responder(limiteAtingido
-        ? 'Limite de 3 anexos atingido para este chamado. Já salvei os 3 primeiros; agora me descreva em poucas palavras qual é o problema.'
-        : `Recebi o anexo (${s.anexosPendentes.length}/3): ${nome}. Agora me descreva em poucas palavras qual é o problema ou solicitação.`);
+        ? 'Já recebi 1 arquivo para este chamado. Agora me descreva em poucas palavras qual é o problema.'
+        : `Recebi o anexo: ${nome}. Agora me descreva em poucas palavras qual é o problema ou solicitação.`);
     }
     const relato=id.confirmadoAgora ? s.relato : null;
     if ((codigo || id.confirmadoAgora) && !relato)
@@ -248,7 +245,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.processando;
       if (r.proximoPasso==='apresentar_previa_para_confirmacao' && !s.etapaAnexosConcluida) {
         s.aguardandoAnexos=true;
-        resposta='Entendi tudo! 😊\n\nAntes de eu montar o resumo, você gostaria de enviar algum print ou documento para ajudar na análise? (máximo de 3 arquivos)\n\nEnvie os arquivos por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.';
+        resposta='Entendi tudo! 😊\n\nAntes de eu montar o resumo, você gostaria de enviar um arquivo (print, log, vídeo ou documento) para ajudar na análise? (máximo de 1 arquivo)\n\nEnvie o arquivo por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.';
       }
       if (r.fluxo==='cancelamento' || r.proximoPasso==='encerrar_fluxo_atual') {
         delete s.orq;

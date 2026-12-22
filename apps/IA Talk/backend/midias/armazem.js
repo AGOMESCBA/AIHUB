@@ -21,7 +21,7 @@ const MIMES_ACEITOS = new Set(CAPACIDADES_WWEB.mimes_aceitos);
 // Guarda do que CHEGOU pelo WhatsApp: os de envio e mais vídeo MP4, áudio M4A, GIF e PowerPoint.
 // Todos detectáveis pelo conteúdo (lib/midia); continuam saindo com nosniff e sandbox (rotas/atendimento.js).
 const MIMES_GUARDA_RECEBIDOS = new Set([...MIMES_ACEITOS, 'video/mp4', 'audio/mp4', 'image/gif',
-  'application/msword', 'application/vnd.ms-excel',
+  'application/zip', 'application/msword', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation']);
 // Texto claro de cada motivo (contrato §10.2). Nunca diz que o conteúdo foi preservado quando não foi.
 const DETALHES = Object.freeze({
@@ -56,7 +56,7 @@ function _textoSemControleBinario(buf) {
   for (let i = 0; i < buf.length; i++) {
     const b = buf[i];
     if (b === 0x00) return false;
-    if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0b && b !== 0x0c && b !== 0x0d) return false;
+    if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0b && b !== 0x0c && b !== 0x0d && b !== 0x1a && b !== 0x1b) return false;
   }
   return true;
 }
