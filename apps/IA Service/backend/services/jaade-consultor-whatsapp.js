@@ -9,7 +9,7 @@ const { protegerTexto } = require('./jaade-protecao');
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TTL_MS = 15 * 60000;
-const CMD_RE = /^\s*\/?(chamado|itsm)(?:\s+([\s\S]*))?$/i;
+const CMD_RE = /^\s*(?:\/?(chamado|itsm)(?:\s+([\s\S]*))?|1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i;
 const CANCELAR_RE = /^\s*(?:cancelar|sair|parar|0)\s*$/i;
 const CONFIRMAR_RE = /^\s*(?:1|sim|s|confirmar|confirmo|ok)\s*$/i;
 
@@ -88,6 +88,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   if (parametros.valores(empresa)['iatalk.jaade.abertura_consultor'] !== true) return true;
   const textoBruto = String(mensagem?.texto || '').trim();
   const cmdMatch = textoBruto.match(CMD_RE);
+  const ehComandoExplicito = Boolean(cmdMatch && /^\s*\/(chamado|itsm)(?:\s|$)/i.test(textoBruto));
   const fRes = fonteUnicaOuPadrao(empresa);
   if (fRes.erro) return responderConsultor(empresa, consultor, evento, fRes.erro, envioFn);
 
@@ -108,7 +109,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     .get(empresa, fonte, esc);
   const agora = Date.now();
 
-  if (r && (ler(r).expiraEmMs <= agora || cmdMatch)) {
+  if (r && (ler(r).expiraEmMs <= agora || ehComandoExplicito)) {
     const antigo = ler(r);
     db.prepare("UPDATE jaade_solicitacoes SET estado='cancelada', conteudo=?, atualizado=? WHERE id=? AND estado='rascunho'")
       .run(encryptSecret(JSON.stringify({ ...antigo, expirado: ler(r).expiraEmMs <= agora })), agora, r.id);
@@ -147,12 +148,13 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     expiraEmMs: agora + TTL_MS,
   };
 
-  let entrada = cmdMatch ? String(cmdMatch[2] || '').trim() : textoBruto;
+  const ehNovoComando = Boolean((!r && cmdMatch) || ehComandoExplicito);
+  let entrada = ehNovoComando ? String(cmdMatch[2] || '').trim() : textoBruto;
   let resposta = '';
   let novoEstado = 'rascunho';
 
   // Se veio comando com dados estruturados separados por |
-  if (cmdMatch && entrada) {
+  if (ehNovoComando && entrada) {
     const partes = entrada.split('|').map(p => p.trim()).filter(Boolean);
     if (partes.length >= 2) {
       const cliTermo = partes[0];
@@ -194,8 +196,10 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       }
     } else if (!salvo.solicitante && salvo.etapa === 'identificar_pessoa') {
       if (!entrada) {
-        resposta = 'Abertura emergencial de chamado.\nInforme o *Cliente* e o *Usuário* separados por `|` (ex.: `Caieira | Elson`):';
-      } else {
+        const primeiroNome = String(consultor?.nome || '').trim().split(/\s+/)[0];
+        const saud = primeiroNome ? `Perfeito, ${primeiroNome}! ` : 'Perfeito! ';
+        resposta = `${saud}Identifiquei que você é consultor.\n\nPara qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe \`Cliente | Usuário\`)`;
+      } else if (entrada.includes('|')) {
         const partes = entrada.split('|').map(p => p.trim()).filter(Boolean);
         if (partes.length < 2) {
           resposta = 'Informe os dois nomes separados por `|` (ex.: `Caieira | Elson`):';
@@ -218,31 +222,44 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
             entrada = '';
           }
         }
+      } else {
+        const vinculos = clientes.buscarVinculosPorCliente(empresa, fonte, entrada);
+        if (!vinculos.length) {
+          resposta = `Não encontrei cliente ativo com *"${entrada}"* em Clientes e remetentes.\nDigite outro trecho do nome ou informe \`Cliente | Usuário\`:`;
+        } else if (vinculos.length > 1) {
+          salvo.etapa = 'escolher_pessoa';
+          salvo.opcoesPessoa = vinculos.slice(0, 10).map(v => ({
+            cduser: v.cduser, iduser: v.iduser, solicitante: v.solicitante,
+            cddepartment: v.cddepartment, cliente: v.cliente, telefone: null,
+          }));
+          resposta = 'Encontrei mais de um cliente. Responda com o **número** desejado:\n' +
+            salvo.opcoesPessoa.map((p, i) => `${i + 1} - ${p.cliente} (Solicitante: ${p.solicitante})`).join('\n');
+        } else {
+          const v = vinculos[0];
+          const sePessoa = await clientes.buscar(empresa, fonte, v.cduser, true).catch(() => []);
+          const telSe = sePessoa?.[0]?.telefone || null;
+          salvo.cliente = v.cliente;
+          salvo.solicitante = { id: v.cduser, iduser: v.iduser, nome: v.solicitante, cddepartment: v.cddepartment, telefone: telSe, situacaoValidacao: 'validada' };
+          entrada = '';
+        }
       }
     }
   }
 
   if (!resposta && salvo.solicitante) {
+    if (!salvo.dados.ambiente) salvo.dados.ambiente = 'producao';
     if (!salvo.dados.sistema) {
       const sis = entrada ? parseSistema(entrada) : null;
       if (sis) { salvo.dados.sistema = sis; entrada = ''; }
       else {
         salvo.etapa = 'sistema';
-        resposta = `Solicitante: *${salvo.solicitante.nome}* (${salvo.cliente}).\nQual é o *sistema*?\n1 - Protheus\n2 - SoftExpert`;
-      }
-    }
-    if (!resposta && !salvo.dados.ambiente) {
-      const amb = entrada ? parseAmbiente(entrada) : null;
-      if (amb) { salvo.dados.ambiente = amb; entrada = ''; }
-      else {
-        salvo.etapa = 'ambiente';
-        resposta = 'Qual é o *ambiente*?\n1 - Produção\n2 - Homologação';
+        resposta = `Cliente: *${salvo.cliente}* (Solicitante: ${salvo.solicitante.nome}).\nEm qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert`;
       }
     }
     if (!resposta && !salvo.dados.relato) {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
-        const limiteAtingido = salvo.anexos.length >= 2;
+        const limiteAtingido = salvo.anexos.length >= 1;
         if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
@@ -252,8 +269,8 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         } else {
           salvo.etapa = 'relato';
           resposta = limiteAtingido
-            ? 'Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; agora informe o *relato* do problema/solicitação:'
-            : `Anexo recebido (${salvo.anexos.length}/2): ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
+            ? 'Já recebi 1 anexo para este chamado; agora informe o *relato* do problema/solicitação:'
+            : `Anexo recebido: ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
         }
       } else if (entrada && entrada.length >= 5) {
         salvo.dados.relato = protegerTexto(entrada);
@@ -262,20 +279,20 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         salvo.etapa = 'relato';
         resposta = entrada
           ? 'Descreva o problema com um pouco mais de detalhe (mínimo 5 caracteres):'
-          : 'Qual é o *relato* do problema/solicitação?\n_(Opcional: você pode enviar até 2 imagens ou documentos antes de confirmar)_';
+          : 'Pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊\n_(Opcional: você pode enviar 1 arquivo como anexo antes de confirmar)_';
       }
     }
     if (!resposta && salvo.etapa === 'confirmar') {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
-        const limiteAtingido = salvo.anexos.length >= 2;
+        const limiteAtingido = salvo.anexos.length >= 1;
         if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
         if (entrada && !CONFIRMAR_RE.test(entrada)) salvo.dados.relato = protegerTexto(`${salvo.dados.relato}\n${entrada}`.trim());
         resposta = limiteAtingido
-          ? `Limite de 2 anexos atingido para este chamado. Já salvei os 2 primeiros; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
-          : `Anexo adicionado (${salvo.anexos.length}/2): ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
+          ? `Este chamado já possui 1 anexo salvo; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
+          : `Anexo adicionado: ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
       } else if (CONFIRMAR_RE.test(entrada)) {
         novoEstado = 'confirmada';
         salvo.previa = true;

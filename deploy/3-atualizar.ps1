@@ -17,6 +17,7 @@ $tempos = [Collections.Generic.List[string]]::new()
 $etapa = 'Validacao do pacote'
 $inicioEtapa = 0
 $janela = $null
+$liberado = $false
 $relatorioEmitido = $false
 $alertas = [Collections.Generic.List[string]]::new()
 
@@ -39,7 +40,11 @@ function Write-Resumo([string]$Resultado) {
     $linhas += 'Tempo total: {0:N2} s' -f $total.Elapsed.TotalSeconds
     if ($janela) {
         $janela.Stop()
-        $linhas += 'Da ordem de parada ate saude final ou falha: {0:N2} s' -f $janela.Elapsed.TotalSeconds
+        if ($liberado) {
+            $linhas += 'Da ordem de parada ate a liberacao: {0:N2} s' -f $janela.Elapsed.TotalSeconds
+        } else {
+            $linhas += 'Da ordem de parada ate saude final ou falha: {0:N2} s' -f $janela.Elapsed.TotalSeconds
+        }
     }
     Write-Host ($linhas -join [Environment]::NewLine)
     try {
@@ -573,9 +578,26 @@ function Start-IaHubServices {
 
 # Backup do IA Talk (banco pela copia online do SQLite + chave mestra), com o servico ainda no ar.
 # Falhou = a atualizacao para ANTES de parar qualquer servico.
+function Invoke-BackupTalkUtf8([string]$Cli, [string]$Destino) {
+    # O Node escreve UTF-8 no pipe. O PowerShell 5.1 usa a pagina de codigo do console.
+    $anterior = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        & node $Cli --destino $Destino --completo --manter 10
+        if ($LASTEXITCODE -ne 0) {
+            throw "Backup do IA Talk falhou. Atualizacao interrompida antes de parar os servicos."
+        }
+    } finally { [Console]::OutputEncoding = $anterior }
+}
+
 function Backup-IaTalk {
     $cli   = Join-Path $PROJECT_PATH "apps\IA Talk\backend\cli\backup.js"
     $banco = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
+    # O CLI aceita uma origem alternativa. Nunca misturar o snapshot dela com o perfil local.
+    if ($env:IA_TALK_DATA_DIR -and
+        [IO.Path]::GetFullPath($env:IA_TALK_DATA_DIR).TrimEnd('\') -ne [IO.Path]::GetDirectoryName($banco)) {
+        throw 'IA_TALK_DATA_DIR difere da pasta de dados do atualizador. Confira a origem antes de continuar.'
+    }
     if (!(Test-Path -LiteralPath $banco)) {
         Write-Host "[0/7] IA Talk sem banco neste servidor; backup ignorado." -ForegroundColor Gray
         return
@@ -597,11 +619,9 @@ function Backup-IaTalk {
     }
     Write-Host "[0/7] Backup completo do IA Talk (banco, chave e midias)..." -ForegroundColor Yellow
     New-Item -ItemType Directory -Force -Path $script:BackupBdsTempDir | Out-Null
-    $saidaBackup = @(& node $cli --destino $script:BackupBdsTempDir --completo --manter 10)
+    $saidaBackup = @(Invoke-BackupTalkUtf8 $cli $script:BackupBdsTempDir)
     $saidaBackup | ForEach-Object { Write-Host $_ }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Backup do IA Talk falhou. Atualizacao interrompida antes de parar os servicos (nada foi alterado)."
-    }
+    Write-Host '      As sessoes serao conferidas e complementadas apos a parada do IA Talk.' -ForegroundColor Cyan
     # A versao instalada do CLI pode ser antiga e informar sucesso mesmo com arquivos nao copiados.
     $linhaBackup = $saidaBackup | Where-Object { $_ -like 'Backup do IA Talk: *' } | Select-Object -First 1
     if (!$linhaBackup) { throw 'Nao foi possivel verificar o backup do IA Talk. Atualizacao interrompida.' }
@@ -619,7 +639,7 @@ function Backup-IaTalk {
     }
     $destinoTalkBd = Join-Path $script:BackupBdsTempDir "ia-talk-bd"
     if ($pastaBackupTalk -ne $destinoTalkBd) {
-        if (Test-Path -LiteralPath $destinoTalkBd) { Remove-Item -LiteralPath $destinoTalkBd -Recurse -Force }
+        if (Test-Path -LiteralPath $destinoTalkBd) { throw "Destino de backup ja existe: $destinoTalkBd" }
         Move-Item -LiteralPath $pastaBackupTalk -Destination $destinoTalkBd
     }
 }
@@ -629,7 +649,11 @@ function Confirm-IaTalkVersao {
     Set-Etapa 'Saude IA Talk'
     $svc = Get-Service -Name $TALK_SERVICE_NAME -ErrorAction SilentlyContinue
     $arquivoVersao = Join-Path $PROJECT_PATH "apps\IA Talk\package-versao.json"
-    if (!$svc -or !(Test-Path -LiteralPath $arquivoVersao)) { return }
+    if (!$svc) { return }
+    if (!(Test-Path -LiteralPath $arquivoVersao)) {
+        $alertas.Add('AVISO: versao esperada do IA Talk ausente.')
+        return
+    }
     $esperada = (Get-Content -LiteralPath $arquivoVersao -Raw | ConvertFrom-Json).versao
     for ($i = 0; $i -lt 15; $i++) {
         try {
@@ -682,7 +706,10 @@ function Backup-IaService {
 function Confirm-IaLicitaVersao {
     $svc = Get-Service -Name $LICITA_SERVICE_NAME -ErrorAction SilentlyContinue
     $arquivoVersao = Join-Path $PROJECT_PATH "apps\IA Licita\package-versao.json"
-    if (!(Test-Path -LiteralPath $arquivoVersao)) { return }
+    if ($svc -and !(Test-Path -LiteralPath $arquivoVersao)) {
+        $alertas.Add('AVISO: versao esperada do IA Licita ausente.')
+        return
+    }
     if (!$svc) {
         Write-Host "      IA Licita: servico $LICITA_SERVICE_NAME nao instalado. Para ativar, rode uma vez: $PROJECT_PATH\deploy\9-instalar-servico-licita.ps1" -ForegroundColor Yellow
         return
@@ -701,6 +728,161 @@ function Confirm-IaLicitaVersao {
     Write-Host "      AVISO: o IA Licita nao respondeu com a versao $esperada. Rode: Restart-Service $LICITA_SERVICE_NAME" -ForegroundColor Yellow
     Write-Host "             e confira $LICITA_SAUDE_URL" -ForegroundColor Yellow
     $alertas.Add('AVISO: saude/versao do IA Licita nao confirmada.')
+}
+
+function Confirm-CopiaBanco {
+    param([string]$App, [string]$Nome, [bool]$Existia, [bool]$Online, [hashtable]$Inventario)
+    $origem = Join-Path $PROJECT_PATH "apps\$App\data"
+    $pasta = Join-Path $script:BackupBdsTempDir "$Nome-bd"
+    $principal = Join-Path $pasta "$Nome.db"
+    if (!$Existia -and ![IO.Directory]::Exists($pasta) -and ![IO.File]::Exists((Join-Path $origem "$Nome.db"))) { return }
+    $db = [IO.File]::OpenRead($principal)
+    try {
+        $header = [byte[]]::new(16)
+        if ($db.Length -lt 100 -or $db.Read($header,0,16) -ne 16 -or
+            [Text.Encoding]::ASCII.GetString($header) -cne ("SQLite format 3" + [char]0)) {
+            throw "Cabecalho SQLite invalido na copia do $App."
+        }
+    } finally { $db.Dispose() }
+
+    # O snapshot online do Talk pode divergir do banco vivo. Os outros foram parados.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $pendentes = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+        $pendentes.Push([IO.DirectoryInfo]::new($pasta))
+        while ($pendentes.Count) {
+            $dir = $pendentes.Pop()
+            if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Link no backup do $App." }
+            foreach ($item in $dir.EnumerateFileSystemInfos()) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Link no backup do $App." }
+                if ($item -is [IO.DirectoryInfo]) { $pendentes.Push($item); continue }
+                $rel = $item.FullName.Substring($script:BackupBdsTempDir.Length + 1).Replace('\','/')
+                $stream = $item.OpenRead()
+                try { $Inventario.Add($rel, [BitConverter]::ToString($sha.ComputeHash($stream))) }
+                finally { $stream.Dispose() }
+            }
+        }
+        if ($Online) {
+            $arquivos = @(Get-Item -Force -LiteralPath (Join-Path $origem '.chave-mestra') -ErrorAction Stop)
+            if (!$arquivos[0].Length) { throw 'Chave mestra vazia.' }
+        } else {
+            $arquivos = @(Get-ChildItem -Force -LiteralPath $origem -File -Filter "$Nome.db*" -ErrorAction Stop)
+            if ($arquivos.Name -notcontains "$Nome.db") { throw "Banco de origem ausente: $App" }
+        }
+        foreach ($arquivo in $arquivos) {
+            $stream = $arquivo.OpenRead()
+            try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)) }
+            finally { $stream.Dispose() }
+            if ($Inventario["$Nome-bd/$($arquivo.Name)"] -ne $hash) { throw "Copia incompleta ou divergente: $App / $($arquivo.Name)" }
+        }
+    } finally { $sha.Dispose() }
+}
+
+function Complete-SessoesIaTalk([hashtable]$Inventario) {
+    if (!$Inventario.ContainsKey('ia-talk-bd/ia-talk.db')) { return }
+    $origem = Join-Path $PROJECT_PATH 'apps\IA Talk\data\sessoes'
+    $destino = Join-Path $script:BackupBdsTempDir 'ia-talk-bd\sessoes'
+    if (!(Test-Path -LiteralPath $origem -ErrorAction Stop)) { return }
+
+    # O CLI antigo fornece apenas a contagem de falhas. Comparar o perfil parado
+    # tambem detecta copias parciais e alteracoes de mesmo tamanho durante a parada.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $totalArquivos = $novos = $alterados = 0
+    try {
+        $fila = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+        $fila.Push([IO.DirectoryInfo]::new($origem))
+        while ($fila.Count) {
+            $dir = $fila.Pop()
+            if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Link na origem das sessoes do IA Talk.' }
+            $pasta = [IO.Path]::Combine($destino, $dir.FullName.Substring($origem.Length).TrimStart('\'))
+            if ([IO.Directory]::CreateDirectory($pasta).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Link no destino das sessoes do IA Talk.'
+            }
+            foreach ($item in $dir.EnumerateFileSystemInfos()) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Link no perfil do IA Talk.' }
+                if ($item -is [IO.DirectoryInfo]) { $fila.Push($item); continue }
+                $copia = [IO.Path]::Combine($pasta, $item.Name)
+                $chave = $copia.Substring($script:BackupBdsTempDir.Length + 1).Replace('\','/')
+                $totalArquivos++
+                for ($tentativa = 1; $tentativa -le 3; $tentativa++) {
+                    try {
+                        $fonte = $item.OpenRead()
+                        try {
+                            $hash = [BitConverter]::ToString($sha.ComputeHash($fonte))
+                            if ($Inventario[$chave] -eq $hash -and [IO.File]::Exists($copia)) { break }
+                            [IO.File]::Copy($item.FullName, $copia, $true)
+                        } finally { $fonte.Dispose() }
+                        $arquivo = [IO.File]::OpenRead($copia)
+                        try { $conferencia = [BitConverter]::ToString($sha.ComputeHash($arquivo)) }
+                        finally { $arquivo.Dispose() }
+                        if ($conferencia -ne $hash) { throw 'Copia de sessao do IA Talk divergente.' }
+                        if ($Inventario.ContainsKey($chave)) { $alterados++ } else { $novos++ }
+                        $Inventario[$chave] = $hash
+                        break
+                    } catch [IO.IOException] {
+                        if ($tentativa -eq 3) { throw }
+                        Start-Sleep -Milliseconds 500
+                    }
+                }
+            }
+        }
+    } finally { $sha.Dispose() }
+    $resumo = "Arquivos de sessao IA Talk | Conferidos: $totalArquivos | Adicionados: $novos | Atualizados: $alterados"
+    $tempos.Add($resumo)
+    Write-Host "      $resumo" -ForegroundColor Green
+}
+
+function Confirm-ZipBancos([string]$Arquivo, [hashtable]$Inventario) {
+    $faltam = $Inventario.Clone()
+    $zipBd = [IO.Compression.ZipFile]::OpenRead($Arquivo)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($entrada in $zipBd.Entries) {
+            $nome = $entrada.FullName.Replace('\','/')
+            if ($nome.EndsWith('/') -and !$entrada.Length) { continue }
+            if (!$faltam.ContainsKey($nome)) { throw 'Arquivo inesperado ou duplicado no ZIP dos bancos.' }
+            $stream = $entrada.Open()
+            try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)) }
+            finally { $stream.Dispose() }
+            if ($hash -ne $faltam[$nome]) { throw 'Conteudo divergente no ZIP dos bancos.' }
+            $faltam.Remove($nome)
+        }
+        if ($faltam.Count -or !$Inventario.Count) { throw 'ZIP dos bancos incompleto ou vazio.' }
+    } finally { $sha.Dispose(); $zipBd.Dispose() }
+}
+
+function Complete-BackupBancos([string]$Destino, [hashtable]$Inventario) {
+    $pasta = [IO.Path]::GetFullPath($script:BackupBdsTempDir)
+    if ([IO.Path]::GetDirectoryName($pasta) -ne [IO.Path]::GetFullPath($BACKUP_ROOT) -or
+        [IO.Path]::GetFileName($pasta) -notmatch '^_tmp-bds-\d{8}_\d{6}-[a-f0-9]{8}$' -or
+        ([IO.File]::GetAttributes($pasta) -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Pasta temporaria de backup invalida.'
+    }
+    $parcial = "$Destino.parcial"
+    Set-Etapa 'Compactacao dos bancos'
+    Write-Host 'Compactando as copias dos bancos...' -ForegroundColor Cyan
+    [IO.Compression.ZipFile]::CreateFromDirectory($pasta, $parcial, [IO.Compression.CompressionLevel]::Fastest, $false)
+    Set-Etapa 'Validacao do ZIP dos bancos'
+    Write-Host 'Conferindo todos os arquivos do ZIP (SHA-256)...' -ForegroundColor Cyan
+    Confirm-ZipBancos $parcial $Inventario
+    [IO.File]::Move($parcial, $Destino)
+    $tempos.Add(('ZIP validado: {0} arquivos, {1:N1} MB' -f $Inventario.Count, ([IO.FileInfo]::new($Destino).Length / 1MB)))
+    Write-Host "Backup validado: $Destino" -ForegroundColor Green
+    Set-Etapa 'Limpeza dos temporarios'
+    Remove-Item -LiteralPath $pasta -Recurse -Force -ErrorAction Stop
+}
+
+function Confirm-PainelIaHub {
+    $porta = 3000
+    if ($envTexto -match '(?m)^\s*PORT\s*=\s*["'']?(\d+)') { $porta = [int]$Matches[1] }
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            $versao = Invoke-RestMethod -Uri "http://127.0.0.1:$porta/api/version" -TimeoutSec 3 -ErrorAction Stop
+            if ($versao.v) { return }
+        } catch {}
+        Start-Sleep -Seconds 1
+    }
+    $alertas.Add('AVISO: painel IAHub nao respondeu em /api/version.')
 }
 
 function Ensure-MasterCryptoFirewallRule {
@@ -793,16 +975,28 @@ Write-Host "Seguro:  nao sobrescreve .env, banco, uploads ou sessoes"
 Write-Host ""
 
 # ── 0. Backup do IA Talk (servico ainda no ar) ────────────────
-$script:BackupBdsTempDir = Join-Path $BACKUP_ROOT ("_tmp-bds-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+$carimboBd = Get-Date -Format 'yyyyMMdd_HHmmss'
+$script:BackupBdsTempDir = Join-Path $BACKUP_ROOT ("_tmp-bds-{0}-{1}" -f $carimboBd, [guid]::NewGuid().ToString('N').Substring(0,8))
+if (Test-Path -LiteralPath $script:BackupBdsTempDir) { throw 'Pasta de backup ja existe.' }
+$bdsZip = Join-Path $BACKUP_ROOT "iahub-bds-$carimboBd.zip"
+if (Test-Path -LiteralPath $bdsZip) { throw "Backup ja existe: $bdsZip" }
+$inventarioBd = @{}
 Set-Etapa 'Backup online IA Talk'
 Backup-IaTalk
+Set-Etapa 'Conferencia da copia IA Talk'
+Confirm-CopiaBanco 'IA Talk' 'ia-talk' $hadTalkDb $true $inventarioBd
 
 # ── 1. Parar o servico ────────────────────────────────────────
 # Se qualquer passo falhar com servicos parados, diz claramente o que ficou fora do ar
 # e como religar (rodar de novo este script religa todos os de inicio automatico).
 trap {
     Write-Resumo "FALHA em $etapa"
-    if ($script:STOPPED_SERVICES.Count -gt 0) {
+    if ($script:BackupBdsTempDir -and [IO.Directory]::Exists($script:BackupBdsTempDir)) {
+        Write-Host "Verifique as copias em $script:BackupBdsTempDir. Nao descarte a pasta sem conferir o backup." -ForegroundColor Yellow
+    }
+    if ($liberado) {
+        Write-Host 'O sistema foi liberado. Falha na finalizacao do backup. Nao reaplique o pacote por este motivo.' -ForegroundColor Yellow
+    } elseif ($script:STOPPED_SERVICES.Count -gt 0) {
         $parados = ($script:STOPPED_SERVICES | Select-Object -Unique) -join ', '
         Write-Host ""
         Write-Host "ATENCAO: a atualizacao parou com servicos FORA DO AR: $parados" -ForegroundColor Red
@@ -814,33 +1008,27 @@ trap {
 Set-Etapa 'Parada dos servicos'
 $janela = [Diagnostics.Stopwatch]::StartNew()
 Stop-IaHubServices
+Set-Etapa 'Complemento das sessoes IA Talk'
+if ($inventarioBd.ContainsKey('ia-talk-bd/ia-talk.db')) {
+    $svcTalk = Get-Service -Name $TALK_SERVICE_NAME -ErrorAction SilentlyContinue
+    if ($svcTalk -and $svcTalk.Status -ne 'Stopped' -and
+        !(Wait-ServiceState -Name $TALK_SERVICE_NAME -DesiredStatus 'Stopped' -TimeoutSeconds $SERVICE_STOP_TIMEOUT_SECONDS)) {
+        throw 'O IA Talk ainda esta ativo. Nao foi possivel conferir as sessoes.'
+    }
+}
+Complete-SessoesIaTalk $inventarioBd
 Set-Etapa 'Backup IA Licita'
 Backup-IaLicita
 Set-Etapa 'Backup IA Service'
 Backup-IaService
-Set-Etapa 'Compactacao dos bancos'
-
-if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
-    $itensBd = @(Get-ChildItem -LiteralPath $script:BackupBdsTempDir)
-    if ($itensBd.Count -gt 0) {
-        $bdsZip = Join-Path $BACKUP_ROOT ("iahub-bds-{0}.zip" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
-        [System.IO.Compression.ZipFile]::CreateFromDirectory($script:BackupBdsTempDir, $bdsZip)
-        if (!(Test-Path -LiteralPath $bdsZip) -or (Get-Item -LiteralPath $bdsZip).Length -le 0) {
-            throw "Falha ao compactar backups dos bancos em $bdsZip. Atualizacao interrompida."
-        }
-        Write-Host "      Backups dos bancos compactados: $bdsZip" -ForegroundColor Green
-    }
-    # A pasta temporaria tem perfis do Chromium (sessoes do IA Talk) e o antivirus
-    # pode segurar arquivos recem-copiados: apagar nao pode derrubar a atualizacao,
-    # pois o backup em ZIP ja foi conferido acima e os servicos estao parados.
-    try {
-        Remove-Item -LiteralPath $script:BackupBdsTempDir -Recurse -Force -ErrorAction Stop
-    } catch {
-        cmd /c rd /s /q "$script:BackupBdsTempDir" 2>$null
-        if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
-            Write-Host "      AVISO: nao foi possivel apagar $script:BackupBdsTempDir (o backup em ZIP ja foi feito). Apague essa pasta depois." -ForegroundColor Yellow
-        }
-    }
+Set-Etapa 'Conferencia das copias paradas'
+Confirm-CopiaBanco 'IA Licita' 'ia-licita' $hadLicitaDb $false $inventarioBd
+Confirm-CopiaBanco 'IA Service' 'ia-service' $hadServiceDb $false $inventarioBd
+if ($hadTalkDb -and ![IO.File]::Exists((Join-Path $script:BackupBdsTempDir 'ia-talk-bd\ia-talk.db'))) {
+    throw 'Copia do IA Talk ausente antes da extracao.'
+}
+if ($inventarioBd.Count) {
+    Write-Host "Copias conferidas antes da extracao: $script:BackupBdsTempDir" -ForegroundColor Green
 }
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
@@ -880,13 +1068,13 @@ if ($hadDb -and !(Test-Path -LiteralPath $dbPath)) {
     throw "ERRO CRITICO: banco SQLite existia antes da atualizacao e nao foi encontrado depois. Verifique o backup antes de iniciar."
 }
 if ($hadTalkDb -and !(Test-Path -LiteralPath $talkDbPath)) {
-    throw "ERRO CRITICO: banco do IA Talk existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-talk-bd) antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Talk ausente. Confira $script:BackupBdsTempDir\ia-talk-bd antes de iniciar."
 }
 if ($hadLicitaDb -and !(Test-Path -LiteralPath $licitaDbPath)) {
-    throw "ERRO CRITICO: banco do IA Licita existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-licita-bd) antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Licita ausente. Confira $script:BackupBdsTempDir\ia-licita-bd antes de iniciar."
 }
 if ($hadServiceDb -and !(Test-Path -LiteralPath $serviceDbPath)) {
-    throw "ERRO CRITICO: banco do IA Service existia antes da atualizacao e nao foi encontrado depois. Restaure de $BACKUP_ROOT\iahub-bds-*.zip (ia-service-bd) antes de iniciar."
+    throw "ERRO CRITICO: banco do IA Service ausente. Confira $script:BackupBdsTempDir\ia-service-bd antes de iniciar."
 }
 
 # Contrato de escrita no SoftExpert (Jaade no Primeiro Atendimento).
@@ -958,17 +1146,32 @@ Start-IaHubServices
 Confirm-IaTalkVersao
 Set-Etapa 'Saude IA Licita'
 Confirm-IaLicitaVersao
+Set-Etapa 'Saude do painel IAHub'
+Confirm-PainelIaHub
 Set-Etapa 'Estado final dos servicos'
-foreach ($nome in ($STOPPED_SERVICES | Select-Object -Unique)) {
+foreach ($nome in (@($SERVICE_NAME) + $STOPPED_SERVICES | Select-Object -Unique)) {
     if ((Get-ServiceStatusText -Name $nome) -ne 'Running') {
         Write-Warning "Servico sem confirmacao de execucao: $nome"
         $alertas.Add('AVISO: servico sem confirmacao de execucao. Consulte o console.')
+    } else {
+        Write-Host "      [OK] $nome" -ForegroundColor Green
     }
 }
 $janela.Stop()
 if ($alertas.Count) {
+    if ($inventarioBd.Count) { Write-Warning "Copias preservadas em $script:BackupBdsTempDir. ZIP ainda nao gerado." }
     Write-Resumo 'PENDENCIAS DE SAUDE'
     exit 1
+}
+$liberado = $true
+Write-Host '========================================================' -ForegroundColor Green
+Write-Host '         SISTEMA LIBERADO PARA UTILIZACAO' -ForegroundColor Green
+Write-Host 'Os usuarios ja podem voltar a trabalhar.' -ForegroundColor Green
+Write-Host ('Da ordem de parada ate a liberacao: {0:N2} s' -f $janela.Elapsed.TotalSeconds) -ForegroundColor Green
+Write-Host '========================================================' -ForegroundColor Green
+if ($inventarioBd.Count) {
+    Write-Host 'Finalizando o backup. NAO FECHE ESTA JANELA ate a conclusao.' -ForegroundColor Yellow
+    Complete-BackupBancos $bdsZip $inventarioBd
 }
 Write-Resumo 'CONCLUIDO'
 

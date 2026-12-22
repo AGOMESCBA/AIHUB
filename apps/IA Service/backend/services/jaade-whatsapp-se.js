@@ -121,6 +121,33 @@ async function _classificarModuloPorIA(empresaId, relato, modulosCatalogo, produ
   return _inferirModuloPorRelato(relato, lista, produto, moduloInformado);
 }
 
+async function gerarAssuntoCurto(e, relato) {
+  const limpo = String(relato || '').replace(/\s+/g, ' ').trim();
+  if (limpo.length <= 100) return limpo;
+  try {
+    const aiCfg = require('./ai-config-service');
+    const aiCli = require('./ai-provider-client');
+    const { keys, cfg } = aiCfg.resolverKeysEOrdem(e);
+    const candidatos = aiCli.candidatosElegiveis(cfg, keys);
+    if (candidatos.length) {
+      const r = await aiCli.chamarIA({
+        empresaId: e,
+        provider: candidatos[0],
+        apiKey: keys[candidatos[0]],
+        mensagem: `Resuma em UMA única frase curta e objetiva (máximo 100 caracteres, sem aspas, sem pontuação final exagerada) o assunto principal deste relato de chamado técnico:\n\n${limpo.slice(0, 1200)}`,
+        maxTokens: 60,
+        temperatura: 0.1,
+        origem: 'jaade-assunto-whatsapp',
+      });
+      const resumo = String(r?.texto || '').replace(/[\r\n]+/g, ' ').replace(/^["']|["']$/g, '').trim();
+      if (resumo && resumo.length <= 120) return resumo;
+    }
+  } catch (_) {}
+  const corte = limpo.slice(0, 117);
+  const espaco = corte.lastIndexOf(' ');
+  return (espaco > 60 ? corte.slice(0, espaco) : corte) + '...';
+}
+
 async function preparar(e,f,id) {
   const {r,d}=ler(e,f,id);
   if (r.idprocess) erro('Esta solicitação já possui chamado.');
@@ -167,14 +194,15 @@ async function preparar(e,f,id) {
   ].join('\n');
   const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 2) : [];
   const arquivo = anexosLista.length ? { nome: anexosLista[0].nome || 'anexo', midiaId: anexosLista[0].id } : null;
+  const assuntoCurto = await gerarAssuntoCurto(e, relato);
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
-    servico,modulo,coordenador,canal,area:p.area,produto,titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao});
+    servico,modulo,coordenador,canal,area:p.area,produto,titulo:assuntoCurto,descricao});
   const habilitada = se.habilitada(e);
   const previa={produto,modulo:modulo.nome,servico:servico.nome,
     coordenador:coordenador?.nome||coordenador?.id||'',
     cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
     email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
-    titulo:relato.replace(/\s+/g,' ').slice(0,180),descricao,arquivo:arquivo ? arquivo.nome : 'Sem anexo',
+    titulo:assuntoCurto,descricao,arquivo:arquivo ? arquivo.nome : 'Sem anexo',
     pode: habilitada,
     bloqueio: habilitada ? null : 'Abertura no SoftExpert desativada para a empresa. Ative em IA Gestão › Parâmetros (iaservice.abertura.softexpert).',
     assinatura:hash([e,f,chave,campos,r.versao])};
@@ -346,7 +374,11 @@ async function executar(e,f,id,op={}) {
     }
     if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
     for (const extra of extras) {
-      try { await se.anexarExtra({ empresaId: e, fonteId: f, protocolo: a.protocolo, arquivo: extra }); } catch (_) {}
+      try {
+        await se.anexarExtra({ empresaId: e, fonteId: f, protocolo: a.protocolo, arquivo: extra });
+      } catch (err) {
+        console.error(`[Jaade WhatsApp] falha ao anexar arquivo extra no SE (protocolo ${a.protocolo}): ${err?.message || err}`);
+      }
     }
     // Critério único de conclusão (PA4-B). Recusa explícita devolve a abertura à espera da
     // origem: nada liga, libera para o PA ou avisa até uma nova conferência válida.

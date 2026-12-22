@@ -486,3 +486,39 @@ test('envia retorno no WhatsApp para todos os destinatários extras configurados
   assert.match(enviadasExtras[0].texto, /000123/);
   assert.match(enviadasExtras[0].texto, /JA-00000001/);
 });
+
+test('gera assunto curto (<= 120 chars) para relato longo mantendo descrição completa e encaminha anexo .log.txt ao SoftExpert', async t => {
+  const envio = require('../backend/services/iatalk-envio-service');
+  t.mock.method(envio, 'baixarMidia', async (_empresa, midiaId) => ({
+    nome: 'error.log.txt', mime: 'text/plain', conteudo: Buffer.from('FATAL ERROR LINE 42'),
+  }));
+  t.mock.method(envio, 'enviarParaPessoas', async (_e, pessoas) => ({
+    destinatarios: pessoas.map(p => ({ nome: p.nome, telefone: p.telefone, mensagemId: 'msg_x' })),
+  }));
+
+  const relatoLongo = 'Atualmente quando vou acessar o relatório gerencial de fechamento financeiro no módulo de estoque do Protheus o sistema aborta com erro de memória e fecha a sessão do usuário impedindo a conferência diária dos saldos.';
+  const ctx = {
+    empresa: 1, aplicacao: 'a', canal: 'c', conversa: 'cv', contato: 'ct',
+    responsavel_versao: 1, evento: 'ev_longo', texto: relatoLongo,
+    midia: { id: 'mid_log_1', nome: 'error.log.txt', mime: 'text/plain' },
+  };
+  const r = {
+    rascunhoVersao: 1,
+    dadosConhecidos: { sistema: 'TOTVS Protheus', ambiente: 'producao', relato: relatoLongo },
+    respostaTexto: 'Resumo',
+    proximoPasso: 'apresentar_previa_para_confirmacao',
+  };
+  await solicitacoes.registrar(ctx, identidade, r);
+  await solicitacoes.registrar({ ...ctx, evento: 'ev_conf', texto: 'sim' }, identidade, { ...r, proximoPasso: 'confirmar_registro_local' });
+
+  const p = await fila.previa(1, 'f', 1);
+  assert.ok(p.titulo.length <= 120, `titulo muito longo: ${p.titulo.length}`);
+  assert.ok(p.descricao.includes(relatoLongo));
+  assert.equal(p.arquivo, 'error.log.txt');
+
+  await ciclo();
+  assert.equal(aberturas.length, 1);
+  assert.ok(aberturas[0].campos.texto31.length <= 120);
+  assert.equal(aberturas[0].arquivo.nome, 'error.log.txt');
+  assert.equal(aberturas[0].arquivo.conteudo.toString(), 'FATAL ERROR LINE 42');
+});

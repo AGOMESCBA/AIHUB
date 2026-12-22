@@ -256,7 +256,10 @@ class Atendimento {
     const appId = this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
     if (!appId) return null;
     const texto = String(m.texto || '');
-    const ehComando = m.tipo === 'texto' && /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto);
+    const ehComando = m.tipo === 'texto' && (
+      /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto)
+      || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(texto)
+    );
     if (!this._sessoesConsultorChamado) this._sessoesConsultorChamado = new Map();
     const chaveSessao = `${empresaId}:${canalId}:${consultor.usuario_id}`;
     const agoraMs = Date.now();

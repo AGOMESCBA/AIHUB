@@ -179,20 +179,18 @@ test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no S
   const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons', nome: 'Carlos', telefone: '5565988887777' } };
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g1', mensagem: { texto: '/chamado' } }, { envioFn });
-  assert.match(respostas.at(-1), /Caieira \| Elson/);
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
+  assert.match(respostas.at(-1), /Cliente \| Usuário/);
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
   assert.match(respostas.at(-1), /1 - Elson Matriz/);
   assert.match(respostas.at(-1), /2 - Elson Filial/);
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g3', mensagem: { texto: '1' } }, { envioFn });
-  assert.match(respostas.at(-1), /Qual é o \*sistema\*/);
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g4', mensagem: { texto: '2' } }, { envioFn });
-  assert.match(respostas.at(-1), /Qual é o \*ambiente\*/);
-
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'g5', mensagem: { texto: '2' } }, { envioFn });
-  assert.match(respostas.at(-1), /Qual é o \*relato\*/);
+  assert.match(respostas.at(-1), /Pode me contar com suas palavras/);
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g6', mensagem: { texto: 'Workflow travado na atividade' } }, { envioFn });
   assert.match(respostas.at(-1), /não \(sem telefone no SoftExpert\)/);
@@ -207,7 +205,7 @@ test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no S
   assert.equal(row.aviso_cliente_status, 'sem_telefone');
 });
 
-test('reconhece itsm e chamado mesmo sem barra inicial', async (t) => {
+test('reconhece itsm, chamado e pedido natural sem barra inicial', async (t) => {
   const pessoa = {
     cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
     cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
@@ -217,10 +215,14 @@ test('reconhece itsm e chamado mesmo sem barra inicial', async (t) => {
   const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons2', nome: 'Carlos', telefone: '5565988887777' } };
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'sb1', mensagem: { texto: 'Itsm' } }, { envioFn });
-  assert.match(respostas.at(-1), /Caieira \| Elson/);
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
 
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'sb2', mensagem: { texto: 'Chamado Caieira | Elson' } }, { envioFn });
-  assert.match(respostas.at(-1), /Qual é o \*sistema\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'sb2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+
+  const ctx3 = { ...ctx, consultor: { id: 'u_cons3', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx3, evento: 'sb3', mensagem: { texto: 'Chamado Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
 });
 
 test('jaade-talk-fila aceita evento consultor.chamado quando parâmetro está ativo', () => {
@@ -269,7 +271,6 @@ test('anexo de mídia enviado pelo consultor é baixado do IA Talk e enviado ao 
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'm1', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'm2', mensagem: { texto: '1' } }, { envioFn });
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'm3', mensagem: { texto: '1' } }, { envioFn });
   await consultorSvc.tratarEvento({
     ...ctx,
     evento: 'm4',
@@ -287,7 +288,7 @@ test('anexo de mídia enviado pelo consultor é baixado do IA Talk e enviado ao 
   assert.equal(aberturas[0].arquivo.conteudo.toString(), 'PNG_FAKE_BYTES');
 });
 
-test('limite máximo de 2 anexos por chamado no consultor e no cliente', async (t) => {
+test('limite máximo de 1 anexo por chamado no consultor', async (t) => {
   const pessoa = {
     cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
     cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
@@ -298,12 +299,42 @@ test('limite máximo de 2 anexos por chamado no consultor e no cliente', async (
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l1', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l2', mensagem: { texto: '1' } }, { envioFn });
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'l3', mensagem: { texto: '1' } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l4', mensagem: { texto: 'Erro fiscal', midia: { id: 'a1', nome: 'f1.png' } } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx, evento: 'l5', mensagem: { texto: '', midia: { id: 'a2', nome: 'f2.png' } } }, { envioFn });
-  await consultorSvc.tratarEvento({ ...ctx, evento: 'l6', mensagem: { texto: '', midia: { id: 'a3', nome: 'f3.png' } } }, { envioFn });
-  assert.match(respostas.at(-1), /Limite de 2 anexos atingido/);
-  assert.match(respostas.at(-1), /Anexos:\* 2 arquivo\(s\) \(f1\.png, f2\.png\)/);
+  assert.match(respostas.at(-1), /já possui 1 anexo salvo/i);
+  assert.match(respostas.at(-1), /Anexos:\* 1 arquivo\(s\) \(f1\.png\)/);
+});
+
+test('consultor busca cliente por LIKE em Clientes e remetentes (1 match e múltiplos matches)', async (t) => {
+  const vinculo1 = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', telefone: '65999991111', area: '53',
+  };
+  const vinculo2 = {
+    cduser: '445', iduser: '124', solicitante: 'Maria Souza', email: 'maria@caieira.com',
+    cddepartment: '66', documento: '66', cliente: 'Caieira Filial', telefone: '65999992222', area: '53',
+  };
+  let retornoBusca = [vinculo1];
+  t.mock.method(clientes, 'buscarVinculosPorCliente', () => retornoBusca);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+
+  // Caso 1: apenas 1 cliente encontrado -> seleciona direto e pede sistema
+  const ctx1 = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_like1', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx1, evento: 'lk1', mensagem: { texto: 'Quero abrir um chamado' } }, { envioFn });
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
+  await consultorSvc.tratarEvento({ ...ctx1, evento: 'lk2', mensagem: { texto: 'Caieira' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*Caieira Matriz\*/);
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+
+  // Caso 2: múltiplos clientes encontrados -> lista numerada e seleciona por número
+  retornoBusca = [vinculo1, vinculo2];
+  const ctx2 = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_like2', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk3', mensagem: { texto: 'chamado' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk4', mensagem: { texto: 'Caieira' } }, { envioFn });
+  assert.match(respostas.at(-1), /1 - Caieira Matriz/);
+  assert.match(respostas.at(-1), /2 - Caieira Filial/);
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk5', mensagem: { texto: '2' } }, { envioFn });
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
 });
 
 test('reidentifica contato por telefone quando departamento salvo no cache muda no SoftExpert', async (t) => {

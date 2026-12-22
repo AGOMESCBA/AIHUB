@@ -243,7 +243,15 @@ O atualizador seguro:
 
 ### Medir a atualização e conferir dependências
 
-O comando habitual mostra o resumo e salva um TXT em `C:\Web\backups\iahub-tempos-*.txt`. Compartilhe apenas esse resumo. O tempo da janela começa na ordem de parada e termina após as verificações finais ou na falha. Ele inclui espera e conferências. Não mede diretamente a indisponibilidade percebida por cada usuário. Uma falha pode deixar serviços parados além do período medido.
+O comando habitual mostra o resumo e salva um TXT em `C:\Web\backups\iahub-tempos-*.txt`. Compartilhe apenas esse resumo. A janela começa na ordem de parada e termina na liberação ou na falha anterior à liberação. Ela inclui espera e conferências. Não mede diretamente a indisponibilidade percebida por cada usuário. Uma falha pode deixar serviços parados além do período medido.
+
+Antes da extração, o atualizador confere as cópias em `C:\Web\backups\_tmp-bds-*`. O IA Talk usa uma cópia online. O script confere o cabeçalho SQLite e a chave mestra e registra o SHA-256 dos arquivos da cópia. Para IA Licita e IA Service, compara também os hashes dos bancos e arquivos auxiliares com as origens paradas.
+
+O aviso de arquivos de sessão em uso se refere à cópia online. Após a parada, o atualizador compara os arquivos ainda presentes em `apps\IA Talk\data\sessoes` com o inventário. Copia e confere os ausentes ou alterados antes da extração. O relatório mostra as quantidades e o tempo dessa etapa. Um arquivo temporário que desapareceu durante a parada não pode ser recuperado por essa conferência. Se um arquivo continuar inacessível após três tentativas de leitura por erro de E/S, a atualização para antes de extrair. Verifique o bloqueio e o estado dos serviços antes de prosseguir.
+
+Quando o painel, os serviços e as verificações de saúde passarem, o PowerShell mostra **SISTEMA LIBERADO PARA UTILIZACAO**. Avise os usuários que podem voltar a trabalhar. **Mantenha a janela aberta** até o resultado final. O script compacta somente as cópias, relê o ZIP e compara cada arquivo com o inventário. Só então publica `iahub-bds-*.zip` e limpa a pasta dessa execução. Compactação, validação e limpeza aparecem separadamente no tempo total.
+
+Se houver pendência de saúde ou falha antes da validação do ZIP, proteja a pasta indicada no console, inclusive a chave do IA Talk. O arquivo `.parcial` não é um backup validado. Se apenas a limpeza falhar, confira o ZIP já validado antes de remover sobras. Não reaplique o pacote por uma falha de finalização após a liberação.
 
 Na primeira publicação que inclui esta versão, quem começa a atualização é o script já instalado no servidor. Para medir desde essa execução, use a versão revisada de `3-atualizar.ps1` na pasta deploy do servidor com o ZIP correspondente. Se usar a versão anterior, a medição estará disponível na próxima execução do atualizador novo. Não reaplique um pacote apenas para medir.
 
@@ -297,7 +305,7 @@ O IA Talk roda no serviço **IAHub-Talk** (127.0.0.1:3050). O proxy padrão dos 
 4. Confira `https://<endereço>/app/ia-talk/api/saude`: `banco` e `proxy` devem vir `ok`.
 
 **Atualização (`3-atualizar.ps1`), que agora cuida do IA Talk:**
-1. faz backup do IA Talk **antes** (banco pela cópia online + chave mestra) em `C:\Web\backups\ia-talk-AAAAMMDD_HHMMSS\`, mantendo os 10 últimos. Se o backup falhar, para sem mexer em nada;
+1. faz o backup online antes da parada, incluindo banco e chave mestra, em `_tmp-bds-*\ia-talk-bd`. Se falhar, interrompe a atualização. Após a liberação, o conteúdo fica em `ia-talk-bd` no ZIP unificado validado;
 2. para e sobe o IAHub-Talk junto com os demais serviços;
 3. no fim, confere se a versão no ar é a do pacote. Se não for, avisa para rodar `Restart-Service IAHub-Talk`.
 
@@ -319,7 +327,7 @@ O IA Licita roda no serviço **IAHub-Licita** (127.0.0.1:3060) e vai **no mesmo 
 
 **Atualização (`3-atualizar.ps1`), que também cuida do IA Licita:**
 1. para o IAHub-Licita junto com os demais serviços;
-2. com ele parado, copia o banco (`ia-licita.db` e os arquivos `-wal`/`-shm`) para `C:\Web\backups\ia-licita-AAAAMMDD_HHMMSS\`. Se a cópia falhar, para antes de extrair o pacote;
+2. com ele parado, copia o banco (`ia-licita.db` e os arquivos `-wal`/`-shm`) para `_tmp-bds-*\ia-licita-bd`. Se a cópia falhar, para antes de extrair o pacote. Após a liberação, o conteúdo fica em `ia-licita-bd` no ZIP unificado validado;
 3. extrai o pacote e confere se o banco continua lá;
 4. sobe o serviço de novo (as migrações do IA Licita rodam sozinhas ao iniciar);
 5. no fim, confere se a versão no ar é a do pacote. Se o serviço não estiver instalado, avisa para rodar o `9-instalar-servico-licita.ps1`.
@@ -328,7 +336,7 @@ O IA Licita roda no serviço **IAHub-Licita** (127.0.0.1:3060) e vai **no mesmo 
 
 ## Regra única de publicação (vale para todos os agentes e apps)
 
-O atualizador unificado também copia o banco do IA Service e seus arquivos SQLite auxiliares para `C:\Web\backups\ia-service-*`, depois de parar os serviços e antes de extrair o pacote. Se a cópia falhar, a atualização é interrompida. Para retornar o banco, pare o IAHub e o IAHub-Jobs e restaure juntos os arquivos do mesmo backup; essa restauração reverte alterações posteriores ao backup.
+O atualizador unificado também copia o banco do IA Service e seus arquivos SQLite auxiliares para `_tmp-bds-*\ia-service-bd`, depois de parar os serviços e antes de extrair o pacote. Se a cópia falhar, a atualização é interrompida. Após a liberação, o conteúdo fica em `ia-service-bd` no ZIP unificado `C:\Web\backups\iahub-bds-*.zip`. Para retornar o banco, pare o IAHub e o IAHub-Jobs e restaure juntos os arquivos do mesmo backup. Essa restauração reverte alterações posteriores ao backup.
 
 Na primeira atualização que introduz esse backup, o atualizador já instalado pode ser anterior a essa proteção. Antes de atualizar, garanta um backup consistente de `apps\IA Service\data\ia-service.db` e seus arquivos `-wal`/`-shm`, com IAHub e IAHub-Jobs parados, ou garanta que a versão revisada deste atualizador seja a que será executada. Não presumir que o script antigo executará a função nova.
 

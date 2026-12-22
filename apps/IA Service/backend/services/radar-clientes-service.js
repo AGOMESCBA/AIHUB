@@ -76,6 +76,20 @@ function _lerDestinatariosWhatsapp(raw) {
   } catch { return []; }
 }
 
+function buscarVinculosPorCliente(empresa, fonte, termo) {
+  const q = texto(termo).toLowerCase();
+  if (!q) return [];
+  const rows = getDB().prepare(`SELECT cddepartment, cliente, documento, cduser, iduser, solicitante, email, ambiente
+    FROM radar_log_clientes
+    WHERE empresa_id=? AND fonte_id=? AND ativo=1 AND (LOWER(cliente) LIKE ? OR documento LIKE ?)
+    ORDER BY CASE WHEN ambiente='' THEN 0 ELSE 1 END, cliente, id`).all(empresa, fonte, `%${q}%`, `%${q}%`);
+  const porDept = new Map();
+  for (const r of rows) {
+    if (!porDept.has(r.cddepartment)) porDept.set(r.cddepartment, r);
+  }
+  return [...porDept.values()];
+}
+
 function listar(empresa, fonte) {
   return getDB().prepare('SELECT * FROM radar_log_clientes WHERE empresa_id=? AND fonte_id=? ORDER BY cliente,remetente,ambiente')
     .all(empresa, fonte)
@@ -298,4 +312,4 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
   }));
 }
 
-module.exports = { buscar, buscarPorClienteEUsuario, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };
+module.exports = { buscar, buscarPorClienteEUsuario, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };

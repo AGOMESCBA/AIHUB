@@ -1,0 +1,71 @@
+CLAUDE CODE | Jaade IA – Atendimento Inteligente | Isolamento do Primeiro Atendimento
+
+Seu papel é desenvolver e testar. O Codex fará a auditoria independente antes de qualquer liberação. Responda em português do Brasil. Leia este arquivo até o fim antes de editar.
+
+1. Objetivo e regra de negócio
+
+O PA já atende clientes em produção. Preserve sua disponibilidade, os horários existentes, as empresas e fontes, os filtros, a auditoria e as regras de decisão. Uma falha ou demora na caixa de e-mail, na criação de workflows ou nos avisos do WhatsApp não deve reter a trava, atrasar o próximo horário ou ocupar toda a capacidade destinada ao PA.
+
+O PA deve avaliar os chamados elegíveis abertos manualmente, por e-mail (IA-EMAIL) e por WhatsApp (IA-WHATSAPP). O SoftExpert continua sendo a origem da fila do PA. Aguarde a atividade “Aguardar Retorno JAADE”, processo ativo, sem responsável e sem posicionamento conforme a consulta vigente. Não filtre por canal, não exija código de origem para o manual e não envie um chamado direto ao N1 só por ter vindo do Radar.
+
+Preserve as decisões atuais do workflow. IA-INFORMACAO pede complemento ao cliente quando permitido. IA-RESPONDIDO segue para atendimento pelo N1. Preserve serviços configurados para seguir diretamente, devolução desativada, conferência da decisão, anexos, segurança entre clientes, limites e prevenção de duplicidade. Não invente transições nem altere o workflow externo. Se a etapa na origem não estiver disponível, sinalize para homologação.
+
+2. Base de trabalho e continuidade
+
+Leia C:\Apps\iahub\AGENTS.md, docs/codex/ia-command.md, docs/contrato-jaade-atendimento.md, docs/continuidade-jaade-whatsapp.md e docs/continuidade-jaade-codex.md. Consulte também seu diário em C:\Apps\iahub-jaade-claude\docs\continuidade-jaade-claude.md. Este pedido atualiza orientações históricas que excluíam o Radar do PA. Informe divergências antes de tomar decisões que afetem produção.
+
+Ao preparar este prompt, a pasta principal C:\Apps\iahub está em feature/ia-talk, HEAD 3eec0c20. A pasta antiga do Claude está em eb237ed1 e contém trabalho anterior. Confira git worktree list, git status -sb, git rev-parse HEAD e git diff nas duas. Não desenvolva sobre a base antiga e não sobrescreva alterações de outras frentes.
+
+Há duas mudanças locais do Codex na principal, ainda fora do Git remoto e do ZIP anterior. Elas removem a exclusão de IA-EMAIL e testam as três origens em banco simulado. Preserve ambas integralmente.
+  apps/IA Service/backend/services/jade-pa-service.js
+  apps/IA Service/tests/softexpert-abertura.test.js
+
+Prefira uma nova worktree isolada da revisão atual da principal, em ramo próprio, se autorizada. Transporte somente o diff dessas duas correções após revisá-lo e validar a aplicação. Confirme a presença do teste “Jaade PA avalia manual, e-mail e WhatsApp”. Se o estado tiver mudado, reconcilie com o responsável antes de editar arquivos em conflito. Não use stash, reset, checkout ou restore para limpar trabalho alheio. Registre o caminho e o HEAD usados e identifique as mudanças herdadas separadamente no retorno.
+
+3. Diagnóstico obrigatório antes de implementar
+
+Mapeie o fluxo desde index.js até a execução agendada e avulsa nos modos site e IAHub-Jobs. Confira em particular os arquivos abaixo.
+
+  modules/jobs/catalogo.js, supervisor.js, executor-filho.js, repositorio.js, modo.js, painel.js e routes.js
+  apps/IA Service/backend/jobs/jade-pa-job.js
+  apps/IA Service/backend/services/jade-pa-service.js — _executarLote, _rodarCiclo, executarCiclo, executarAvulsa e _tick
+  apps/IA Service/backend/repositories/jade-pa-repository.js — configuração, vencimento, posse, renovação e liberação
+  apps/IA Service/backend/services/radar-log-service.js e radar-incidentes-service.js — coletar e abrirPendentesDoJob
+  apps/IA Service/backend/services/jaade-whatsapp-se.js, jaade-solicitacoes.js, jaade-talk-execucao.js e softexpert-abertura-service.js
+  apps/IA Service/backend/routes/index.js, routes/radar-email-routes.js e frontend/base-historica.html
+  tests/jobs-servico.test.js e as suítes do PA, Radar, WhatsApp e SoftExpert
+
+Hoje as tarefas auxiliares são aguardadas no finally de _executarLote, antes de liberarCiclo. O próximo horário do PA é calculado na liberação. O supervisor usa processos filhos e limite global de simultaneidade. Confirme como são atendidos pedidos manuais, pausas, recuperação e tarefas de outras empresas. Apresente o impacto, arquivos e estratégia antes de alterar vários arquivos. Siga o AGENTS.md. Solicite autorização específica se precisar de nova persistência, mudanças de segurança ou IA-OWNER. A autorização da migração anterior do WhatsApp não cobre novas migrações.
+
+4. Implementação em etapas
+
+A. Preserve o job atual do PA e seu identificador. Retire do caminho de execução e da trava do PA a coleta IMAP, as aberturas por e-mail e o processamento de aberturas e avisos do WhatsApp. O PA deve terminar, gravar o lote e liberar a própria trava sem esperar essas rotinas. Preserve os avisos já existentes do PA. Não crie execuções duplicadas no caminho antigo.
+
+B. Reaproveite o IAHub-Jobs e o mesmo cadastro central da Jaade. Separe PA, coleta de e-mail, abertura de e-mail e processamento de WhatsApp em unidades de execução independentes, com supervisão, prazo máximo, registro de resultado e recuperação. Não basta Promise.all dentro da trava do PA, promessa solta ou um timer competindo com o supervisor. No modo site, preserve as funcionalidades existentes sem iniciar um segundo agendador concorrente. Garanta uma única autoridade na troca site/serviço.
+
+C. Controle concorrência por tarefa, empresa e fonte. Garanta posse exclusiva, renovação e recuperação após interrupção, sem liberar a trava de outro dono. Não mantenha uma transação de banco aberta durante chamadas externas. Use capacidade limitada e dê preferência efetiva ao PA. Teste fila cheia e maxSimultaneos=1. Se apenas uma vaga impedir paralelismo, sinalize a limitação e defina um comportamento seguro. Não aumente o limite global às escondidas nem deixe os demais jobs sem atendimento. Considere o banco, o Agente Local e o SoftExpert compartilhados.
+
+D. Preserve os parâmetros existentes e o intervalo já salvo do PA. Mantenha em uma única configuração a ativação dos processos. Intervalos separados de 5 minutos para a coleta, 5 para a abertura por e-mail e 1 para o WhatsApp são sugestões, não valores autorizados para substituir os atuais. Se não houver configuração independente, herde inicialmente o intervalo vigente. A mensagem ao cliente deve refletir o intervalo efetivo da fila de WhatsApp. Nenhuma ativação automática durante o desenvolvimento ou a implantação. Preserve o modo simulação sem gravações externas e o modo manual. Se for necessário mudar interface, consulte .claude/DESIGN.md e docs/padrao-telas-listagem.md. Não redesenhe a tela inteira nesta entrega.
+
+E. Mantenha a conversa em tempo real e o registro local imediato. Só processe solicitações confirmadas e autorizadas. Não importe retroativamente registros antigos. Preserve o botão Integrar SE, a prévia, o protocolo JA, o IDPROCESS com zeros à esquerda, a revalidação do solicitante, a verificação da abertura e o aviso posterior pelo Talk. Uma falha no aviso deve repetir só o aviso. Preserve a tentativa de aviso de uma abertura manual mesmo quando a abertura automática estiver desligada, respeitando permissões e pausas. Não reative conversa humana. Preserve deduplicação do Radar e a distinção entre coleta, abertura e reprocessamento.
+
+F. Uma abertura pode coincidir com a próxima consulta do PA. Teste o intervalo entre a criação do workflow e o preenchimento do IDPROCESS, anexos e chegada à atividade esperada. Garanta que um chamado incompleto não seja atendido prematuramente nem esquecido. Diferencie criação incerta de falha definitiva, reconcilie antes de repetir e preserve o tratamento de concorrência entre botão e job.
+
+5. Evidências exigidas para auditoria
+
+Use apenas banco isolado, provedores simulados e dados fictícios. Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1. Execute os componentes diretamente com relógio controlado ou injeção de dependências. Não use número real, SMTP/IMAP real, produção, SOAP real ou credenciais de clientes.
+
+Crie testes reproduzíveis que comprovem os pontos abaixo.
+  1. Mantenha cada auxiliar bloqueado deliberadamente. Comprove que o PA inicia, termina, libera sua trava e executa novamente no horário enquanto o auxiliar continua bloqueado. Use uma barreira controlada e prazo de teste finito.
+  2. Verifique falha, timeout e reinício de um auxiliar, duas empresas, duas fontes, dois executores concorrentes, fila global saturada, pausa, desligamento e troca do modo site/serviço. Inclua uma tarefa não relacionada à Jaade.
+  3. Verifique os três canais na mesma fila, com casos de pedido de complemento e encaminhamento ao N1. Inclua serviço direto, devolução desativada, chamado assumido, finalizado, já posicionado e em atividade incorreta.
+  4. Simule confirmação manual simultânea ao job, resposta SOAP perdida, reentrega do webhook e falha ao notificar. Comprove criação única, persistência do número oficial antes do aviso e ausência de envio indevido.
+  5. Confira que Executar agora no PA não dispara coleta nem abertura. Ler agora deve manter seu escopo. Teste configurações antigas e novas com automações desligadas.
+
+Execute os testes novos e as regressões atingidas. Inclua tests/jobs-servico.test.js na raiz e, em apps/IA Service, tests/jade-pa.test.js, tests/softexpert-abertura.test.js, tests/jaade-whatsapp-se.test.js, testes jaade-*, radar-email e radar-log. Se houver impacto compartilhado, rode as suítes correspondentes do IA Talk, IA Command e parâmetros. Registre comandos, totais, falhas, testes ignorados e evidências de ordem e horários. Não resolva falhas enfraquecendo asserções.
+
+6. Entrega para o Codex
+
+Atualize apenas seu diário de continuidade com a base utilizada, fases concluídas, pendências e decisões. Informe os arquivos alterados e novos, configuração antes/depois, evidências dos testes e riscos residuais. Forneça um roteiro de homologação e reversão que permita suspender os auxiliares preservando a configuração e o atendimento do PA. Diferencie isolamento em execução de disponibilidade durante publicação. O atualizador atual reinicia serviços, portanto não prometa implantação sem parada.
+
+Não faça commit, push, pacote, ativação, publicação ou alteração em produção. Não edite IA Command, IA Talk, scripts de deploy ou trabalhos paralelos sem alinhamento. Entregue a implementação local para a auditoria independente do Codex.
