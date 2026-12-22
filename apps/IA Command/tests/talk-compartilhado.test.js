@@ -612,3 +612,18 @@ test('saudacao de autorizado exibe menu de 3 opcoes e frase natural "Bom dia, qu
   const opt3DeNovo = talk.desvioAutorizado(CANAL, `${numero}@c.us`, '3');
   assert.equal(opt3DeNovo.resposta, talk.TEXTOS.erpAtivo);
 });
+
+test('tolera erros de digitacao em pedidos de chamado como "Quero abrir um chamdo" e "jade" sem afetar consultas ERP', () => {
+  limparEstado();
+  ligarChave(1);
+  talk.registrarBatimento(NUMERO_CANAL);
+  const numero = '5565999994444';
+
+  for (const frase of ['Quero abrir um chamdo', 'Bom dia, quero abrir um chmado', 'jade']) {
+    talk.encerrarPorNumero(NUMERO_CANAL, numero);
+    const r = talk.desvioAutorizado(CANAL, `${numero}@c.us`, frase);
+    assert.ok(r && r.resposta === null && r.aguardarRecibo === true, `deveria desviar para "${frase}"`);
+  }
+  talk.encerrarPorNumero(NUMERO_CANAL, numero);
+  assert.equal(talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'quantos chamados abertos hoje?'), null);
+});

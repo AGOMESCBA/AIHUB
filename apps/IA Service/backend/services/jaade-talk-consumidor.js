@@ -8,7 +8,11 @@ const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,INTENCOES}=requir
 // Mensagem de identificação (formato aceito em jaade-talk-contatos: e-mail sozinho ou "e-mail | empresa").
 // Um relato que só cita um e-mail no meio do texto não é identificação e é guardado (protegido).
 const ehIdentificacao=texto=>/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(String(texto||'').split('|')[0].trim());
-const ehPedidoChamado=texto=>/^\s*(?:1|chamado|abrir\s+(?:um\s+)?chamado|(?:eu\s+)?(?:quero|queria|gostaria\s+de|preciso)\s+abrir\s+(?:um\s+)?chamado)\s*[.!?]*$/i.test(String(texto||'').trim());
+const ehPedidoChamado=texto=>{
+  const norm = normalizarTexto(texto);
+  if (!norm || norm.length > 65) return false;
+  return /^(?:1|(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))$/.test(norm);
+};
 
 function saudacaoDoHorario(instante) {
   try {

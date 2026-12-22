@@ -61,10 +61,34 @@ function normalizarTexto(texto) {
   return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
+function _distanciaMax(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[b.length] <= max;
+}
+function _palavraProxima(palavras, alvo, max = 1) {
+  return palavras.some(p => p.length >= Math.max(4, alvo.length - max) && _distanciaMax(p, alvo, max));
+}
 const pedeChamadoSilencioso = (texto) => {
   const norm = normalizarTexto(texto);
-  if (!norm || norm.length > 65) return false;
-  return /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm);
+  if (!norm || norm.length > 65 || /\?/.test(String(texto || ''))) return false;
+  if (/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm)) return true;
+  if (/\b(?:qual|quais|quantos|quantas|listar|relatorio|consultar|status|saldo|valor|total)\b/.test(norm)) return false;
+  const palavras = norm.split(' ').filter(Boolean);
+  if (palavras.length > 6) return false;
+  const temVerboAbertura = palavras.some(p => ['abrir', 'abertura', 'novo', 'quero', 'queria', 'preciso', 'gostaria'].includes(p));
+  const pareceChamado = (_palavraProxima(palavras, 'chamado', 2) || _palavraProxima(palavras, 'ticket', 1)) && (palavras.length <= 2 || temVerboAbertura);
+  const pareceJaade = _palavraProxima(palavras, 'jaade', 1) && (palavras.length <= 3 || palavras.includes('falar') || temVerboAbertura);
+  return pareceChamado || pareceJaade;
 };
 function pedeAtendimento(texto) {
   const norm = normalizarTexto(texto);
