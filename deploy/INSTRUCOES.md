@@ -236,9 +236,24 @@ C:\Web\iahub\deploy\3-atualizar.ps1
 O atualizador seguro:
 - valida o ZIP antes de aplicar;
 - cancela se encontrar `.env`, banco SQLite, `data`, `uploads`, `sessions`, `.wwebjs_auth`, `.wwebjs_cache`, `logs`, `backups` ou `node_modules`;
-- para o servico, gera backup em `C:\Web\backups`, extrai somente os fontes e reinstala dependencias;
+- simula a instalação npm offline em pasta temporária, sem executar scripts, antes de parar os serviços;
+- gera os backups, extrai os fontes e verifica Node, SQLite em memória, patches, Chrome, Chromium e Python antes de religar os serviços;
 - pode executar migrations controladas do sistema;
 - nao remove tabelas existentes nem diretorios de dados.
+
+### Medir a atualização e conferir dependências
+
+O comando habitual mostra o resumo e salva um TXT em `C:\Web\backups\iahub-tempos-*.txt`. Compartilhe apenas esse resumo. O tempo da janela começa na ordem de parada e termina após as verificações finais ou na falha. Ele inclui espera e conferências. Não mede diretamente a indisponibilidade percebida por cada usuário. Uma falha pode deixar serviços parados além do período medido.
+
+Na primeira publicação que inclui esta versão, quem começa a atualização é o script já instalado no servidor. Para medir desde essa execução, use a versão revisada de `3-atualizar.ps1` na pasta deploy do servidor com o ZIP correspondente. Se usar a versão anterior, a medição estará disponível na próxima execução do atualizador novo. Não reaplique um pacote apenas para medir.
+
+Compare a primeira instalação com uma atualização posterior sem mudanças nas dependências. O marcador considera os dois manifestos npm, patches, Node, arquitetura e npm. O Python considera requisitos e interpretador. Mesmo quando os marcadores coincidem, a árvore npm, módulos nativos, patches, navegadores, requisitos, imports e `pip check` são verificados. Os navegadores rodam com perfis temporários na conta que executa o atualizador. Confira o funcionamento dos serviços nas respectivas contas após a atualização.
+
+Quando necessário, `npm ci` recria o `node_modules` a partir do lock. O primeiro uso dos novos marcadores exige instalação. Garanta espaço para backups e dependências e acesso aos repositórios e downloads. A simulação offline verifica a compatibilidade, sem garantir que os downloads funcionem. Os ZIPs de publicação em deploy ficam fora do backup dos fontes. Guarde o pacote anterior separadamente.
+
+Use `-ForcarDependencias` somente em manutenção. A opção força uma nova instalação de Node, Chromium e pacotes Python durante uma atualização normal. Os requisitos Python têm versões mínimas e uma reinstalação forçada pode selecionar versões mais recentes.
+
+Em caso de falha, consulte a etapa e a mensagem no console. Corrija a causa antes de repetir a atualização. Se precisar voltar, use o pacote e o atualizador compatíveis da versão anterior e revalide suas dependências. Não religue serviços sobre uma extração ou instalação incompleta. O script não desfaz migrações nem restaura bancos automaticamente. Siga as instruções específicas de restauração de cada banco quando necessário.
 
 ---
 

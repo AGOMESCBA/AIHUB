@@ -7,10 +7,48 @@
 
 param(
     [Parameter(Mandatory=$false)]
-    [string]$Zip
+    [string]$Zip,
+    [switch]$ForcarDependencias
 )
 
 $ErrorActionPreference = "Stop"
+$total = [Diagnostics.Stopwatch]::StartNew()
+$tempos = [Collections.Generic.List[string]]::new()
+$etapa = 'Validacao do pacote'
+$inicioEtapa = 0
+$janela = $null
+$relatorioEmitido = $false
+$alertas = [Collections.Generic.List[string]]::new()
+
+function Set-Etapa([string]$Nome) {
+    $agora = $total.Elapsed.TotalSeconds
+    $tempos.Add(('{0,-36} {1,9:N2} s' -f $script:etapa, ($agora - $script:inicioEtapa)))
+    $script:inicioEtapa = $agora
+    $script:etapa = $Nome
+}
+
+function Write-Resumo([string]$Resultado) {
+    if ($script:relatorioEmitido) { return }
+    $script:relatorioEmitido = $true
+    $total.Stop()
+    Set-Etapa 'Fim'
+    $linhas = @("IAHub - $Resultado - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
+        "Forcar dependencias: $([bool]$ForcarDependencias)")
+    $linhas += $tempos.ToArray()
+    if ($alertas) { $linhas += $alertas.ToArray() }
+    $linhas += 'Tempo total: {0:N2} s' -f $total.Elapsed.TotalSeconds
+    if ($janela) {
+        $janela.Stop()
+        $linhas += 'Da ordem de parada ate saude final ou falha: {0:N2} s' -f $janela.Elapsed.TotalSeconds
+    }
+    Write-Host ($linhas -join [Environment]::NewLine)
+    try {
+        [void][IO.Directory]::CreateDirectory($BACKUP_ROOT)
+        $destino = Join-Path $BACKUP_ROOT ("iahub-tempos-{0}-{1}.txt" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $PID)
+        [IO.File]::WriteAllLines($destino, [string[]]$linhas)
+        Write-Host "Relatorio: $destino"
+    } catch { Write-Warning "Nao foi possivel salvar o relatorio de tempos." }
+}
 
 $SCRIPT_DIR   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PROJECT_PATH = "C:\Web\iahub"
@@ -23,7 +61,6 @@ $TALK_SAUDE_URL    = "http://127.0.0.1:3050/app/ia-talk/api/saude"
 # IA Licita (servico proprio, porta 3060, 9-instalar-servico-licita.ps1): para, copia o banco, sobe junto e confere no fim.
 $LICITA_SERVICE_NAME = "IAHub-Licita"
 $LICITA_SAUDE_URL    = "http://127.0.0.1:3060/app/ia-licita/api/saude"
-$PARENT_PATH  = "C:\Web"
 $BACKUP_ROOT  = "C:\Web\backups"
 $STOPPED_SERVICES = @()
 $SERVICE_STOP_TIMEOUT_SECONDS = 90
@@ -77,19 +114,260 @@ function Test-ZipEntryUnsafe {
         return "fora da pasta iahub"
     }
 
-    if ($entryName -match '(^|/)\.\.(/|$)|^[A-Za-z]:') {
+    # Bloqueia tambem segmentos . e .., aliases curtos do Windows e fluxos NTFS.
+    if ($entryName -match '[:\x00-\x1f]|//|[. ](/|$)|~[0-9]+(\.|/|$)|^iahub$|(^|/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|/|$)') {
         return "caminho invalido"
     }
 
-    if ($entryName -match '^iahub/(data|uploads|sessions|\.wwebjs_auth|\.wwebjs_cache|logs|backups|node_modules)(/|$)') {
+    if ($entryName -match '/(data|uploads|sessions|\.wwebjs_auth|\.wwebjs_cache|logs|backups|node_modules|ms-playwright|\.venv|\.git|tmp)(/|$)') {
         return "diretorio protegido"
     }
 
-    if ($entryName -match '(^|/)\.env$|(^|/)data\.json$|\.(db|sqlite|sqlite3|sqlite-wal|sqlite-shm)$') {
+    if ($entryName -match '/(\.env|data\.json)(/|$)|\.(db|sqlite|sqlite3)(-wal|-shm)?$') {
         return "arquivo protegido"
     }
 
     return $null
+}
+
+function Backup-IaHubSources {
+    param([string]$Root, [string]$Destination)
+    $backupExcludes = @("node_modules", "logs", "data", "uploads", "sessions", ".wwebjs_auth", ".wwebjs_cache", "backups", "ms-playwright", ".venv", ".git", "tmp")
+    $pending = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($Root))
+    $archive = [IO.Compression.ZipFile]::Open($Destination, 'Create')
+    try {
+        while ($pending.Count) {
+            foreach ($item in $pending.Pop().EnumerateFileSystemInfos()) {
+                if ($item.Name -in $backupExcludes) { continue }
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "Link inesperado no backup dos fontes: $($item.FullName)"
+                }
+                if ($item -is [IO.DirectoryInfo]) {
+                    $pending.Push($item)
+                    continue
+                }
+                if ($item.Name -match '^(\.env|data\.json)$|\.(log|err)$|\.(db|sqlite|sqlite3)(-wal|-shm)?$') { continue }
+                $relative = $item.FullName.Substring($Root.Length + 1)
+                if ($relative -match '^deploy\\iahub-deploy-[^\\]*\.zip$') { continue }
+                $source = $item.Open('Open', 'Read', 'ReadWrite')
+                try {
+                    $stream = $archive.CreateEntry($relative, [IO.Compression.CompressionLevel]::Fastest).Open()
+                    try { $source.CopyTo($stream) } finally { $stream.Dispose() }
+                } finally { $source.Dispose() }
+            }
+        }
+    } finally { $archive.Dispose() }
+}
+
+function Expand-IaHubSources {
+    param([string]$Package, [string]$Root)
+    $prefix = [IO.Path]::GetFullPath($Root) + '\'
+    $directories = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $archive = [IO.Compression.ZipFile]::OpenRead($Package)
+    try {
+        foreach ($entry in $archive.Entries) {
+            # Revalidar no mesmo arquivo aberto para leitura, mesmo se o ZIP foi trocado.
+            $name = $entry.FullName.Replace('/', '\')
+            $reason = Test-ZipEntryUnsafe $name
+            if ($reason) { throw "Entrada recusada: $name ($reason)" }
+            $parts = $name.Split('\')
+            $target = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $name.Substring('iahub\'.Length)))
+            if ($name -eq 'iahub\') { $target = $prefix }
+            if (!$target.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Destino fora do IAHub: $name"
+            }
+            # Conferir cada ancestral uma vez, antes de criar subpastas ou gravar arquivos.
+            $dir = $Root
+            for ($i = 0; $i -lt $parts.Length - 1; $i++) {
+                if ($i) { $dir = [IO.Path]::Combine($dir, $parts[$i]) }
+                if ($directories.Add($dir)) {
+                    $info = [IO.Directory]::CreateDirectory($dir)
+                    if ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Link no destino: $dir" }
+                }
+            }
+            if ($name.EndsWith('\')) { continue }
+            $file = [IO.FileInfo]::new($target)
+            if ($file.Exists -and ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Link no destino: $target"
+            }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+        }
+    } finally { $archive.Dispose() }
+}
+
+function Test-DependencyHash {
+    param([string]$Marker, [string]$Hash)
+    return [IO.File]::Exists($Marker) -and [IO.File]::ReadAllText($Marker).Trim() -eq $Hash
+}
+
+function Get-Assinatura([string[]]$Partes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($Partes -join "|"))
+        return [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
+    } finally { $sha.Dispose() }
+}
+
+function Get-PythonId([string]$Exe) {
+    $id = & $Exe -I -B -c 'import sys,platform;print(platform.python_version(),sys.maxsize)'
+    if ($LASTEXITCODE -ne 0 -or !$id) { throw 'Interpretador Python indisponivel.' }
+    return $id
+}
+
+function Confirm-LockPacote($Archive) {
+    # Somente os dois manifestos, sem scripts, rede ou acesso ao node_modules ativo.
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ('iahub-lock-' + [Guid]::NewGuid())
+    [void][IO.Directory]::CreateDirectory($temp)
+    try {
+        foreach ($entry in $Archive.Entries) {
+            $name = $entry.FullName.Replace('\','/')
+            if ($name -in 'iahub/package.json','iahub/package-lock.json') {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $temp $name.Substring(6)))
+            }
+        }
+        foreach ($name in 'package.json','package-lock.json') {
+            if (![IO.File]::Exists((Join-Path $temp $name))) { throw "Manifesto ausente: $name" }
+        }
+        Push-Location -LiteralPath $temp
+        try {
+            npm.cmd ci --dry-run --ignore-scripts --omit=dev --offline --engine-strict --no-audit --no-fund | Out-Null
+            if ($LASTEXITCODE) { throw 'Lock, manifestos ou versao do Node incompativeis. Servicos preservados.' }
+        } finally { Pop-Location }
+    } finally {
+        foreach ($name in 'package.json','package-lock.json') { [IO.File]::Delete((Join-Path $temp $name)) }
+        [IO.Directory]::Delete($temp)
+    }
+}
+
+function Confirm-PreRequisitos {
+    $script:nodeId = node -p 'process.version+process.arch'
+    if ($LASTEXITCODE -or !$nodeId) { throw 'Node indisponivel.' }
+    $script:npmId = npm.cmd --version
+    if ($LASTEXITCODE -or !$npmId) { throw 'npm indisponivel.' }
+    Get-Command nssm -ErrorAction Stop | Out-Null
+    if (![IO.File]::Exists($chromeExe)) { throw "Chrome ausente em $chromeExe (necessario para o IAHub)." }
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PROJECT_PATH))
+    if ($drive.AvailableFreeSpace -lt $expandedSize) { throw 'Espaco insuficiente para o tamanho descompactado do pacote.' }
+    Write-Host ("      Node $nodeId, npm $npmId, livre: {0:N1} GB (sem estimar backups)" -f ($drive.AvailableFreeSpace / 1GB))
+    foreach ($key in @('package.json','package-lock.json','deploy/verificar-dependencias.js','deploy/verificar-requisitos.py',$reqKey)) {
+        if (!$pacote.ContainsKey($key)) { throw "Pacote incompleto: $key" }
+    }
+    $script:nodeHash = Get-NodeHash $pacote
+    $marker = Join-Path $PROJECT_PATH 'node_modules\.iahub-deps.sha256'
+    if ($ForcarDependencias -or !(Test-DependencyHash $marker $nodeHash)) {
+        Write-Host '      Node: instalacao prevista.'
+    } else { Write-Host '      Node: reutilizacao sujeita a verificacao.' }
+    $exe = Join-Path $masterCryptoPythonPath '.venv\Scripts\python.exe'
+    if ([IO.File]::Exists($exe)) {
+        $id = Get-PythonId $exe
+        $marker = Join-Path $masterCryptoPythonPath '.venv\.iahub-req.sha256'
+        $prevista = $ForcarDependencias -or !(Test-DependencyHash $marker (Get-Assinatura @($pacote[$reqKey], $id)))
+        Write-Host "      Python $id, instalacao prevista: $prevista"
+    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3 --version
+        if ($LASTEXITCODE) { throw 'Python 3 indisponivel.' }
+    } else { Get-PythonId 'python' | Out-Host }
+}
+
+function Get-NodeHash($Arquivos) {
+    $partes = @($nodeId, $npmId)
+    foreach ($nome in ($Arquivos.Keys | Sort-Object)) {
+        if ($nome -match '^(package(-lock)?\.json|patches/[^/]+\.patch)$') {
+            $partes += "$nome=$($Arquivos[$nome])"
+        }
+    }
+    return Get-Assinatura $partes
+}
+
+function Test-NodeInstalado {
+    npm.cmd ls --omit=dev --all --offline --loglevel=error | Out-Null
+    if ($LASTEXITCODE) { return $false }
+    & node $verificador node | Out-Host
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Update-IaHubNode {
+    param([string]$Root)
+    $marker = Join-Path $Root 'node_modules\.iahub-deps.sha256'
+    $instalar = $ForcarDependencias -or !(Test-DependencyHash $marker $nodeHash)
+    if (!$instalar) { $instalar = !(Test-NodeInstalado) }
+    if ($instalar) {
+        $tempos.Add('Node: reinstalacao')
+        Set-Etapa 'Instalacao e validacao Node'
+        if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
+        # Instalar pelo lock validado, inclusive postinstall e binarios nativos.
+        npm.cmd ci --omit=dev --prefer-offline --no-fund
+        if ($LASTEXITCODE) { throw "Falha no npm ci (codigo $LASTEXITCODE)." }
+        if (!(Test-NodeInstalado)) { throw 'Dependencias Node invalidas mesmo apos reinstalacao.' }
+    } else { $tempos.Add('Node: reutilizado') }
+
+    Set-Etapa 'Chrome e Puppeteer'
+    & node $verificador chrome $chromeExe
+    if ($LASTEXITCODE) { throw 'Chrome nao abriu pelo Puppeteer. Confira a instalacao do Chrome.' }
+    Set-Etapa 'Chromium e Playwright'
+    $reparar = [bool]$ForcarDependencias
+    if (!$reparar) {
+        & node $verificador chromium
+        $reparar = $LASTEXITCODE -ne 0
+    }
+    if ($reparar) {
+        Set-Etapa 'Instalacao e teste Chromium'
+        & node (Join-Path $Root 'node_modules\playwright\cli.js') install chromium --force
+        if ($LASTEXITCODE) { throw 'Falha ao instalar Chromium.' }
+        & node $verificador chromium
+        if ($LASTEXITCODE) { throw 'Chromium nao abriu apos instalacao.' }
+    } else { $tempos.Add('Chromium: reutilizado') }
+    if (![IO.File]::Exists($marker)) { [IO.File]::WriteAllText($marker, $nodeHash) }
+}
+
+function Test-PythonInstalado([string]$Exe, [string]$Requirements) {
+    & $Exe -I -B -m pip check | Out-Host
+    if ($LASTEXITCODE) { return $false }
+    & $Exe -I -B (Join-Path $PROJECT_PATH 'deploy\verificar-requisitos.py') $Requirements | Out-Host
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Update-MasterCryptoPython {
+    param([string]$Root, [string]$Requirements)
+    $venv = Join-Path $Root '.venv'
+    $venvPython = Join-Path $venv 'Scripts\python.exe'
+    $marker = Join-Path $venv '.iahub-req.sha256'
+    $novo = ![IO.File]::Exists($venvPython)
+    if ($novo) {
+        if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            & py -3 -m venv $venv
+        } else { & python -m venv $venv }
+        if ($LASTEXITCODE) { throw 'Falha ao criar .venv.' }
+        & $venvPython -m pip install --upgrade pip
+        if ($LASTEXITCODE) { throw 'Falha ao atualizar pip.' }
+    }
+    $hash = Get-Assinatura @((Get-FileHash -LiteralPath $Requirements -Algorithm SHA256).Hash, (Get-PythonId $venvPython))
+    $reparar = $false
+    if (!$novo -and !$ForcarDependencias -and (Test-DependencyHash $marker $hash)) {
+        if (Test-PythonInstalado $venvPython $Requirements) {
+            $tempos.Add('Python: reutilizado')
+            return
+        }
+        $reparar = $true
+    }
+    if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
+    Set-Etapa 'Instalacao e validacao Python'
+    $opcoes = @()
+    if (!$novo -and ($reparar -or $ForcarDependencias)) { $opcoes += '--force-reinstall' }
+    & $venvPython -m pip install @opcoes -r $Requirements
+    if ($LASTEXITCODE) { throw 'Falha ao instalar requirements.txt.' }
+    if (!(Test-PythonInstalado $venvPython $Requirements)) {
+        if ($novo -or $opcoes.Count) { throw 'Falha na validacao Python depois da instalacao.' }
+        # O pip pode considerar um pacote danificado ja satisfeito pelos metadados.
+        Set-Etapa 'Reparo Python'
+        & $venvPython -m pip install --force-reinstall -r $Requirements
+        if ($LASTEXITCODE -or !(Test-PythonInstalado $venvPython $Requirements)) {
+            throw 'Falha na validacao Python depois do reparo.'
+        }
+    }
+    [IO.File]::WriteAllText($marker, $hash)
 }
 
 function Stop-ServiceIfRunning {
@@ -206,7 +484,7 @@ function Wait-ServiceState {
 }
 
 function Stop-IaHubServices {
-    Write-Host "[1/5] Parando servicos IAHub/WhatsApp..." -ForegroundColor Yellow
+    Write-Host "[1/7] Parando servicos IAHub/WhatsApp..." -ForegroundColor Yellow
 
     $services = @(Get-Service -ErrorAction SilentlyContinue | Where-Object {
         $_.Name -eq $SERVICE_NAME -or
@@ -240,7 +518,7 @@ function Stop-IaHubServices {
 }
 
 function Start-IaHubServices {
-    Write-Host "[5/5] Iniciando servicos IAHub/WhatsApp..." -ForegroundColor Yellow
+    Write-Host "      Iniciando servicos IAHub/WhatsApp..." -ForegroundColor Yellow
 
     $toStart = @($script:STOPPED_SERVICES | Select-Object -Unique)
     if ($toStart.Count -eq 0) {
@@ -299,11 +577,11 @@ function Backup-IaTalk {
     $cli   = Join-Path $PROJECT_PATH "apps\IA Talk\backend\cli\backup.js"
     $banco = Join-Path $PROJECT_PATH "apps\IA Talk\data\ia-talk.db"
     if (!(Test-Path -LiteralPath $banco)) {
-        Write-Host "[0/5] IA Talk sem banco neste servidor; backup ignorado." -ForegroundColor Gray
+        Write-Host "[0/7] IA Talk sem banco neste servidor; backup ignorado." -ForegroundColor Gray
         return
     }
     if (!(Test-Path -LiteralPath $cli)) {
-        Write-Host "[0/5] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco, a chave e as midias." -ForegroundColor Yellow
+        Write-Host "[0/7] AVISO: a versao instalada do IA Talk ainda nao tem o comando de backup; copiando o banco, a chave e as midias." -ForegroundColor Yellow
         $destino = Join-Path $script:BackupBdsTempDir "ia-talk-bd"
         New-Item -ItemType Directory -Force -Path $destino | Out-Null
         Copy-Item -LiteralPath $banco -Destination $destino -Force
@@ -317,7 +595,7 @@ function Backup-IaTalk {
         Write-Host "      Backup do IA Talk: $destino" -ForegroundColor Green
         return
     }
-    Write-Host "[0/5] Backup completo do IA Talk (banco, chave e midias)..." -ForegroundColor Yellow
+    Write-Host "[0/7] Backup completo do IA Talk (banco, chave e midias)..." -ForegroundColor Yellow
     New-Item -ItemType Directory -Force -Path $script:BackupBdsTempDir | Out-Null
     $saidaBackup = @(& node $cli --destino $script:BackupBdsTempDir --completo --manter 10)
     $saidaBackup | ForEach-Object { Write-Host $_ }
@@ -348,6 +626,7 @@ function Backup-IaTalk {
 
 # Depois de subir: o IA Talk precisa responder com a versao do pacote (evita rodar codigo antigo).
 function Confirm-IaTalkVersao {
+    Set-Etapa 'Saude IA Talk'
     $svc = Get-Service -Name $TALK_SERVICE_NAME -ErrorAction SilentlyContinue
     $arquivoVersao = Join-Path $PROJECT_PATH "apps\IA Talk\package-versao.json"
     if (!$svc -or !(Test-Path -LiteralPath $arquivoVersao)) { return }
@@ -364,6 +643,7 @@ function Confirm-IaTalkVersao {
     }
     Write-Host "      AVISO: o IA Talk nao respondeu com a versao $esperada. Rode: Restart-Service $TALK_SERVICE_NAME" -ForegroundColor Yellow
     Write-Host "             e confira $TALK_SAUDE_URL" -ForegroundColor Yellow
+    $alertas.Add('AVISO: saude/versao do IA Talk nao confirmada.')
 }
 
 # Backup do banco do IA Licita (servico ja parado: copia consistente do SQLite e dos arquivos -wal/-shm).
@@ -420,6 +700,7 @@ function Confirm-IaLicitaVersao {
     }
     Write-Host "      AVISO: o IA Licita nao respondeu com a versao $esperada. Rode: Restart-Service $LICITA_SERVICE_NAME" -ForegroundColor Yellow
     Write-Host "             e confira $LICITA_SAUDE_URL" -ForegroundColor Yellow
+    $alertas.Add('AVISO: saude/versao do IA Licita nao confirmada.')
 }
 
 function Ensure-MasterCryptoFirewallRule {
@@ -434,17 +715,36 @@ function Ensure-MasterCryptoFirewallRule {
     }
 }
 
+$chromeExe = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$masterCryptoPythonPath = Join-Path $PROJECT_PATH 'apps\Master Crypto\backend-python'
+$reqKey = 'apps/Master Crypto/backend-python/requirements.txt'
+$verificador = Join-Path $PROJECT_PATH 'deploy\verificar-dependencias.js'
+$pacote = @{}
+$expandedSize = 0L
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($Zip)
 try {
     $unsafeEntries = @()
     foreach ($entry in $zipCheck.Entries) {
         $motivo = Test-ZipEntryUnsafe -Name $entry.FullName
+        $expandedSize += $entry.Length
         if ($motivo) {
             $unsafeEntries += [pscustomobject]@{
                 FullName = $entry.FullName
                 Motivo   = $motivo
             }
+        } else {
+            $key = $entry.FullName.Replace('\','/').Substring(6)
+            if ($key -eq $reqKey -or $key -match '^(package(-lock)?\.json|patches/[^/]+\.patch|deploy/verificar-(dependencias\.js|requisitos\.py))$') {
+                if ($pacote.ContainsKey($key)) { throw "Arquivo duplicado no pacote: $key" }
+                $stream = $entry.Open()
+                try { $pacote[$key] = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+                finally { $stream.Dispose() }
+            }
         }
+    }
+    if (!$unsafeEntries.Count) {
+        Set-Etapa 'Simulacao npm offline'
+        Confirm-LockPacote $zipCheck
     }
 } finally {
     $zipCheck.Dispose()
@@ -456,7 +756,19 @@ if ($unsafeEntries.Count -gt 0) {
         Write-Host "  - $($_.FullName) [$($_.Motivo)]" -ForegroundColor Yellow
     }
     Write-Host "Gere novamente o pacote com deploy\0-gerar-pacote.ps1." -ForegroundColor Yellow
+    Write-Resumo 'RECUSADO'
     exit 1
+}
+
+Set-Etapa 'Pre-requisitos do servidor'
+Confirm-PreRequisitos
+$patchDir = Join-Path $PROJECT_PATH 'patches'
+if ([IO.Directory]::Exists($patchDir)) {
+    foreach ($patch in [IO.Directory]::GetFiles($patchDir, '*.patch')) {
+        if (!$pacote.ContainsKey('patches/' + [IO.Path]::GetFileName($patch))) {
+            throw "Patch local ausente no ZIP. Confira antes de atualizar: $patch"
+        }
+    }
 }
 
 $envPath = Join-Path $PROJECT_PATH ".env"
@@ -482,12 +794,14 @@ Write-Host ""
 
 # ── 0. Backup do IA Talk (servico ainda no ar) ────────────────
 $script:BackupBdsTempDir = Join-Path $BACKUP_ROOT ("_tmp-bds-{0}" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
+Set-Etapa 'Backup online IA Talk'
 Backup-IaTalk
 
 # ── 1. Parar o servico ────────────────────────────────────────
 # Se qualquer passo falhar com servicos parados, diz claramente o que ficou fora do ar
 # e como religar (rodar de novo este script religa todos os de inicio automatico).
 trap {
+    Write-Resumo "FALHA em $etapa"
     if ($script:STOPPED_SERVICES.Count -gt 0) {
         $parados = ($script:STOPPED_SERVICES | Select-Object -Unique) -join ', '
         Write-Host ""
@@ -497,9 +811,14 @@ trap {
     }
     break
 }
+Set-Etapa 'Parada dos servicos'
+$janela = [Diagnostics.Stopwatch]::StartNew()
 Stop-IaHubServices
+Set-Etapa 'Backup IA Licita'
 Backup-IaLicita
+Set-Etapa 'Backup IA Service'
 Backup-IaService
+Set-Etapa 'Compactacao dos bancos'
 
 if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
     $itensBd = @(Get-ChildItem -LiteralPath $script:BackupBdsTempDir)
@@ -525,7 +844,8 @@ if (Test-Path -LiteralPath $script:BackupBdsTempDir) {
 }
 
 # ── 2. Extrair ZIP sobrescrevendo os fontes ───────────────────
-Write-Host "[2/5] Gerando backup dos fontes atuais..." -ForegroundColor Yellow
+Set-Etapa 'Backup dos fontes'
+Write-Host "[2/7] Gerando backup dos fontes atuais..." -ForegroundColor Yellow
 
 if (Test-Path $PROJECT_PATH) {
     if (!(Test-Path $BACKUP_ROOT)) {
@@ -533,47 +853,23 @@ if (Test-Path $PROJECT_PATH) {
     }
 
     $backupZip = Join-Path $BACKUP_ROOT ("iahub-before-update-{0}.zip" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
-    $backupExcludes = @("node_modules", "logs", "data", "uploads", "sessions", ".wwebjs_auth", ".wwebjs_cache", "backups")
-    $backupFiles = Get-ChildItem -Path $PROJECT_PATH -Recurse -File | Where-Object {
-        $relative = $_.FullName.Substring($PROJECT_PATH.Length + 1)
-        $parts = $relative.Split([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-        $skip = $false
-        foreach ($dir in $backupExcludes) {
-            if ($parts -contains $dir) { $skip = $true; break }
-        }
-        if (!$skip -and ($_.Name -in @(".env", "data.json") -or $_.Name -like "*.db" -or $_.Name -like "*.sqlite" -or $_.Name -like "*.sqlite3" -or $_.Name -like "*.sqlite-wal" -or $_.Name -like "*.sqlite-shm" -or $_.Name -like "*.log" -or $_.Name -like "*.err")) {
-            $skip = $true
-        }
-        !$skip
-    }
-
-    $zipBackup = [System.IO.Compression.ZipFile]::Open($backupZip, 'Create')
-    foreach ($file in $backupFiles) {
-        $fs = $null
-        $entryStream = $null
-        try {
-            $relative = $file.FullName.Substring($PROJECT_PATH.Length + 1)
-            $entry = $zipBackup.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
-            $entryStream = $entry.Open()
-            $fs = [System.IO.File]::Open($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-            $fs.CopyTo($entryStream)
-        } catch {
-            Write-Host "      AVISO: backup ignorou arquivo em uso: $($file.FullName)" -ForegroundColor Yellow
-        } finally {
-            try { if ($fs) { $fs.Dispose() } } catch {}
-            try { if ($entryStream) { $entryStream.Dispose() } } catch {}
-        }
-    }
-    $zipBackup.Dispose()
+    Backup-IaHubSources $PROJECT_PATH $backupZip
     Write-Host "      Backup: $backupZip" -ForegroundColor Green
 } else {
     Write-Host "      Pasta atual nao existe; backup ignorado." -ForegroundColor Gray
 }
 
-Write-Host "[3/5] Extraindo novos fontes..." -ForegroundColor Yellow
+Set-Etapa 'Extracao dos fontes'
+Write-Host "[3/7] Extraindo novos fontes..." -ForegroundColor Yellow
 
-Expand-Archive -Path $Zip -DestinationPath $PARENT_PATH -Force
+Expand-IaHubSources $Zip $PROJECT_PATH
 
+Set-Etapa 'Conferencia apos extracao'
+foreach ($key in $pacote.Keys) {
+    if ((Get-FileHash -LiteralPath (Join-Path $PROJECT_PATH $key) -Algorithm SHA256).Hash -ne $pacote[$key]) {
+        throw "Arquivo extraido diverge do pacote validado: $key"
+    }
+}
 Write-Host "      Fontes atualizados!" -ForegroundColor Green
 
 if ($hadEnv -and !(Test-Path -LiteralPath $envPath)) {
@@ -626,59 +922,55 @@ if (Test-Path -LiteralPath $envPath) {
 }
 
 # ── 3. Atualizar dependencias npm ────────────────────────────
-Write-Host "[4/6] Atualizando dependencias npm..." -ForegroundColor Yellow
-Push-Location $PROJECT_PATH
-npm install --omit=dev
-
-# Garante Playwright/Chromium disponivel para servicos Windows (LocalSystem)
+Set-Etapa 'Verificacao Node'
+Write-Host "[4/7] Atualizando dependencias npm..." -ForegroundColor Yellow
 $playwrightPath = Join-Path $PROJECT_PATH "ms-playwright"
 if ([Environment]::GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", "Machine") -ne $playwrightPath) {
     [Environment]::SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", $playwrightPath, "Machine")
 }
 $env:PLAYWRIGHT_BROWSERS_PATH = $playwrightPath
-if (Test-Path -LiteralPath (Join-Path $PROJECT_PATH "node_modules\playwright")) {
-    Write-Host "      Verificando navegador Chromium (Playwright)..." -ForegroundColor Yellow
-    npx playwright install chromium
-}
+Push-Location $PROJECT_PATH
+try {
+    Update-IaHubNode $PROJECT_PATH
+} finally { Pop-Location }
 if ((Get-Command nssm -ErrorAction SilentlyContinue) -and (Get-Service -Name $LICITA_SERVICE_NAME -ErrorAction SilentlyContinue)) {
     nssm set $LICITA_SERVICE_NAME AppEnvironmentExtra "NODE_OPTIONS=--use-system-ca" "PLAYWRIGHT_BROWSERS_PATH=$playwrightPath" | Out-Null
 }
-Pop-Location
 Write-Host "      Dependencias ok!" -ForegroundColor Green
 
-$masterCryptoPythonPath = Join-Path $PROJECT_PATH "apps\Master Crypto\backend-python"
+Set-Etapa 'Verificacao Python'
 $masterCryptoRequirements = Join-Path $masterCryptoPythonPath "requirements.txt"
 if (Test-Path -LiteralPath $masterCryptoRequirements) {
-    Write-Host "[5/6] Atualizando dependencias Python do Master Crypto..." -ForegroundColor Yellow
-    $venvPython = Join-Path $masterCryptoPythonPath ".venv\Scripts\python.exe"
-    if (!(Test-Path -LiteralPath $venvPython)) {
-        $py = Get-Command py -ErrorAction SilentlyContinue
-        $python = Get-Command python -ErrorAction SilentlyContinue
-        Push-Location $masterCryptoPythonPath
-        if ($py) {
-            & py -3 -m venv .venv
-        } elseif ($python) {
-            & python -m venv .venv
-        } else {
-            Pop-Location
-            throw "Python nao encontrado no servidor. Instale Python 3 antes de usar o Master Crypto."
-        }
-        Pop-Location
-    }
-    & $venvPython -m pip install --upgrade pip
-    & $venvPython -m pip install -r $masterCryptoRequirements
+    Write-Host "[5/7] Atualizando dependencias Python do Master Crypto..." -ForegroundColor Yellow
+    Update-MasterCryptoPython $masterCryptoPythonPath $masterCryptoRequirements
     Write-Host "      Dependencias Python do Master Crypto ok!" -ForegroundColor Green
 } else {
-    Write-Host "[5/6] Master Crypto Python nao encontrado no pacote; etapa ignorada." -ForegroundColor Gray
+    throw 'requirements.txt do Master Crypto ausente apos extracao.'
 }
 
 # ── 4. Reiniciar o servico ────────────────────────────────────
+Set-Etapa 'Firewall'
 Ensure-MasterCryptoFirewallRule
 
 Write-Host "[7/7] Reiniciando servicos IAHub..." -ForegroundColor Yellow
+Set-Etapa 'Inicializacao dos servicos'
 Start-IaHubServices
 Confirm-IaTalkVersao
+Set-Etapa 'Saude IA Licita'
 Confirm-IaLicitaVersao
+Set-Etapa 'Estado final dos servicos'
+foreach ($nome in ($STOPPED_SERVICES | Select-Object -Unique)) {
+    if ((Get-ServiceStatusText -Name $nome) -ne 'Running') {
+        Write-Warning "Servico sem confirmacao de execucao: $nome"
+        $alertas.Add('AVISO: servico sem confirmacao de execucao. Consulte o console.')
+    }
+}
+$janela.Stop()
+if ($alertas.Count) {
+    Write-Resumo 'PENDENCIAS DE SAUDE'
+    exit 1
+}
+Write-Resumo 'CONCLUIDO'
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Green
