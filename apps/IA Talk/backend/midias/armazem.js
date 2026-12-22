@@ -21,6 +21,7 @@ const MIMES_ACEITOS = new Set(CAPACIDADES_WWEB.mimes_aceitos);
 // Guarda do que CHEGOU pelo WhatsApp: os de envio e mais vídeo MP4, áudio M4A, GIF e PowerPoint.
 // Todos detectáveis pelo conteúdo (lib/midia); continuam saindo com nosniff e sandbox (rotas/atendimento.js).
 const MIMES_GUARDA_RECEBIDOS = new Set([...MIMES_ACEITOS, 'video/mp4', 'audio/mp4', 'image/gif',
+  'application/msword', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation']);
 // Texto claro de cada motivo (contrato §10.2). Nunca diz que o conteúdo foi preservado quando não foi.
 const DETALHES = Object.freeze({
@@ -51,10 +52,30 @@ const dirMidias = () => path.join(config.DIR_DADOS, 'midias');
 
 // Confere tamanho e tipo real. Devolve { mime, tipo } ou lança 413/422 no formato do contrato.
 // recebido: arquivo que chegou pelo WhatsApp (lista de guarda, mais ampla que a de envio).
-function conferirArquivo(dados, { recebido = false } = {}) {
+function _textoSemControleBinario(buf) {
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    if (b === 0x00) return false;
+    if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0b && b !== 0x0c && b !== 0x0d) return false;
+  }
+  return true;
+}
+
+function _ehOle2(buf) {
+  return buf.length >= 8 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0
+    && buf[4] === 0xa1 && buf[5] === 0xb1 && buf[6] === 0x1a && buf[7] === 0xe1;
+}
+
+function conferirArquivo(dados, { recebido = false, nome = '' } = {}) {
   if (!Buffer.isBuffer(dados) || !dados.length) throw erro('requisicao_invalida', 'Envie o arquivo.', { campos: { arquivo: 'Arquivo vazio.' } });
   if (dados.length > MAX_BYTES) throw erro('arquivo_grande', 'O arquivo passa de 16 MB.', { status: 413 });
-  const mime = detectarMime(dados);
+  let mime = detectarMime(dados);
+  if (!mime && recebido && /\.(?:txt|log|csv)$/i.test(String(nome || '')) && _textoSemControleBinario(dados)) {
+    mime = /\.csv$/i.test(nome) ? 'text/csv' : 'text/plain';
+  } else if (!mime && recebido && _ehOle2(dados)) {
+    if (/\.doc$/i.test(String(nome || ''))) mime = 'application/msword';
+    else if (/\.xls$/i.test(String(nome || ''))) mime = 'application/vnd.ms-excel';
+  }
   if (!mime || !(recebido ? MIMES_GUARDA_RECEBIDOS : MIMES_ACEITOS).has(mime)) throw erro('tipo_nao_suportado', 'Este tipo de arquivo não pode ser enviado pelo WhatsApp do IA Talk.', { status: 422 });
   return { mime, tipo: tipoDoMime(mime) };
 }
@@ -72,7 +93,7 @@ function motivoDoErro(err) {
 // Guarda um arquivo já conferido (ou confere aqui). Devolve a linha gravada.
 // recebido: chegou pelo WhatsApp (lista de guarda). Lança o erro de validação ou de disco.
 function guardar(db, { empresaId, canalId = null, conversaId = null, direcao, nome, dados, voz = false, recebido = false, agoraMs = Date.now() }) {
-  const { mime } = conferirArquivo(dados, { recebido });
+  const { mime } = conferirArquivo(dados, { recebido, nome });
   const id = novoId('midia');
   const relativo = path.join(empresaId, new Date(agoraMs).toISOString().slice(0, 7), `${id}.bin`);
   const absoluto = path.join(dirMidias(), relativo);

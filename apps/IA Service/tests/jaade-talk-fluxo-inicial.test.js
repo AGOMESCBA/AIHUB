@@ -99,7 +99,7 @@ test('escolher "1" quando telefone já está ativo no SoftExpert libera direto s
   await ev('ev-t2', '1');
   assert.equal(enviadas.length, 2);
   assert.match(enviadas[1], /Perfeito, Ana! Já identifiquei seu cadastro \(J2A Consultoria\)/);
-  assert.match(enviadas[1], /o que está acontecendo|descrever qual é o problema/);
+  assert.match(enviadas[1], /Em qual \*sistema\* isso aconteceu/);
 });
 
 test('escolher "mandar mensagem para um atendente" ou "2" transfere para atendente humano', async () => {
@@ -177,25 +177,30 @@ test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 
     tipo: midia ? 'imagem' : 'texto', texto, midia, instante: Date.now(),
   }, '5565999875116');
 
-  // Passo 1: "1" vindo silenciosamente do menu do IA Command -> pede relato direto
+  // Passo 1: "1" vindo silenciosamente do menu do IA Command -> pergunta o sistema primeiro
   assert.equal(await msg('ev1', '1'), true);
-  assert.match(enviadas.at(-1), /Pode me contar com suas palavras/);
+  assert.match(enviadas.at(-1), /Em qual \*sistema\* isso aconteceu/);
 
-  // Passo 2: relato de Protheus -> assume Producao e pede anexos (ate 3)
-  assert.equal(await msg('ev2', 'Meu relatório de saldo em estoque esta aparecendo zerado.'), true);
+  // Passo 2: escolhe "1" (TOTVS Protheus) -> pede o relato
+  assert.equal(await msg('ev1b', '1'), true);
+  assert.match(enviadas.at(-1), /pode me contar com suas palavras/i);
+
+  // Passo 3: relato -> ja tem sistema + assume Producao e pede anexos (ate 3)
+  assert.equal(await msg('ev2', 'Atualmente quando vou acessar um relatorio do IREPORT esta abortando.'), true);
   assert.match(enviadas.at(-1), /máximo de 3 arquivos/);
 
-  // Passo 3: envia 1 anexo
-  assert.equal(await msg('ev3', '', { id: 'm1', nome: 'erro.png', mime: 'image/png' }), true);
-  assert.match(enviadas.at(-1), /Anexo recebido \(1\/3\): erro\.png/);
+  // Passo 4: envia 1 anexo
+  assert.equal(await msg('ev3', '', { id: 'm1', nome: 'ERROR_CAIEIRA.LOG.txt', mime: 'text/plain' }), true);
+  assert.match(enviadas.at(-1), /Anexo recebido \(1\/3\): ERROR_CAIEIRA\.LOG\.txt/);
 
-  // Passo 4: responde "1" (nao enviar mais anexos) -> mostra resumo
+  // Passo 5: responde "1" (nao enviar mais anexos) -> mostra resumo
   assert.equal(await msg('ev4', '1'), true);
   assert.match(enviadas.at(-1), /\*Confira os dados para abertura do chamado:\*/);
+  assert.match(enviadas.at(-1), /TOTVS Protheus/);
   assert.match(enviadas.at(-1), /Producao/);
-  assert.match(enviadas.at(-1), /1 arquivo\(s\) \(erro\.png\)/);
+  assert.match(enviadas.at(-1), /1 arquivo\(s\) \(ERROR_CAIEIRA\.LOG\.txt\)/);
 
-  // Passo 5: responde "1" -> confirma abertura e gera protocolo
+  // Passo 6: responde "1" -> confirma abertura e gera protocolo
   assert.equal(await msg('ev5', '1'), true);
   assert.match(enviadas.at(-1), /Registrei sua solicitação!/);
   assert.match(enviadas.at(-1), /JA-00000001/);

@@ -132,6 +132,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.relato;
       delete s.aguardandoAnexos;
       delete s.etapaAnexosConcluida;
+      delete s.aguardandoSistemaInicial;
+      delete s.sistemaInicial;
     }
     if (anterior?.repetido) {
       s.fonte=id.fonte;
@@ -157,8 +159,23 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (pedidoChamado && !anterior?.snapshot && !s.relato?.texto) {
         const primeiroNome=String(id.solicitante?.nome||'').trim().split(/\s+/)[0];
         const saud=primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! ';
-        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}.\n\nPode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊`);
+        s.aguardandoSistemaInicial=true;
+        return responder(`${saud}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}.\n\nEm qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert`);
       }
+    }
+    if (s.aguardandoSistemaInicial && ctx.tipo==='texto') {
+      const escolha=normalizarTexto(ctx.texto);
+      if (/^(1|protheus|totvs|totvs protheus)$/.test(escolha)) {
+        delete s.aguardandoSistemaInicial;
+        s.sistemaInicial='TOTVS Protheus';
+        return responder('Perfeito! Agora pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊');
+      }
+      if (/^(2|softexpert|soft expert|se)$/.test(escolha)) {
+        delete s.aguardandoSistemaInicial;
+        s.sistemaInicial='SoftExpert';
+        return responder('Perfeito! Agora pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊');
+      }
+      delete s.aguardandoSistemaInicial;
     }
     if (local && s.aguardandoAnexos) {
       if (ctx.midia?.id) {
@@ -173,6 +190,9 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
           return responder(`Anexo recebido (${emRascunho.total}/3): ${nome}. Pode enviar mais (máx. 3) ou responder *1* (ou *não*) para ver o resumo e confirmar.`);
         }
       }
+      if (ctx.tipo && ctx.tipo!=='texto') {
+        return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato suportado, tente enviar outro (máx. 3) ou responda *1* (ou *não*) para ver o resumo e confirmar.');
+      }
       const respAnexo=normalizarTexto(ctx.texto);
       if (/^(1|nao|n|sem anexos?|nenhum|continuar|prosseguir|seguir|pular|ok)$/.test(respAnexo)) {
         delete s.aguardandoAnexos;
@@ -182,6 +202,9 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       }
       delete s.aguardandoAnexos;
       s.etapaAnexosConcluida=true;
+    }
+    if (local && !ctx.midia?.id && ctx.tipo && ctx.tipo!=='texto') {
+      return responder('Não consegui salvar esse arquivo. Verifique se ele tem até 16 MB e formato aceito (.txt, .log, .pdf, .doc, .docx, .xls, .xlsx, imagens), tente enviar outro ou descreva o problema por texto.');
     }
     if (local && ctx.midia?.id && !String(ctx.texto||'').trim()) {
       const emRascunho=await local.anexarMidia(ctx,id);
@@ -199,7 +222,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     const relato=id.confirmadoAgora ? s.relato : null;
     if ((codigo || id.confirmadoAgora) && !relato)
       return responder('Tudo certo, confirmei seu cadastro. O que aconteceu?');
-    const entrada={...ctx,...relato,fonte:id.fonte,mensagemEm:relato?.instante||ctx.instante};
+    const entrada={...ctx,...relato,...(s.sistemaInicial?{sistema:s.sistemaInicial}:{}),fonte:id.fonte,mensagemEm:relato?.instante||ctx.instante};
     // P2.2: credenciais nunca chegam ao orquestrador, ao rascunho, ao histórico nem à resposta.
     entrada.texto=protegerTexto(entrada.texto);
     entrada.historicoRecente=anterior?.historico||[];
@@ -232,6 +255,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         delete s.anexosPendentes;
         delete s.aguardandoAnexos;
         delete s.etapaAnexosConcluida;
+        delete s.aguardandoSistemaInicial;
+        delete s.sistemaInicial;
         delete s.saudou;
       }
     }

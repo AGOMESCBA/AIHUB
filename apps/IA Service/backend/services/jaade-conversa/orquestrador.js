@@ -226,6 +226,7 @@ class OrquestradorJaade {
       contexto.dadosConhecidos.fonte = entrada.fonte;
       contexto.fonte = entrada.fonte;
     }
+    if (entrada.sistema && !contexto.dadosConhecidos.sistema) contexto.dadosConhecidos.sistema = entrada.sistema;
     if (entidades.sistema) contexto.dadosConhecidos.sistema = entidades.sistema;
     if (entidades.ambiente) contexto.dadosConhecidos.ambiente = entidades.ambiente;
     if (entidades.protocolo) contexto.dadosConhecidos.chamadoRelacionado = entidades.protocolo;
