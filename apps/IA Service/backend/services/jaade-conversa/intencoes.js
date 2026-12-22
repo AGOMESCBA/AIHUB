@@ -103,7 +103,7 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
   }
 
   // 2. Cancelamento explícito (prioridade alta para evitar ações indesejadas)
-  if (/^(cancelar|cancela|desistir|nao quero mais|deixa pra la|esquece|parar)$/.test(norm) ||
+  if (/^(cancelar|cancela|desistir|nao quero mais|deixa pra la|esquece|parar|reset|resetar|reiniciar)$/.test(norm) ||
       /\b(cancelar atendimento|cancelar chamado|pode cancelar|quero cancelar)\b/.test(norm) ||
       (estadoAtual === 'AGUARDANDO_CONFIRMACAO' && norm === '2')) {
     return { intencao: INTENCOES.CANCELAMENTO, confianca: 0.96, entidades, motivo: 'expressao_cancelamento' };

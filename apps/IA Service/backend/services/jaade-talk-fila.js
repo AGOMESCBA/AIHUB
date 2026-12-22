@@ -121,7 +121,8 @@ async function processarProximo(empresa, tratar) {
       if (ok!==true) throw new Error('Evento sem confirmação.');
       fim='processado';
     }
-  } catch {
+  } catch (err) {
+    console.error('[Jaade fila] erro ao processar evento:', item.tipo, item.evento, err?.message || err);
     db.prepare("UPDATE jaade_talk_eventos SET reserva=NULL,prazo=?,estado=? WHERE id=? AND reserva=?")
       .run(Date.now()+60000,item.tentativas>=4?'falha':'pendente',item.id,reserva);
     return false;

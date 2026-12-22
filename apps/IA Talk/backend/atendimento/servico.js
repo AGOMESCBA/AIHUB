@@ -1073,6 +1073,22 @@ class Atendimento {
         triagem = !r.saiu;
         enviouMenu = r.enviou;
       } else {
+        if (!aberta.responsavel_id && !aberta.automacao_aplicacao_id && (m.tipo || 'texto') === 'texto') {
+          const txt = String(m.texto || '').trim();
+          const querJaade = /^(?:jaade|chamado|reset(?:ar)?|reiniciar)$/i.test(txt)
+            || /\b(?:abrir\s+(?:um\s+)?chamado|novo\s+chamado|falar\s+com\s+(?:a\s+)?jaade)\b/i.test(txt);
+          if (querJaade) {
+            const padrao = this.db.prepare("SELECT id, nome, automacao_aplicacao_id FROM setores WHERE id = ? AND situacao = 'ativo'").get(canal.setor_padrao_id);
+            const pronto = !!(padrao?.automacao_aplicacao_id
+              && webhooks.aplicacaoPronta(this.db, { aplicacaoId: padrao.automacao_aplicacao_id, empresaId, canalId })
+              && automacaoContatos.contatoAutorizado(this.db, padrao.id, contato.telefone)
+              && !this.bloqueioDoCanal({ canal_id: canalId, contato_telefone: contato.telefone }));
+            if (pronto) {
+              if (aberta.setor_id !== padrao.id) repo.atualizarConversa(this.db, aberta.id, { setor_id: padrao.id });
+              this._automacaoAoEntrarNoSetor(aberta.id, padrao.id, 'reativada_usuario');
+            }
+          }
+        }
         entrada();
       }
       this.db.prepare('UPDATE conversas SET nao_lidas = nao_lidas + 1 WHERE id = ?').run(aberta.id);

@@ -69,7 +69,7 @@ async function etapa(nome) {
     if (nome==='previa') {
       const f=fontes.criarFonte(1,{connectionKey:'local',nome:'SE',sistemaOrigem:'softexpert',adapter:'softexpert-sqlserver',ativo:true});
       db.prepare("INSERT INTO radar_email_config VALUES (1,?,'{}','teste',1)").run(f.id);
-      for(const [id,texto] of [['dono',null],['inicio','Erro no faturamento sigiloso do Protheus em produção'],['email',pessoa.DSUSEREMAIL],['codigo',()=>String(codigo)]]) {
+      for(const [id,texto] of [['dono',null],['inicio','Erro no faturamento sigiloso do Protheus em produção'],['email',pessoa.DSUSEREMAIL],['codigo',()=>String(codigo)],['anexo','1']]) {
         assert.equal(receber(id,typeof texto==='function'?texto():texto),202);
         assert.equal(await c.processarProximo(1),true);
       }

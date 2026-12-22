@@ -12,6 +12,7 @@ const fila = require('./jaade-talk-fila');
 const minuto = 60000;
 const CACHE_IDENTIFICAR_MS = 5 * minuto;
 const _cacheIdentificar = new Map();
+const _cacheTel = new Map();
 const pendente = () => ({status:'verificacao_necessaria'});
 const normal = v => String(v||'').trim().toLowerCase();
 function marca(...partes) {
@@ -56,13 +57,19 @@ async function localizarPorTelefone(empresa, fonte, telefone) {
   const ddd = semDdi.slice(0, 2);
   const ultimos8 = semDdi.slice(-8);
   if (/^0+$/.test(ultimos8)) return [];
-  const sql = "SELECT TOP 5 CDUSER, DSUSEREMAIL, IDPHONE FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL IS NOT NULL " +
-    "AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(IDPHONE,''),' ',''),'-',''),'(',''),')',''),'+',''),'.','') LIKE @tel";
-  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { tel: `%${ddd}%${ultimos8}` }, limit: 5 });
-  return rows.filter(r => {
+  const cacheKey = `${empresa}:${fonte}:${ddd}${ultimos8}`;
+  const cached = _cacheTel.get(cacheKey);
+  if (cached && cached.ate > Date.now()) return cached.rows;
+  const sql = "SELECT TOP 20 CDUSER, DSUSEREMAIL, IDPHONE FROM ADUSER WHERE FGUSERENABLED=1 AND DSUSEREMAIL IS NOT NULL " +
+    "AND IDPHONE LIKE @tel";
+  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { tel: `%${ddd}%${ultimos8.slice(-4)}%` }, limit: 20 });
+  const filtradas = rows.filter(r => {
     const d = normalizarDigitosTel(r.IDPHONE);
     return d.length >= 10 && d.slice(0, 2) === ddd && d.slice(-8) === ultimos8;
   });
+  _cacheTel.set(cacheKey, { ate: Date.now() + CACHE_IDENTIFICAR_MS, rows: filtradas });
+  if (_cacheTel.size > 500) _cacheTel.delete(_cacheTel.keys().next().value);
+  return filtradas;
 }
 
 // O nome só restringe a busca. A posse do e-mail continua obrigatória.
@@ -143,6 +150,7 @@ async function identificar(ctx,codigo) {
 function revogar(ctx) {
   const chave=escopo(ctx);
   if (chave) _cacheIdentificar.delete(chave.join(':'));
+  _cacheTel.clear();
   return !!chave && getDB().prepare('UPDATE jaade_talk_contatos SET desafio=NULL,verificado=NULL,revogado=? WHERE '+filtro)
     .run(Date.now(),...chave).changes===1;
 }

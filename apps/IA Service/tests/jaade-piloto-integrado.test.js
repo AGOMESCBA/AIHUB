@@ -287,6 +287,7 @@ test('identificação por e-mail e código, conversa completa até a prévia, se
 test('correção do resumo invalida a confirmação da versão anterior', async () => {
   const cv = conversaDe(PILOTO);
   const original = conteudo(solicitacoesDoBanco()[0]).dados.relato;
+  await fala(PILOTO, '1');
   for (const texto of ['não pode abrir ainda', 'não está correto', 'pode abrir?', 'não']) {
     await fala(PILOTO, texto);
     const [rascunho] = solicitacoesDoBanco();
@@ -295,7 +296,8 @@ test('correção do resumo invalida a confirmação da versão anterior', async 
     assert.match(respostas(cv).at(-1), /corrigir/);
   }
   await fala(PILOTO, 'na verdade é em homologação');
-  assert.match(respostas(cv).at(-1), /confirmo o resumo 2/);
+  assert.match(respostas(cv).at(-1), /homologacao/);
+  assert.match(respostas(cv).at(-1), /1 - \*Confirmar abertura\*/);
   await fala(PILOTO, 'sim v1');
   const r = respostas(cv);
 
@@ -346,6 +348,7 @@ test('mensagem duplicada: a reentrega do mesmo evento pelo Talk é reconhecida (
 test('falha na entrega da resposta: grava uma vez e a resposta sai uma vez quando o Talk volta', async () => {
   const cv = conversaDe(PILOTO);
   await fala(PILOTO, 'Erro no estoque do Protheus em produção');
+  await fala(PILOTO, '1');
   const antes = respostas(cv).length;
   process.env.IA_TALK_INTERNAL_URL = 'http://127.0.0.1:9';
   try { await fala(PILOTO, 'sim'); } finally { process.env.IA_TALK_INTERNAL_URL = urlTalk; }

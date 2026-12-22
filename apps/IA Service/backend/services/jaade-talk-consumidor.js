@@ -3,7 +3,7 @@
 const fila=require('./jaade-talk-fila');
 const contatos=require('./jaade-talk-contatos');
 const {protegerTexto}=require('./jaade-protecao');
-const {pedidoDeAtendimento,identificarIntencao,INTENCOES}=require('./jaade-conversa/intencoes');
+const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,INTENCOES}=require('./jaade-conversa/intencoes');
 
 // Mensagem de identificação (formato aceito em jaade-talk-contatos: e-mail sozinho ou "e-mail | empresa").
 // Um relato que só cita um e-mail no meio do texto não é identificação e é guardado (protegido).
@@ -226,6 +226,13 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (r.proximoPasso==='apresentar_previa_para_confirmacao' && !s.etapaAnexosConcluida) {
         s.aguardandoAnexos=true;
         resposta='Entendi tudo! 😊\n\nAntes de eu montar o resumo, você gostaria de enviar algum print ou documento para ajudar na análise? (máximo de 2 arquivos)\n\nEnvie os arquivos por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.';
+      }
+      if (r.fluxo==='cancelamento' || r.proximoPasso==='encerrar_fluxo_atual') {
+        delete s.orq;
+        delete s.anexosPendentes;
+        delete s.aguardandoAnexos;
+        delete s.etapaAnexosConcluida;
+        delete s.saudou;
       }
     }
     delete s.relato;

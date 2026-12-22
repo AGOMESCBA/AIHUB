@@ -26,8 +26,9 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
     (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
     'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
-    (porCodigo ? 'u.CDUSER=@termo' : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
-    ' ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+    (porCodigo
+      ? 'u.CDUSER=@termo ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER'
+      : 'p.FGDEFAULTDEPTPOS=1 AND (u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo) ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER');
   let rows;
   try {
     const termoLike = q.replace(/[\[%_]/g, c=>'['+c+']');
@@ -227,7 +228,7 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
     'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
     'd.NMDEPARTMENT LIKE @cliente AND (u.NMUSER LIKE @usuario OR u.DSUSEREMAIL LIKE @usuario) ' +
-    'ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+    'ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
   try {
     const like = v => '%' + v.replace(/[\[%_]/g, ch => '[' + ch + ']') + '%';

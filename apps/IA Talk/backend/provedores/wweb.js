@@ -292,7 +292,6 @@ class ProvedorWweb extends ProvedorBase {
     // Uma de cada vez, na ordem de chegada: uma mídia lenta não deixa uma mensagem mais nova passar à
     // frente (o ponto de controle avançaria por cima da mais antiga ainda não gravada).
     c.on('message', (msg) => { this._filaIndividual = (this._filaIndividual || Promise.resolve()).then(() => this._receber(msg)).catch(err => this.log('error', `Falha ao ler mensagem recebida: ${err.message}`)); });
-    c.on('vote_update', (vote) => { this._filaIndividual = (this._filaIndividual || Promise.resolve()).then(() => this._receberVoto(vote)).catch(err => this.log('error', `Falha ao ler voto em enquete: ${err.message}`)); });
     // Própria em conversa individual (celular ou outro aparelho; a da fila do Talk é descartada no supervisor).
     c.on('message_create', (msg) => { if (msg?.fromMe) this._enfileirarSaida(msg, 'evento'); });
     this._ligarObservacaoGrupos(c);
@@ -467,40 +466,6 @@ class ProvedorWweb extends ProvedorBase {
     });
   }
 
-  async _receberVoto(vote) {
-    if (!vote || !Array.isArray(vote.selectedOptions) || !vote.selectedOptions.length) return;
-    const voter = String(vote.voter || '');
-    if (!voter || voter.endsWith('@g.us') || voter.endsWith('@broadcast')) return;
-    if (vote.parentMessage && vote.parentMessage.fromMe === false) return;
-    let valor = digitos(voter);
-    let tipoRemetente = 'telefone';
-    if (voter.includes('@lid')) {
-      const tel = await resolverTelefoneLid({ from: voter }, this.client);
-      if (tel) valor = tel;
-      else {
-        tipoRemetente = 'lid';
-        this.log('warning', `Voto em enquete sem telefone identificável (••••${valor.slice(-4)}).`);
-      }
-    }
-    const opcao = String(vote.selectedOptions[0]?.name || '').trim();
-    if (!opcao) return;
-    const m = /^(\d+)\s*-/.exec(opcao);
-    const texto = m ? m[1] : opcao;
-    const parentId = vote.parentMessage?.id?.id || vote.parentMessage?.id?._serialized || 'poll';
-    const ts = Number(vote.interractedAtTs || Date.now());
-    const idDecisao = `vote_${parentId}_${valor}_${ts}`;
-    this.emit('mensagem', {
-      citada: null,
-      id_provedor: `${idDecisao}@poll`,
-      id_decisao: idDecisao,
-      de: { tipo: tipoRemetente, valor },
-      tipo: 'texto',
-      texto,
-      nome: null,
-      em: new Date(ts).toISOString(),
-    });
-  }
-
   async parar() {
     const c = this.client;
     this.client = null;
@@ -539,7 +504,7 @@ class ProvedorWweb extends ProvedorBase {
   async enviar(envelope) {
     validarEnvelope(envelope, CAPACIDADES);
     if (!this.client || this._estado !== 'conectado') throw new ErroProvedor('temporario', 'canal_desconectado', 'Canal não está conectado.');
-    const { MessageMedia, Poll } = require(BIBLIOTECA_WWEB);
+    const { MessageMedia } = require(BIBLIOTECA_WWEB);
     let destino;
     if (envelope.destinatario.tipo === 'grupo') destino = normalizarGrupo(envelope.destinatario.valor);
     else {
@@ -548,28 +513,11 @@ class ProvedorWweb extends ProvedorBase {
       destino = id._serialized;
     }
     try {
-      const enquete = envelope.tipo === 'texto' && envelope.destinatario.tipo === 'telefone'
-        ? extrairEnquete(envelope.texto)
-        : null;
-      let r;
-      if (enquete && typeof Poll === 'function') {
-        if (enquete.antes) {
-          const rTexto = await this.client.sendMessage(destino, enquete.antes);
-          const idTexto = rTexto?.id?._serialized || null;
-          if (idTexto) {
-            this._enviadasPeloTalk = this._enviadasPeloTalk || new Set();
-            this._enviadasPeloTalk.add(idTexto);
-          }
-          await new Promise(resolve => setTimeout(resolve, 350));
-        }
-        r = await this.client.sendMessage(destino, new Poll(enquete.pergunta, enquete.opcoes, { allowMultipleAnswers: false }));
-      } else {
-        const conteudo = envelope.tipo === 'texto'
-          ? envelope.texto
-          : new MessageMedia(envelope.arquivo.mime, envelope.arquivo.dados.toString('base64'), envelope.arquivo.nome);
-        const opcoes = envelope.tipo !== 'texto' && envelope.legenda ? { caption: envelope.legenda } : undefined;
-        r = await this.client.sendMessage(destino, conteudo, opcoes);
-      }
+      const conteudo = envelope.tipo === 'texto'
+        ? envelope.texto
+        : new MessageMedia(envelope.arquivo.mime, envelope.arquivo.dados.toString('base64'), envelope.arquivo.nome);
+      const opcoes = envelope.tipo !== 'texto' && envelope.legenda ? { caption: envelope.legenda } : undefined;
+      const r = await this.client.sendMessage(destino, conteudo, opcoes);
       const idProvedor = r?.id?._serialized || null;
       if (idProvedor) {
         this._enviadasPeloTalk = this._enviadasPeloTalk || new Set();
@@ -598,53 +546,4 @@ class ProvedorWweb extends ProvedorBase {
   }
 }
 
-function limparMarkdown(s) {
-  return String(s || '').replace(/[*_`]/g, '').trim();
-}
-
-function extrairEnquete(texto) {
-  const bruto = String(texto || '').trim();
-  if (!bruto) return null;
-  const linhas = bruto.split(/\r?\n/);
-  const opcoes = [];
-  let idxInicio = -1;
-  for (let i = linhas.length - 1; i >= 0; i--) {
-    const l = linhas[i].trim();
-    if (!l) {
-      if (opcoes.length) break;
-      continue;
-    }
-    const m = /^(\d+)\s*-\s*(.+)$/.exec(l);
-    if (m) {
-      const rotulo = limparMarkdown(m[2]).replace(/\s*\(responda [^)]+\)\s*$/i, '').trim();
-      opcoes.unshift(`${m[1]} - ${rotulo}`.slice(0, 100));
-      idxInicio = i;
-    } else {
-      break;
-    }
-  }
-  if (opcoes.length < 2 || opcoes.length > 12 || idxInicio < 1) return null;
-  const antesLinhas = linhas.slice(0, idxInicio).map(l => l.trimEnd());
-  while (antesLinhas.length && !antesLinhas[antesLinhas.length - 1].trim()) antesLinhas.pop();
-  if (!antesLinhas.length) return null;
-
-  const ultima = limparMarkdown(antesLinhas[antesLinhas.length - 1]);
-  const blocoAntes = antesLinhas.join('\n').trim();
-  if (antesLinhas.length === 1 && ultima.length <= 240) {
-    return { antes: null, pergunta: ultima, opcoes };
-  }
-  if (blocoAntes.length <= 240 && !/^\s*\*?Confira os dados/i.test(blocoAntes)) {
-    return { antes: null, pergunta: limparMarkdown(blocoAntes), opcoes };
-  }
-  if (/^\s*\*?Confira os dados/i.test(blocoAntes)) {
-    return { antes: blocoAntes, pergunta: 'Confirma a abertura do chamado?', opcoes };
-  }
-  const semUltima = antesLinhas.slice(0, -1).join('\n').trim();
-  return {
-    antes: semUltima || null,
-    pergunta: ultima.slice(0, 240) || 'Escolha uma opção:',
-    opcoes,
-  };
-}
-
-module.exports = { nomeDoPerfil, normalizarGrupo, ProvedorWweb, RECUPERAR_MAX_SEG, MARGEM_RECUPERACAO_SEG, RECUPERAR_MAX_GRUPO, CAPACIDADES_WWEB: CAPACIDADES, resolverChrome, resolverTelefoneLid, extrairEnquete };
+module.exports = { nomeDoPerfil, normalizarGrupo, ProvedorWweb, RECUPERAR_MAX_SEG, MARGEM_RECUPERACAO_SEG, RECUPERAR_MAX_GRUPO, CAPACIDADES_WWEB: CAPACIDADES, resolverChrome, resolverTelefoneLid };

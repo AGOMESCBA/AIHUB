@@ -99,7 +99,7 @@ test('escolher "1" quando telefone já está ativo no SoftExpert libera direto s
   await ev('ev-t2', '1');
   assert.equal(enviadas.length, 2);
   assert.match(enviadas[1], /Perfeito, Ana! Já identifiquei seu cadastro \(J2A Consultoria\)/);
-  assert.match(enviadas[1], /descrever qual é o problema/);
+  assert.match(enviadas[1], /o que está acontecendo|descrever qual é o problema/);
 });
 
 test('escolher "mandar mensagem para um atendente" ou "2" transfere para atendente humano', async () => {
@@ -111,4 +111,12 @@ test('escolher "mandar mensagem para um atendente" ou "2" transfere para atenden
     assert.equal(transferencias.length, 1, `deveria transferir para "${frase}"`);
     assert.equal(transferencias[0].conversa, cvId);
   }
+});
+
+test('comando reset/cancelar limpa o atendimento em andamento sem travar', async () => {
+  const { enviar, enviadas } = criarAmbienteSimulado();
+  await enviar('cv-reset', 'oi');
+  assert.match(enviadas.at(-1), /1 - \*Abrir um chamado\*/);
+  await enviar('cv-reset', 'reset');
+  assert.match(enviadas.at(-1), /e-mail/i);
 });

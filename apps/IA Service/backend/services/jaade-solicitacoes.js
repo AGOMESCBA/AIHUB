@@ -29,7 +29,7 @@ function protegerSnapshot(s) {
     ...(s.rascunho && typeof s.rascunho==='object' ? {rascunho:{...s.rascunho,dados:protegerCampos(s.rascunho.dados)}} : {})};
 }
 const previas=new Set(['apresentar_previa_para_confirmacao','reapresentar_previa_corrigida',
-  'retomar_previa_preservada','reapresentar_previa_por_ambiguidade','confirmacao_versao_antiga_recusada']);
+  'retomar_previa_preservada']);
 
 function chave(ctx,id) {
   const {empresa,aplicacao,canal,conversa,contato,responsavel_versao}=ctx;
