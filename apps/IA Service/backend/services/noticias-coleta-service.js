@@ -197,10 +197,11 @@ async function lerPagina(url, buscar) {
         return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${dataDaFonte}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
       } catch (_) { throw erroOriginal; }
     }
-    const mColecao = /^\/hc\/([a-z]{2}(?:-[a-z]{2})?)\/(sections|categories)\/(\d+)/i.exec(u.pathname);
+    // Links antigos da Central podem omitir o idioma, como /hc/categories/204298608.
+    const mColecao = /^\/hc\/(?:([a-z]{2}(?:-[a-z]{2})?)\/)?(sections|categories)\/(\d+)(?:[-/]|$)/i.exec(u.pathname);
     const mRaiz = !mColecao && /^\/(?:hc(?:\/([a-z]{2}(?:-[a-z]{2})?))?\/?)?$/i.exec(u.pathname);
     if (!mColecao && !mRaiz) throw erroOriginal;
-    const locale = (mColecao ? mColecao[1] : (mRaiz[1] || 'pt-br')).toLowerCase();
+    const locale = (mColecao?.[1] || mRaiz?.[1] || 'pt-br').toLowerCase();
     const api = mColecao
       ? `https://centraldeatendimento.totvs.com/api/v2/help_center/${locale}/${mColecao[2].toLowerCase()}/${mColecao[3]}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`
       : `https://centraldeatendimento.totvs.com/api/v2/help_center/${locale}/articles.json?per_page=100&sort_by=updated_at&sort_order=desc`;
@@ -370,6 +371,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     let paginas = [];
     const falhasFila = [];
     const ignoradasLogin = [];
+    const indicesLidos = [];
     const classificarItens = async candidatos => {
       const dentroDoPeriodo = candidatos.filter(item => {
         if (item.publicadaEm && politica.avaliar(item.publicadaEm, periodoDias, !!fonteAtual.enviar_sem_data, inicio) === 'antiga') {
@@ -431,7 +433,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
           ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
         const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
-        const pagIndice = origem.indice || Boolean(mSoftExpertVersao);
+        const pagIndice = origem.indice || Boolean(mSoftExpertVersao) || host === 'protheus-release.totvs.io';
         paginas = (origemJaRegistrada || pagIndice) ? [] : [{ url: base, raw: origem.raw }];
         let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
         for (const candidato of candidatos) {
@@ -444,7 +446,18 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
               ignoradasLogin.push(candidato.id);
               continue;
             }
-            paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw }); bytesLote+=Buffer.byteLength(pagina.raw);
+            bytesLote += Buffer.byteLength(pagina.raw);
+            if (pagina.indice) {
+              // Não publicar a listagem como notícia. Os artigos passam pela fila normal, inclusive pelo limite do lote.
+              const artigos = links(pagina.raw, candidato.url).filter(l => {
+                const u = new URL(l.url);
+                return u.hostname === 'centraldeatendimento.totvs.com' &&
+                  /^\/hc\/[a-z-]+\/articles\/\d+/i.test(u.pathname) && RELEVANCIA.test(l.titulo + ' ' + u.pathname);
+              });
+              indicesLidos.push({ id: candidato.id, artigos });
+              continue;
+            }
+            paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw });
           }
           catch (erroOriginal) { const err = explicarFalhaAcesso(erroOriginal, candidato.url); erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
         }
@@ -507,6 +520,13 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
         }
       }
       for (const falha of falhasFila) atualizarFila.run(agora, falha.erro, empresaId, fonte.id, falha.id);
+      if (indicesLidos.length) {
+        const incluir = db.prepare('INSERT OR IGNORE INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, ?)');
+        for (const indice of indicesLidos) {
+          for (const artigo of indice.artigos) incluir.run(empresaId, fonte.id, artigo.url, agora);
+          atualizarFila.run(agora, null, empresaId, fonte.id, indice.id);
+        }
+      }
       for (const filaId of descartadasFila) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
       // Verificado e sem erro: sai da fila de novas tentativas.
       for (const filaId of ignoradasLogin) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);

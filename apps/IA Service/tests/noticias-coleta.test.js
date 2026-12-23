@@ -327,10 +327,12 @@ test('coleta registra falha e libera trava', async () => {
 
 test('não baixa novamente notícia já coletada e preserva sua inativação', async () => {
   const fonte = fontes.criar(301, { sistema: 'SoftExpert Suite', nome: 'Fonte', url: 'https://example.com/' });
+  // Data relativa a hoje: uma data fixa sai do período padrão da coleta com o passar do tempo.
+  const publicada = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
   const acessos = [];
   const buscar = async url => {
     acessos.push(url);
-    return { raw: url.endsWith('/') ? '<h1>Índice</h1><article>' + 'Texto '.repeat(25) + '<a href="/atualizacao">Atualização</a></article>' : '<meta property="article:published_time" content="2026-11-20T12:00:00Z"><h1>Atualização</h1><article>' + 'Conteúdo '.repeat(25) + '</article>' };
+    return { raw: url.endsWith('/') ? '<h1>Índice</h1><article>' + 'Texto '.repeat(25) + '<a href="/atualizacao">Atualização</a></article>' : '<meta property="article:published_time" content="' + publicada + 'T12:00:00Z"><h1>Atualização</h1><article>' + 'Conteúdo '.repeat(25) + '</article>' };
   };
   await coleta.executar(301, fonte.id, { buscar });
   db.prepare("UPDATE noticias_registros SET ativa=0 WHERE empresa_id=301 AND url LIKE '%/atualizacao'").run();
@@ -339,7 +341,7 @@ test('não baixa novamente notícia já coletada e preserva sua inativação', a
   assert.deepEqual(acessos, ['https://example.com/']);
   const registro = db.prepare("SELECT ativa, publicada_em FROM noticias_registros WHERE empresa_id=301 AND url LIKE '%/atualizacao'").get();
   assert.equal(registro.ativa, 0);
-  assert.equal(registro.publicada_em, '2026-11-20');
+  assert.equal(registro.publicada_em, publicada);
 });
 
 test('fonte Protheus não importa notícia de outro produto que mencione Protheus no texto', async () => {
@@ -786,8 +788,37 @@ test('portal Protheus extrai referências estáticas sem executar JavaScript', a
   };
   const resultado = await coleta.executar(75, fonte.id, { buscar });
   assert.equal(resultado.total, 1);
+  assert.deepEqual(resultado.erros, []);
   assert.ok(visitados.includes('https://tdn.totvs.com/pages/viewpage.action?pageId=123'));
   assert.ok(!visitados.some(url => url.includes('evil.example')));
+});
+
+test('portal de releases mantém o 403 do TDN e recupera categoria antiga da Central sem publicar o índice', async () => {
+  const empresa = 3108;
+  const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'Releases', url: 'https://protheus-release.totvs.io/' });
+  const tdn = 'https://tdn.totvs.com/x/RNE6Ow';
+  const central = 'https://centraldeatendimento.totvs.com';
+  const categoria = central + '/hc/categories/204298608';
+  const artigo = central + '/hc/pt-br/articles/123-Protheus';
+  const buscar = async url => {
+    if (url === fonte.url) return { raw: '<script src="/static/js/main.abc.js"></script>' };
+    if (url.endsWith('.js')) return { raw: JSON.stringify([tdn, categoria]) };
+    if (url === tdn) throw new Error('HTTP 403');
+    if (url === categoria) throw new Error('HTTP 404');
+    if (url.startsWith(central + '/api/v2/help_center/pt-br/categories/204298608/articles.json?')) {
+      return { raw: JSON.stringify({ articles: [{ title: 'Atualização Protheus', html_url: artigo }] }) };
+    }
+    if (url === artigo) return { raw: '<h1>Atualização Protheus</h1><article>' + 'Atualização do Protheus. '.repeat(10) + '</article>' };
+    throw new Error('URL inesperada ' + url);
+  };
+  const primeira = await coleta.executar(empresa, fonte.id, { buscar });
+  assert.equal(primeira.total, 0);
+  assert.equal(primeira.erros.length, 1);
+  assert.match(primeira.erros[0], /HTTP 403/);
+  assert.equal(primeira.filaRestante, 1);
+  const segunda = await coleta.executar(empresa, fonte.id, { buscar });
+  assert.equal(segunda.total, 1);
+  assert.equal(db.prepare('SELECT url FROM noticias_registros WHERE empresa_id=?').get(empresa).url, artigo);
 });
 
 test('recusas são terminais, entregas são consultadas e estados órfãos ficam incertos', async () => {

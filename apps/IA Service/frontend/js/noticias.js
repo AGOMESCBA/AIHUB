@@ -242,7 +242,7 @@
               conteudo.append(texto('p', r.filaRestante ? `${r.filaRestante} página(s) aguardam a próxima coleta.` : 'A consulta desta fonte foi concluída.'));
               if(r.antigasIgnoradas) conteudo.append(texto('p',`${r.antigasIgnoradas} notícia(s) fora do período de ${r.periodoDias} dias não foram importadas.`));
               if(r.semDataAguardando) conteudo.append(texto('p',`${r.semDataAguardando} notícia(s) sem data foram importadas para consulta e aguardam autorização da fonte para envio.`));
-              if (r.erros.length) { const ul = document.createElement('ul'); r.erros.forEach(erro => ul.append(texto('li', erro))); conteudo.append(texto('p', 'Páginas não lidas:'), ul); }
+              exibirAvisosColeta(conteudo, r.erros);
               if (!r.total) conteudo.append(texto('p', 'Nenhuma notícia nova encontrada. Publicações já importadas não são lidas novamente.'));
             }
           } catch (err) { mensagem.textContent = err.message; const resultado = document.getElementById('resultado-coleta'); if (resultado) resultado.textContent = `Não foi possível coletar ${f.nome}: ${err.message}`; }
@@ -571,6 +571,26 @@
       }
     };
   }
+  function exibirAvisosColeta(destino, erros) {
+    const grupos = new Map();
+    for (const erro of erros) {
+      const m = /^(https:\/\/tdn\.totvs\.com\/\S+): (HTTP 403\b.*)$/.exec(erro);
+      if (!m) {
+        destino.append(texto('div', erro));
+        continue;
+      }
+      if (!grupos.has(m[2])) grupos.set(m[2], []);
+      grupos.get(m[2]).push(m[1]);
+    }
+    for (const [motivo, urls] of grupos) {
+      const detalhes = document.createElement('details');
+      detalhes.append(texto('summary', `TDN recusou o acesso a ${urls.length} página(s) (HTTP 403). Ver links`));
+      const lista = document.createElement('ul');
+      for (const url of urls) lista.append(texto('li', url));
+      detalhes.append(texto('p', motivo), lista);
+      destino.append(detalhes);
+    }
+  }
   async function executarColetaLote(botao, listaFontes, tituloPainel, desligadas = []) {
     botao.disabled = true;
     const resultado = painelResultado(tituloPainel);
@@ -585,7 +605,9 @@
         try {
           const r = await api(`${base}/${fonte.id}/coletar`, { method: 'POST' });
           total += r.total; avisos += r.erros.length;
-          listaResultados.append(texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.antigasIgnoradas ? ` ${r.antigasIgnoradas} fora do período de ${r.periodoDias} dias.` : ''}${r.semDataAguardando ? ` ${r.semDataAguardando} sem data aguardam autorização para envio.` : ''}${r.erros.length ? ` Avisos: ${r.erros.join(' | ')}` : ''}`));
+          const item = texto('li', `${fonte.nome}: ${r.total} registro(s); ${r.filaRestante} link(s) pendente(s).${r.antigasIgnoradas ? ` ${r.antigasIgnoradas} fora do período de ${r.periodoDias} dias.` : ''}${r.semDataAguardando ? ` ${r.semDataAguardando} sem data aguardam autorização para envio.` : ''}`);
+          exibirAvisosColeta(item, r.erros);
+          listaResultados.append(item);
         } catch (err) { avisos++; listaResultados.append(texto('li', `${fonte.nome}: ${err.message}`)); }
         progresso.avancar(i + 1);
       }

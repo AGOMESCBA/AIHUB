@@ -188,6 +188,34 @@
     .noticias-menu-wrap{position:relative;display:inline-flex}
     .noticias-menu-lista{position:absolute;top:calc(100% + 6px);right:0;min-width:210px;padding:6px;background:var(--bg-card);border:1px solid var(--border-hi);border-radius:10px;box-shadow:0 12px 28px rgba(15,23,42,.14);z-index:50;display:flex;flex-direction:column;gap:4px}
     .noticias-menu-lista[hidden]{display:none!important}
+    /* Prévia interativa com regiões destacáveis */
+    .arte-palco{position:relative;width:100%;aspect-ratio:4/5;border-radius:8px;border:1px solid var(--border);background:#fff;overflow:hidden}
+    .arte-palco[hidden]{display:none!important}
+    .arte-palco .pub-preview-img{width:100%;height:100%;max-height:none;border:0;border-radius:0;object-fit:contain;display:block}
+    .arte-overlay{position:absolute;inset:0;pointer-events:none;transition:background .18s ease}
+    .arte-overlay.com-foco{background:rgba(15,23,42,.26)}
+    .arte-regiao{position:absolute;border:2px dashed transparent;border-radius:6px;transition:all .16s ease;cursor:pointer;pointer-events:none;box-sizing:border-box;z-index:2}
+    .arte-regiao.so-destaque{z-index:1;pointer-events:none!important}
+    .arte-overlay.com-guias .arte-regiao:not(.so-destaque){pointer-events:auto;border-color:rgba(37,99,235,.42);background:rgba(37,99,235,.06)}
+    .arte-overlay.com-guias .arte-regiao:hover{border-color:var(--accent);background:rgba(37,99,235,.14)}
+    .arte-regiao.ativa{border:2.5px solid var(--accent)!important;background:rgba(37,99,235,.14)!important;box-shadow:0 0 0 3px rgba(37,99,235,.22),0 4px 14px rgba(15,23,42,.18);z-index:3}
+    .arte-regiao-tag{position:absolute;left:0;top:-22px;padding:2px 7px;border-radius:5px;background:var(--accent);color:#fff;font-size:10.5px;font-weight:700;line-height:1.3;white-space:nowrap;opacity:0;transform:translateY(2px);transition:opacity .15s,transform .15s;pointer-events:none;box-shadow:0 2px 6px rgba(15,23,42,.22)}
+    .arte-regiao.tag-baixo .arte-regiao-tag{top:auto;bottom:-22px}
+    .arte-regiao.ativa .arte-regiao-tag,.arte-overlay.com-guias .arte-regiao:hover .arte-regiao-tag{opacity:1;transform:none}
+    .arte-palco-rodape{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .arte-guias-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text-md);cursor:pointer;user-select:none}
+    .arte-guias-toggle input{width:auto;margin:0;accent-color:var(--accent)}
+    .arte-foco-ind{font-size:11.5px;color:var(--accent);font-weight:600;min-height:16px}
+    /* Seções do editor de modelos */
+    .mod-secao{display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px}
+    .mod-secao-tit{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;color:var(--text-hi);text-transform:uppercase;letter-spacing:.04em}
+    .mod-secao-num{width:20px;height:20px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;flex:none}
+    .mod-cor-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+    .mod-cor-row input[type="color"]{width:38px;height:36px;padding:2px;margin:0;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);cursor:pointer;flex:none}
+    .mod-cor-row input[name="corDestaque"]{margin:0;flex:1;min-width:0}
+    .mod-cor-presets{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px}
+    .mod-cor-dot{width:20px;height:20px;border-radius:999px;border:1.5px solid rgba(15,23,42,.18);cursor:pointer;padding:0;transition:transform .12s}
+    .mod-cor-dot:hover{transform:scale(1.15)}
     .noticias-menu-item{width:100%;text-align:left;border:0;background:transparent;padding:8px 12px;border-radius:7px;font:inherit;font-size:13px;font-weight:600;color:var(--text-hi);cursor:pointer;display:flex;align-items:center;gap:8px}
     .noticias-menu-item:hover{background:var(--bg-hover)}
   </style>
@@ -302,7 +330,15 @@
             <small id="pub-grupo-ajuda" style="display:block;font-size:11.5px;line-height:1.35;color:var(--text-md);margin-top:3px"></small>
             <label style="font-size:12px;font-weight:700;color:var(--text-md)">Ou modelo personalizado<select id="pub-modelo-custom" style="width:100%;margin-top:4px;padding:7px 10px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit;font-size:13px"><option value="">Usar layout padrão</option></select></label>
             <div id="pub-preview-loading" class="pub-preview-loading" hidden><span class="pub-spinner"></span><span>Gerando arte da notícia...</span></div>
-            <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
+            <div id="pub-arte-palco" class="arte-palco" hidden>
+              <img id="pub-preview-img" class="pub-preview-img" alt="Prévia da arte da notícia" hidden>
+              <div id="pub-arte-overlay" class="arte-overlay" aria-hidden="true"></div>
+            </div>
+            <div class="arte-palco-rodape">
+              <label class="arte-guias-toggle"><input type="checkbox" id="pub-chk-guias" checked> Destacar região na imagem</label>
+              <button type="button" class="btn" id="pub-btn-ampliar" style="padding:3px 9px;font-size:11.5px" title="Ampliar prévia">🔍 Ampliar</button>
+            </div>
+            <span class="arte-foco-ind" id="pub-foco-ind">Passe o mouse ou clique em um campo para ver onde ele altera na arte.</span>
           </div>
           <div class="pub-form-col">
             <div class="pub-subtabs" role="tablist" aria-label="Seções da publicação">
@@ -432,39 +468,70 @@
         </div>
         <form id="form-modelo-arte" class="pub-grid">
           <div class="pub-preview-col">
-            <strong style="font-size:13px">Prévia ao vivo (1080×1350)</strong>
-            <img id="mod-preview-img" class="pub-preview-img" alt="Prévia do modelo de arte">
-            <span class="estado" id="mod-status-msg">Clique em "Atualizar prévia" para visualizar suas alterações.</span>
+            <div class="pub-preview-barra">
+              <strong class="pub-preview-titulo">Prévia ao vivo (1080×1350)</strong>
+              <button type="button" class="pub-acao" id="mod-atualizar-previa-col" title="Recarregar prévia">↻ Atualizar</button>
+            </div>
+            <div id="mod-arte-palco" class="arte-palco">
+              <img id="mod-preview-img" class="pub-preview-img" alt="Prévia do modelo de arte">
+              <div id="mod-arte-overlay" class="arte-overlay com-guias" aria-hidden="true"></div>
+            </div>
+            <div class="arte-palco-rodape">
+              <label class="arte-guias-toggle"><input type="checkbox" id="mod-chk-guias" checked> Mostrar guias clicáveis na imagem</label>
+            </div>
+            <span class="arte-foco-ind" id="mod-foco-ind">Passe o mouse ou clique em um campo ao lado (ou na imagem) para identificar a área alterada.</span>
+            <span class="estado" id="mod-status-msg"></span>
           </div>
           <div class="pub-form-col">
-            <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Nome do modelo<input name="nome" required maxlength="80" placeholder="Ex.: Protheus Campanha Fiscal"></label>
-              <label style="display:block">Sistema<select name="sistema" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="Ambos">Ambos (Protheus e SoftExpert)</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert Suite</option></select></label>
+            <div class="mod-secao">
+              <div class="mod-secao-tit"><span class="mod-secao-num">1</span> Identificação</div>
+              <div class="redes-grid" style="margin-bottom:0">
+                <label style="display:block">Nome do modelo<input name="nome" required maxlength="80" placeholder="Ex.: Protheus Campanha Fiscal"></label>
+                <label style="display:block">Sistema<select name="sistema" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="Ambos">Ambos (Protheus e SoftExpert)</option><option value="TOTVS Protheus">TOTVS Protheus</option><option value="SoftExpert Suite">SoftExpert Suite</option></select></label>
+              </div>
+              <label style="justify-content:flex-start;gap:8px;padding:8px 10px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;cursor:pointer"><input type="checkbox" name="ativo" checked style="width:auto;margin:0"> Modelo ativo para publicação</label>
             </div>
-            <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Grupo padrão<select name="grupo" id="mod-grupo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"></select></label>
-              <label style="display:block">Tema da prévia<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+
+            <div class="mod-secao">
+              <div class="mod-secao-tit"><span class="mod-secao-num">2</span> Aparência base e cor de destaque</div>
+              <div class="redes-grid" style="margin-bottom:0">
+                <label style="display:block">Grupo padrão<select name="grupo" id="mod-grupo" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"></select></label>
+                <label style="display:block">Tema da prévia<select name="temaBase" style="width:100%;margin-top:6px;padding:9px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--bg-card);font:inherit"><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+              </div>
+              <div data-regiao="corDestaque">
+                <label style="display:block">Cor de destaque <small style="font-weight:400;color:var(--text-md)">(substitui a cor do grupo em selos, detalhes e rodapé)</small></label>
+                <div class="mod-cor-row">
+                  <input type="color" id="mod-cor-picker" value="#0284c7" title="Escolher cor de destaque">
+                  <input name="corDestaque" placeholder="Padrão do grupo (ex.: #0284C7)" maxlength="7">
+                  <button type="button" class="btn" id="mod-limpar-cor" style="padding:7px 10px;font-size:12px;white-space:nowrap">Usar padrão do grupo</button>
+                </div>
+                <div class="mod-cor-presets" id="mod-cor-presets" aria-label="Cores rápidas"></div>
+              </div>
             </div>
-            <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Chamada padrão<input name="kicker" maxlength="80" placeholder="Opcional (vazio = chamada do grupo)"></label>
-              <label style="display:block">Cor de destaque <small style="font-weight:400;color:var(--text-md)">(substitui a cor do grupo)</small><input name="corDestaque" placeholder="#0284c7" maxlength="7"></label>
+
+            <div class="mod-secao">
+              <div class="mod-secao-tit"><span class="mod-secao-num">3</span> Topo da arte</div>
+              <div class="redes-grid" style="margin-bottom:0">
+                <label style="display:block" data-regiao="chamada">Chamada padrão <small style="font-weight:400;color:var(--text-md)">(selo/categoria)</small><input name="kicker" maxlength="80" placeholder="Opcional (vazio = chamada do grupo)"></label>
+                <label style="display:block" data-regiao="logoSistema">Logo do sistema <small style="font-weight:400;color:var(--text-md)">(canto superior esquerdo)</small><input type="file" id="mod-file-sistema" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-sistema" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão TOTVS/SE</button></label>
+              </div>
             </div>
-            <p class="estado" style="margin:0">Na publicação, quem escolhe o grupo e o tema (claro/escuro) é o usuário; o modelo fornece logos, chamada, rodapé e cor de destaque. Cor de fundo, cor do texto e imagem de fundo não são usadas nos layouts por grupo.</p>
+
+            <div class="mod-secao">
+              <div class="mod-secao-tit"><span class="mod-secao-num">4</span> Rodapé da arte</div>
+              <div class="redes-grid" style="margin-bottom:0">
+                <label style="display:block" data-regiao="rodapeTxt">Título do rodapé<input name="ctaTitulo" maxlength="80" placeholder="Ex.: J2A Consultoria"></label>
+                <label style="display:block" data-regiao="rodapeTxt">Chamada do rodapé<input name="ctaTexto" maxlength="120" placeholder="Ex.: Apoio especializado para sua equipe"></label>
+              </div>
+              <label style="display:block" data-regiao="logoEmpresa">Logo da empresa <small style="font-weight:400;color:var(--text-md)">(canto inferior direito)</small><input type="file" id="mod-file-empresa" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-empresa" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão J2A</button></label>
+            </div>
+
             <div hidden>
               <input name="corFundo" maxlength="7">
               <input name="corTexto" maxlength="7">
             </div>
-            <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Título do rodapé<input name="ctaTitulo" maxlength="80" placeholder="Ex.: Alerta Técnico J2A Consultoria"></label>
-              <label style="display:block">Chamada do rodapé<input name="ctaTexto" maxlength="120" placeholder="Ex.: Precisa de apoio? Fale conosco"></label>
-            </div>
-            <div class="redes-grid" style="margin-bottom:0">
-              <label style="display:block">Logo da empresa (substituir)<input type="file" id="mod-file-empresa" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-empresa" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão J2A</button></label>
-              <label style="display:block">Logo do sistema (substituir)<input type="file" id="mod-file-sistema" accept="image/png,image/jpeg,image/webp,image/svg+xml"><button type="button" class="btn" id="mod-limpar-sistema" style="margin-top:6px;padding:4px 8px;font-size:11.5px">Usar padrão TOTVS/SE</button></label>
-            </div>
-            <label style="justify-content:flex-start;gap:8px;padding:10px;background:var(--bg-base);border:1px solid var(--border);border-radius:8px;cursor:pointer"><input type="checkbox" name="ativo" checked style="width:auto;margin:0"> Modelo ativo para publicação</label>
             <div class="pub-rodape">
-              <span></span>
+              <span class="estado" style="margin:0">Na publicação, você ainda pode trocar o grupo, o tema (claro/escuro) e editar todos os textos.</span>
               <div class="acoes">
                 <button type="button" class="btn" id="mod-cancelar">← Cancelar</button>
                 <button type="submit" class="btn btn-primary">Salvar modelo</button>

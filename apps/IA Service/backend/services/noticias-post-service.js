@@ -65,7 +65,7 @@ const PERFIS_POST = {
     bloco2: 'Na prática',
     corClaro: '#2563eb',
     corEscuro: '#38bdf8',
-    focoIA: 'Foque no impacto técnico objetivo, regras e o que muda na prática para quem opera o sistema.',
+    focoIA: arteGrupos.obterGrupo('boletim').focoIA,
   },
   migracao: {
     chave: 'migracao',
@@ -74,7 +74,7 @@ const PERFIS_POST = {
     bloco2: 'Como preparar o ambiente',
     corClaro: '#4f46e5',
     corEscuro: '#818cf8',
-    focoIA: 'Foque em versões, pré-requisitos de ambiente, compatibilidade e cuidados para uma virada segura.',
+    focoIA: arteGrupos.obterGrupo('migracao').focoIA,
   },
   marketing: {
     chave: 'marketing',
@@ -83,7 +83,7 @@ const PERFIS_POST = {
     bloco2: 'Ganho para sua operação',
     corClaro: '#059669',
     corEscuro: '#34d399',
-    focoIA: 'Foque nos benefícios estratégicos, eficiência operacional, governança e valor para o cliente.',
+    focoIA: arteGrupos.obterGrupo('marketing').focoIA,
   },
   urgente: {
     chave: 'urgente',
@@ -92,7 +92,7 @@ const PERFIS_POST = {
     bloco2: 'Ações necessárias',
     corClaro: '#dc2626',
     corEscuro: '#f87171',
-    focoIA: 'Destaque obrigatoriedade, prazos importantes e as ações necessárias para manter o ambiente em conformidade, sem tom sensacionalista.',
+    focoIA: arteGrupos.obterGrupo('urgente').focoIA,
   },
   curiosidade: {
     chave: 'curiosidade',
@@ -101,7 +101,7 @@ const PERFIS_POST = {
     bloco2: 'Como funciona na prática',
     corClaro: '#7c3aed',
     corEscuro: '#a78bfa',
-    focoIA: 'Explique de forma clara, didática e objetiva a dúvida técnica ou curiosidade da rotina, destacando o porquê e como aplicar na prática.',
+    focoIA: arteGrupos.obterGrupo('curiosidade').focoIA,
   },
 };
 
@@ -881,55 +881,181 @@ async function abrirNavegador() {
   throw Object.assign(new Error(`Nenhum navegador disponível para gerar a arte (${falhas.join('; ')}).`), { status: 500 });
 }
 
-async function renderizarImagemPng(opcoes) {
+const SELETORES_REGIOES_ARTE = Object.freeze({
+  logoSistema: '.pilula-sistema',
+  data: '.data',
+  capa: '.release-cab, .cartaz, .pergunta, body:not(.g-atualizacao):not(.g-informativo):not(.g-curiosidade) .grupo-titulo',
+  chamada: 'body:not(.g-alerta) .categoria, body.g-alerta .alerta-cat',
+  titulo: '.titulo',
+  destaque: '.destaque-linha, .bloco-prazo, .chip-versao, .doc-ref, .faixa-versao, .quando',
+  bloco1: '.lead, .linha-alerta:not(.acao), .lista-novidades, .doc-secao:first-of-type, .resposta, .comunicado, .col:not(.col2)',
+  bloco2: '.importa, .linha-alerta.acao, .ganho, .doc-secao:nth-of-type(2), .dica, .comunicado2, .col.col2',
+  fonte: '.linha-fonte',
+  rodape: '.rodape',
+  rodapeTxt: '.rodape-txt',
+  logoEmpresa: '.rodape-logo',
+});
+
+async function coletarRegioesArte(page) {
+  return page.evaluate((seletores) => {
+    const W = 1080;
+    const H = 1350;
+    const pct = (val, total) => Math.round((val / total) * 10000) / 100;
+    const saida = {};
+    for (const [chave, sel] of Object.entries(seletores)) {
+      const el = document.querySelector(sel);
+      if (!el || el.classList.contains('oculto')) continue;
+      const st = window.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) continue;
+      saida[chave] = {
+        x: Math.max(0, pct(r.left, W)),
+        y: Math.max(0, pct(r.top, H)),
+        w: Math.min(100, pct(r.width, W)),
+        h: Math.min(100, pct(r.height, H)),
+      };
+    }
+    return saida;
+  }, SELETORES_REGIOES_ARTE);
+}
+
+// Executado pelo Chromium. A largura das letras e as quebras de linha variam
+// mesmo entre textos com o mesmo número de caracteres.
+function ajustarTextosDaArte() {
+  if (!document.querySelector('body[class*="g-"] .miolo')) return '';
+  const areas = document.querySelectorAll('.topo, .miolo, .linha-fonte, .rodape');
+  function excesso() {
+    for (const area of areas) {
+      const limite = area.getBoundingClientRect();
+      const textos = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+      const faixa = document.createRange();
+      while (textos.nextNode()) {
+        const no = textos.currentNode;
+        if (!no.textContent.trim() || no.parentElement.closest('[aria-hidden="true"]')) continue;
+        faixa.selectNodeContents(no);
+        for (const r of faixa.getClientRects()) {
+          if (r.width && (r.left < limite.left - 2 || r.right > limite.right + 2 ||
+              r.top < limite.top - 2 || r.bottom > limite.bottom + 2)) {
+            return no.parentElement;
+          }
+        }
+      }
+    }
+    return null;
+  }
+  if (!excesso()) return '';
+  document.body.classList.remove('densidade-media');
+  document.body.classList.add('densidade-alta');
+  if (!excesso()) return '';
+  const estilo = document.createElement('style');
+  estilo.textContent = 'body .miolo { padding-block: 6px } .miolo .esp { min-height: 6px } .miolo .txt { line-height: 1.28 !important } .linha-fonte .link { white-space: normal; max-width: 50%; overflow-wrap: anywhere } .rodape-txt { gap: 2px } .rodape-texto { font-size: 21px; line-height: 1.15 }';
+  document.head.append(estilo);
+  const fora = excesso();
+  if (!fora) return '';
+  if (fora.closest('.rodape')) return 'do rodapé';
+  if (fora.closest('.linha-fonte')) return 'da fonte ou do link';
+  if (fora.closest('.topo')) return 'do cabeçalho';
+  return 'do título, do destaque ou dos blocos';
+}
+
+async function renderizarArteComRegioes(opcoes) {
   const html = montarHtmlCard(opcoes);
   const browser = await abrirNavegador();
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1080, height: 1350, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'load' });
-    return await page.screenshot({ type: 'png' });
+    const excesso = await page.evaluate(ajustarTextosDaArte);
+    if (excesso) throw Object.assign(new Error('O texto não cabe na imagem. Reduza o conteúdo ' + excesso + ' ou as quebras de linha e atualize a prévia.'), { status: 400 });
+    const [png, regioes] = await Promise.all([
+      page.screenshot({ type: 'png' }),
+      coletarRegioesArte(page),
+    ]);
+    return { png, regioes };
   } finally {
     await browser.close();
   }
 }
 
-function gerarLegendaPadrao(registro) {
-  const ehSoftExpert = normalizarSistema(registro?.sistema) === 'SoftExpert Suite';
-  const titulo = String(registro?.titulo || '').trim();
-  const resumo = resumirTexto(limparConteudoBruto(registro?.conteudo, titulo) || titulo, 260);
+async function renderizarImagemPng(opcoes) {
+  const { png } = await renderizarArteComRegioes(opcoes);
+  return png;
+}
+
+function ehAtualizacao(titulo) {
+  const texto = String(titulo || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return /\b(patch|release|atualizacao)\b/.test(texto)
+    && !/\b(fim|final|termino|encerramento|descontinua\w*|expira\w*|migracao|fora de suporte|sem suporte)\b/.test(texto);
+}
+
+function textoRespostaIA(resposta) {
+  if (resposta?.truncado) return '';
+  const texto = typeof resposta === 'string' ? resposta : resposta?.texto;
+  return typeof texto === 'string' ? texto.trim() : '';
+}
+
+// A fonte do registro é a referência para o link, inclusive na reescrita.
+function finalizarLegenda(texto, registro) {
+  if (typeof texto !== 'string') return '';
   const link = String(registro?.url || '').trim();
-  const data = registro?.publicada_em ? ` (${formatarDataBr(registro.publicada_em)})` : '';
-
-  if (ehSoftExpert) {
-    return [
-      `Curadoria Técnica J2A Consultoria | SoftExpert Suite`,
-      '',
-      `Novidade importante para quem utiliza o SoftExpert Suite${data}: ${titulo}.`,
-      resumo,
-      '',
-      'A equipe da J2A Consultoria acompanha cada atualização de perto para ajudar sua empresa a aplicar novos recursos com segurança e governança.',
-      link ? `\n🔗 Confira a publicação oficial da SoftExpert:\n${link}` : '',
-      '',
-      'Quer avaliar como aplicar essas novidades no seu ambiente? Fale com a J2A!',
-      '',
-      '#J2AConsultoria #SoftExpert #SoftExpertSuite #GestaoEmpresarial #Inovacao',
-    ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const soft = normalizarSistema(registro?.sistema) === 'SoftExpert Suite';
+  const tags = new Map();
+  function incluir(tag) {
+    const chave = tag.toLowerCase();
+    if (!tags.has(chave) && tags.size < 5) tags.set(chave, tag);
   }
+  incluir('#J2AConsultoria');
+  if (!soft) incluir('#TOTVS');
+  incluir(soft ? '#SoftExpertSuite' : '#Protheus');
+  const corpo = texto.replace(/https?:\/\/\S+/gi, '')
+    .replace(/^[ \t]*🔗.*$/gm, '')
+    .replace(/(^|\s)(#[\p{L}][\p{L}\p{N}_]*)/gu, (_, espaco, tag) => {
+      incluir(tag);
+      return espaco;
+    })
+    .replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!/\p{L}/u.test(corpo)) return '';
+  if (ehAtualizacao(registro?.titulo) && tags.size < 4) incluir('#AtualizacaoDeSistema');
+  if (soft && tags.size < 4) incluir('#SoftExpert');
+  if (tags.size < 4) incluir('#SuporteTecnico');
+  return [corpo, link ? '🔗 Confira os detalhes na fonte oficial\n' + link : '', [...tags.values()].join(' ')].filter(Boolean).join('\n\n');
+}
 
-  return [
-    `Comunicado Técnico J2A Consultoria | TOTVS Protheus`,
-    '',
-    `Mantendo nossos clientes sempre atualizados${data}: ${titulo}.`,
+function gerarLegendaPadrao(registro) {
+  const sistema = normalizarSistema(registro?.sistema);
+  const titulo = String(registro?.titulo || '').trim();
+  const conteudo = String(registro?.conteudo || '').trim();
+  const repeteTitulo = conteudo === titulo || conteudo.startsWith(titulo + '\n') || conteudo.startsWith(titulo + '\r\n');
+  const resumo = require('./noticias-texto-artigo').resumoCartao(repeteTitulo ? conteudo.slice(titulo.length) : conteudo, titulo, 1400);
+  const data = registro?.publicada_em ? formatarDataBr(registro.publicada_em) : '';
+  const atualizacao = ehAtualizacao(titulo);
+  const assunto = titulo.replace(new RegExp('^' + sistema + '\\s*[|–—:-]\\s*', 'i'), '')
+    .replace(/^patch\s+(?=\d)/i, 'Atualização ');
+  const cabecalho = assunto.toLowerCase().startsWith(sistema.toLowerCase())
+    ? assunto : [sistema, assunto].filter(Boolean).join(' | ');
+  return finalizarLegenda([
+    `${atualizacao ? '🚀' : '📌'} ${cabecalho}${data && !titulo.includes(data) ? ' (' + data + ')' : ''}`,
     resumo,
-    '',
-    'A J2A Consultoria já está acompanhando essa atualização para garantir que o seu ambiente Protheus siga em conformidade e sem impactos na operação.',
-    link ? `\n🔗 Acesse a publicação oficial da TOTVS:\n${link}` : '',
-    '',
-    'Precisa de apoio para planejar ou executar essa atualização? Fale com nossos especialistas!',
-    '',
-    '#J2AConsultoria #TOTVS #Protheus #ERP #AtualizacaoProtheus',
-  ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    atualizacao ? 'Antes de atualizar, confira se a mudança afeta as rotinas que você usa e teste essas rotinas em homologação.' : '',
+    '🤝 Quer entender o que isso muda no seu dia a dia? Conte com a equipe da J2A Consultoria!',
+  ].filter(Boolean).join('\n\n'), registro);
+}
+
+const VOZ_J2A = 'Escreva em português do Brasil como alguém da equipe técnica da J2A Consultoria conversando com você, cliente. Use frases curtas, voz ativa e palavras simples. Evite propaganda, jargão comercial e promessas.';
+const PRECISAO_J2A = 'Use apenas fatos da fonte. Preserve versões, datas relevantes, módulos, condições e exceções. Não invente benefícios, urgência, obrigações ou garantias. Explique siglas pouco conhecidas quando possível.';
+
+function regrasLegendaIA(sistema, link) {
+  return [
+    'Legenda para LinkedIn e Instagram, em texto simples, sem asteriscos, com parágrafos curtos separados por uma linha em branco. Use até 2.200 caracteres incluindo link e hashtags, sem preencher espaço com repetições.',
+    `- Abra com um emoji adequado e um título curto no formato "${sistema} | assunto". Para um patch, use 🚀 e "Atualização" com a versão exata.`,
+    '- Comece pelo que interessa a quem usa o sistema. Em uma atualização, diga quem a disponibilizou e o que mudou. Em outros temas, vá direto ao fato, à dúvida ou ao prazo.',
+    '- Explique em que situação isso afeta você. Para uma correção, descreva o problema observado, quem era afetado e o que foi corrigido, quando informado.',
+    '- Se houver uma ação útil, sugira um próximo passo específico. Diferencie recomendação da J2A de exigência da fonte. Para atualizações, sugira testar a rotina afetada em homologação antes de atualizar a produção.',
+    '- Feche com 🤝 e uma pergunta ligada ao assunto, oferecendo ajuda de forma natural. Exemplo de tom: “Precisa de ajuda para testar essa mudança? Conte com a nossa equipe!” Varie conforme o tema.',
+    link ? `- Antes das hashtags, use 🔗 com um convite breve e na linha seguinte este link oficial uma única vez: ${link}` : '- Sem link disponível, omita o convite à leitura e não inclua URLs.',
+    '- Termine com 4 a 5 hashtags relevantes, incluindo #J2AConsultoria, o produto e o tema.',
+  ];
 }
 
 async function reescreverLegendaComIA(empresaId, registro, legendaAtual) {
@@ -940,32 +1066,30 @@ async function reescreverLegendaComIA(empresaId, registro, legendaAtual) {
   const sistema = normalizarSistema(registro?.sistema);
   const link = String(registro?.url || '').trim();
   const systemPrompt = [
-    'Você é especialista em comunicação B2B e marketing técnico da J2A Consultoria.',
-    `Escreva uma legenda objetiva, clara e instrutiva para LinkedIn e Instagram sobre uma atualização do sistema ${sistema}.`,
-    'Regras obrigatórias:',
-    '- Dê ênfase à J2A Consultoria como parceira que mantém os clientes atualizados e oferece apoio técnico.',
-    '- Mantenha o texto enxuto (máximo 180 palavras), direto ao ponto e sem exageros.',
-    link ? `- Inclua exatamente este link oficial no final antes das hashtags: ${link}` : '',
-    '- Inclua de 4 a 5 hashtags relevantes (#J2AConsultoria obrigatória).',
+    VOZ_J2A,
+    PRECISAO_J2A,
+    'Reescreva o rascunho atual. Preserve os detalhes úteis compatíveis com a fonte, mesmo ao substituir uma abertura ou um encerramento comercial.',
+    ...regrasLegendaIA(sistema, link),
     '- Retorne APENAS o texto final da legenda, sem aspas ou explicações.',
   ].filter(Boolean).join('\n');
 
   const userPrompt = JSON.stringify({
     sistema,
     titulo: registro?.titulo || '',
-    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 1500),
-    rascunhoAtual: String(legendaAtual || '').slice(0, 1500),
+    data: registro?.publicada_em ? formatarDataBr(registro.publicada_em) : '',
+    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 4500),
+    rascunhoAtual: String(legendaAtual || ''),
   });
 
   const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
-    maxTokens: 700,
+    maxTokens: 1350,
     temperature: 0.4,
     timeoutMs: 25000,
     totalTimeoutMs: 35000,
     maxProviderRounds: 1,
   });
-  const texto = String(resposta?.texto || resposta || '').trim();
-  if (!texto) throw Object.assign(new Error('A IA não retornou uma legenda válida.'), { status: 502 });
+  const texto = finalizarLegenda(textoRespostaIA(resposta), registro);
+  if (!texto || texto.length > 2200) throw Object.assign(new Error('A IA não retornou uma legenda válida de até 2.200 caracteres. Tente novamente.'), { status: 502 });
   return texto;
 }
 
@@ -989,59 +1113,54 @@ async function prepararPostComIA(empresaId, registro, grupoChave = 'boletim') {
 
   const { keys, cfg } = aiConfig.resolverKeysEOrdem(empresaId);
   const semIA = () => {
-    const resumoCard = resumirTexto(conteudoLimpo || titulo, 360);
+    const resumoCard = require('./noticias-texto-artigo').resumoCartao(conteudoLimpo || titulo, titulo, arteGrupos.LIMITES_CONTEUDO.bloco1Texto);
     return {
       usouIA: false,
       resumoCard,
       ...arteGrupos.dividirResumoEmBlocos(resumoCard),
       destaque: '',
-      legenda: gerarLegendaPadrao({ ...registro, conteudo: conteudoLimpo || titulo }),
+      legenda: gerarLegendaPadrao(registro),
     };
   };
   if (!Object.values(keys).some(Boolean)) return semIA();
 
   const systemPrompt = [
-    'Você é especialista em comunicação técnica B2B da J2A Consultoria.',
+    VOZ_J2A,
+    PRECISAO_J2A,
     `Analise o documento abaixo sobre ${sistema} para uma arte do grupo "${grupo.nome}" e retorne APENAS um objeto JSON válido:`,
     '{"tituloCard":"...","destaque":"...","bloco1":"...","bloco2":"...","legenda":"..."}',
-    '',
-    'Regras para "tituloCard" (título exibido na imagem):',
-    '- Crie um título claro, completo e objetivo (máximo 110 caracteres), SEM terminar em reticências ("...") ou frases cortadas.',
-    '- Se o título original já estiver completo e bom, pode mantê-lo ou apenas deixá-lo mais direto.',
     '',
     ...regrasBlocosIA(grupo),
     '',
     'Regras para "legenda" (texto que acompanha o post no LinkedIn e Instagram):',
-    '- Dê ênfase à J2A Consultoria como parceira que mantém os clientes atualizados e oferece apoio técnico.',
-    '- Seja objetivo e instrutivo (máximo 160 palavras).',
-    link ? `- Inclua exatamente este link oficial antes das hashtags: ${link}` : '',
-    '- Termine com 4 a 5 hashtags relevantes (#J2AConsultoria obrigatória).',
+    ...regrasLegendaIA(sistema, link),
   ].filter(Boolean).join('\n');
 
   const userPrompt = JSON.stringify({
     sistema,
     titulo,
-    data: formatarDataBr(registro?.publicada_em),
-    conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 4500),
+    data: registro?.publicada_em ? formatarDataBr(registro.publicada_em) : '',
+    conteudo: conteudoLimpo.slice(0, 4500),
   });
 
   try {
     const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
-      maxTokens: 900,
+      maxTokens: 2100,
       temperature: 0.3,
       timeoutMs: 25000,
       totalTimeoutMs: 35000,
       maxProviderRounds: 1,
     });
-    const parsed = extrairJsonObjeto(resposta?.texto || resposta);
+    const parsed = extrairJsonObjeto(textoRespostaIA(resposta));
     const blocos = extrairBlocosIA(parsed, grupo);
-    if (blocos.bloco1Texto && parsed?.legenda) {
+    const legenda = finalizarLegenda(parsed?.legenda, registro);
+    if (blocos.bloco1Texto && legenda && legenda.length <= 2200) {
       return {
         usouIA: true,
-        tituloCard: parsed.tituloCard ? String(parsed.tituloCard).replace(/[.…]+$/, '').trim().slice(0, 180) : titulo,
         ...blocos,
+        tituloCard: blocos.tituloCard || resumirTexto(titulo, arteGrupos.LIMITES_CONTEUDO.titulo - 3),
         resumoCard: [blocos.bloco1Texto, blocos.bloco2Texto].filter(Boolean).join('\n\n'),
-        legenda: String(parsed.legenda).trim(),
+        legenda,
       };
     }
   } catch (err) {
@@ -1051,16 +1170,22 @@ async function prepararPostComIA(empresaId, registro, grupoChave = 'boletim') {
   return semIA();
 }
 
-// Regras comuns dos blocos da arte enviadas à IA, de acordo com o grupo.
+// A arte precisa fazer sentido mesmo para quem não abriu a legenda.
 function regrasBlocosIA(grupo) {
+  const limites = arteGrupos.LIMITES_CONTEUDO;
   return [
-    'Regras para "bloco1" e "bloco2" (textos que aparecem dentro da imagem):',
-    `- ${grupo.focoIA}`,
+    'Regras para a imagem. Escreva para quem usa o sistema no trabalho e pode não conhecer os termos da equipe técnica.',
+    `- Em "tituloCard", nomeie a tarefa ou a dúvida e a mudança principal em até ${limites.titulo} caracteres. Evite títulos que tragam apenas códigos ou versões. Use um título completo, sem reticências.`,
     `- "bloco1" corresponde a "${grupo.bloco1}" e "bloco2" a "${grupo.bloco2}".`,
-    '- Cada bloco com no máximo 220 caracteres; total máximo de 380 caracteres.',
+    `- ${grupo.focoIA}`,
+    '- Use uma ou duas frases completas por bloco. Ligue a explicação à rotina do leitor. Substitua expressões vagas como "otimiza processos" pela tarefa concreta que mudou.',
+    '- Explique o termo técnico pelo que ele faz na rotina. Preserve os nomes que o leitor precisa reconhecer na tela.',
+    '- A imagem deve ser compreensível sem a legenda. O segundo bloco deve acrescentar informação. Se faltar base na fonte, deixe "bloco2" vazio em vez de repetir o primeiro ou inventar instruções.',
+    '- Sem emojis, hashtags ou convite comercial na imagem.',
+    `- Use até ${limites.bloco1Texto} caracteres no bloco 1 e ${limites.bloco2Texto} no bloco 2. Aproveite o espaço para explicar condições e exemplos úteis, sem repetições, excesso de maiúsculas ou linhas vazias.`,
     '- Ignore completamente menus de site, breadcrumbs, listas de produtos (ex.: Cloud E-learning, Fluig, CMNET, Datasul, Logix) ou cabeçalhos de navegação.',
     grupo.usaDestaque
-      ? `- "destaque": dado curto (até 40 caracteres) para o campo "${grupo.destaqueRotulo || 'Destaque'}" (ex.: versão, data-limite, número da norma). Use SOMENTE dado presente no documento; se não houver, retorne "".`
+      ? `- "destaque": até ${limites.destaque} caracteres, apenas se o documento trouxer um dado que corresponda ao rótulo "${grupo.destaqueRotulo || 'Destaque'}". Caso contrário, retorne "". A data de publicação, por si só, não indica prazo ou disponibilidade.`
       : '- "destaque": retorne "".',
   ];
 }
@@ -1068,11 +1193,20 @@ function regrasBlocosIA(grupo) {
 function extrairBlocosIA(parsed, grupo) {
   if (!parsed || typeof parsed !== 'object') return { bloco1Texto: '', bloco2Texto: '', destaque: '' };
   // Compatibilidade: respostas no formato antigo (resumoCard em 2 parágrafos).
-  const antigo = parsed.resumoCard ? arteGrupos.dividirResumoEmBlocos(resumirTexto(String(parsed.resumoCard), 480)) : null;
-  const b1 = String(parsed.bloco1 || antigo?.bloco1Texto || '').trim().slice(0, 480);
-  const b2 = String(parsed.bloco2 || antigo?.bloco2Texto || '').trim().slice(0, 480);
-  const destaque = grupo.usaDestaque ? String(parsed.destaque || '').trim().slice(0, 40) : '';
-  return { bloco1Texto: b1, bloco2Texto: b2, destaque };
+  const antigo = typeof parsed.resumoCard === 'string' ? arteGrupos.dividirResumoEmBlocos(parsed.resumoCard) : null;
+  const b1 = parsed.bloco1 ?? antigo?.bloco1Texto ?? '';
+  const b2 = parsed.bloco2 ?? antigo?.bloco2Texto ?? '';
+  const destaque = grupo.usaDestaque ? (parsed.destaque ?? '') : '';
+  if (![b1, b2, destaque].every(v => typeof v === 'string')) return {};
+  const bloco1Texto = b1.trim();
+  const bloco2Texto = b2.trim();
+  const limites = arteGrupos.LIMITES_CONTEUDO;
+  if (bloco1Texto.length > limites.bloco1Texto || bloco2Texto.length > limites.bloco2Texto || destaque.trim().length > limites.destaque) {
+    throw Object.assign(new Error('A IA gerou texto demais para a arte. Tente gerar novamente.'), { status: 502 });
+  }
+  const tituloCard = typeof parsed.tituloCard === 'string' ? parsed.tituloCard.trim() : '';
+  const valido = tituloCard && tituloCard.length <= limites.titulo && !/(?:…|\.{3})$/.test(tituloCard);
+  return { ...(valido ? { tituloCard } : {}), bloco1Texto, bloco2Texto, destaque: destaque.trim() };
 }
 
 async function gerarResumoCardComIA(empresaId, registro, grupoChave = 'boletim') {
@@ -1083,9 +1217,10 @@ async function gerarResumoCardComIA(empresaId, registro, grupoChave = 'boletim')
   const sistema = normalizarSistema(registro?.sistema);
   const grupo = arteGrupos.obterGrupo(grupoChave);
   const systemPrompt = [
-    `Você é especialista em comunicação técnica B2B da J2A Consultoria para ${sistema}.`,
+    VOZ_J2A,
+    PRECISAO_J2A,
     `Leia o documento e escreva os textos de uma arte do grupo "${grupo.nome}". Retorne APENAS um objeto JSON válido:`,
-    '{"destaque":"...","bloco1":"...","bloco2":"..."}',
+    '{"tituloCard":"...","destaque":"...","bloco1":"...","bloco2":"..."}',
     '',
     ...regrasBlocosIA(grupo),
   ].join('\n');
@@ -1095,13 +1230,13 @@ async function gerarResumoCardComIA(empresaId, registro, grupoChave = 'boletim')
     conteudo: limparConteudoBruto(registro?.conteudo, registro?.titulo).slice(0, 4500),
   });
   const resposta = await aiProvider.chamarIA(keys, cfg, systemPrompt, userPrompt, [], {
-    maxTokens: 500,
+    maxTokens: 1100,
     temperature: 0.3,
     timeoutMs: 25000,
     totalTimeoutMs: 35000,
     maxProviderRounds: 1,
   });
-  const blocos = extrairBlocosIA(extrairJsonObjeto(resposta?.texto || resposta), grupo);
+  const blocos = extrairBlocosIA(extrairJsonObjeto(textoRespostaIA(resposta)), grupo);
   if (!blocos.bloco1Texto) throw Object.assign(new Error('A IA não retornou um texto válido para os blocos.'), { status: 502 });
   return { ...blocos, resumoCard: [blocos.bloco1Texto, blocos.bloco2Texto].filter(Boolean).join('\n\n') };
 }
@@ -1116,6 +1251,7 @@ module.exports = {
   montarHtmlTemplateArquivo,
   montarHtmlGrupo,
   renderizarImagemPng,
+  renderizarArteComRegioes,
   gerarLegendaPadrao,
   reescreverLegendaComIA,
   prepararPostComIA,

@@ -22,8 +22,150 @@
   const pubAvancado = document.getElementById('pub-avancado');
 
   const pubSubtitulo = document.getElementById('pub-subtitulo-cabecalho');
+  const pubPalco = document.getElementById('pub-arte-palco');
   const pubImg = document.getElementById('pub-preview-img');
   const pubLoading = document.getElementById('pub-preview-loading');
+
+  function criarPalcoRegioesArte({ overlayEl, chkGuiasEl, indicadorEl, textoPadrao = '', etiquetas = {}, apenasDestaque = [], onClicarRegiao = null, permitirClique = true } = {}) {
+    let regioesAtuais = {};
+    let botoes = new Map();
+    let focoAtual = [];
+    const setApenasDestaque = new Set(apenasDestaque);
+
+    function atualizarClasseGuias() {
+      if (!overlayEl) return;
+      const ativo = chkGuiasEl ? chkGuiasEl.checked : true;
+      overlayEl.classList.toggle('com-guias', Boolean(permitirClique && ativo));
+      if (!ativo) limparDestaque();
+    }
+
+    function limparDestaque() {
+      focoAtual = [];
+      if (overlayEl) overlayEl.classList.remove('com-foco');
+      for (const btn of botoes.values()) btn.classList.remove('ativa');
+      if (indicadorEl && textoPadrao) indicadorEl.textContent = textoPadrao;
+    }
+
+    function destacar(chaves, rotuloCustom = '') {
+      const lista = (Array.isArray(chaves) ? chaves : [chaves]).filter(Boolean);
+      if (chkGuiasEl && !chkGuiasEl.checked) return;
+      focoAtual = lista;
+      let encontrou = false;
+      for (const [chave, btn] of botoes.entries()) {
+        const ativo = lista.includes(chave);
+        btn.classList.toggle('ativa', ativo);
+        if (ativo) encontrou = true;
+      }
+      if (overlayEl) overlayEl.classList.toggle('com-foco', encontrou);
+      if (indicadorEl) {
+        if (rotuloCustom) {
+          indicadorEl.textContent = `Alterando na imagem: ${rotuloCustom}`;
+        } else if (encontrou) {
+          const nomes = lista.map(c => etiquetas[c] || c).filter(Boolean);
+          indicadorEl.textContent = `Alterando na imagem: ${[...new Set(nomes)].join(' + ')}`;
+        } else if (textoPadrao) {
+          indicadorEl.textContent = textoPadrao;
+        }
+      }
+    }
+
+    function setRegioes(regioes) {
+      regioesAtuais = (regioes && typeof regioes === 'object') ? regioes : {};
+      botoes = new Map();
+      if (!overlayEl) return;
+      overlayEl.replaceChildren();
+      for (const [chave, box] of Object.entries(regioesAtuais)) {
+        if (!etiquetas[chave] || !box) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `arte-regiao${Number(box.y) < 8 ? ' tag-baixo' : ''}${setApenasDestaque.has(chave) ? ' so-destaque' : ''}`;
+        btn.style.left = `${box.x}%`;
+        btn.style.top = `${box.y}%`;
+        btn.style.width = `${box.w}%`;
+        btn.style.height = `${box.h}%`;
+        btn.dataset.regiao = chave;
+        btn.title = etiquetas[chave];
+
+        const tag = document.createElement('span');
+        tag.className = 'arte-regiao-tag';
+        tag.textContent = etiquetas[chave];
+        btn.append(tag);
+
+        if (typeof onClicarRegiao === 'function') {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            onClicarRegiao(chave);
+          });
+        }
+        overlayEl.append(btn);
+        botoes.set(chave, btn);
+      }
+      atualizarClasseGuias();
+      if (focoAtual.length) destacar(focoAtual);
+    }
+
+    chkGuiasEl?.addEventListener('change', atualizarClasseGuias);
+    atualizarClasseGuias();
+    return { setRegioes, destacar, limparDestaque };
+  }
+
+  window.criarPalcoRegioesArte = criarPalcoRegioesArte;
+
+  const ETIQUETAS_REGIOES_PUB = {
+    capa: 'Cartão do topo',
+    logoSistema: 'Logo do sistema',
+    data: 'Data',
+    chamada: 'Chamada / Selo',
+    titulo: 'Título',
+    destaque: 'Destaque',
+    bloco1: 'Bloco 1',
+    bloco2: 'Bloco 2',
+    fonte: 'Fonte e link',
+    rodape: 'Rodapé',
+    rodapeTxt: 'Textos do rodapé',
+    logoEmpresa: 'Logo da empresa',
+  };
+
+  const CAMPOS_POR_REGIAO_PUB = {
+    logoSistema: '#pub-chk-mostrar-sistema',
+    data: '#pub-input-data',
+    chamada: '#pub-input-chamada',
+    titulo: '#pub-input-titulo',
+    destaque: '#pub-input-destaque',
+    bloco1: '#pub-input-bloco1',
+    bloco2: '#pub-input-bloco2',
+    fonte: '#pub-input-fonte',
+    rodapeTxt: '#pub-input-rodape-titulo',
+  };
+
+  const palcoPublicacao = criarPalcoRegioesArte({
+    overlayEl: document.getElementById('pub-arte-overlay'),
+    chkGuiasEl: document.getElementById('pub-chk-guias'),
+    indicadorEl: document.getElementById('pub-foco-ind'),
+    textoPadrao: 'Passe o mouse ou clique em um campo para ver onde ele altera na arte.',
+    etiquetas: ETIQUETAS_REGIOES_PUB,
+    apenasDestaque: ['capa', 'rodape'],
+    onClicarRegiao: (chave) => {
+      const painelEstilos = document.getElementById('pub-aba-estilos');
+      if (painelEstilos && !painelEstilos.hidden) {
+        const mapTag = { rodapeTxt: 'rodape', logoEmpresa: 'rodape' };
+        const tag = mapTag[chave] || chave;
+        if (NOMES_TAGS_UI[tag]) {
+          tagEstiloAtiva = tag;
+          renderizarEstilosArte();
+          document.getElementById(`pub-estilo-card-${tag}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+      }
+      const sel = CAMPOS_POR_REGIAO_PUB[chave];
+      const alvo = sel ? document.querySelector(sel) : null;
+      if (alvo) {
+        if (alvo.closest('details')) alvo.closest('details').open = true;
+        alvo.focus();
+        alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
+  });
   const pubChamada = document.getElementById('pub-input-chamada');
   const pubTitulo = document.getElementById('pub-input-titulo');
   const pubLegenda = document.getElementById('pub-input-legenda');
@@ -156,7 +298,7 @@
     if (pubGrupoAjuda) pubGrupoAjuda.textContent = g.descricao || '';
     if (pubDicaBlocos) {
       pubDicaBlocos.textContent = g.chave === 'atualizacao'
-        ? 'Bloco 1 vira lista: uma novidade por linha, com até 60 caracteres cada.'
+        ? 'Para criar uma lista, escreva uma novidade por linha. Cada bloco aceita até 480 caracteres.'
         : (g.chave === 'informativo' ? 'O Informativo funciona bem só com o bloco 1.' : '');
     }
     if (chkMostrarSistema && !chkMostrarSistema.dataset.tocado) {
@@ -374,6 +516,13 @@
       cab.addEventListener('click', () => {
         tagEstiloAtiva = aberto ? '' : tag.chave;
         renderizarEstilosArte();
+        if (tagEstiloAtiva) palcoPublicacao.destacar(tagEstiloAtiva, tag.nome);
+        else palcoPublicacao.limparDestaque();
+      });
+      card.addEventListener('mouseenter', () => palcoPublicacao.destacar(tag.chave, tag.nome));
+      card.addEventListener('mouseleave', () => {
+        if (tagEstiloAtiva) palcoPublicacao.destacar(tagEstiloAtiva, NOMES_TAGS_UI[tagEstiloAtiva] || '');
+        else palcoPublicacao.limparDestaque();
       });
 
       const cabEsq = document.createElement('div');
@@ -777,41 +926,6 @@
     }
   }
 
-  function montarLegendaLocal(reg) {
-    const ehSoft = /softexpert/i.test(String(reg?.sistema || ''));
-    const titulo = String(reg?.titulo || '').trim();
-    const resumo = String(reg?.conteudo || titulo).replace(/\s+/g, ' ').trim().slice(0, 260);
-    const link = String(reg?.url || '').trim();
-    if (ehSoft) {
-      return [
-        'Curadoria Técnica J2A Consultoria | SoftExpert Suite',
-        '',
-        `Novidade importante para quem utiliza o SoftExpert Suite: ${titulo}.`,
-        resumo,
-        '',
-        'A equipe da J2A Consultoria acompanha cada atualização de perto para ajudar sua empresa a aplicar novos recursos com segurança e governança.',
-        link ? `\n🔗 Confira a publicação oficial da SoftExpert:\n${link}` : '',
-        '',
-        'Quer avaliar como aplicar essas novidades no seu ambiente? Fale com a J2A!',
-        '',
-        '#J2AConsultoria #SoftExpert #SoftExpertSuite #GestaoEmpresarial #Inovacao',
-      ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-    }
-    return [
-      'Comunicado Técnico J2A Consultoria | TOTVS Protheus',
-      '',
-      `Mantendo nossos clientes sempre atualizados: ${titulo}.`,
-      resumo,
-      '',
-      'A J2A Consultoria já está acompanhando essa atualização para garantir que o seu ambiente Protheus siga em conformidade e sem impactos na operação.',
-      link ? `\n🔗 Acesse a publicação oficial da TOTVS:\n${link}` : '',
-      '',
-      'Precisa de apoio para planejar ou executar essa atualização? Fale com nossos especialistas!',
-      '',
-      '#J2AConsultoria #TOTVS #Protheus #ERP #AtualizacaoProtheus',
-    ].filter(v => v !== undefined).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  }
-
   function definirStatusPublicacao(texto, tipo = 'normal') {
     if (!pubStatus) return;
     if (tipo === true || tipo === 'erro') pubStatus.className = 'estado pub-status-erro';
@@ -846,8 +960,10 @@
   }
 
   let timerRascunho = null;
+  let sessaoPublicacao = 0;
+  let rascunhoConsultado = false;
   async function salvarRascunhoAgora(silencioso = true) {
-    if (!registroAtual) return;
+    if (!registroAtual || !rascunhoConsultado) return;
     try {
       await api(`/api/ia-service/noticias/registros/${registroAtual.id}/rascunho`, {
         method: 'PUT',
@@ -870,7 +986,10 @@
   function agendarSalvamentoRascunho() {
     if (!registroAtual) return;
     if (timerRascunho) clearTimeout(timerRascunho);
-    timerRascunho = setTimeout(() => { salvarRascunhoAgora(false); }, 700);
+    timerRascunho = setTimeout(() => {
+      timerRascunho = null;
+      salvarRascunhoAgora(false);
+    }, 700);
   }
 
   // Retorno visual nos botões da barra da prévia: carregando (ícone gira), ok (verde + ✓) e erro (vermelho + tremida).
@@ -900,9 +1019,11 @@
 
   async function gerarPreviaArte({ manterLegenda = false } = {}) {
     if (!registroAtual) return;
+    const sessao = sessaoPublicacao;
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Gerando prévia da arte...');
     if (pubLoading) pubLoading.hidden = false;
+    if (pubPalco) pubPalco.hidden = true;
     if (pubImg) pubImg.hidden = true;
     estadoBotaoAcao(btnAtualizarArte, 'carregando', 'Atualizando...');
     if (btnBaixarPng) btnBaixarPng.disabled = true;
@@ -921,9 +1042,12 @@
           resumo: resumoDosBlocos(),
         }),
       });
+      if (sessao !== sessaoPublicacao) return;
       imagemDataUriAtual = data.imagemDataUri;
       pubImg.src = imagemDataUriAtual;
       pubImg.hidden = false;
+      if (pubPalco) pubPalco.hidden = false;
+      palcoPublicacao.setRegioes(data.regioes);
       if (pubLoading) pubLoading.hidden = true;
       if (!manterLegenda && data.legendaPadrao && !pubLegenda.value.trim()) pubLegenda.value = data.legendaPadrao;
       if (pubSubtitulo) {
@@ -934,7 +1058,10 @@
       salvarRascunhoAgora(true);
       deuCerto = true;
     } catch (err) {
+      if (sessao !== sessaoPublicacao) return;
+      imagemDataUriAtual = '';
       if (pubLoading) pubLoading.hidden = true;
+      if (pubPalco) pubPalco.hidden = true;
       if (pubImg) pubImg.hidden = true;
       delete pubStatus.dataset.ocupado;
       definirStatusPublicacao(err.message || 'Erro ao gerar a arte.', true);
@@ -951,11 +1078,17 @@
   }
 
   async function abrirPublicacaoRedes(registro) {
+    clearTimeout(timerRascunho);
+    timerRascunho = null;
+    imagemDataUriAtual = '';
+    const sessao = ++sessaoPublicacao;
+    rascunhoConsultado = false;
     registroAtual = registro;
     temaAtual = 'claro';
     atualizarBotoesTema();
     ativarSubabaPublicacao('textos');
     try { await carregarGruposArte(); } catch (err) { definirStatusPublicacao(err.message, true); }
+    if (sessao !== sessaoPublicacao) return;
 
     if (tabsBar) tabsBar.hidden = true;
     if (pNoticias) pNoticias.hidden = true;
@@ -966,10 +1099,11 @@
     if (pAvulsa) pAvulsa.hidden = true;
     if (painelPublicar) painelPublicar.hidden = false;
     await preencherSelectModelos(registro.sistema);
+    if (sessao !== sessaoPublicacao) return;
 
     preencherConteudoArte({ grupo: 'boletim', titulo: registro.titulo || '' });
     if (pubAvancado) pubAvancado.open = false;
-    pubLegenda.value = montarLegendaLocal(registro);
+    pubLegenda.value = '';
     if (pubLinkRef) {
       pubLinkRef.replaceChildren();
       if (registro.url && /^https:\/\//i.test(registro.url)) {
@@ -985,6 +1119,8 @@
     }
     pubImg.removeAttribute('src');
     pubImg.hidden = true;
+    if (pubPalco) pubPalco.hidden = true;
+    palcoPublicacao.setRegioes({});
     if (pubLoading) {
       pubLoading.hidden = false;
       const txtLoading = pubLoading.querySelector('span:last-child');
@@ -994,17 +1130,20 @@
     if (btnAmpliarArte) btnAmpliarArte.disabled = true;
 
     if (!configRedesAtual) await carregarRedesSociais();
+    if (sessao !== sessaoPublicacao) return;
     if (chkLinkedin) chkLinkedin.checked = !chkLinkedin.disabled;
     if (chkInstagram) chkInstagram.checked = !chkInstagram.disabled;
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
+    let carregouRascunho = false;
     try {
-      let carregouRascunho = false;
       try {
         const rascResp = await api(`/api/ia-service/noticias/registros/${registro.id}/rascunho`);
+        if (sessao !== sessaoPublicacao) return;
+        if (!rascResp || !('rascunho' in rascResp)) throw new Error();
         const rasc = rascResp?.rascunho;
-        if (rasc && (rasc.resumo || rasc.legenda || rasc.conteudoArte)) {
+        if (rasc) {
           temaAtual = rasc.tema === 'escuro' ? 'escuro' : 'claro';
           atualizarBotoesTema();
           if (selModeloCustom && rasc.modelo_id) selModeloCustom.value = String(rasc.modelo_id);
@@ -1019,32 +1158,49 @@
           if (rasc.legenda) pubLegenda.value = rasc.legenda;
           carregouRascunho = true;
         }
-      } catch (_) {}
+        rascunhoConsultado = true;
+      } catch (_) {
+        if (sessao !== sessaoPublicacao) return;
+        if (pubLoading) pubLoading.hidden = true;
+        definirStatusPublicacao('Não foi possível carregar o rascunho. Reabra a notícia para tentar novamente. O salvamento automático está pausado.', true);
+        return;
+      }
 
       if (!carregouRascunho) {
+        const inicial = JSON.stringify(coletarConteudoArte());
         const prep = await api(`/api/ia-service/noticias/registros/${registro.id}/preparar-post`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ grupo: selGrupo?.value || 'boletim' }),
         });
-        aplicarTextosDaIA(prep);
-        if (prep.legenda) pubLegenda.value = prep.legenda;
-        await salvarRascunhoAgora(true);
+        if (sessao !== sessaoPublicacao) return;
+        if (inicial === JSON.stringify(coletarConteudoArte())) aplicarTextosDaIA(prep);
+        if (prep.legenda && !pubLegenda.value) pubLegenda.value = prep.legenda;
+        if (pubLegenda.value) await salvarRascunhoAgora(true);
       }
     } catch (_) {
+      if (sessao !== sessaoPublicacao) return;
       if (CAMPOS_ARTE.bloco1Texto && !CAMPOS_ARTE.bloco1Texto.value) {
-        CAMPOS_ARTE.bloco1Texto.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, 360);
+        CAMPOS_ARTE.bloco1Texto.value = String(registro.conteudo || '').replace(/\s+/g, ' ').trim().slice(0, CAMPOS_ARTE.bloco1Texto.maxLength);
       }
     }
 
+    if (sessao !== sessaoPublicacao) return;
     if (pubLoading) {
       const txtLoading = pubLoading.querySelector('span:last-child');
       if (txtLoading) txtLoading.textContent = 'Gerando arte da notícia...';
     }
-    await gerarPreviaArte({ manterLegenda: true });
+    await gerarPreviaArte({ manterLegenda: carregouRascunho });
   }
 
   function fecharPublicacaoRedes() {
+    sessaoPublicacao++;
+    if (timerRascunho) {
+      clearTimeout(timerRascunho);
+      timerRascunho = null;
+      salvarRascunhoAgora(true);
+    }
+    rascunhoConsultado = false;
     if (painelPublicar) painelPublicar.hidden = true;
     if (typeof window.ativarAbaNoticias === 'function') window.ativarAbaNoticias('noticias');
   }
@@ -1198,7 +1354,36 @@
   }
 
   btnAmpliarArte?.addEventListener('click', abrirZoomArte);
+  document.getElementById('pub-btn-ampliar')?.addEventListener('click', abrirZoomArte);
   pubImg?.addEventListener('click', abrirZoomArte);
+
+  const VINCULOS_CAMPOS_PUB = [
+    ['#pub-input-chamada', 'chamada'],
+    ['#pub-input-titulo', 'titulo'],
+    ['#pub-input-destaque-rotulo', 'destaque'],
+    ['#pub-input-destaque', 'destaque'],
+    ['#pub-input-bloco1-titulo', 'bloco1'],
+    ['#pub-input-bloco1', 'bloco1'],
+    ['#pub-input-bloco2-titulo', 'bloco2'],
+    ['#pub-input-bloco2', 'bloco2'],
+    ['#pub-input-fonte', 'fonte'],
+    ['#pub-input-fonte-rotulo', 'fonte'],
+    ['#pub-input-link-texto', 'fonte'],
+    ['#pub-input-data', 'data'],
+    ['#pub-input-rodape-titulo', 'rodapeTxt'],
+    ['#pub-input-rodape-texto', 'rodapeTxt'],
+    ['#pub-chk-mostrar-sistema', 'logoSistema'],
+  ];
+  for (const [sel, regiao] of VINCULOS_CAMPOS_PUB) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    el.addEventListener('focus', () => palcoPublicacao.destacar(regiao));
+    el.addEventListener('mouseenter', () => palcoPublicacao.destacar(regiao));
+    el.addEventListener('blur', () => palcoPublicacao.limparDestaque());
+    el.addEventListener('mouseleave', () => {
+      if (document.activeElement !== el) palcoPublicacao.limparDestaque();
+    });
+  }
   document.getElementById('pub-zoom-ajustar')?.addEventListener('click', () => {
     zoomPercent = null;
     atualizarZoomArte();
@@ -1362,12 +1547,19 @@
     btnResumirIa.append(spin, 'Gerando textos...');
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Analisando notícia com IA...');
+    const sessao = sessaoPublicacao;
+    const inicial = JSON.stringify(coletarConteudoArte());
     try {
       const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/resumir-card`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ grupo: selGrupo?.value || 'boletim' }),
       });
+      if (sessao !== sessaoPublicacao) return;
+      if (inicial !== JSON.stringify(coletarConteudoArte())) {
+        definirStatusPublicacao('A arte foi editada durante a geração. Mantivemos suas alterações.');
+        return;
+      }
       aplicarTextosDaIA(r);
       await gerarPreviaArte({ manterLegenda: true });
     } catch (err) {
@@ -1388,12 +1580,20 @@
     btnReescreverIa.append(spin, 'Reescrevendo com IA...');
     pubStatus.dataset.ocupado = '1';
     definirStatusPublicacao('Reescrevendo legenda com IA...');
+    const sessao = sessaoPublicacao;
+    const inicial = pubLegenda.value;
     try {
       const r = await api(`/api/ia-service/noticias/registros/${registroAtual.id}/reescrever-legenda`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legenda: pubLegenda.value }),
+        body: JSON.stringify({ legenda: inicial }),
       });
+      if (sessao !== sessaoPublicacao) return;
+      if (inicial !== pubLegenda.value) {
+        definirStatusPublicacao('A legenda foi editada durante a reescrita. Mantivemos suas alterações.');
+        return;
+      }
+      if (!r?.legenda?.trim()) throw new Error('A IA não retornou uma legenda válida.');
       pubLegenda.value = r.legenda;
       definirStatusPublicacao('✔ Legenda atualizada pela IA.', 'ok');
       salvarRascunhoAgora(true);

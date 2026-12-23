@@ -561,7 +561,7 @@ module.exports = function registrarNoticias(app) {
     try {
       const m = req.body || {};
       const sistema = m.sistema === 'SoftExpert Suite' ? 'SoftExpert Suite' : 'TOTVS Protheus';
-      const png = await postService.renderizarImagemPng({
+      const { png, regioes } = await postService.renderizarArteComRegioes({
         sistema,
         tema: m.temaBase === 'escuro' ? 'escuro' : 'claro',
         grupo: arteGrupos.normalizarGrupo(m.grupo || m.perfilPost || m.estilo),
@@ -573,7 +573,7 @@ module.exports = function registrarNoticias(app) {
         fonteNome: sistema === 'SoftExpert Suite' ? 'Release Notes SoftExpert' : 'Central de Atendimento TOTVS',
         modelo: m,
       });
-      res.json({ imagemDataUri: `data:image/png;base64,${png.toString('base64')}` });
+      res.json({ imagemDataUri: `data:image/png;base64,${png.toString('base64')}`, regioes });
     } catch (err) { tratar(res, err); }
   });
 
@@ -589,7 +589,7 @@ module.exports = function registrarNoticias(app) {
       const modeloId = req.body?.modeloId ? Number(req.body.modeloId) : null;
       const modelo = modeloId ? modelosArteRepo.obterPorId(req.svcEmpresaId, modeloId) : null;
       const opcoes = opcoesArteDaRequisicao(req, reg, modelo);
-      const png = await postService.renderizarImagemPng(opcoes);
+      const { png, regioes } = await postService.renderizarArteComRegioes(opcoes);
       res.json({
         sistema: postService.normalizarSistema(reg.sistema),
         tema: opcoes.tema,
@@ -598,6 +598,7 @@ module.exports = function registrarNoticias(app) {
         resumo: postService.resumirTexto(opcoes.resumo, 280),
         legendaPadrao: postService.gerarLegendaPadrao(reg),
         imagemDataUri: `data:image/png;base64,${png.toString('base64')}`,
+        regioes,
       });
     } catch (err) { tratarSocial(res, err, 'Não foi possível gerar a arte da notícia.'); }
   });

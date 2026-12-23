@@ -38,7 +38,7 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
       if (url.pathname === '/api/ia-service/noticias/fontes/situacao-em-lote') { fonteTeste.ativa=route.request().postDataJSON().ativa; return route.fulfill({json:{alteradas:1,ativa:fonteTeste.ativa,fontes:[fonteTeste]}}); }
       if (url.pathname === '/api/ia-service/noticias/fontes') return route.fulfill({ json: excluidaFonte ? [] : [fonteTeste] });
       if (url.pathname === '/api/ia-service/noticias/configuracao') { if(route.request().method()==='PUT') { const b=route.request().postDataJSON(); periodoColeta=b.periodoDias; if(b.periodoChatDias) periodoChat=b.periodoChatDias; } return route.fulfill({json:{periodoDias:periodoColeta,periodoChatDias:periodoChat}}); }
-      if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: [], situacao: 'concluida' } });
+      if (url.pathname === '/api/ia-service/noticias/fontes/10/coletar') return route.fulfill({ json: { total: 2, filaRestante: 0, erros: ['a','b'].map(id => `https://tdn.totvs.com/x/${id}: HTTP 403 — acesso recusado`), situacao: 'aviso' } });
       if (url.pathname === '/api/ia-service/noticias/registros') return falhaRegistros ? route.fulfill({status:500,json:{error:'Falha de teste ao atualizar'}}) : route.fulfill({ json: [noticia, outra] });
       if (url.pathname === '/api/ia-service/noticias/registros/1/situacao') { noticia.ativa = route.request().postDataJSON().ativa ? 1 : 0; return route.fulfill({ json: { ativa: !!noticia.ativa } }); }
       if (url.pathname === '/api/ia-service/noticias/coletas') return route.fulfill({ json: historicoTeste });
@@ -131,6 +131,10 @@ test('tela lista registros sem executar HTML da fonte e importa exemplos', async
     await page.getByRole('button', { name: 'Iniciar coleta' }).click();
     await page.waitForFunction(() => document.querySelector('#mensagem').textContent.includes('Coleta concluída'));
     assert.match(await page.locator('#resultado-coleta').textContent(), /Fonte de teste: 2 registro/);
+    const avisoTdn = page.locator('#resultado-coleta summary').filter({ hasText: 'TDN recusou' });
+    assert.match(await avisoTdn.textContent(), /2 página/);
+    await avisoTdn.click();
+    assert.deepEqual(await avisoTdn.locator('..').locator('li:visible').allTextContents(), ['https://tdn.totvs.com/x/a', 'https://tdn.totvs.com/x/b']);
     await page.getByRole('tab', { name: /Fontes/ }).click();
     await page.getByRole('button',{name:'Desligar Fonte de teste (fica fora do agendamento e do Coletar Fontes)'}).click();
     await page.getByRole('button',{name:'Ligar Fonte de teste (volta ao agendamento e ao Coletar Fontes)'}).waitFor(); assert.equal(fonteTeste.ativa,false);

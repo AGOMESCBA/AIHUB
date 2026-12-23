@@ -20,7 +20,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'Por que importa',
     usaDestaque: true,
     destaqueRotulo: '',
-    focoIA: 'Relate o fato de forma jornalística e objetiva e explique por que ele importa para quem usa o sistema.',
+    focoIA: 'No bloco 1, conte quem anunciou o quê e para quem. Diferencie anúncio de recurso já disponível. No bloco 2, mostre em qual tarefa o leitor vai perceber a mudança e quando, se a fonte informar.',
   },
   atualizacao: {
     chave: 'atualizacao',
@@ -31,7 +31,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'Ganho para sua operação',
     usaDestaque: true,
     destaqueRotulo: 'Disponível em',
-    focoIA: 'No bloco 1, liste até 4 novidades curtas (até 60 caracteres cada), uma por linha, sem marcadores. No bloco 2, destaque o ganho prático para a operação.',
+    focoIA: 'No bloco 1, explique o que a pessoa tentava fazer e o que acontecia antes da correção. Para um recurso novo, conte o que ele permite fazer. Se houver várias mudanças, separe as principais por linha, sem marcadores. No bloco 2, mostre o que acontece agora na mesma tarefa, sem prometer ganhos não documentados.',
   },
   migracao: {
     chave: 'migracao',
@@ -42,7 +42,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'Como se preparar',
     usaDestaque: true,
     destaqueRotulo: 'Versão',
-    focoIA: 'Foque em versões, pré-requisitos de ambiente, compatibilidade e cuidados para uma virada segura.',
+    focoIA: 'No bloco 1, ajude o leitor a identificar se a versão que usa será afetada e o que muda no suporte ou no funcionamento. No bloco 2, explique o que conferir antes da troca e por quê. Relacione cada pré-requisito informado à versão correta.',
   },
   boletim: {
     chave: 'boletim',
@@ -53,7 +53,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'O que fazer',
     usaDestaque: true,
     destaqueRotulo: 'Referência',
-    focoIA: 'Foque no impacto técnico objetivo, nas regras e no que muda na prática para quem opera o sistema.',
+    focoIA: 'No bloco 1, comece pela tarefa de quem usa o sistema e explique em qual situação a regra se aplica. No bloco 2, indique o que conferir ou preencher e como reconhecer o resultado esperado. Mantenha o nome exato do campo ou documento para facilitar a localização.',
   },
   alerta: {
     chave: 'alerta',
@@ -64,7 +64,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'Ação necessária',
     usaDestaque: true,
     destaqueRotulo: 'Prazo final',
-    focoIA: 'Destaque a obrigatoriedade, o prazo e as ações necessárias para manter o ambiente em conformidade, sem tom sensacionalista.',
+    focoIA: 'No bloco 1, diga quem precisa agir e o que pode acontecer se o prazo passar, somente se a fonte indicar essa consequência. No bloco 2, explique qual ação tomar e até quando. Diferencie obrigação de recomendação. Não confunda data de publicação ou início de vigência com prazo final.',
   },
   curiosidade: {
     chave: 'curiosidade',
@@ -75,7 +75,7 @@ const GRUPOS_ARTE = Object.freeze({
     bloco2: 'Na prática',
     usaDestaque: false,
     destaqueRotulo: '',
-    focoIA: 'Escreva o título como uma pergunta-gancho. Responda de forma clara e didática e dê uma dica prática de aplicação.',
+    focoIA: 'Em "tituloCard", faça a pergunta que o usuário faria ao encontrar a dúvida na rotina. No bloco 1, responda já na primeira frase e explique o motivo. No bloco 2, mostre como aplicar a resposta em uma situação descrita na fonte, sem inventar menus ou passos.',
   },
   informativo: {
     chave: 'informativo',
@@ -87,7 +87,7 @@ const GRUPOS_ARTE = Object.freeze({
     usaDestaque: true,
     destaqueRotulo: 'Quando',
     mostrarSistemaPadrao: false,
-    focoIA: 'Escreva como comunicado institucional da J2A Consultoria: claro, cordial e com o convite ou a orientação principal. Use o bloco 2 só se houver orientação adicional; caso contrário, deixe-o vazio.',
+    focoIA: 'No bloco 1, fale diretamente com quem recebe o comunicado da J2A. Explique o convite ou a mudança e como isso afeta a programação da pessoa. No bloco 2, diga como participar, buscar atendimento ou se organizar, conforme a fonte. Se não houver orientação adicional, deixe o bloco 2 vazio.',
   },
 });
 
