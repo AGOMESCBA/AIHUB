@@ -233,6 +233,32 @@ const PARAMETROS = [
     ],
   },
   {
+    chave: 'iatalk.jaade.maquina_v2', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Abertura de chamado por etapas (nova)', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, a abertura de chamado pelo WhatsApp segue etapas fixas gravadas no banco (sistema, relato, anexo, resumo), com os comandos voltar, corrigir, mudar sistema, alterar relato, trocar anexo e cancelar. A etapa só avança com resposta válida e sobrevive a reinício. Desligado, segue o fluxo atual.',
+    ajuda: [
+      'Pode ser ligado e desligado a qualquer momento: um rascunho em andamento do outro fluxo é descartado com aviso e o cliente recomeça.',
+      'Texto fora da etapa do relato nunca é somado ao relato.',
+    ],
+  },
+  {
+    chave: 'iatalk.jaade.dialogo_ia', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'IA no diálogo da abertura de chamado', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado (junto com "Abertura de chamado por etapas"), a IA entende respostas livres ("é no protheus 12", "não tenho print") e escreve de forma natural a explicação quando o cliente responde algo fora do esperado. A IA nunca muda a etapa sozinha, nunca confirma, cancela ou abre chamado. Se a IA não responder em 8 segundos, vai o texto fixo.',
+    ajuda: [
+      'Só tem efeito com "Abertura de chamado por etapas (nova)" também ligado.',
+      'Usa a configuração de IA do IA Service da empresa.',
+      'Toda resposta da IA é conferida: promessa de chamado aberto, número de protocolo, pergunta de ambiente, pedido de senha ou dado inventado trocam a resposta pelo texto fixo.',
+    ],
+  },
+  {
+    chave: 'iatalk.jaade.consulta', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Consulta de chamados pelo WhatsApp', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, o cliente identificado pode perguntar "meus chamados", "cadê o número do chamado" ou "status do chamado" a qualquer momento e a Jaade lista os 5 chamados mais recentes dos últimos 30 dias, do mais antigo para o mais novo, com o número local, o número do SoftExpert, a data, o assunto e a situação. No meio de uma abertura, a lista sai e a conversa volta para a mesma pergunta, sem perder o que já foi preenchido.',
+    ajuda: [
+      'Só lista chamados do próprio contato do WhatsApp ou do mesmo solicitante do SoftExpert (inclusive os abertos por um consultor para ele).',
+      'Sem a identificação confirmada, a Jaade pede o e-mail primeiro e só depois mostra a lista.',
+      'Desligado, nada muda: a resposta é a de hoje.',
+    ],
+  },
+  {
     chave: 'iatalk.jaade.setor_humano', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Setor humano da Jaade', tipo: 'texto', padrao: '',
     descricao: 'Código do setor do IA Talk atendido por pessoas que recebe a conversa quando a Jaade não consegue confirmar a identidade ou o cliente pede atendente. Em branco, a Jaade só orienta o cliente a procurar a equipe.',
     exemplos: ['suporte_n1', 'atendimento'],

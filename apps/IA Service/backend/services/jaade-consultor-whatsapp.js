@@ -40,7 +40,7 @@ function ambienteLabel(v) {
   return v === 'producao' ? 'Produção' : v === 'homologacao' ? 'Homologação' : v || '—';
 }
 
-function resumoPrevia(salvo) {
+function resumoPrevia(salvo, v2 = false) {
   const telAviso = salvo.solicitante?.telefone ? 'sim (WhatsApp cadastrado)' : 'não (sem telefone no SoftExpert)';
   const qtdAnexos = Array.isArray(salvo.anexos) ? salvo.anexos.length : 0;
   return [
@@ -55,7 +55,31 @@ function resumoPrevia(salvo) {
     '',
     '1 - *Confirmar abertura*',
     '2 - *Cancelar*',
+    ...(v2 ? ['3 - *Corrigir*'] : []),
   ].join('\n');
+}
+
+// Fase 2 (chave iatalk.jaade.maquina_v2): comandos gerais do consultor, determinísticos.
+const TEXTO_CORRIGIR = 'O que deseja corrigir? Envie uma das opções:\n• *mudar cliente*\n• *mudar sistema*\n• *alterar relato*\n• *trocar anexo*\n\nOu responda *1* para confirmar como está.';
+const TEXTO_CONFLITO = 'Recebi duas mensagens ao mesmo tempo e não consegui gravar esta. Por favor, envie a última mensagem novamente.';
+
+function comandoConsultorV2(texto, etapa) {
+  const n = normalizar(texto).replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
+  if (/^(mudar|trocar|alterar|corrigir) (o )?sistema$/.test(n)) return 'sistema';
+  if (/^(mudar|trocar|alterar|corrigir) (o )?relato$/.test(n)) return 'relato';
+  if (/^(mudar|trocar|alterar|corrigir) (o )?(cliente|solicitante)$/.test(n)) return 'cliente';
+  if (/^(trocar|remover|tirar|excluir) (o )?anexo$/.test(n)) return 'anexo';
+  if (n === 'voltar') return 'voltar';
+  if (n === 'corrigir' || (etapa === 'confirmar' && n === '3')) return 'corrigir';
+  return null;
+}
+
+function relatoValidoV2(texto) {
+  const t = String(texto || '').trim();
+  if (t.length < 5 || !/[a-zA-ZÀ-ÿ]{2,}/.test(t)) return false;
+  if (CMD_RE.test(t) || CONFIRMAR_RE.test(t) || CANCELAR_RE.test(t) || parseSistema(t)) return false;
+  if (comandoConsultorV2(t, '')) return false;
+  return !/^(oi|ola|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|tudo bem|beleza)\W*$/.test(normalizar(t));
 }
 
 function fonteUnicaOuPadrao(empresa) {
@@ -84,8 +108,22 @@ async function responderConsultor(empresa, consultor, evento, texto, envioFn) {
 }
 
 async function tratarEvento(ctx, { envioFn = null } = {}) {
-  const { empresa, aplicacao, canal, evento, consultor, mensagem } = ctx;
-  if (parametros.valores(empresa)['iatalk.jaade.abertura_consultor'] !== true) return true;
+  const { empresa, aplicacao, canal, evento, consultor } = ctx;
+  let { mensagem } = ctx;
+  const valoresParam = parametros.valores(empresa) || {};
+  if (valoresParam['iatalk.jaade.abertura_consultor'] !== true) return true;
+  const v2 = valoresParam['iatalk.jaade.maquina_v2'] === true;
+  const relatoOk = t => (v2 ? relatoValidoV2(t) : Boolean(t && t.length >= 5));
+  // Fase 4 (áudio): voz com transcrição 'ok' do IA Talk entra como texto digitado; sem ela, pede para
+  // repetir ou digitar sem mexer no rascunho. Voz nunca vira anexo.
+  const ehVoz = mensagem?.tipo === 'audio' || mensagem?.midia?.voz === true || /^audio\//i.test(String(mensagem?.midia?.mime || ''));
+  if (ehVoz) {
+    const t = mensagem?.transcricao;
+    if (t?.status !== 'ok' || !String(t.texto || '').trim()) {
+      return responderConsultor(empresa, consultor, evento, 'Não consegui entender o áudio 🙏 Pode repetir ou digitar, por favor?', envioFn);
+    }
+    mensagem = { ...mensagem, tipo: 'texto', texto: String(t.texto).trim(), midia: null };
+  }
   const textoBruto = String(mensagem?.texto || '').trim();
   const cmdMatch = textoBruto.match(CMD_RE);
   const ehComandoExplicito = Boolean(cmdMatch && /^\s*\/(chamado|itsm)(?:\s|$)/i.test(textoBruto));
@@ -152,6 +190,52 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   let entrada = ehNovoComando ? String(cmdMatch[2] || '').trim() : textoBruto;
   let resposta = '';
   let novoEstado = 'rascunho';
+  let prefixo = '';
+
+  // Fase 2 (chave ligada): voltar, corrigir, mudar cliente/sistema, alterar relato, trocar anexo.
+  const comandoV2 = v2 && r && !ehNovoComando ? comandoConsultorV2(textoBruto, salvo.etapa) : null;
+  if (comandoV2) {
+    entrada = '';
+    let alvo = comandoV2;
+    if (alvo === 'voltar') {
+      alvo = salvo.etapa === 'confirmar' ? 'relato'
+        : salvo.etapa === 'relato' ? 'sistema'
+          : salvo.etapa === 'sistema' ? 'cliente' : 'inicio';
+    }
+    if (alvo === 'corrigir') {
+      resposta = salvo.etapa === 'confirmar' ? TEXTO_CORRIGIR
+        : 'Ainda não há resumo para corrigir. Continue respondendo a pergunta anterior ou digite *cancelar*.';
+    } else if (alvo === 'inicio') {
+      salvo.etapa = 'identificar_pessoa';
+      salvo.opcoesPessoa = null;
+      resposta = 'Você já está no início. Informe o *cliente* (parte do nome ou `Cliente | Usuário`) ou digite *cancelar*.';
+    } else if (alvo === 'cliente') {
+      salvo.cliente = null;
+      salvo.solicitante = null;
+      salvo.opcoesPessoa = null;
+      salvo.etapa = 'identificar_pessoa';
+      resposta = 'Certo. Para qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe `Cliente | Usuário`)';
+    } else if (alvo === 'sistema') {
+      salvo.dados.sistema = '';
+      if (salvo.solicitante) salvo.etapa = 'sistema';
+    } else if (alvo === 'relato') {
+      if (salvo.dados.relato) {
+        salvo.relatosAnteriores = [...(salvo.relatosAnteriores || []), salvo.dados.relato].slice(-5);
+      }
+      salvo.dados.relato = '';
+      if (salvo.solicitante && salvo.dados.sistema) {
+        salvo.etapa = 'relato';
+        resposta = 'Certo. Envie o *novo relato* do problema/solicitação (ele substitui o anterior):';
+      }
+    } else if (alvo === 'anexo') {
+      salvo.anexos = [];
+      prefixo = 'Anexo removido. Se quiser, envie outro arquivo agora.\n\n';
+      if (salvo.etapa === 'confirmar' && salvo.solicitante) {
+        resposta = prefixo + resumoPrevia(salvo, true);
+        prefixo = '';
+      }
+    }
+  }
 
   // Se veio comando com dados estruturados separados por |
   if (ehNovoComando && entrada) {
@@ -259,11 +343,12 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (!resposta && !salvo.dados.relato) {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
-        const limiteAtingido = salvo.anexos.length >= 1;
-        if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
+        const limiteAtingido = !v2 && salvo.anexos.length >= 1;
+        if (v2) salvo.anexos = [{ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null }];
+        else if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
-        if (entrada && entrada.length >= 5) {
+        if (relatoOk(entrada)) {
           salvo.dados.relato = protegerTexto(entrada);
           entrada = '';
         } else {
@@ -272,7 +357,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
             ? 'Já recebi 1 anexo para este chamado; agora informe o *relato* do problema/solicitação:'
             : `Anexo recebido: ${mensagem.midia.nome || 'arquivo'}. Agora descreva o *relato* do problema/solicitação:`;
         }
-      } else if (entrada && entrada.length >= 5) {
+      } else if (relatoOk(entrada)) {
         salvo.dados.relato = protegerTexto(entrada);
         entrada = '';
       } else {
@@ -285,7 +370,15 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (!resposta && salvo.etapa === 'confirmar') {
       if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
+        if (v2) {
+          const tinha = salvo.anexos.length > 0;
+          salvo.anexos = [{ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null }];
+          const aviso = entrada && !CONFIRMAR_RE.test(entrada)
+            ? '\nO texto enviado junto com o arquivo não foi somado ao relato. Para mudar o relato, envie *alterar relato*.' : '';
+          resposta = `Anexo ${tinha ? 'substituído' : 'adicionado'}: ${mensagem.midia.nome || 'arquivo'}.${aviso}\n\n${resumoPrevia(salvo, true)}`;
+        }
         const limiteAtingido = salvo.anexos.length >= 1;
+        if (v2) { /* já tratado acima */ } else {
         if (!limiteAtingido && !salvo.anexos.some(a => a.id === mensagem.midia.id)) {
           salvo.anexos.push({ id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null });
         }
@@ -293,6 +386,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         resposta = limiteAtingido
           ? `Este chamado já possui 1 anexo salvo; pode seguir com a confirmação.\n\n${resumoPrevia(salvo)}`
           : `Anexo adicionado: ${mensagem.midia.nome || 'arquivo'}.\n\n${resumoPrevia(salvo)}`;
+        }
       } else if (CONFIRMAR_RE.test(entrada)) {
         novoEstado = 'confirmada';
         salvo.previa = true;
@@ -300,14 +394,17 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         novoEstado = 'cancelada';
         resposta = 'Abertura emergencial cancelada.';
       } else {
-        resposta = 'Responda *1* para confirmar, envie mais algum anexo ou digite *2* (`cancelar`) para desistir.';
+        resposta = v2
+          ? 'Responda *1* para confirmar, *2* para cancelar ou *3* para corrigir. Você também pode enviar 1 arquivo como anexo.'
+          : 'Responda *1* para confirmar, envie mais algum anexo ou digite *2* (`cancelar`) para desistir.';
       }
     } else if (!resposta) {
       salvo.etapa = 'confirmar';
       salvo.previa = true;
-      resposta = resumoPrevia(salvo);
+      resposta = resumoPrevia(salvo, v2);
     }
   }
+  if (prefixo && resposta) resposta = prefixo + resposta;
 
   const versao = (r?.versao || 0) + 1;
   salvo.expiraEmMs = agora + TTL_MS;
@@ -316,18 +413,35 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   const intervalo = require('./jaade-whatsapp-se').intervalo(empresa, fonte);
   let idRegistro = r?.id || null;
 
+  // Fase 2 (chave ligada): grava só se o rascunho ainda está na versão lida (G1).
+  const condV2 = v2 && r ? " AND estado='rascunho' AND versao=?" : '';
+  const argsV2 = v2 && r ? [r.versao] : [];
+  const conflito = e => v2 && (e?.code === 'JAADE_CONFLITO' || String(e?.code || '').startsWith('SQLITE_CONSTRAINT'));
+
   if (novoEstado === 'confirmada') {
-    const gravado = db.transaction(() => {
+    let gravado;
+    try {
+    gravado = db.transaction(() => {
       if (r) {
-        db.prepare('UPDATE jaade_solicitacoes SET evento=?, estado=?, versao=?, atualizado=?, integracao=?, conteudo=? WHERE id=?')
-          .run(evento, 'confirmada', versao, agora, intervalo ? 'fila' : 'manual', encryptSecret(JSON.stringify(salvo)), r.id);
+        const u = db.prepare('UPDATE jaade_solicitacoes SET evento=?, estado=?, versao=?, atualizado=?, integracao=?, conteudo=? WHERE id=?' + condV2)
+          .run(evento, 'confirmada', versao, agora, intervalo ? 'fila' : 'manual', encryptSecret(JSON.stringify(salvo)), r.id, ...argsV2);
+        if (v2 && u.changes !== 1) throw Object.assign(new Error('conflito'), { code: 'JAADE_CONFLITO' });
         return r.id;
       }
       const ins = db.prepare(`INSERT INTO jaade_solicitacoes(empresa,fonte,escopo,inicio,evento,estado,versao,criado,atualizado,integracao,conteudo)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(empresa, fonte, esc, evento, evento, 'confirmada', versao, agora, agora, intervalo ? 'fila' : 'manual', encryptSecret(JSON.stringify(salvo)));
       return ins.lastInsertRowid;
     }).immediate();
+    } catch (e) {
+      if (!conflito(e)) throw e;
+      return responderConsultor(empresa, consultor, evento, TEXTO_CONFLITO, envioFn);
+    }
     idRegistro = gravado;
+    // Fase 5 (consulta): o cliente encontra o chamado aberto pelo consultor pela referência do solicitante.
+    try {
+      const ref = require('./jaade-talk-contatos').referenciaSolicitante(empresa, fonte, salvo.solicitante);
+      if (ref) db.prepare('UPDATE jaade_solicitacoes SET solicitante_ref=? WHERE id=?').run(ref, idRegistro);
+    } catch (e) { console.warn('[Jaade Consultor] referência da consulta não gravada:', e.message); }
     const prot = protocolo({ id: idRegistro, estado: 'confirmada' });
     resposta = `Solicitação emergencial registrada!\nProtocolo local: *${prot}*` +
       (intervalo
@@ -339,12 +453,18 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   } else {
     salvo.resposta = resposta;
     const buf = encryptSecret(JSON.stringify(salvo));
-    if (r) {
-      db.prepare('UPDATE jaade_solicitacoes SET evento=?, estado=?, versao=?, atualizado=?, conteudo=? WHERE id=?')
-        .run(evento, novoEstado, versao, agora, buf, r.id);
-    } else {
-      db.prepare(`INSERT INTO jaade_solicitacoes(empresa,fonte,escopo,inicio,evento,estado,versao,criado,atualizado,conteudo)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(empresa, fonte, esc, evento, evento, novoEstado, versao, agora, agora, buf);
+    try {
+      if (r) {
+        const u = db.prepare('UPDATE jaade_solicitacoes SET evento=?, estado=?, versao=?, atualizado=?, conteudo=? WHERE id=?' + condV2)
+          .run(evento, novoEstado, versao, agora, buf, r.id, ...argsV2);
+        if (v2 && u.changes !== 1) throw Object.assign(new Error('conflito'), { code: 'JAADE_CONFLITO' });
+      } else {
+        db.prepare(`INSERT INTO jaade_solicitacoes(empresa,fonte,escopo,inicio,evento,estado,versao,criado,atualizado,conteudo)
+          VALUES (?,?,?,?,?,?,?,?,?,?)`).run(empresa, fonte, esc, evento, evento, novoEstado, versao, agora, agora, buf);
+      }
+    } catch (e) {
+      if (!conflito(e)) throw e;
+      return responderConsultor(empresa, consultor, evento, TEXTO_CONFLITO, envioFn);
     }
   }
 

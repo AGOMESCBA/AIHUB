@@ -50,9 +50,9 @@ function extrairEntidadesBasicas(textoOriginal) {
   const matchProtocolo = texto.match(/(?:chamado|protocolo|ticket|os|#)\s*[:#-]?\s*([A-Z]{0,4}-?\d{4,10})/i);
   const protocolo = matchProtocolo ? matchProtocolo[1].toUpperCase() : null;
 
-  let ambiente = null;
-  if (/\b(producao|prod)\b/.test(norm)) ambiente = 'producao';
-  else if (/\b(homologacao|homolog|hml|testes?)\b/.test(norm)) ambiente = 'homologacao';
+  // D-4 (23/12/2026): o ambiente é sempre Produção. Nunca é deduzido do texto ("teste" num relato
+  // não é homologação). O campo continua no retorno por compatibilidade.
+  const ambiente = null;
 
   let sistema = null;
   if (/\b(protheus|proteus|protheu|proteu|totvs|totus|totos|faturamento|compras|estoque|fiscal|financeiro)\b/.test(norm)) {
@@ -62,6 +62,16 @@ function extrairEntidadesBasicas(textoOriginal) {
   }
 
   return { protocolo, ambiente, sistema };
+}
+
+// Mensagem com conteúdo suficiente para ser relato: não é só número, pontuação, emoji, confirmação
+// curta, dúvida vaga ou pedido do resumo.
+const RESPOSTA_VAGA = /^(?:ok|okay|sim|nao|n|s|ta|beleza|certo|entendi|nao entendi|nao sei|sei la|hum+|hm+|ah+|e ai|e agora|oi|ola|como assim|o que|qual|cade(?: (?:o|a|meu))?(?: (?:resumo|chamado|numero|protocolo))?(?: do chamado)?|onde|ue|\?+|!+|\.+)$/;
+function temConteudoDeRelato(norm) {
+  const limpo = String(norm || '').replace(/[^a-z0-9\s?]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!limpo || RESPOSTA_VAGA.test(limpo.replace(/[?!.]+$/, '').trim())) return false;
+  if (!/[a-z]{3,}/.test(limpo)) return false;
+  return limpo.replace(/[?\s]/g, '').length >= 8 || limpo.split(' ').length >= 3;
 }
 
 // Só pedidos positivos e completos. "Transferir estoque" e "pessoa física"
@@ -133,7 +143,7 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
       return { intencao: INTENCOES.CONFIRMACAO, confianca: 0.95, entidades, motivo: 'confirmacao_em_aguardo' };
     }
     if (estadoAtual === 'AGUARDANDO_CONFIRMACAO' &&
-        (/^(nao|errado|alterar|corrigir|mudar|nao e isso|errei|quero corrigir)$/.test(frase) ||
+        (/^(nao|errado|alterar|corrigir|mudar|nao e isso|errei|quero corrigir|3)$/.test(frase) ||
          (/\b(nao|ainda nao)\b|\?/.test(norm) && /\b(abrir|registrar|confirmar|correto|certo|confirmo)\b/.test(norm)))) {
       return { intencao: INTENCOES.AMBIGUA, confianca: 0.9, entidades, motivo: 'revisar_sem_confirmar' };
     }
@@ -197,9 +207,15 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
     return { intencao: INTENCOES.SAUDACAO, confianca: 0.95, entidades, motivo: 'saudacao_simples' };
   }
 
-  // 14. Se já está coletando informações de um fluxo ativo, trata como complemento contextual
-  if (estadoAtual === 'COLETANDO_INFORMACOES' && norm.length >= 2) {
-    return { intencao: INTENCOES.NOVA_SOLICITACAO, confianca: 0.78, entidades, motivo: 'resposta_coleta_ativa' };
+  // 14. Coleta ativa: o texto só vira relato quando o relato ainda falta e a mensagem tem conteúdo.
+  // Resposta vaga ("ok", "?", "não sei", "cadê o resumo") ou coleta de outro campo (ex.: sistema)
+  // fica ambígua e nunca é somada ao relato (C2, 23/12/2026).
+  if (estadoAtual === 'COLETANDO_INFORMACOES') {
+    const relatoAtual = (contexto.rascunho && contexto.rascunho.dados && contexto.rascunho.dados.relato) ||
+      (contexto.dadosConhecidos && contexto.dadosConhecidos.relato);
+    if (!relatoAtual && temConteudoDeRelato(norm)) {
+      return { intencao: INTENCOES.NOVA_SOLICITACAO, confianca: 0.78, entidades, motivo: 'resposta_coleta_ativa' };
+    }
   }
 
   return { intencao: INTENCOES.AMBIGUA, confianca: 0.4, entidades, motivo: 'nao_classificada_com_seguranca' };
@@ -212,4 +228,5 @@ module.exports = {
   pedidoDeAtendimento,
   extrairEntidadesBasicas,
   identificarIntencao,
+  temConteudoDeRelato,
 };

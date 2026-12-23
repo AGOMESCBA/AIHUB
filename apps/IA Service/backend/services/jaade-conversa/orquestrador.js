@@ -1,9 +1,12 @@
 'use strict';
 
-const { INTENCOES, identificarIntencao, normalizarTexto } = require('./intencoes');
+const { INTENCOES, identificarIntencao, normalizarTexto, temConteudoDeRelato } = require('./intencoes');
 const { ESTADOS, FLUXOS, RESPONSAVEIS, podeTransicionar, normalizarResponsavel } = require('./estados');
 const { criarCapacidadesPadrao, criarAdaptadores } = require('./capacidades');
 const { RascunhoAtendimento, sanearTextoLivre } = require('./rascunho');
+
+// Orientação fixa quando o cliente pede para corrigir sem dizer o quê (nunca altera o resumo).
+const GUIA_CORRECAO = 'Tudo bem, ainda não registrei nada. O que deseja corrigir?\n• Para trocar o sistema, responda *Protheus* ou *SoftExpert*.\n• Para reescrever o relato, responda *alterar relato*.\n• Para trocar o anexo, envie o novo arquivo.\nSe preferir encerrar, é só dizer *cancelar*.';
 
 /**
  * Orquestrador lógico da Jaade IA (F03.1 + F03.2 + F03.3 em simulação, Contrato v1.1).
@@ -248,9 +251,7 @@ class OrquestradorJaade {
         if (resId.produtoPadrao && !contexto.dadosConhecidos.sistema) {
           contexto.dadosConhecidos.sistema = resId.produtoPadrao;
         }
-        if (resId.ambientePadrao && !contexto.dadosConhecidos.ambiente) {
-          contexto.dadosConhecidos.ambiente = resId.ambientePadrao;
-        }
+        // D-4: ambientePadrao do cadastro é ignorado; o ambiente é sempre Produção.
       }
     }
   }
@@ -263,11 +264,10 @@ class OrquestradorJaade {
     const ambiente = (contexto.rascunho && contexto.rascunho.dados.ambiente) || contexto.dadosConhecidos.ambiente;
     if (!relato) faltantes.push('descricao_problema');
     if (!sistema) faltantes.push('sistema');
-    if (!ambiente) {
+    // D-4 (23/12/2026): ambiente fixo em Produção, nunca perguntado nem deduzido.
+    if (ambiente !== 'Producao') {
       contexto.dadosConhecidos.ambiente = 'Producao';
-      if (contexto.rascunho && !contexto.rascunho.dados.ambiente) {
-        contexto.rascunho.dados.ambiente = 'Producao';
-      }
+      if (contexto.rascunho) contexto.rascunho.dados.ambiente = 'Producao';
     }
     return faltantes;
   }
@@ -636,23 +636,53 @@ class OrquestradorJaade {
         !contexto.rascunho.chamadoRegistradoProtocolo && contexto.estado !== ESTADOS.EXPIRADO;
       if (ativo && contexto.estado === ESTADOS.COLETANDO_INFORMACOES && /^[12]$/.test(frase)) {
         const faltaEscolha = this._calcularDadosFaltantesAbertura(contexto)[0];
+        // D-4: o ambiente é sempre Produção; não existe escolha de ambiente.
         if (faltaEscolha === 'sistema') {
           analise.entidades.sistema = frase === '1' ? 'TOTVS Protheus' : 'SoftExpert';
           analise.intencao = INTENCOES.ABERTURA_CHAMADO;
-        } else if (faltaEscolha === 'ambiente') {
-          analise.entidades.ambiente = frase === '1' ? 'Producao' : 'Homologacao';
-          analise.intencao = INTENCOES.ABERTURA_CHAMADO;
         }
       }
+      // Coleta do sistema respondida pelo nome ("Protheus", "é no SoftExpert"): vale como a escolha.
+      if (ativo && contexto.estado === ESTADOS.COLETANDO_INFORMACOES && analise.entidades.sistema &&
+          analise.intencao === INTENCOES.AMBIGUA && this._calcularDadosFaltantesAbertura(contexto)[0] === 'sistema') {
+        analise.intencao = INTENCOES.ABERTURA_CHAMADO;
+      }
       const emRevisao = ativo && contexto.estado === ESTADOS.AGUARDANDO_CONFIRMACAO;
-      const lembra = /^(onde paramos|o que eu disse|qual (?:e )?o resumo|me (?:mostra|mostre|lembra) (?:o )?resumo|pode repetir)[?.! ]*$/.test(frase);
+      const coletando = ativo && contexto.estado === ESTADOS.COLETANDO_INFORMACOES;
+      const relatoAtual = ativo && (contexto.rascunho.dados.relato || contexto.dadosConhecidos.relato);
+      if (!emRevisao) { contexto.corrigindoRelato = false; contexto.complementoPendente = null; }
+      const lembra = /^(onde paramos|o que eu disse|qual (?:e )?o resumo|me (?:mostra|mostre|lembra) (?:o )?resumo|pode repetir|cade (?:o )?resumo)[?.! ]*$/.test(frase);
+      // Resposta à pergunta "Quer que eu acrescente isso ao relato? 1 - Sim / 2 - Não". Vem antes de tudo:
+      // aqui "1" é "sim, acrescentar" e "2" é "não" (nunca confirmação nem cancelamento do chamado).
+      if (emRevisao && contexto.complementoPendente && entrada.tipo === 'texto' && !lembra && analise.intencao !== INTENCOES.SAUDACAO) {
+        const resp = frase.replace(/[.!]+$/, '').trim();
+        if (/^(?:1|sim|s|pode|pode sim|acrescenta|acrescentar|acrescente|sim,? acrescenta(?:r)?|isso|ok)$/.test(resp)) {
+          analise.intencao = INTENCOES.CORRECAO; analise.motivo = 'complemento_aceito';
+        } else if (/^(?:2|nao|n|nao precisa|deixa|deixa assim|nao acrescenta(?:r)?)$/.test(resp)) {
+          analise.intencao = INTENCOES.RETOMADA_ATENDIMENTO; analise.motivo = 'complemento_recusado';
+          contexto.complementoPendente = null;
+        } else if (analise.intencao !== INTENCOES.CANCELAMENTO && analise.intencao !== INTENCOES.SOLICITACAO_HUMANO &&
+            analise.intencao !== INTENCOES.SOLICITACAO_CONSULTOR) {
+          analise.intencao = INTENCOES.AMBIGUA;
+          analise.motivo = temConteudoDeRelato(frase) ? 'complemento_na_confirmacao' : 'complemento_reperguntar';
+        }
+      }
       if (ativo && (lembra || analise.intencao === INTENCOES.SAUDACAO)) {
         analise.intencao = INTENCOES.RETOMADA_ATENDIMENTO;
       } else if (emRevisao && analise.intencao === INTENCOES.AMBIGUA && analise.motivo !== 'revisar_sem_confirmar' &&
           (analise.entidades.ambiente || analise.entidades.sistema) && !frase.includes('?')) {
         analise.intencao = INTENCOES.CORRECAO;
+      } else if (emRevisao && contexto.corrigindoRelato && entrada.tipo === 'texto' &&
+          [INTENCOES.AMBIGUA, INTENCOES.NOVA_SOLICITACAO, INTENCOES.ABERTURA_CHAMADO].includes(analise.intencao) &&
+          analise.motivo !== 'revisar_sem_confirmar' && (sanearTextoLivre(entrada.texto || '') || '').trim().length >= 8) {
+        // O cliente pediu para alterar o relato: esta mensagem substitui o relato (não soma).
+        analise.intencao = INTENCOES.CORRECAO;
+        analise.motivo = 'relato_substituido';
       }
       // A IA só ajuda a interpretar relatos. Não recebe autoridade sobre o fluxo.
+      // Na confirmação, ou na coleta de outro campo com o relato já escrito, a IA não transforma
+      // a mensagem em relato (C1/C2, 23/12/2026): só pode pedir para relembrar o resumo.
+      const podeSerRelato = !emRevisao && !(coletando && relatoAtual);
       if (analise.intencao === INTENCOES.AMBIGUA && analise.motivo === 'nao_classificada_com_seguranca' &&
           this.interpretarMensagem && entrada.tipo === 'texto' && frase.length >= 8 &&
           !entrada.texto.includes('@') && !/\b(nao|sim|confirmo|registrar|abrir|cancelar|senha|codigo)\b/.test(frase)) {
@@ -662,8 +692,29 @@ class OrquestradorJaade {
           historico: ativo ? entrada.historicoRecente : [],
         });
         if (sugestao === 'relembrar' && ativo) analise.intencao = INTENCOES.RETOMADA_ATENDIMENTO;
-        if (sugestao === 'relato' || (sugestao === 'complemento' && ativo))
+        if (emRevisao && (sugestao === 'relato' || sugestao === 'complemento')) analise.motivo = 'complemento_na_confirmacao';
+        if (podeSerRelato && (sugestao === 'relato' || (sugestao === 'complemento' && ativo)))
           analise.intencao = INTENCOES.NOVA_SOLICITACAO;
+      }
+      // §6: na confirmação nada é somado ao relato fora da etapa de relato. Um complemento solto recebe
+      // orientação ("alterar relato") e o resumo vigente continua valendo.
+      if (emRevisao && !contexto.corrigindoRelato &&
+          (analise.intencao === INTENCOES.NOVA_SOLICITACAO || analise.intencao === INTENCOES.ABERTURA_CHAMADO)) {
+        analise.intencao = INTENCOES.AMBIGUA;
+        analise.motivo = 'complemento_na_confirmacao';
+      }
+      // Sem a IA: na confirmação, texto com conteúdo (3+ palavras) que não é pergunta é tratado como complemento (pergunta
+      // se acrescenta); resposta vaga ou pergunta reapresenta o resumo.
+      if (emRevisao && analise.intencao === INTENCOES.AMBIGUA && analise.motivo === 'nao_classificada_com_seguranca' &&
+          !lembra && !frase.includes('?') && frase.split(/\s+/).filter(Boolean).length >= 3 && temConteudoDeRelato(frase)) {
+        analise.motivo = 'complemento_na_confirmacao';
+      }
+      // C1 (23/12/2026): mensagem confusa na confirmação ou na coleta NUNCA tira a conversa da etapa.
+      // Reapresenta o resumo (ou a pergunta pendente) em vez de "me conta o que está acontecendo",
+      // que fazia a frase seguinte ser somada ao relato.
+      if ((emRevisao || coletando) && !['revisar_sem_confirmar', 'complemento_na_confirmacao', 'complemento_reperguntar'].includes(analise.motivo) &&
+          (analise.intencao === INTENCOES.AMBIGUA || analise.intencao === INTENCOES.SEM_RELACAO)) {
+        analise.intencao = INTENCOES.RETOMADA_ATENDIMENTO;
       }
       await this._enriquecerDadosConhecidos(contexto, entrada,
         analise.motivo === 'revisar_sem_confirmar' ? {} : analise.entidades);
@@ -682,6 +733,14 @@ class OrquestradorJaade {
         };
       }
 
+      // A pergunta do complemento só continua aberta se esta mensagem for a resposta a ela (ou um novo
+      // complemento). Qualquer outro caminho (resumo, correção, cancelamento) a descarta: assim um "1"
+      // depois de um resumo reapresentado sempre significa "confirmar", nunca "acrescentar".
+      const mantemComplemento = (analise.intencao === INTENCOES.AMBIGUA &&
+          ['complemento_na_confirmacao', 'complemento_reperguntar'].includes(analise.motivo)) ||
+        (analise.intencao === INTENCOES.CORRECAO && analise.motivo === 'complemento_aceito');
+      if (!mantemComplemento) contexto.complementoPendente = null;
+
       let proximoPasso = 'esclarecer_intencao';
       let dadosFaltantes = [];
       let respostaTexto = '';
@@ -695,9 +754,15 @@ class OrquestradorJaade {
       let protocoloLocal = null;
 
       // 1. Cancelamento
-      if (analise.motivo === 'revisar_sem_confirmar' && contexto.rascunho) {
+      if ((analise.motivo === 'complemento_na_confirmacao' || analise.motivo === 'complemento_reperguntar') && contexto.rascunho) {
+        // Decisão do usuário (23/12/2026): na confirmação, complemento só entra no relato se o cliente aceitar.
+        if (analise.motivo === 'complemento_na_confirmacao')
+          contexto.complementoPendente = (sanearTextoLivre(entrada.texto || '') || '').trim().slice(0, 2000);
+        proximoPasso = 'perguntar_complemento';
+        respostaTexto = `Quer que eu acrescente isto ao relato do chamado?\n\n_${contexto.complementoPendente}_\n\n1 - *Sim, acrescentar*\n2 - *Não*`;
+      } else if (analise.motivo === 'revisar_sem_confirmar' && contexto.rascunho) {
         proximoPasso = 'reapresentar_previa_por_ambiguidade';
-        respostaTexto = 'Tudo bem, ainda não registrei nada. O que você gostaria de corrigir? Se preferir encerrar, é só dizer “cancelar”.';
+        respostaTexto = GUIA_CORRECAO;
       } else if (analise.intencao === INTENCOES.CANCELAMENTO) {
         contexto.fluxo = FLUXOS.CANCELAMENTO;
         if (contexto.rascunho) {
@@ -915,24 +980,57 @@ class OrquestradorJaade {
           });
         }
         const alteracoes = {};
-        if (analise.entidades.sistema) {
-          alteracoes.sistema = analise.entidades.sistema;
-          contexto.dadosConhecidos.sistema = analise.entidades.sistema;
+        const substituirRelato = analise.motivo === 'relato_substituido';
+        const somarComplemento = analise.motivo === 'complemento_aceito';
+        const palavras = frase.split(/\s+/).filter(Boolean).length;
+        const alvoCorrecao = /\b(relato|descricao|texto|problema)\b/.test(frase) ? 'relato'
+          : /\bsistema\b/.test(frase) ? 'sistema' : /\b(anexo|arquivo|print)\b/.test(frase) ? 'anexo'
+          : /\b(ambiente|homologacao|homolog|hml|producao|teste|testes)\b/.test(frase) ? 'ambiente' : null;
+        // C3 (23/12/2026): "quero mudar o sistema", "alterar relato", "trocar anexo" são pedidos de
+        // correção, não o novo conteúdo. Nada é alterado: a Jaade orienta e mantém o resumo vigente.
+        const soComando = !substituirRelato && !somarComplemento && !analise.entidades.sistema &&
+          /\b(corrigir|alterar|mudar|trocar|errei|na verdade)\b/.test(frase) &&
+          ((alvoCorrecao && palavras <= 7) || palavras <= 3 || alvoCorrecao === 'ambiente');
+        if (soComando && contexto.estado === ESTADOS.AGUARDANDO_CONFIRMACAO) {
+          contexto.corrigindoRelato = alvoCorrecao === 'relato';
+          proximoPasso = 'reapresentar_previa_por_ambiguidade';
+          respostaTexto = alvoCorrecao === 'relato'
+            ? 'Tudo bem, ainda não registrei nada. Escreva o relato completo como deve ficar: ele vai *substituir* o relato atual.'
+            : alvoCorrecao === 'sistema'
+              ? 'Tudo bem, ainda não registrei nada. Para trocar o sistema, responda *Protheus* ou *SoftExpert*.'
+              : alvoCorrecao === 'anexo'
+                ? 'Tudo bem, ainda não registrei nada. Para trocar o anexo, é só enviar o novo arquivo aqui: ele substitui o anterior.'
+                : alvoCorrecao === 'ambiente'
+                  ? 'Pelo WhatsApp os chamados são sempre abertos para o ambiente de *Produção*. Se o problema acontece em outro ambiente, responda *alterar relato* e conte isso no relato.'
+                : GUIA_CORRECAO;
+        } else {
+          if (somarComplemento) {
+            const atual = contexto.rascunho.dados.relato || contexto.dadosConhecidos.relato || '';
+            const relatoSomado = [atual, contexto.complementoPendente].filter(Boolean).join('\n');
+            alteracoes.relato = relatoSomado;
+            contexto.dadosConhecidos.relato = relatoSomado;
+            contexto.complementoPendente = null;
+          } else if (substituirRelato) {
+            contexto.corrigindoRelato = false;
+          } else if (analise.entidades.sistema) {
+            alteracoes.sistema = analise.entidades.sistema;
+            contexto.dadosConhecidos.sistema = analise.entidades.sistema;
+          }
+          if (analise.entidades.ambiente) {
+            alteracoes.ambiente = analise.entidades.ambiente;
+            contexto.dadosConhecidos.ambiente = analise.entidades.ambiente;
+          }
+          if (!somarComplemento && (substituirRelato || (!alteracoes.sistema && !alteracoes.ambiente && entrada.texto))) {
+            const relatoSaneado = sanearTextoLivre(entrada.texto);
+            alteracoes.relato = relatoSaneado;
+            contexto.dadosConhecidos.relato = relatoSaneado;
+          }
+          contexto.rascunho.atualizar(alteracoes, agoraMs);
+          contexto.rascunho.registrarPreviaEmitida(agoraMs);
+          this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
+          proximoPasso = 'reapresentar_previa_corrigida';
+          respostaTexto = `Obrigada por avisar. Confira como ficou sua solicitação local.\n\n${contexto.rascunho.pedirConfirmacao()}`;
         }
-        if (analise.entidades.ambiente) {
-          alteracoes.ambiente = analise.entidades.ambiente;
-          contexto.dadosConhecidos.ambiente = analise.entidades.ambiente;
-        }
-        if (!alteracoes.sistema && !alteracoes.ambiente && entrada.texto) {
-          const relatoSaneado = sanearTextoLivre(entrada.texto);
-          alteracoes.relato = relatoSaneado;
-          contexto.dadosConhecidos.relato = relatoSaneado;
-        }
-        contexto.rascunho.atualizar(alteracoes, agoraMs);
-        contexto.rascunho.registrarPreviaEmitida(agoraMs);
-        this._transicionar(contexto, ESTADOS.AGUARDANDO_CONFIRMACAO);
-        proximoPasso = 'reapresentar_previa_corrigida';
-        respostaTexto = `Obrigada por avisar. Confira como ficou sua solicitação local.\n\n${contexto.rascunho.pedirConfirmacao()}`;
       }
       // 6. Resposta a notificação / aviso ou informação de resolução
       else if (
@@ -1126,7 +1224,15 @@ class OrquestradorJaade {
           proximoPasso = 'confirmacao_sem_rascunho';
           respostaTexto = 'Não há nenhuma solicitação pendente de confirmação no momento. Como posso ajudar?';
         } else {
-          const { versaoAlvo, previaIdAlvo } = this._extrairReferenciaConfirmacao(entrada);
+          let { versaoAlvo, previaIdAlvo } = this._extrairReferenciaConfirmacao(entrada);
+          // "1 - Confirmar abertura" só aparece no resumo mais recente. Com a mensagem posterior à emissão
+          // desse resumo, o "1" vale como confirmação da versão vigente (a regra de atraso continua valendo;
+          // um "sim" solto depois de correção segue exigindo a versão — A5).
+          if ((versaoAlvo === null || versaoAlvo === undefined) && !previaIdAlvo && frase === '1' && entrada.mensagemEm &&
+              contexto.rascunho.previaEmitidaEmMs !== null &&
+              (typeof entrada.mensagemEm === 'number' ? entrada.mensagemEm : Date.parse(entrada.mensagemEm)) >= contexto.rascunho.previaEmitidaEmMs) {
+            versaoAlvo = contexto.rascunho.versao;
+          }
           const conf = contexto.rascunho.confirmar({
             versaoAlvo,
             previaIdAlvo,
@@ -1288,6 +1394,10 @@ class OrquestradorJaade {
       reconciliacaoPendente: ctx.reconciliacaoPendente,
       identidadeVerificada: ctx.identidadeVerificada,
       setorPadraoTransferencia: ctx.setorPadraoTransferencia,
+      // Pergunta pendente na confirmação (vale após reinício): complemento aguardando "1 - Sim / 2 - Não"
+      // e pedido de reescrever o relato.
+      complementoPendente: ctx.complementoPendente || null,
+      corrigindoRelato: Boolean(ctx.corrigindoRelato),
       dadosConhecidos: {
         empresa: ctx.dadosConhecidos.empresa,
         fonte: ctx.dadosConhecidos.fonte,
@@ -1386,6 +1496,8 @@ class OrquestradorJaade {
       reconciliacaoPendente: Boolean(snapshot.reconciliacaoPendente),
       identidadeVerificada: Boolean(snapshot.identidadeVerificada),
       setorPadraoTransferencia: snapshot.setorPadraoTransferencia || 'suporte',
+      complementoPendente: sanearTextoLivre(snapshot.complementoPendente || null) || null,
+      corrigindoRelato: Boolean(snapshot.corrigindoRelato),
       dadosConhecidos: {
         empresa: (snapshot.dadosConhecidos && snapshot.dadosConhecidos.empresa) || snapshot.empresa,
         fonte: (snapshot.dadosConhecidos && snapshot.dadosConhecidos.fonte) || snapshot.fonte,

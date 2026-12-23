@@ -1069,12 +1069,142 @@ test('IA-WHATSAPP: arquivo dinâmico alterado na retomada não trava em indeterm
   r = await abertura.retomar({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000001', arquivo:arq2 });
   assert.equal(r.estado,'recusada');
 
-  // 2) Criada (falha prévia no anexo): retoma com arquivo atualizado e conclui sem travar.
+  // 2) D-3: anexo recusado pelo SoftExpert não segura o chamado. Conclui na mesma chamada (o
+  // cliente recebe o número) e o evento do anexo fica "pendente" com o motivo, nunca "dispensado".
   estado.respostas.newChildEntityRecord = { Status:'FAILURE', Code:'-9', Detail:'falhou' };
   r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000002', campos, arquivo:arq1 });
-  assert.equal(r.estado,'criada');
-  delete estado.respostas.newChildEntityRecord;
-  r = await abertura.retomar({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000002', arquivo:arq2 });
   assert.equal(r.estado,'concluida');
   assert.equal(r.protocolo,'037999');
+  const evAnexo = r.eventos.filter(e => e.etapa === 'anexo').at(-1);
+  assert.equal(evAnexo.resultado,'pendente');
+  assert.match(evAnexo.detalhe,/falhou/);
+  delete estado.respostas.newChildEntityRecord;
+  // Retomada de uma abertura concluída não reenvia nada.
+  r = await abertura.retomar({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-00000002', arquivo:arq2 });
+  assert.equal(r.estado,'concluida');
+});
+
+// ── Fase 1 WhatsApp (23/12/2026): anexo do canal IA-WHATSAPP até o SoftExpert ──
+// Regra própria do canal (D-1: imagens, PDF, .zip, Word, Excel, .txt, .log, .mp4 até 16 MB, nome
+// normalizado). D-3: o anexo nunca segura o chamado e nunca lança erro depois do chamado criado.
+function camposWhatsapp() {
+  return abertura.montarCampos({
+    canal:'IA-WHATSAPP', area:'53', coordenador:'03000000647', titulo:'Relato WhatsApp', descricao:'Relato',
+    solicitante:{ cduser:'27', iduser:'00047', nome:'Ana', email:'ana@example.org', cargo:'Analista', telefone:'65999990000' },
+    cliente:{ nome:'Cliente Teste', documento:'001' }, servico:{ oid:'oid-1', nome:'Erro', nivel:'1058', sla:'Médio', horas:16 },
+    modulo:{ nome:'Faturamento', familia:'Comercial', papel:'COMERCIAL' }, data:'2026-12-17'
+  });
+}
+function origemWhatsapp(t) {
+  const origExec = agente.executarSelectNaFonte;
+  t.mock.method(agente, 'executarSelectNaFonte', async (e, f, q) => {
+    const rows = await origExec(e, f, q);
+    if (/WFPROCATTACHMENT/.test(q.sql) && rows[0]) rows[0].TEXTO77 = 'IA-WHATSAPP';
+    return rows;
+  });
+}
+const nomeEnviado = () => (estado.envios.filter(x => x.operacao === 'newChildEntityRecord').at(-1)?.xml.match(/<urn:FileName>([^<]+)</) || [])[1];
+const ultimoEventoAnexo = r => r.eventos.filter(e => e.etapa === 'anexo').at(-1);
+
+test('WhatsApp: nomes reais do celular viram nomes aceitos e o anexo entra na grade do chamado', async t => {
+  const casos = [
+    [{ nome:'foto.JPG', mime:'image/jpeg' }, '037999_FOTO.JPG'],
+    [{ nome:'relatório final.pdf', mime:'application/pdf' }, '037999_RELATORIO_FINAL.PDF'],
+    [{ nome:'log.txt', mime:'text/plain' }, '037999_LOG.TXT'],
+    [{ nome:'imagem', mime:'image/jpeg' }, '037999_IMAGEM.JPG'],
+    [{ nome:'WhatsApp Video 2026-12-23.mp4', mime:'video/mp4' }, '037999_WHATSAPP_VIDEO_2026-12-23.MP4'],
+    [{ nome:'planilha.xlsx', mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, '037999_PLANILHA.XLSX'],
+    [{ nome:'logs.zip', mime:'application/zip' }, '037999_LOGS.ZIP'],
+  ];
+  let n = 0;
+  for (const [arq, esperado] of casos) {
+    simular(t); origemWhatsapp(t);
+    const r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-W' + (++n), campos:camposWhatsapp(),
+      arquivo:{ ...arq, conteudo:Buffer.from('conteudo ' + n) } });
+    assert.equal(r.estado, 'concluida', arq.nome);
+    assert.equal(nomeEnviado(), esperado, arq.nome);
+    assert.equal(estado.anexos, 1, 'o anexo está no chamado: ' + arq.nome);
+    assert.equal(ultimoEventoAnexo(r).resultado, 'anexado');
+    const xml = estado.envios.find(x => x.operacao === 'newChildEntityRecord').xml;
+    assert.match(xml, /relgridanexos/);
+    assert.ok(xml.includes(Buffer.from('conteudo ' + n).toString('base64')), 'conteúdo do arquivo enviado');
+  }
+});
+
+test('WhatsApp: tipo não aceito ou acima de 16 MB não vai ao SoftExpert, chamado conclui e o anexo fica pendente com o motivo', async t => {
+  for (const [arq, motivo] of [[{ nome:'programa.exe', mime:'application/x-msdownload', conteudo:Buffer.from('MZ') }, /Tipo de arquivo não aceito/],
+    [{ nome:'video.mp4', mime:'video/mp4', conteudo:Buffer.alloc(16 * 1024 * 1024 + 1) }, /acima de 16 MB/]]) {
+    simular(t); origemWhatsapp(t);
+    const r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-X' + arq.nome, campos:camposWhatsapp(), arquivo:arq });
+    assert.equal(r.estado, 'concluida');
+    assert.equal(estado.envios.filter(x => x.operacao === 'newChildEntityRecord').length, 0);
+    assert.equal(ultimoEventoAnexo(r).resultado, 'pendente');
+    assert.match(ultimoEventoAnexo(r).detalhe, motivo);
+  }
+});
+
+test('WhatsApp: SoftExpert sem resposta no anexo (tempo esgotado) não trava: conclui e o anexo fica pendente', async t => {
+  simular(t); origemWhatsapp(t);
+  estado.respostas.newChildEntityRecord = () => { throw Object.assign(new Error('timeout'), { resultadoIndeterminado:true }); };
+  const r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-T1', campos:camposWhatsapp(), arquivo:{ nome:'foto.png', mime:'image/png', conteudo:Buffer.from('png') } });
+  assert.equal(r.estado, 'concluida');
+  assert.equal(r.protocolo, '037999');
+  assert.equal(ultimoEventoAnexo(r).resultado, 'pendente');
+  assert.match(ultimoEventoAnexo(r).detalhe, /timeout/);
+});
+
+test('WhatsApp: arquivo indisponível (download falhou) fica "pendente", nunca "dispensado"; sem arquivo é "dispensado"', async t => {
+  simular(t); origemWhatsapp(t);
+  let r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-D1', campos:camposWhatsapp(), arquivo:null, anexoPendente:'foto.JPG' });
+  assert.equal(r.estado, 'concluida');
+  assert.equal(ultimoEventoAnexo(r).resultado, 'pendente');
+  assert.ok(!r.eventos.some(e => e.resultado === 'dispensado'));
+  simular(t); origemWhatsapp(t);
+  r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-D2', campos:camposWhatsapp(), arquivo:null });
+  assert.equal(r.estado, 'concluida');
+  assert.equal(ultimoEventoAnexo(r).resultado, 'dispensado');
+});
+
+test('WhatsApp: anexarExtra devolve o resultado (ok, recusa, definitivo) e nunca lança pelo arquivo', async t => {
+  simular(t);
+  let x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:{ nome:'relatório final.pdf', mime:'application/pdf', conteudo:Buffer.from('pdf') } });
+  assert.equal(x.ok, true);
+  assert.equal(x.nome, '037999_RELATORIO_FINAL.PDF');
+  estado.respostas.newChildEntityRecord = { Status:'FAILURE', Code:'-3', Detail:'sem permissão' };
+  x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:{ nome:'foto.jpg', mime:'image/jpeg', conteudo:Buffer.from('jpg') } });
+  assert.equal(x.ok, false);
+  assert.ok(!x.definitivo);
+  assert.match(x.motivo, /sem permissão/);
+  x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:{ nome:'virus.exe', mime:'application/x-msdownload', conteudo:Buffer.from('MZ') } });
+  assert.equal(x.ok, false);
+  assert.equal(x.definitivo, true);
+  x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:null });
+  assert.equal(x.definitivo, true);
+  x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'', arquivo:{ nome:'a.png', conteudo:Buffer.from('x') } });
+  assert.equal(x.ok, false);
+});
+
+test('Error.log (IA-EMAIL): regra antiga intacta — só .LOG/.TXT até 5 MB e o anexo continua obrigatório', () => {
+  const b = Buffer.from('x');
+  for (const nome of ['037999_FOTO.JPG', '037999_RELATORIO.PDF', '037999_VIDEO.MP4']) {
+    assert.throws(() => soap.montarAnexoGradeAbertura({ workflowId:'037999', nome, conteudo:b, data:'2026-12-23' }), /Anexo da abertura inválido/, nome);
+    assert.ok(soap.montarAnexoGradeAbertura({ workflowId:'037999', nome, conteudo:b, data:'2026-12-23', regra:'whatsapp' }));
+  }
+  assert.ok(soap.montarAnexoGradeAbertura({ workflowId:'037999', nome:'ERROR_037999_CLIENTE.LOG', conteudo:b, data:'2026-12-23' }));
+  assert.throws(() => soap.montarAnexoGradeAbertura({ workflowId:'037999', nome:'ERROR.LOG', conteudo:Buffer.alloc(5 * 1024 * 1024 + 1), data:'2026-12-23' }));
+  assert.ok(soap.montarAnexoGradeAbertura({ workflowId:'037999', nome:'A.MP4', conteudo:Buffer.alloc(5 * 1024 * 1024 + 1), data:'2026-12-23', regra:'whatsapp' }));
+  assert.throws(() => soap.montarAnexoGradeAbertura({ workflowId:'037999', nome:'relatório final.pdf', conteudo:b, data:'2026-12-23', regra:'whatsapp' }), /inválido/, 'nome sem normalizar é recusado');
+  assert.deepEqual(abertura.divergenciasConclusao({ protocolo:'037999', canal:'IA-EMAIL', cduser:'27' },
+    { existe:true, protocolo:'037999', idprocess:'037999', canal:'IA-EMAIL', cduser:'27', idslapa:'PA', aberto:true, anexos:0 }), ['anexo']);
+});
+
+test('Error.log (IA-EMAIL): anexo recusado continua parando a abertura em "criada" (sem mudança)', async t => {
+  simular(t);
+  incidente(901);
+  estado.respostas.newChildEntityRecord = { Status:'FAILURE', Code:'-9', Detail:'falhou' };
+  const p = await (await previa(901)).json();
+  const resp = await confirmar(901, { confirmar:true, assinatura:p.assinatura, servico:'oid-1', modulo:'Faturamento', familia:'Comercial' });
+  const corpo = await resp.json();
+  const linha = db.prepare("SELECT estado FROM softexpert_aberturas WHERE canal='IA-EMAIL' ORDER BY id DESC").get();
+  assert.equal(linha?.estado, 'criada', JSON.stringify(corpo).slice(0, 200));
 });

@@ -197,8 +197,9 @@ test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 
   assert.match(enviadas.at(-1), /Anexo recebido: ERROR_CAIEIRA\.LOG\.txt/);
   assert.match(enviadas.at(-1), /\*Confira os dados para abertura do chamado:\*/);
   assert.match(enviadas.at(-1), /TOTVS Protheus/);
-  assert.match(enviadas.at(-1), /Producao/);
-  assert.match(enviadas.at(-1), /1 arquivo\(s\) \(ERROR_CAIEIRA\.LOG\.txt\)/);
+  assert.match(enviadas.at(-1), /Ambiente:\* Produção/);
+  assert.match(enviadas.at(-1), /Anexo:\* ERROR_CAIEIRA\.LOG\.txt/);
+  assert.match(enviadas.at(-1), /3 - \*Corrigir\*/);
 
   // Passo 5: responde "1" -> confirma abertura e gera protocolo
   assert.equal(await msg('ev4', '1'), true);

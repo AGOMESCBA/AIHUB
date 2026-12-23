@@ -1608,7 +1608,11 @@ async function salvarConfig(empresaId, fonteId, dados = {}) {
 async function conferirIaTalk(empresaId, fonteId) {
   _fonteSoftExpert(empresaId, fonteId);
   try {
-    return { canais: await iatalkEnvio.listarCanais(empresaId) };
+    const canais = await iatalkEnvio.listarCanais(empresaId);
+    // Leitura dos arquivos recebidos (anexo do chamado pelo WhatsApp). Falha aqui só vira aviso.
+    let midia = null;
+    try { midia = await iatalkEnvio.conferirLeituraMidia(empresaId); } catch (e) { midia = { ok: false, itens: [], aviso: 'Não foi possível conferir a leitura de arquivos: ' + e.message }; }
+    return { canais, midia };
   } catch (err) {
     throw _erro(err.configuracao ? 400 : 502, err.message);
   }

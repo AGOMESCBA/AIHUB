@@ -336,13 +336,16 @@ test('abertura por e-mail e WhatsApp: abertura automática só com a chave; reco
 test('reconciliação: só depois de 10 min; acha o chamado pela referência e só conclui com IDPROCESS, anexo e Abrir Chamado na origem', async t => {
   const velho = new Date(Date.now() - 11 * 60000).toISOString();
   const novo = new Date().toISOString();
-  const inserir = (chave, estado, protocolo, quando) => Number(getDB().prepare(`INSERT INTO softexpert_aberturas
-    (empresa_id, fonte_id, canal, chave, referencia, estado, protocolo, dados_json, criado_em, atualizado_em)
-    VALUES (1, ?, 'IA-WHATSAPP', ?, ?, ?, ?, '{"cduser":"3"}', ?, ?)`).run(F1.id, chave, 'REF-' + chave, estado, protocolo, quando, quando).lastInsertRowid);
+  const inserir = (chave, estado, protocolo, quando, arquivo = null) => Number(getDB().prepare(`INSERT INTO softexpert_aberturas
+    (empresa_id, fonte_id, canal, chave, referencia, estado, protocolo, dados_json, criado_em, atualizado_em, arquivo_nome)
+    VALUES (1, ?, 'IA-WHATSAPP', ?, ?, ?, ?, '{"cduser":"3"}', ?, ?, ?)`).run(F1.id, chave, 'REF-' + chave, estado, protocolo, quando, quando, arquivo).lastInsertRowid);
   const incerta = inserir('a', 'indeterminada', null, velho);
   const recente = inserir('b', 'enviando', null, novo);
   const criada = inserir('c', 'criada', '038101', velho);
-  const semAnexo = inserir('d', 'anexada', '038102', velho);
+  // WhatsApp (D-3): o anexo nunca segura a conclusão, com ou sem arquivo. O arquivo que ainda
+  // não está no chamado fica com situação própria em jaade_solicitacoes (novas tentativas).
+  const semAnexo = inserir('d', 'anexada', '038102', velho, 'LOG.TXT');
+  const semArquivo = inserir('e', 'anexada', '038103', velho);
   // Outra empresa: nunca entra.
   getDB().prepare(`INSERT INTO softexpert_aberturas (empresa_id, fonte_id, canal, chave, referencia, estado, dados_json, criado_em, atualizado_em)
     VALUES (2, ?, 'IA-WHATSAPP', 'x', 'REF-x', 'indeterminada', '{}', ?, ?)`).run(F3.id, velho, velho);
@@ -356,15 +359,16 @@ test('reconciliação: só depois de 10 min; acha o chamado pela referência e s
     return [{ IDPROCESS: params.protocolo, FORM_IDPROCESS: params.protocolo, FGSTATUS: 1, CDUSER: '3', TEXTO77: 'IA-WHATSAPP', IDSLAPA: 'PA', TEXTO62: 'x', ANEXOS: completo ? 1 : 0, ABERTO: 1, NA_ATV01: 0 }];
   });
   const r = await abertura.reconciliarPendentes(1, F1.id, 'IA-WHATSAPP');
-  assert.deepEqual(r, { avaliadas: 3, correlacionadas: 1, concluidas: 1, falhas: 0, pendentes: 3, rebaixadas: 0 });
+  assert.deepEqual(r, { avaliadas: 4, correlacionadas: 1, concluidas: 3, falhas: 0, pendentes: 4, rebaixadas: 0 });
   const estado = id => getDB().prepare('SELECT estado, protocolo FROM softexpert_aberturas WHERE id = ?').get(id);
   assert.deepEqual(estado(incerta), { estado: 'criada', protocolo: '038100' });
   assert.equal(estado(recente).estado, 'enviando', 'menos de 10 min: não mexe');
   assert.equal(estado(criada).estado, 'concluida');
-  assert.equal(estado(semAnexo).estado, 'anexada', 'sem anexo na origem: segue pendente');
+  assert.equal(estado(semAnexo).estado, 'concluida', 'tinha arquivo e não há anexo na origem: conclui (anexo segue pendente à parte)');
+  assert.equal(estado(semArquivo).estado, 'concluida', 'WhatsApp sem arquivo: conclui sem exigir anexo');
   assert.ok(consultas.every(c => c.e === 1));
   // Nenhum envio ao SoftExpert: só consultas.
-  assert.equal(abertura.pendentes(1, F1.id).length, 3);
+  assert.equal(abertura.pendentes(1, F1.id).length, 2);
 });
 
 // Auditoria PA4 no Radar: número confirmado pela reconciliação chega aos e-mails, também após interrupção.

@@ -369,3 +369,193 @@ test('reidentifica contato por telefone quando departamento salvo no cache muda 
   const row = db.prepare('SELECT departamento FROM jaade_talk_contatos WHERE empresa=1 AND fonte=? AND contato=?').get('f', ref);
   assert.equal(row.departamento, '100');
 });
+
+// ── Fase 2 / G1 (chave iatalk.jaade.maquina_v2) ─────────────────────────────
+function ligarMaquinaV2(t, ligada = true) {
+  const store = require('../../IAHUB/backend/parametros/store');
+  const base = store.valores(1);
+  t.mock.method(store, 'valores', () => ({ ...base, 'iatalk.jaade.maquina_v2': ligada }));
+}
+const PESSOA_G1 = {
+  cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+  cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+};
+const rascunhoG1 = (id) => {
+  const r = db.prepare("SELECT * FROM jaade_solicitacoes WHERE conteudo IS NOT NULL ORDER BY id DESC").all()
+    .map(x => ({ ...x, salvo: JSON.parse(require('../backend/services/crypto-envelope').decryptSecret(x.conteudo)) }))
+    .find(x => x.salvo.consultor?.id === id);
+  return r;
+};
+
+test('G1 chave ligada: relato inválido recusado, voltar, corrigir, mudar sistema, alterar relato e trocar anexo', async (t) => {
+  ligarMaquinaV2(t);
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [PESSOA_G1]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_g1', nome: 'Carlos', telefone: '5565988887777' } };
+  const msg = (ev, texto, midia) => consultorSvc.tratarEvento({ ...ctx, evento: ev, mensagem: { texto, ...(midia ? { midia } : {}) } }, { envioFn });
+
+  await msg('g1', '/itsm Caieira | Elson');
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  await msg('g2', '1');
+  assert.match(respostas.at(-1), /contar com suas palavras/);
+  for (const [ev, invalido] of [['g3', 'bom dia'], ['g4', '2'], ['g5', 'chamado'], ['g6', 'ok']]) {
+    await msg(ev, invalido);
+    assert.match(respostas.at(-1), /mais de detalhe/, `"${invalido}" não pode virar relato`);
+  }
+  assert.equal(rascunhoG1('u_g1').salvo.dados.relato, '');
+  await msg('g7', 'Nota fiscal rejeitada na transmissão');
+  assert.match(respostas.at(-1), /3 - \*Corrigir\*/);
+  assert.match(respostas.at(-1), /Relato:\* Nota fiscal rejeitada/);
+
+  await msg('g8', '3');
+  assert.match(respostas.at(-1), /O que deseja corrigir\?/);
+  await msg('g9', 'mudar sistema');
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  await msg('g10', '2');
+  assert.match(respostas.at(-1), /Sistema:\* SoftExpert/);
+  assert.match(respostas.at(-1), /Relato:\* Nota fiscal rejeitada/, 'mudar sistema preserva o relato');
+
+  await msg('g11', 'alterar relato');
+  assert.match(respostas.at(-1), /novo relato/);
+  await msg('g12', 'Workflow parado na atividade de aprovação');
+  assert.match(respostas.at(-1), /Relato:\* Workflow parado na atividade de aprovação/);
+  assert.doesNotMatch(respostas.at(-1), /Nota fiscal/, 'alterar relato substitui, não soma');
+
+  // anexo na confirmação: texto junto NÃO é somado ao relato; segundo arquivo substitui o primeiro
+  await msg('g13', 'veja o print', { id: 'm1', nome: 'p1.png' });
+  assert.match(respostas.at(-1), /Anexo adicionado: p1\.png/);
+  assert.match(respostas.at(-1), /não foi somado ao relato/);
+  await msg('g14', '', { id: 'm2', nome: 'p2.png' });
+  assert.match(respostas.at(-1), /Anexo substituído: p2\.png/);
+  assert.match(respostas.at(-1), /Anexos:\* 1 arquivo\(s\) \(p2\.png\)/);
+  await msg('g15', 'trocar anexo');
+  assert.match(respostas.at(-1), /Anexo removido/);
+  assert.doesNotMatch(respostas.at(-1), /Anexos:\*/);
+
+  // voltar: confirmação → relato → sistema → cliente → início
+  await msg('g16', 'voltar');
+  assert.match(respostas.at(-1), /novo relato/);
+  await msg('g17', 'voltar');
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  await msg('g18', 'voltar');
+  assert.match(respostas.at(-1), /Para qual \*cliente\*/);
+  await msg('g19', 'voltar');
+  assert.match(respostas.at(-1), /já está no início/);
+  await msg('g20', 'Caieira | Elson');
+  await msg('g21', '1');
+  await msg('g22', 'Erro ao gerar boleto no financeiro');
+  assert.match(respostas.at(-1), /Relato:\* Erro ao gerar boleto/);
+  await msg('g23', '1');
+  assert.match(respostas.at(-1), /Solicitação emergencial registrada/);
+
+  const fim = rascunhoG1('u_g1');
+  assert.equal(fim.estado, 'confirmada');
+  assert.equal(fim.salvo.dados.relato, 'Erro ao gerar boleto no financeiro');
+  assert.equal(fim.salvo.dados.ambiente, 'producao');
+  assert.deepEqual(fim.salvo.anexos, []);
+  assert.ok(fim.salvo.relatosAnteriores.includes('Nota fiscal rejeitada na transmissão'));
+});
+
+test('G1 chave ligada: mensagem simultânea não sobrescreve o rascunho (versão conferida)', async (t) => {
+  ligarMaquinaV2(t);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_g1c', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'c1', mensagem: { texto: 'chamado' } }, { envioFn });
+  const antes = rascunhoG1('u_g1c');
+  // Durante a busca do cliente, outra mensagem grava o mesmo rascunho.
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => {
+    db.prepare('UPDATE jaade_solicitacoes SET versao=versao+1 WHERE id=?').run(antes.id);
+    return [PESSOA_G1];
+  });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'c2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /duas mensagens ao mesmo tempo/);
+  const depois = rascunhoG1('u_g1c');
+  assert.equal(depois.versao, antes.versao + 1, 'só a gravação concorrente valeu');
+  assert.equal(depois.salvo.solicitante, null, 'a mensagem em conflito não gravou nada');
+  assert.equal(depois.evento, 'c1');
+});
+
+test('G1 chave desligada: resumo sem "3 - Corrigir" e "3" não abre correção (comportamento atual)', async (t) => {
+  ligarMaquinaV2(t, false);
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [PESSOA_G1]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_g1off', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o1', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o2', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o3', mensagem: { texto: 'Erro fiscal' } }, { envioFn });
+  assert.doesNotMatch(respostas.at(-1), /3 - \*Corrigir\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o4', mensagem: { texto: '3' } }, { envioFn });
+  assert.match(respostas.at(-1), /envie mais algum anexo/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o5', mensagem: { texto: 'complemento', midia: { id: 'x1', nome: 'x.png' } } }, { envioFn });
+  assert.equal(rascunhoG1('u_g1off').salvo.dados.relato, 'Erro fiscal\ncomplemento', 'sem a chave, segue somando como hoje');
+});
+
+// ── Fase 4 (áudio): voz do consultor chega transcrita pelo IA Talk (mensagem.transcricao) ──
+const VOZ_CONSULTOR = { id: 'aud_c', nome: 'audio.ogg', mime: 'audio/ogg; codecs=opus', voz: true, disponivel: true, tamanho: 8000 };
+const vozConsultor = transcricao => ({ tipo: 'audio', texto: '', midia: VOZ_CONSULTOR, ...(transcricao ? { transcricao } : {}) });
+
+test('Fase 4: consultor inicia por voz ("Quero abrir um chamado") e dita o relato; a voz nunca vira anexo', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  t.mock.method(clientes, 'buscar', async () => [pessoa]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_voz', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'v1', mensagem: vozConsultor({ status: 'ok', texto: 'Quero abrir um chamado' }) }, { envioFn });
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'v2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'v3', mensagem: vozConsultor({ status: 'ok', texto: '1' }) }, { envioFn });
+  assert.match(respostas.at(-1), /Pode me contar com suas palavras/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'v4', mensagem: vozConsultor({ status: 'ok', texto: 'Nota fiscal não transmite para a SEFAZ' }) }, { envioFn });
+  assert.match(respostas.at(-1), /Confira os dados para abertura do chamado/);
+  assert.match(respostas.at(-1), /Nota fiscal não transmite para a SEFAZ/);
+  const row = db.prepare("SELECT * FROM jaade_solicitacoes ORDER BY id DESC LIMIT 1").get();
+  assert.doesNotMatch(JSON.stringify(row), /aud_c/, 'a voz não foi gravada como anexo');
+});
+
+test('Fase 4: voz do consultor sem transcrição pede para repetir e não mexe no rascunho', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_voz2', nome: 'Carlos', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'w1', mensagem: { texto: '/chamado Caieira | Elson' } }, { envioFn });
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  const antes = db.prepare('SELECT * FROM jaade_solicitacoes ORDER BY id DESC LIMIT 1').get();
+  assert.equal(antes?.estado, 'rascunho', 'o rascunho do consultor existe antes das vozes');
+  for (const [ev, tr] of [['w2', { status: 'falhou', texto: null }], ['w3', { status: 'desligada' }], ['w4', { status: 'ok', texto: '  ' }], ['w5', null]]) {
+    await consultorSvc.tratarEvento({ ...ctx, evento: ev, mensagem: vozConsultor(tr) }, { envioFn });
+    assert.match(respostas.at(-1), /Não consegui entender o áudio 🙏 Pode repetir ou digitar/);
+  }
+  assert.deepEqual(db.prepare('SELECT * FROM jaade_solicitacoes ORDER BY id DESC LIMIT 1').get(), antes);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'w6', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Pode me contar com suas palavras/, 'a etapa foi mantida');
+});
+
+test('Fase 5: chamado confirmado pelo consultor grava a referência do solicitante (cliente encontra na consulta)', async (t) => {
+  const pessoa = {
+    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
+    cddepartment: '65', documento: '65', cliente: 'Caieira Ltda', telefone: '65999991111', area: '53',
+  };
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [pessoa]);
+  t.mock.method(clientes, 'buscar', async () => [pessoa]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_f5', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'r1', mensagem: { texto: '/itsm Caieira | Elson | Protheus | Producao | Erro ao emitir NFe' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'r2', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /JA-\d{8}/);
+  const row = db.prepare("SELECT * FROM jaade_solicitacoes WHERE estado='confirmada' ORDER BY id DESC LIMIT 1").get();
+  const contatos = require('../backend/services/jaade-talk-contatos');
+  assert.equal(row.solicitante_ref, contatos.referenciaSolicitante(1, 'f', { id: '444', cddepartment: '65' }));
+  assert.equal(row.contato_ref, null, 'consultor não é o contato do cliente');
+  const lista = require('../backend/services/jaade-consulta').listar({ empresa: 1, fonte: 'f', solicitante: { id: '444', cddepartment: '65' } });
+  assert.equal(lista.length, 1);
+  assert.match(lista[0].assunto, /Erro ao emitir NFe/);
+});

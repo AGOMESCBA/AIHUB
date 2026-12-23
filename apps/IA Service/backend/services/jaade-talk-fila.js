@@ -87,7 +87,9 @@ function renunciar({empresa,aplicacao,canal,conversa},versao) {
 
 // Consumidor chamado pelo integrador. Não iniciar outro agendador ou confirmar
 // processamento antes de existir o adaptador da conversa.
-async function processarProximo(empresa, tratar) {
+async function processarProximo(empresa, tratar, opcoes) {
+  // opcoes (só com a máquina nova da Jaade): reservaMs e aoFalhar(contexto) na falha definitiva.
+  const reservaMs=Number(opcoes?.reservaMs)>0 ? Number(opcoes.reservaMs) : 60000;
   const cfg=configuracao(empresa);
   if (!cfg || typeof tratar!=='function') return false;
   const db=getDB(), reserva=crypto.randomUUID(), agora=Date.now();
@@ -97,26 +99,28 @@ async function processarProximo(empresa, tratar) {
       SELECT 1 FROM jaade_talk_eventos p WHERE p.empresa=e.empresa AND p.aplicacao=e.aplicacao
       AND p.canal=e.canal AND p.conversa=e.conversa AND p.id<e.id AND p.estado='pendente')
       ORDER BY id LIMIT 1`).get(empresa,cfg.aplicacao,cfg.canal,agora);
-    if (r) db.prepare('UPDATE jaade_talk_eventos SET reserva=?,prazo=?,tentativas=tentativas+1 WHERE id=?').run(reserva,agora+60000,r.id);
+    if (r) db.prepare('UPDATE jaade_talk_eventos SET reserva=?,prazo=?,tentativas=tentativas+1 WHERE id=?').run(reserva,agora+reservaMs,r.id);
     return r;
   }).immediate();
   if (!item) return false;
   const {aplicacao,canal,conversa,evento,versao}=item;
   const dono=atual(db,[empresa,aplicacao,canal,conversa]);
-  let fim='ignorado';
+  let fim='ignorado', contexto=null;
   try {
     const decisao=decisoes.has(item.tipo);
     const ehConsultor=item.tipo===CONSULTOR;
     if ((ehConsultor || decisao || (dono?.versao===versao && (item.tipo===DONO || dono.dono==='jaade'))) && item.recebido>agora-86400000) {
       const ev=JSON.parse(decryptSecret(item.envelope)), d=ev.dados;
-      const contexto={empresa,aplicacao,canal,conversa,evento,instante:ev.em,donoCanal:'talk',
+      contexto={empresa,aplicacao,canal,conversa,evento,instante:ev.em,donoCanal:'talk',
         responsavel:dono?.dono || 'humano',responsavel_versao:versao,com_esta_aplicacao:dono?.dono==='jaade'};
       if (ehConsultor) Object.assign(contexto,{consultor:d.consultor,mensagem:d.mensagem});
       // A decisão é um fato histórico para F09. Nunca reativa o diálogo.
       if (decisao) Object.assign(contexto,{transferencia:d.transferencia,na_fila:d.na_fila,
         reconciliacaoPendente:dono?.versao!==versao,com_esta_aplicacao:false});
       if (item.tipo===MENSAGEM) Object.assign(contexto,{contato:d.contato.id,tipo:d.mensagem.tipo,
-        texto:d.mensagem.texto||'',mensagemCitada:d.mensagem.citada||null,midia:d.mensagem.midia||null});
+        texto:d.mensagem.texto||'',mensagemCitada:d.mensagem.citada||null,midia:d.mensagem.midia||null,
+        // Fase 4 (áudio): resultado da transcrição feita no IA Talk (ausente em mensagens sem áudio).
+        transcricao:d.mensagem.transcricao||null});
       const ok=await tratar(item.tipo,contexto,d.contato?.telefone);
       if (ok!==true) throw new Error('Evento sem confirmação.');
       fim='processado';
@@ -125,6 +129,9 @@ async function processarProximo(empresa, tratar) {
     console.error(`[Jaade fila] falha ao processar ${item.tipo} (empresa ${item.empresa}, conversa ${item.conversa}, tentativa ${item.tentativas}/4, evento ${item.evento}): ${err?.message || err}`);
     db.prepare("UPDATE jaade_talk_eventos SET reserva=NULL,prazo=?,estado=? WHERE id=? AND reserva=?")
       .run(Date.now()+60000,item.tentativas>=4?'falha':'pendente',item.id,reserva);
+    if (item.tentativas>=4 && item.tipo===MENSAGEM && contexto && typeof opcoes?.aoFalhar==='function') {
+      try { await opcoes.aoFalhar(contexto); } catch { /* o aviso não muda a fila */ }
+    }
     return false;
   }
   return db.prepare('UPDATE jaade_talk_eventos SET estado=?,envelope=NULL,reserva=NULL,prazo=NULL WHERE id=? AND reserva=?')

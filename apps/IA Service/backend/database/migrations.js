@@ -2219,6 +2219,38 @@ const MIGRATIONS = [
     descricao: 'Lista de destinatários adicionais para retorno no WhatsApp em Clientes e remetentes.',
     sql: 'ALTER TABLE radar_log_clientes ADD COLUMN destinatarios_whatsapp TEXT DEFAULT NULL;',
   },
+  {
+    version: 122,
+    descricao: 'Jaade WhatsApp: motivo da revisão, situação própria do anexo (pendente/enviado/falhou com novas tentativas) e referências para a consulta de chamados.',
+    // Só colunas novas (todas opcionais) e índices: nenhuma linha existente muda de significado.
+    // contato_ref/solicitante_ref guardam HMAC com a chave do servidor, nunca o telefone.
+    sql: `ALTER TABLE jaade_solicitacoes ADD COLUMN erro TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_status TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_erro TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_tentativas INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_proxima_em INTEGER DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN contato_ref TEXT DEFAULT NULL;
+    ALTER TABLE jaade_solicitacoes ADD COLUMN solicitante_ref TEXT DEFAULT NULL;
+    CREATE INDEX IF NOT EXISTS jaade_anexo_pendente ON jaade_solicitacoes(empresa,fonte,anexo_status,anexo_proxima_em);
+    CREATE INDEX IF NOT EXISTS jaade_consulta_contato ON jaade_solicitacoes(empresa,fonte,contato_ref,criado);
+    CREATE INDEX IF NOT EXISTS jaade_consulta_solicitante ON jaade_solicitacoes(empresa,fonte,solicitante_ref,criado);`,
+  },
+  {
+    version: 123,
+    descricao: 'Jaade WhatsApp (máquina de estados, chave iatalk.jaade.maquina_v2): etapa da conversa gravada no banco, com dados cifrados e controle de versão.',
+    // Tabela nova: o fluxo atual (chave desligada) não lê nem grava aqui.
+    sql: `CREATE TABLE IF NOT EXISTS jaade_conversa_estado (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL, conversa TEXT NOT NULL,
+      responsavel_versao INTEGER NOT NULL,
+      etapa TEXT NOT NULL,
+      dados TEXT NOT NULL,
+      versao INTEGER NOT NULL DEFAULT 1,
+      criado INTEGER NOT NULL, atualizado INTEGER NOT NULL, expira INTEGER NOT NULL,
+      UNIQUE(empresa, aplicacao, canal, conversa)
+    );
+    CREATE INDEX IF NOT EXISTS jaade_conversa_estado_expira ON jaade_conversa_estado(expira);`,
+  },
 ];
 
 module.exports = MIGRATIONS;

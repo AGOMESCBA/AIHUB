@@ -43,7 +43,7 @@ function _credencial(empresaId) {
   return { token, canal: String(v['iatalk.envio.canal'] || '').trim() };
 }
 
-async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null, conversa = false } = {}) {
+async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = null, conversa = false, timeoutMs = TIMEOUT_MS } = {}) {
   // Em conversa a fila controla o prazo. Não aguardar Retry-After dentro da reserva.
   const podeRepetir429 = !conversa && (metodo === 'GET' || Boolean(chave));
   for (let tentativa = 0; tentativa <= (podeRepetir429 ? MAX_RETRY_429 : 0); tentativa++) {
@@ -53,7 +53,7 @@ async function _chamar(token, caminho, { metodo = 'GET', corpo = null, chave = n
         method: metodo,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(chave ? { 'Idempotency-Key': chave } : {}) },
         body: corpo ? JSON.stringify(corpo) : undefined,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       throw _erro(`IA Talk fora do ar ou inacessível (${err.cause?.code || err.name || err.message}).`, { indisponivel: true });
@@ -280,21 +280,56 @@ function criarTransporteJaade(escopo) {
   };
 }
 
+// Arquivo de até 16 MB (base64 ≈ 21 MB): prazo próprio, só para o download da mídia.
+const TIMEOUT_MIDIA_MS = 60 * 1000;
+/**
+ * Baixa a mídia recebida pelo WhatsApp. Tenta o token de envio e o da Jaade; se os dois
+ * falharem, a mensagem traz o motivo de cada um (ex.: 403 por falta do escopo mensagens:ler),
+ * para a tela mostrar a causa real em vez do último erro só.
+ */
 async function baixarMidia(empresaId, midiaId) {
   const v = parametros.valores(empresaId);
-  const tokens = [...new Set([String(v['iatalk.envio.token'] || '').trim(), String(v['iatalk.jaade.token'] || '').trim()].filter(Boolean))];
-  if (!tokens.length) throw _erro('IA Talk sem token: cadastre em IA Gestão › Parâmetros por Empresa.', { configuracao: true });
-  let ultimoErro = null;
-  for (const token of tokens) {
+  const candidatos = [['envio', String(v['iatalk.envio.token'] || '').trim()], ['jaade', String(v['iatalk.jaade.token'] || '').trim()]]
+    .filter(([, t]) => t).filter(([, t], i, a) => a.findIndex(([, x]) => x === t) === i);
+  if (!candidatos.length) throw _erro('IA Talk sem token: cadastre em IA Gestão › Parâmetros por Empresa.', { configuracao: true });
+  const falhas = [];
+  let ultimo = null;
+  for (const [rotulo, token] of candidatos) {
     try {
-      const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`);
-      if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.');
+      const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`, { timeoutMs: TIMEOUT_MIDIA_MS });
+      if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.', { status: 404 });
       return { id: r.id, nome: r.nome || 'anexo', mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
     } catch (err) {
-      ultimoErro = err;
+      ultimo = err;
+      falhas.push(`token ${rotulo}: ${err?.message || err}`);
     }
   }
-  throw ultimoErro || _erro('Mídia indisponível no IA Talk.');
+  if (falhas.length < 2) throw ultimo;
+  throw _erro(`Não foi possível baixar o arquivo do IA Talk (${falhas.join(' | ')}).`.slice(0, 1000),
+    { status: ultimo?.status, codigo: ultimo?.codigo || null, indisponivel: !!ultimo?.indisponivel });
 }
 
-module.exports = { criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };
+/**
+ * Tela "Conferir IA Talk": cada token consegue ler o arquivo recebido (GET /midias/:id)?
+ * Pede uma mídia que não existe: 404 = leitura permitida; 403 = falta o escopo mensagens:ler.
+ * Nunca baixa arquivo de verdade.
+ */
+async function conferirLeituraMidia(empresaId) {
+  const v = parametros.valores(empresaId);
+  const itens = [];
+  for (const [rotulo, chave] of [['envio', 'iatalk.envio.token'], ['jaade', 'iatalk.jaade.token']]) {
+    const token = String(v[chave] || '').trim();
+    if (!token) { itens.push({ token: rotulo, situacao: 'sem_token' }); continue; }
+    try {
+      await _chamar(token, '/midias/conferencia-iaservice', { timeoutMs: TIMEOUT_MS });
+      itens.push({ token: rotulo, situacao: 'ok' });
+    } catch (err) {
+      itens.push({ token: rotulo, situacao: err.status === 404 ? 'ok' : err.status === 403 ? 'sem_escopo' : 'erro', detalhe: err.status === 404 ? undefined : String(err.message || '').slice(0, 300) });
+    }
+  }
+  const algum = itens.some(i => i.situacao === 'ok');
+  return { itens, ok: algum,
+    aviso: algum ? null : 'Nenhum token consegue ler os arquivos recebidos pelo WhatsApp (GET /midias). Dê o escopo "mensagens:ler" à aplicação do IA Talk; sem ele o chamado abre sem o anexo.' };
+}
+
+module.exports = { conferirLeituraMidia, criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };

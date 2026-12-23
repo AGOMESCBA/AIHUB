@@ -317,12 +317,16 @@ test('PA4-B: registro antigo "concluida" sem conferência válida não liga nem 
   assert.equal(aberturas.length, 0);
 });
 
-test('PA4-B: conclusão com outro solicitante, canal ou sem anexo também é recusada no vínculo', async () => {
-  for (const [campo, valor] of [['cduser', '99'], ['canal', 'IA-EMAIL'], ['anexos', 0], ['idslapa', ''], ['aberto', false], ['protocolo', '000999']]) {
+test('PA4-B: conclusão com outro solicitante, canal, sem PA ou sem Abrir Chamado é recusada; no WhatsApp o anexo não segura (D-3)', async () => {
+  for (const [campo, valor] of [['cduser', '99'], ['canal', 'IA-EMAIL'], ['idslapa', ''], ['aberto', false], ['protocolo', '000999']]) {
     const div = se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3', arquivo_nome: 'anexo.png' }, { ...origem, [campo]: valor });
     assert.ok(div.length > 0, campo);
   }
   assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, { ...origem, anexos: 0 }), []);
+  // D-3: com arquivo enviado e ainda fora do chamado, conclui; o anexo segue com situação própria.
+  assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3', arquivo_nome: 'anexo.png' }, { ...origem, anexos: 0 }), []);
+  // Error.log (IA-EMAIL) continua exigindo o anexo.
+  assert.ok(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-EMAIL', cduser: '3', arquivo_nome: 'ERROR.LOG' }, { ...origem, canal: 'IA-EMAIL', anexos: 0 }).includes('anexo'));
   assert.deepEqual(se.divergenciasConclusao({ protocolo: '000123', canal: 'IA-WHATSAPP', cduser: '3' }, origem), []);
 });
 

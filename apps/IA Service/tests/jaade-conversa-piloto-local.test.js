@@ -59,7 +59,7 @@ test('Prioridade 17/12: exporta snapshot sanitizado e restaura rascunho versiona
   }));
   await orq1.processarMensagem(entrada({
     evento: 'M-EXP-2',
-    texto: 'Corrigir para homologação',
+    texto: 'Corrigir para SoftExpert',
   }));
 
   const snap = orq1.exportarEstadoConversa({
@@ -232,9 +232,9 @@ test('P1, P2 e P3: valida schema/escopo na restauração, saneia relato livre e 
   assert.doesNotMatch(rPrevia.respostaTexto, /teste@example\.invalid/);
   assert.doesNotMatch(rPrevia.respostaTexto, /543210/);
   assert.match(rPrevia.respostaTexto, /987654/); // número legítimo de documento preservado
-  // P3: prévia inicial usa linguagem explícita de solicitação local, sem prometer SE
-  assert.match(rPrevia.respostaTexto, /solicitação localmente/i);
-  assert.match(rPrevia.respostaTexto, /não abre chamado no SoftExpert/i);
+  // P3 (atualizado 23/12/2026): a prévia pede conferência e nunca anuncia chamado aberto nem protocolo
+  assert.match(rPrevia.respostaTexto, /Confira/i);
+  assert.doesNotMatch(rPrevia.respostaTexto, /chamado (?:aberto|registrado|criado)|protocolo/i);
 
   const snap = orq.exportarEstadoConversa({
     empresa: 'E1',
@@ -260,17 +260,17 @@ test('P1, P2 e P3: valida schema/escopo na restauração, saneia relato livre e 
   // P3: correção e retomada mantêm linguagem de solicitação local
   const rCorr = await orq.processarMensagem(entrada({
     evento: 'M-P3-CORR',
-    texto: 'Corrigir para homologação',
+    texto: 'Corrigir para SoftExpert',
   }));
   assert.match(rCorr.respostaTexto, /solicitação local/i);
-  assert.match(rCorr.respostaTexto, /Não abre chamado no SoftExpert/i);
+  assert.doesNotMatch(rCorr.respostaTexto, /chamado (?:aberto|registrado|criado)|protocolo/i);
 
   const rRet = await orq.processarMensagem(entrada({
     evento: 'M-P3-RET',
     texto: 'retomar',
   }));
   assert.match(rRet.respostaTexto, /solicitação local/i);
-  assert.match(rRet.respostaTexto, /não abre chamado no SoftExpert/i);
+  assert.doesNotMatch(rRet.respostaTexto, /chamado (?:aberto|registrado|criado)|protocolo/i);
 });
 
 test('P2.1: sanearTextoLivre é idempotente e mantém relato idêntico entre prévia, exportação, restauração e adaptador', async () => {

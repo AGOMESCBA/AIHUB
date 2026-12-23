@@ -51,6 +51,11 @@
     return ({ pendente: 'Envio pendente', enfileirado: 'Na fila do Talk', revisar: 'Revisar envio' })[r?.aviso] || '—';
   }
 
+  // Situação própria do anexo (D-3): o chamado abre mesmo sem o arquivo.
+  const ROTULOS_ANEXO = { pendente: 'Anexo pendente', enviando: 'Enviando anexo', enviado: 'Anexo no chamado', falhou: 'Anexo não incluído' };
+  const rotuloAnexo = r => ROTULOS_ANEXO[r?.anexoStatus] || null;
+  const podeReenviarAnexo = r => !!((r?.chamadoSoftExpert || r?.protocoloSE) && ['pendente', 'falhou'].includes(r?.anexoStatus));
+
   const altura = 'max(320px, calc(100dvh - 174px))';
   let grade, sairTelaCheia, sequencia = 0, total = 0, empresaAtual = null, fonteAtual = null, marcados = [], marcarTodos = null, ocupado = false;
 
@@ -330,6 +335,38 @@
         linha.append(nomeEl, link);
         box.append(linha);
       }
+      if (rotuloAnexo(r)) {
+        const sit = document.createElement('div');
+        sit.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px';
+        const txt = document.createElement('span');
+        txt.textContent = rotuloAnexo(r) + (r.anexoErro && r.anexoStatus !== 'enviado' ? ` · ${r.anexoErro}` : '');
+        if (r.anexoStatus === 'falhou') txt.style.color = 'var(--warning-text)';
+        sit.append(txt);
+        if (podeReenviarAnexo(r)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-ghost';
+          b.id = 'btn-reenviar-anexo';
+          b.style.cssText = 'padding:3px 10px;font-size:12px';
+          b.textContent = 'Reenviar anexo';
+          const fonte = fonteAtual, empresa = empresaAtual, ticket = sequencia;
+          b.onclick = async () => {
+            if (b.disabled || !window.confirm('Enviar de novo o anexo para o chamado ' + (r.chamadoSoftExpert || r.protocoloSE) + '?')) return;
+            b.disabled = true;
+            b.textContent = 'Enviando…';
+            try {
+              const resp = await fetch('/api/ia-service/base-historica/radar-email/' + encodeURIComponent(fonte) + '/solicitacoes-whatsapp/' + r.id + '/reenviar-anexo?empresa_id=' + encodeURIComponent(empresa),
+                { cache: 'no-store', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+              const dados = await resp.json().catch(() => null);
+              if (!resp.ok || !dados) throw new Error(dados?.error || 'Não foi possível reenviar o anexo.');
+              if (ticket === sequencia) await carregar(r.id);
+            } catch (err) { if (ticket === sequencia) mostrarErro(err.message); }
+            finally { b.disabled = false; b.textContent = 'Reenviar anexo'; }
+          };
+          sit.append(b);
+        }
+        box.append(sit);
+      }
       blocos.push(box);
     }
     cont.replaceChildren(...blocos);
@@ -436,6 +473,10 @@
       ['Aviso consultor em', r.avisoConsultorEm ? formatarData(r.avisoConsultorEm) : null],
       ['Consultor (emergencial)', r.consultorNome || null],
       ['Aviso no WhatsApp', ({pendente:'Envio pendente',enfileirado:'Aceito pelo IA Talk',revisar:'Revisar atendimento'})[r.aviso] || '—'],
+      ['Anexo', rotuloAnexo(r) ? `${rotuloAnexo(r)}${r.anexoTentativas ? ` (${r.anexoTentativas} tentativa${r.anexoTentativas > 1 ? 's' : ''})` : ''}` : null],
+      ['Motivo do anexo', ['pendente', 'falhou'].includes(r.anexoStatus) ? r.anexoErro : null],
+      ['Próxima tentativa do anexo', r.anexoStatus === 'pendente' && r.anexoProximaEm ? formatarData(r.anexoProximaEm) : null],
+      ['Motivo da revisão', !seNumero && r.integracao === 'revisar' ? r.erro : null],
       ['Início', formatarData(r.criado)],
       ['Última atualização', formatarData(r.atualizado)],
       ['Fonte', fonteLabel],
@@ -729,7 +770,8 @@
         canal: r.canal || (r.origem === 'whatsapp' ? 'WhatsApp' : r.origem) || '—',
         responsavel: r.responsavel || '—',
         ultimaInteracao: r.ultimaInteracao ? formatarData(r.ultimaInteracao) : '—',
-        integracaoSE: r.chamadoSoftExpert || r.protocoloSE || (r.estado==='confirmada' && estadosSE[r.integracao]) || 'Registro local',
+        integracaoSE: (r.chamadoSoftExpert || r.protocoloSE || (r.estado==='confirmada' && estadosSE[r.integracao]) || 'Registro local')
+          + (['pendente', 'enviando', 'falhou'].includes(r.anexoStatus) ? ` · ${rotuloAnexo(r)}` : ''),
         retornoWhatsapp: formatarRetornoWhatsapp(r),
       })));
       contar();

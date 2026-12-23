@@ -111,7 +111,8 @@ function orquestradorSimulado({vazar=false}={}) {
   };
 }
 
-/** Conversa completa: relato com credenciais antes da identificação, e-mail, código, reinício e "sim". */
+/** Conversa completa: relato com credenciais antes da identificação, e-mail, código, pergunta do anexo ("não"),
+ * reinício e "sim". O reinício antes do "não" confere que a etapa do anexo vem do banco (B2). */
 async function conversar(OrquestradorJaade,relato=RELATO+' | ControleFinal') {
   const respostas=[];
   const iniciar=()=>require('../backend/services/jaade-talk-consumidor').criarConsumidor({OrquestradorJaade,registroLocal:true,
@@ -119,8 +120,8 @@ async function conversar(OrquestradorJaade,relato=RELATO+' | ControleFinal') {
   let c=iniciar();
   assert.equal(await post(troca(1)),202);
   await c.processarProximo(1);
-  for (const texto of [relato,usuario.DSUSEREMAIL,()=>String(codigo),'sim']) {
-    if (texto==='sim') c=iniciar(); // reinício entre a prévia e a confirmação: restaura do banco
+  for (const texto of [relato,usuario.DSUSEREMAIL,()=>String(codigo),'não','sim']) {
+    if (texto==='sim' || texto==='não') c=iniciar(); // reinício na etapa do anexo e na confirmação: restaura do banco
     assert.equal(await post(msg(typeof texto==='function'?texto():texto)),202);
     assert.equal(await c.processarProximo(1),true);
   }
@@ -155,22 +156,29 @@ test('Relato em partes e contexto protegido após reinício, com IA simulada',as
   await enviar('Erro ao transferir estoque no Protheus');
   await enviar('Em produção. senha: NAOREPETIR');
   await enviar(usuario.DSUSEREMAIL);
-  const resumo=await enviar(String(codigo));
+  assert.match(await enviar(String(codigo)),/gostaria de enviar um arquivo/);
+  c=iniciar(); // reinício na etapa do anexo: "sim" pede o arquivo, não confirma (B2)
+  assert.match(await enviar('sim'),/Pode enviar o arquivo/);
+  assert.equal(consultar(1,ctx.fonte,1).estado,'rascunho');
+  const resumo=await enviar('não');
   assert.match(resumo,/transferir estoque/);
+  assert.match(resumo,/Anexo:\* sem anexo/);
   assert.doesNotMatch(resumo,/bom dia|NAOREPETIR|modo simulado/);
   assert.equal(entradas.length,0);
   c=iniciar();
+  // Na confirmação, complemento solto só entra no relato se o cliente aceitar (decisão 23/12/2026).
   const complemento=await enviar('Só acontece na segunda filial');
   assert.equal(entradas.length,1);
-  assert.match(entradas[0].historico[0].cliente,/transferir estoque/);
+  assert.match(entradas[0].historico.at(-1).cliente+JSON.stringify(entradas[0]),/transferir estoque/);
   assert.doesNotMatch(JSON.stringify(entradas),/NAOREPETIR|pessoa@example|5592999999999/);
+  assert.match(complemento,/Quer que eu acrescente isto ao relato/);
   assert.match(complemento,/segunda filial/);
-  assert.match(complemento,/transferir estoque/);
-  c=iniciar();
-  assert.match(await enviar('Onde paramos?'),/segunda filial/);
-  await enviar('Sim');
   assert.equal(consultar(1,ctx.fonte,1).estado,'rascunho');
-  assert.match(await enviar('Confirmo o resumo 2.'),/JA-00000001/);
+  c=iniciar();
+  const retomado=await enviar('Onde paramos?');
+  assert.match(retomado,/transferir estoque/);
+  assert.doesNotMatch(retomado,/segunda filial/);
+  assert.match(await enviar('Sim'),/JA-00000001/);
   assert.equal(entradas.length,1);
 });
 

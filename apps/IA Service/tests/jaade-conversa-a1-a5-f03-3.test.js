@@ -230,7 +230,7 @@ test('A5: bloqueia "sim" ambíguo após correção, resposta atrasada, expiraç�
   relogioMs += 10 * 1000;
   const r2 = await orq.processarMensagem(entrada({
     evento: 'M-A5-2',
-    texto: 'Corrigir para homologação',
+    texto: 'Corrigir para SoftExpert',
   }));
   assert.equal(r2.rascunhoVersao, 2);
 

@@ -295,8 +295,10 @@ test('correção do resumo invalida a confirmação da versão anterior', async 
     assert.equal(conteudo(rascunho).dados.relato, original);
     assert.match(respostas(cv).at(-1), /corrigir/);
   }
-  await fala(PILOTO, 'na verdade é em homologação');
-  assert.match(respostas(cv).at(-1), /homologacao/);
+  // D-4: o ambiente é sempre Produção; a correção de exemplo troca o sistema.
+  await fala(PILOTO, 'na verdade é no SoftExpert');
+  assert.match(respostas(cv).at(-1), /Sistema:\* SoftExpert/);
+  assert.match(respostas(cv).at(-1), /Ambiente:\* Produção/);
   assert.match(respostas(cv).at(-1), /1 - \*Confirmar abertura\*/);
   await fala(PILOTO, 'sim v1');
   const r = respostas(cv);
@@ -326,7 +328,7 @@ test('reinício durante a conversa e falha no banco: protocolo só depois da gra
   assert.match(protocolosEm(novas)[0], /JA-00000001/);
   const confirmadas = solicitacoesDoBanco().filter((x) => x.estado === 'confirmada');
   assert.equal(confirmadas.length, 1);
-  assert.match(conteudo(confirmadas[0]).dados.ambiente, /homolog/i, 'registrou a versão corrigida (v2)');
+  assert.equal(conteudo(confirmadas[0]).dados.sistema, 'SoftExpert', 'registrou a versão corrigida (v2)');
 });
 
 test('mensagem duplicada: a reentrega do mesmo evento pelo Talk é reconhecida (204) sem nova resposta', async () => {

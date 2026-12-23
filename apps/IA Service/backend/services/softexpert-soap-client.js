@@ -25,6 +25,34 @@ const PROCESSOS_PERMITIDOS = [WORKFLOW_JADE.processId, ABERTURA_CHAMADO.processI
 const MOVIMENTOS_PERMITIDOS = [[WORKFLOW_JADE.activityId, WORKFLOW_JADE.actionSequence], [ABERTURA_CHAMADO.activityId, ABERTURA_CHAMADO.actionSequence]];
 const ARQUIVO_ABERTURA = /^[A-Z0-9][A-Z0-9_-]{0,120}\.(LOG|TXT)$/;
 const MAX_ANEXO_ABERTURA = 5 * 1024 * 1024;
+// Canal IA-WHATSAPP (D-1, 23/12/2026): o cliente manda print, PDF, .zip, Word, Excel, .txt, .log
+// ou vídeo .mp4 de até 16 MB. Nome sempre normalizado (MAIÚSCULO, sem acento nem espaço).
+// A regra do Error.log (só .LOG/.TXT até 5 MB) continua a mesma.
+const EXTENSOES_WHATSAPP = ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'BMP', 'HEIC', 'HEIF', 'PDF', 'ZIP', 'DOC', 'DOCX', 'XLS', 'XLSX', 'TXT', 'LOG', 'MP4'];
+const ARQUIVO_WHATSAPP = new RegExp('^[A-Z0-9][A-Z0-9_-]{0,120}\\.(' + EXTENSOES_WHATSAPP.join('|') + ')$');
+const MAX_ANEXO_WHATSAPP = 16 * 1024 * 1024;
+const EXTENSAO_POR_MIME = {
+  'image/jpeg': 'JPG', 'image/jpg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WEBP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/heic': 'HEIC', 'image/heif': 'HEIF',
+  'application/pdf': 'PDF', 'application/zip': 'ZIP', 'application/x-zip-compressed': 'ZIP', 'application/msword': 'DOC', 'application/vnd.ms-excel': 'XLS',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'XLSX',
+  'text/plain': 'TXT', 'video/mp4': 'MP4',
+};
+/**
+ * Nome do anexo do WhatsApp no padrão aceito pelo SoftExpert. A extensão vem do nome quando
+ * é uma das aceitas; senão, do tipo (mime) do arquivo ("imagem" image/jpeg → IMAGEM.JPG).
+ * Tipo desconhecido sem extensão aceita: null (o arquivo não segue).
+ */
+function nomeAnexoWhatsapp(nome, mime) {
+  const limpo = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const m = /\.([A-Za-z0-9]{1,5})$/.exec(limpo);
+  const extNome = m ? m[1].toUpperCase() : '';
+  const valida = EXTENSOES_WHATSAPP.includes(extNome);
+  const ext = valida ? extNome : EXTENSAO_POR_MIME[String(mime || '').split(';')[0].trim().toLowerCase()];
+  if (!ext) return null;
+  const semExt = valida ? limpo.slice(0, -m[0].length) : limpo;
+  const base = semExt.toUpperCase().replace(/[^A-Z0-9_-]+/g, '_').replace(/_+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 80) || 'ANEXO';
+  return base + '.' + ext;
+}
 
 function autoridadesConfiaveis() {
   if (typeof tls.getCACertificates !== 'function') return undefined;
@@ -102,9 +130,11 @@ function montarAnexoAbertura({ workflowId, nome, conteudo, userId, atividade = A
  * data1, texto1, arquivo1), onde os analistas anexam. A ATV-01 não existe para chamado aberto pela integração.
  */
 const GRADE_ANEXOS_ABERTURA = { mainEntityId: 'itsm', childRelationshipId: 'relgridanexos', campoArquivo: 'arquivo1' };
-function montarAnexoGradeAbertura({ workflowId, nome, conteudo, data, texto }) {
-  if (typeof workflowId !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(workflowId) || !ARQUIVO_ABERTURA.test(nome || '') || !/^\d{4}-\d{2}-\d{2}$/.test(data || '') ||
-      !Buffer.isBuffer(conteudo) || !conteudo.length || conteudo.length > MAX_ANEXO_ABERTURA) throw new Error('Anexo da abertura inválido.');
+function montarAnexoGradeAbertura({ workflowId, nome, conteudo, data, texto, regra = 'errorlog' }) {
+  const whatsapp = regra === 'whatsapp';
+  const padrao = whatsapp ? ARQUIVO_WHATSAPP : ARQUIVO_ABERTURA, maximo = whatsapp ? MAX_ANEXO_WHATSAPP : MAX_ANEXO_ABERTURA;
+  if (typeof workflowId !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(workflowId) || !padrao.test(nome || '') || !/^\d{4}-\d{2}-\d{2}$/.test(data || '') ||
+      !Buffer.isBuffer(conteudo) || !conteudo.length || conteudo.length > maximo) throw new Error('Anexo da abertura inválido.');
   return montarInclusaoGrid({ workflowId, mainEntityId: GRADE_ANEXOS_ABERTURA.mainEntityId, childRelationshipId: GRADE_ANEXOS_ABERTURA.childRelationshipId,
     campos: { data1: data, texto1: String(texto || '').slice(0, 250) }, arquivo: { campoId: GRADE_ANEXOS_ABERTURA.campoArquivo, nome, conteudo } });
 }
@@ -300,4 +330,4 @@ function enviarConsulta(config) {
   if (!Object.hasOwn(OPERACOES, config.operacao) || !OPERACOES[config.operacao].leitura) return Promise.reject(new Error('Somente operação de leitura permitida nesta consulta.'));
   return enviarOperacao(config);
 }
-module.exports = { escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };
+module.exports = { escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, nomeAnexoWhatsapp, EXTENSOES_WHATSAPP, MAX_ANEXO_WHATSAPP, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };

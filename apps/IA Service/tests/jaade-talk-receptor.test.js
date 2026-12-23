@@ -112,8 +112,9 @@ test('F02 e F04 com o orquestrador integrado ou indicado para ensaio local',
     let c=iniciar();
     await post(troca(1));
     await c.processarProximo(1);
-    for (const texto of ['Estou com erro no faturamento do Protheus em produção NF 987654 código 543210',usuario.DSUSEREMAIL,()=>codigo,'sim','sim v1']) {
-      if (texto==='sim' || texto==='sim v1') c=iniciar();
+    for (const texto of ['Estou com erro no faturamento do Protheus em produção NF 987654 código 543210',usuario.DSUSEREMAIL,()=>codigo,'não','sim','sim v1']) {
+      // 'não' responde a pergunta do anexo (B2: só então o resumo aparece); reinício antes de cada passo.
+      if (texto==='não' || texto==='sim' || texto==='sim v1') c=iniciar();
       const e=msg();e.id='evt_etapa'+respostas.length;
       e.em=texto==='sim'?'2001-01-01T00:00:00.000Z':new Date().toISOString();
       e.dados.mensagem.texto=typeof texto==='function'?String(texto()):texto;
@@ -130,7 +131,8 @@ test('F02 e F04 com o orquestrador integrado ou indicado para ensaio local',
     assert.deepEqual(r.previaAbertura,{MATRILOGADO:'id3',CDUSAT:'id3'});
     assert.ok(!JSON.stringify(r).includes(usuario.DSUSEREMAIL));
     assert.ok(!r.historico.some(h=>h.texto===String(codigo)));
-    for (const texto of ['Erro no estoque do Protheus em produção','sim']) {
+    // B5: o segundo chamado na mesma sessão pergunta o anexo de novo (não herda a etapa do primeiro).
+    for (const texto of ['Erro no estoque do Protheus em produção','não','sim']) {
       const e=msg();e.id='evt_nova'+respostas.length;e.em=new Date().toISOString();e.dados.mensagem.texto=texto;
       await post(e);
       const falha=texto==='sim';
@@ -302,25 +304,31 @@ test('F06 recebe decisões uma única vez sem reativar o diálogo',async()=>{
   assert.equal(itens.length,4);
   assert.ok(itens.every(x=>!x.com_esta_aplicacao && x.reconciliacaoPendente));
 });
-test('contato exige e-mail cadastrado e código único, revalida departamento e revogação',async()=>{
+// A identificação verificada fica em cache por 5 min (desempenho, commit 2dffca77): mudança de departamento ou
+// remoção do usuário no SoftExpert vale quando o cache vence; revogar limpa na hora. O relógio é avançado para provar isso.
+const vencerCacheIdentificacao=t=>t.mock.timers.tick(5*60000+1);
+test('contato exige e-mail cadastrado e código único, revalida departamento e revogação',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   await contatos.solicitar(ctx,'outra@example.org');assert.equal(codigo,null);
   await contatos.solicitar(ctx,'Pessoa@example.org');assert.match(codigo,/^\d{6}$/);
   assert.equal((await contatos.identificar(ctx,codigo)).status,'verificado');
   assert.equal((await contatos.identificar(ctx,codigo)).status,'verificacao_necessaria');
   assert.equal((await contatos.identificar(ctx)).solicitante.id,'3');
   usuario.CDDEPARTMENT=5;
+  vencerCacheIdentificacao(t);
   assert.equal((await contatos.identificar(ctx)).status,'verificacao_necessaria');
   usuario.CDDEPARTMENT=4;
   assert.equal(contatos.revogar(ctx),true);
   assert.equal((await contatos.identificar(ctx)).status,'verificacao_necessaria');
 });
-test('contato rejeita outro canal, empresa, telefone, contato, fonte e LID',async()=>{
+test('contato rejeita outro canal, empresa, telefone, contato, fonte e LID',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
   await contatos.solicitar(ctx,usuario.DSUSEREMAIL);
   for(const patch of [{empresa:2},{fonte:'outra'},{canal:'cn_outra'},{aplicacao:'app_outra'},{telefone:'5592999999998'},{telefone:'23@lid'},{contato:'ct_2'}]){
     assert.equal((await contatos.identificar({...ctx,...patch},codigo)).status,'verificacao_necessaria');
   }
   assert.equal((await contatos.identificar(ctx,codigo)).status,'verificado');
-  usuario=null;assert.equal((await contatos.identificar(ctx)).status,'verificacao_necessaria');
+  usuario=null;vencerCacheIdentificacao(t);assert.equal((await contatos.identificar(ctx)).status,'verificacao_necessaria');
 });
 test('contato limita reenvio, tentativas e validade do código',async()=>{
   await contatos.solicitar(ctx,usuario.DSUSEREMAIL);

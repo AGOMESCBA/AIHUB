@@ -22,6 +22,9 @@ function intervalo(e,f) {
     fontes.getFonte(e,f)?.ativo && c.intervaloMinutos>0 ? c.intervaloMinutos : null;
 }
 const ehConsultor = d => d?.rota?.tipo === 'consultor';
+// D-5: no máximo 1 anexo por chamado (o mais recente; o registro local já troca o anterior).
+const anexoDa = d => (Array.isArray(d?.anexos) ? d.anexos.filter(a => a?.id) : []).at(-1) || null;
+const textoCurto = (v, n = 500) => String(v?.message || v || '').replace(/\s+/g, ' ').trim().slice(0, n);
 function _normalizarTelefoneBr(v) {
   let d = String(v || '').replace(/\D/g, '');
   if (!d) return null;
@@ -128,18 +131,14 @@ async function gerarAssuntoCurto(e, relato) {
     const aiCfg = require('./ai-config-service');
     const aiCli = require('./ai-provider-client');
     const { keys, cfg } = aiCfg.resolverKeysEOrdem(e);
-    const candidatos = aiCli.candidatosElegiveis(cfg, keys);
-    if (candidatos.length) {
-      const r = await aiCli.chamarIA({
-        empresaId: e,
-        provider: candidatos[0],
-        apiKey: keys[candidatos[0]],
-        mensagem: `Resuma em UMA única frase curta e objetiva (máximo 100 caracteres, sem aspas, sem pontuação final exagerada) o assunto principal deste relato de chamado técnico:\n\n${limpo.slice(0, 1200)}`,
-        maxTokens: 60,
-        temperatura: 0.1,
-        origem: 'jaade-assunto-whatsapp',
-      });
-      const resumo = String(r?.texto || '').replace(/[\r\n]+/g, ' ').replace(/^["']|["']$/g, '').trim();
+    // F1: assinaturas reais (ai-provider-client): candidatosElegiveis(keys, cfg) e
+    // chamarIA(keys, cfg, system, user, imagens, opts) — mesma forma de _classificarModuloPorIA.
+    if (aiCli.candidatosElegiveis(keys, cfg).length) {
+      const r = await aiCli.chamarIA(keys, cfg,
+        'Você escreve o assunto de chamados de suporte técnico. Responda APENAS com UMA frase curta e objetiva em português do Brasil, com no máximo 100 caracteres, sem aspas e sem ponto final.',
+        `Relato do chamado:\n"""\n${limpo.slice(0, 1200)}\n"""`, [],
+        { maxTokens: 60, timeoutMs: 8000, totalTimeoutMs: 10000, maxProviderRounds: 1 });
+      const resumo = String(r?.texto || '').replace(/[\r\n]+/g, ' ').replace(/^["'“”]+|["'“”]+$/g, '').trim();
       if (resumo && resumo.length <= 120) return resumo;
     }
   } catch (_) {}
@@ -192,8 +191,8 @@ async function preparar(e,f,id) {
     '',
     obsModulo,
   ].join('\n');
-  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 2) : [];
-  const arquivo = anexosLista.length ? { nome: anexosLista[0].nome || 'anexo', midiaId: anexosLista[0].id } : null;
+  const anexo = anexoDa(d);
+  const arquivo = anexo ? { nome: anexo.nome || 'anexo', midiaId: anexo.id } : null;
   const assuntoCurto = await gerarAssuntoCurto(e, relato);
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:assuntoCurto,descricao});
@@ -349,22 +348,17 @@ async function executar(e,f,id,op={}) {
   const ok=db.prepare("UPDATE jaade_solicitacoes SET integracao='abrindo',tentativa_em=? WHERE "+filtro+
     " AND idprocess IS NULL AND (integracao!='abrindo' OR tentativa_em<?)").run(agora,e,f,id,agora-900000);
   if (!ok.changes) erro('Abertura em andamento. Atualize a tela.');
-  const anexosLista = Array.isArray(d.anexos) ? d.anexos.filter(a => a?.id).slice(0, 2) : [];
-  let arquivoReal = null;
-  const extras = [];
-  if (anexosLista.length) {
-    const envio = require('./iatalk-envio-service');
-    for (let i = 0; i < anexosLista.length; i++) {
-      try {
-        const baixado = await envio.baixarMidia(e, anexosLista[i].id);
-        if (i === 0) arquivoReal = baixado;
-        else extras.push(baixado);
-      } catch (err) {
-        console.error(`[Jaade WhatsApp] falha ao baixar anexo ${anexosLista[i].id} (empresa ${e}, solicitacao ${r.id}): ${err?.message || err}`);
-      }
+  // D-3: o download que falha não segura o chamado. Abre sem o arquivo e o anexo fica pendente.
+  const anexo = anexoDa(d);
+  let arquivoReal = null, falhaDownload = null;
+  if (anexo) {
+    try { arquivoReal = await require('./iatalk-envio-service').baixarMidia(e, anexo.id); }
+    catch (err) {
+      falhaDownload = 'Falha ao baixar o arquivo do IA Talk: ' + textoCurto(err, 400);
+      console.error(`[Jaade WhatsApp] falha ao baixar anexo (empresa ${e}, solicitacao ${r.id}): ${textoCurto(err, 300)}`);
     }
   }
-  const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal};
+  const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal,anexoPendente:anexo && !arquivoReal ? (anexo.nome || 'anexo') : null};
   try {
     const anterior=se.consultar(e,f,canal,chave);
     let a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
@@ -372,14 +366,7 @@ async function executar(e,f,id,op={}) {
     if (a?.estado==='recusada' && !a.protocolo) {
       a=await se.abrir({...args,campos,autor:op.autor||null});
     }
-    if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.');
-    for (const extra of extras) {
-      try {
-        await se.anexarExtra({ empresaId: e, fonteId: f, protocolo: a.protocolo, arquivo: extra });
-      } catch (err) {
-        console.error(`[Jaade WhatsApp] falha ao anexar arquivo extra no SE (protocolo ${a.protocolo}): ${err?.message || err}`);
-      }
-    }
+    if (a?.estado!=='concluida'|| !a.protocolo) erro('Abertura ainda sem confirmação. Confira o processo.'+(a?.ultimoErro?' '+textoCurto(a.ultimoErro,300):''));
     // Critério único de conclusão (PA4-B). Recusa explícita devolve a abertura à espera da
     // origem: nada liga, libera para o PA ou avisa até uma nova conferência válida.
     const origem=await se.conferir(e,f,a.protocolo);
@@ -388,10 +375,17 @@ async function executar(e,f,id,op={}) {
       try { se.registrarDivergencia(e,f,canal,chave,origem,faltas); } catch { /* a reconciliação confere de novo */ }
       erro('IDPROCESS ainda sem confirmação.');
     }
-    db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',atualizado=? WHERE "+filtro+
-      ' AND idprocess IS NULL').run(a.protocolo,Date.now(),e,f,id);
+    const ligou=db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',erro=NULL,atualizado=? WHERE "+filtro+
+      ' AND idprocess IS NULL').run(a.protocolo,Date.now(),e,f,id).changes;
+    // Situação própria do anexo (D-3): conferido na origem, nunca "dispensado" com arquivo.
+    if (ligou && anexo) {
+      const ultimoAnexo=(a.eventos||[]).filter(x=>x?.etapa==='anexo').at(-1);
+      if (Number(origem.anexos)>0) _gravarAnexo(e,f,id,{status:'enviado',erro:null,tentativas:1,proxima:null});
+      else _gravarAnexo(e,f,id,{status:'pendente',tentativas:1,proxima:Date.now()+ESPERAS_ANEXO_MS[0],
+        erro:falhaDownload || (ultimoAnexo?.resultado==='anexado' ? 'SoftExpert confirmou o envio, mas o anexo ainda não aparece no chamado.' : textoCurto(ultimoAnexo?.detalhe || 'Anexo não confirmado no SoftExpert.'))});
+    }
   } catch (err) {
-    db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar' WHERE "+filtro+' AND idprocess IS NULL AND tentativa_em=?').run(e,f,id,agora);
+    db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar',erro=? WHERE "+filtro+' AND idprocess IS NULL AND tentativa_em=?').run(textoCurto(err),e,f,id,agora);
     throw err;
   }
   await avisar(e,f,id);
@@ -419,8 +413,16 @@ function sincronizarConcluidas(e,f) {
   }
   let ligadas=0;
   for (const l of linhas) {
-    ligadas+=db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',atualizado=? WHERE "+filtro+
+    const n=db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta',idprocess=?,aviso='pendente',erro=NULL,atualizado=? WHERE "+filtro+
       ' AND idprocess IS NULL').run(String(l.protocolo),Date.now(),e,f,l.id).changes;
+    ligadas+=n;
+    if (n) {
+      try {
+        const {d}=ler(e,f,l.id);
+        if (anexoDa(d)) db.prepare("UPDATE jaade_solicitacoes SET anexo_status='pendente',anexo_proxima_em=?,anexo_erro=COALESCE(anexo_erro,'Anexo a conferir no chamado.') WHERE "+filtro+' AND anexo_status IS NULL')
+          .run(Date.now(),e,f,l.id);
+      } catch { /* registro sem conteúdo legível: segue sem situação de anexo */ }
+    }
   }
   return ligadas;
 }
@@ -458,6 +460,128 @@ async function atualizarStatusAvisos(e, f) {
   }
   return atualizadas;
 }
+// ── Anexo pendente do WhatsApp (D-3, 23/12/2026) ──
+// O chamado já tem número; o arquivo tenta de novo com espera crescente, até 5 tentativas
+// (a da abertura conta como a 1ª). Antes de cada envio confere a origem: anexo que já entrou
+// (resposta perdida, confirmação atrasada) vira "enviado" sem reenviar. Depois da 5ª falha (ou
+// de uma recusa definitiva: tipo, tamanho, arquivo vazio) fica "falhou", com aviso à equipe e
+// ao cliente. Nunca segura a fila das aberturas: no máximo 3 por ciclo, cada uma isolada.
+const MAX_TENTATIVAS_ANEXO = 5;
+const ESPERAS_ANEXO_MS = [2, 5, 15, 60].map(m => m * 60000);
+const POSSE_ANEXO_MS = 10 * 60000;
+// 'enviando' é a posse de uma tentativa (job ou botão). Posse vencida (processo caiu) volta a
+// valer como pendente.
+const SQL_ANEXO_A_TENTAR = "((anexo_status='pendente' AND (anexo_proxima_em IS NULL OR anexo_proxima_em<=?)) OR (anexo_status='enviando' AND anexo_proxima_em<=?))";
+function _gravarAnexo(e,f,id,{status,erro:motivo,tentativas,proxima}) {
+  getDB().prepare('UPDATE jaade_solicitacoes SET anexo_status=?,anexo_erro=?,anexo_tentativas=COALESCE(?,anexo_tentativas),anexo_proxima_em=? WHERE '+filtro)
+    .run(status,motivo==null?null:textoCurto(motivo),tentativas??null,proxima??null,e,f,id);
+}
+function haAnexosPendentes(e,f,agora=Date.now()) {
+  return !!getDB().prepare("SELECT 1 FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND idprocess IS NOT NULL AND "+SQL_ANEXO_A_TENTAR+' LIMIT 1').get(e,f,agora,agora);
+}
+async function _avisarFalhaAnexo(e,f,r,d) {
+  const resultado={cliente:false,equipe:false};
+  const envio=require('./iatalk-envio-service');
+  const protLocal='JA-'+String(r.id).padStart(8,'0');
+  const textoCliente=`Seu chamado ${r.idprocess} foi aberto, mas não consegui incluir o arquivo que você enviou. Se precisar dele, o analista vai pedir de novo por aqui.`;
+  try {
+    if (ehConsultor(d)) {
+      const p=await pessoa(e,f,d);
+      const tel=_normalizarTelefoneBr(p.telefone);
+      if (tel) {
+        const res=await envio.enviarParaPessoas(e,[{nome:p.solicitante,telefone:tel}],textoCliente,{chaveBase:`anexo-falhou-cli-${f}-${r.id}`,origem:'iaservice-jaade-anexo'});
+        resultado.cliente=!!res?.destinatarios?.[0]?.mensagemId;
+      }
+    } else {
+      const {aplicacao,versaoDono}=d.rota||{};
+      const dono=getDB().prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?').get(e,aplicacao,d.canal,d.conversa);
+      if (dono?.dono==='jaade' && dono.versao===versaoDono && require('../../../IAHUB/backend/parametros/store').valores(e)['iatalk.jaade.atendimento']===true) {
+        const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,idempotencyKey:'anexo-falhou-'+f+'-'+r.id,texto:textoCliente};
+        const a=await envio.criarTransporteJaade(x).enviarResposta(x);
+        resultado.cliente=!!(a?.sucesso && [200,202].includes(a.status));
+      }
+    }
+  } catch { /* aviso ao cliente não bloqueia; a tela mostra a falha */ }
+  try {
+    const cfg=repo.getConfig(e,f);
+    if (cfg.canalAviso==='iatalk' && Array.isArray(cfg.destinatariosAvisoWhatsapp) && cfg.destinatariosAvisoWhatsapp.length) {
+      await envio.enviarParaPessoas(e,cfg.destinatariosAvisoWhatsapp,
+        `Jaade IA: o anexo enviado pelo WhatsApp não entrou no chamado ${r.idprocess} (${protLocal}). Confira em Solicitações WhatsApp e, se precisar, peça o arquivo ao cliente.`,
+        {chaveBase:`jaade-wa-anexo-${f}-${r.id}`});
+      resultado.equipe=true;
+    }
+  } catch { /* idem */ }
+  return resultado;
+}
+/**
+ * Uma tentativa do anexo pendente. manual=true (botão "Reenviar anexo") vale também para
+ * "falhou" e não espera o prazo. Devolve a situação gravada.
+ */
+async function reenviarAnexo(e,f,id,{manual=false}={}) {
+  const db=getDB();
+  const {r,d}=ler(e,f,id);
+  const anexo=anexoDa(d);
+  if (!r.idprocess) erro('O chamado ainda não foi aberto no SoftExpert.');
+  if (!anexo) erro('Esta solicitação não tem anexo.');
+  const agora=Date.now();
+  // Posse da tentativa: botão e job ao mesmo tempo nunca enviam duas vezes. O botão não espera
+  // o prazo da próxima tentativa e vale para "falhou", mas respeita uma tentativa em andamento.
+  const condicao=manual?"(anexo_status IN ('pendente','falhou') OR (anexo_status='enviando' AND anexo_proxima_em<=?))":SQL_ANEXO_A_TENTAR;
+  const posse=db.prepare(`UPDATE jaade_solicitacoes SET anexo_status='enviando',anexo_proxima_em=? WHERE ${filtro} AND ${condicao}`)
+    .run(agora+POSSE_ANEXO_MS,e,f,id,...(manual?[agora]:[agora,agora]));
+  if (!posse.changes) {
+    if (manual) erro('O anexo já foi enviado ou está em envio. Atualize a tela.');
+    return {status:r.anexo_status};
+  }
+  const tentativa=Math.max(0,Number(r.anexo_tentativas)||0)+1;
+  const falhar=async(motivo,definitivo)=>{
+    if (definitivo || tentativa>=MAX_TENTATIVAS_ANEXO) {
+      // Nova tentativa manual de um anexo que já falhou: não avisa de novo.
+      if (r.anexo_status==='falhou') {
+        _gravarAnexo(e,f,id,{status:'falhou',erro:textoCurto(motivo,400)+' (nova tentativa manual)',tentativas:tentativa,proxima:null});
+        return {status:'falhou',motivo};
+      }
+      const avisos=await _avisarFalhaAnexo(e,f,r,d);
+      const sufixo=' (aviso ao cliente: '+(avisos.cliente?'enviado':'não enviado')+'; equipe: '+(avisos.equipe?'avisada':'sem destinatários')+')';
+      _gravarAnexo(e,f,id,{status:'falhou',erro:textoCurto(motivo,400)+sufixo,tentativas:tentativa,proxima:null});
+      return {status:'falhou',motivo};
+    }
+    _gravarAnexo(e,f,id,{status:'pendente',erro:motivo,tentativas:tentativa,proxima:Date.now()+ESPERAS_ANEXO_MS[Math.min(tentativa-1,ESPERAS_ANEXO_MS.length-1)]});
+    return {status:'pendente',motivo};
+  };
+  try {
+    const antes=await se.conferir(e,f,r.idprocess);
+    if (antes?.existe && Number(antes.anexos)>0) { _gravarAnexo(e,f,id,{status:'enviado',erro:null,tentativas:null,proxima:null}); return {status:'enviado'}; }
+  } catch (err) { return falhar('Não foi possível conferir o chamado no SoftExpert: '+textoCurto(err,300),false); }
+  let arquivo;
+  try { arquivo=await require('./iatalk-envio-service').baixarMidia(e,anexo.id); }
+  catch (err) { return falhar('Falha ao baixar o arquivo do IA Talk: '+textoCurto(err,400),err?.status===404); }
+  let res;
+  try { res=await se.anexarExtra({empresaId:e,fonteId:f,protocolo:r.idprocess,arquivo}); }
+  catch (err) { return falhar('Falha ao enviar o anexo ao SoftExpert: '+textoCurto(err,300),false); }
+  if (!res?.ok) return falhar(res?.motivo||'Anexo não confirmado no SoftExpert.',!!res?.definitivo);
+  // Confere na origem que o arquivo entrou ("o anexo funcionou"), não só a resposta do SOAP.
+  try {
+    const depois=await se.conferir(e,f,r.idprocess);
+    if (depois?.existe && Number(depois.anexos)>0) { _gravarAnexo(e,f,id,{status:'enviado',erro:null,tentativas:tentativa,proxima:null}); return {status:'enviado',nome:res.nome}; }
+  } catch { /* cai na espera abaixo: a próxima tentativa confere antes de reenviar */ }
+  return falhar('SoftExpert confirmou o envio, mas o anexo ainda não aparece no chamado.',false);
+}
+async function processarAnexosPendentes(e,f,continuar=()=>true) {
+  const resumo={processadas:0,enviados:0,falharam:0};
+  const agora=Date.now();
+  const ids=getDB().prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND idprocess IS NOT NULL AND "+SQL_ANEXO_A_TENTAR+' ORDER BY COALESCE(anexo_proxima_em,0),id LIMIT 3').all(e,f,agora,agora);
+  for (const {id} of ids) {
+    if (!continuar()) break;
+    try {
+      const x=await reenviarAnexo(e,f,id);
+      resumo.processadas++;
+      if (x.status==='enviado') resumo.enviados++;
+      if (x.status==='falhou') resumo.falharam++;
+    } catch { /* uma solicitação com problema nunca para as outras */ }
+  }
+  return resumo;
+}
 async function ciclo(e,f,continuar) {
   const db=getDB(), resumo={processadas:0,falhas:0};
   resumo.ligadas=sincronizarConcluidas(e,f);
@@ -468,12 +592,13 @@ async function ciclo(e,f,continuar) {
   for (const {id} of lote) {
     if (!continuar()) break;
     try { await executar(e,f,id,{job:true,continuar}); resumo.processadas++; }
-    catch {
-      db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar' WHERE "+filtro+" AND integracao='fila'").run(e,f,id);
+    catch (err) {
+      db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar',erro=? WHERE "+filtro+" AND integracao='fila'").run(textoCurto(err),e,f,id);
       resumo.falhas++;
     }
   }
   resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos};
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
+  reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO,ESPERAS_ANEXO_MS};

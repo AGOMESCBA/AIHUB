@@ -250,4 +250,11 @@ function vigente(empresa,fonte,ref,p) {
   return !!r?.verificado && !r.revogado && r.expira>Date.now() && r.usuario===p.cduser &&
     r.departamento===p.cddepartment && marca(empresa,fonte,normal(p.email))===r.email_hash;
 }
-module.exports={solicitar,identificar,revogar,resolver,referencia,vigente};
+// Fase 5 (consulta): referência pesquisável do solicitante do SoftExpert (HMAC, nunca o código em claro).
+// Usuário + departamento: o mesmo usuário em outro cliente é outra referência.
+function referenciaSolicitante(empresa,fonte,p) {
+  const usuario=String(p?.id??p?.cduser??'').trim(), departamento=String(p?.cddepartment??'').trim();
+  if (!fonte || !usuario || !departamento) return null;
+  return marca(empresa,fonte,'solicitante',usuario,departamento);
+}
+module.exports={solicitar,identificar,revogar,resolver,referencia,referenciaSolicitante,vigente};

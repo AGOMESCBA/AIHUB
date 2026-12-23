@@ -247,16 +247,16 @@ test('F03.2: rascunho versionado, pergunta mínima, correção invalida confirma
   assert.equal(r1.estado, ESTADOS.COLETANDO_INFORMACOES);
   assert.equal(r1.proximoPasso, 'perguntar_sistema');
 
-  // Pergunta mínima 2: informa sistema, falta ambiente
+  // Pergunta mínima 2: informa sistema -> prévia v1 (D-4: ambiente fixo em Produção, nunca perguntado)
   const r2 = await orq.processarMensagem(entradaSintetica({
     evento: 'M-2',
     instante: '2026-12-16T10:00:10-04:00',
     texto: 'Protheus',
   }));
-  assert.equal(r2.estado, ESTADOS.COLETANDO_INFORMACOES);
-  assert.equal(r2.proximoPasso, 'perguntar_ambiente');
+  assert.equal(r2.estado, ESTADOS.AGUARDANDO_CONFIRMACAO);
+  assert.equal(r2.proximoPasso, 'apresentar_previa_para_confirmacao');
 
-  // Preenche ambiente -> prévia v1 aguardando confirmação
+  // C1: mensagem confusa na confirmação mantém a etapa, não muda a versão e reapresenta o resumo
   const r3 = await orq.processarMensagem(entradaSintetica({
     evento: 'M-3',
     instante: '2026-12-16T10:00:20-04:00',
@@ -265,13 +265,14 @@ test('F03.2: rascunho versionado, pergunta mínima, correção invalida confirma
   assert.equal(r3.estado, ESTADOS.AGUARDANDO_CONFIRMACAO);
   assert.match(r3.respostaTexto, /Protheus em produção/i);
   assert.doesNotMatch(r3.respostaTexto, /Prévia \(v\d+\)|\[previa/i);
+  assert.equal(r3.rascunhoVersao, r2.rascunhoVersao);
   const versaoAntesCorrecao = r3.rascunhoVersao;
 
   // Correção -> incrementa versão e invalida confirmação antiga
   const r4 = await orq.processarMensagem(entradaSintetica({
     evento: 'M-4',
     instante: '2026-12-16T10:00:30-04:00',
-    texto: 'Corrigir para homologação',
+    texto: 'Corrigir para SoftExpert',
   }));
   assert.equal(r4.estado, ESTADOS.AGUARDANDO_CONFIRMACAO);
   assert.equal(r4.rascunhoVersao, versaoAntesCorrecao + 1);

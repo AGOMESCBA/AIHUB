@@ -258,8 +258,9 @@ function divergenciasConclusao(r, origem) {
   if (!origem.idprocess && !d.includes('IDPROCESS do formulário')) d.push('IDPROCESS do formulário');
   if (origem.idslapa !== 'PA') d.push('Primeiro Atendimento');
   if (!origem.aberto) d.push('Abrir Chamado');
-  const exigeAnexo = r.canal !== 'IA-WHATSAPP' || Boolean(r.arquivo_nome || r.arquivo);
-  if (exigeAnexo && !(Number(origem.anexos) > 0)) d.push('anexo');
+  // D-3 (23/12/2026): no WhatsApp o anexo nunca segura a abertura. Ele tem situação própria
+  // em jaade_solicitacoes (anexo_status pendente/enviado/falhou) com novas tentativas e aviso.
+  if (r.canal !== 'IA-WHATSAPP' && !(Number(origem.anexos) > 0)) d.push('anexo');
   return d;
 }
 /**
@@ -468,7 +469,28 @@ function _divergenteAntesDeEscrever(r, origem) {
 }
 
 /** Executa as etapas que faltam, a partir do estado gravado. Chamado ao abrir e ao retomar. */
-async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
+/**
+ * Anexo do WhatsApp na grade "Anexar Documentos" (regra própria do canal: nome normalizado,
+ * tipos D-1, até 16 MB). Nunca lança: montagem recusada, transporte e resposta do SoftExpert
+ * viram { ok:false, motivo } para o chamado seguir sem o arquivo (D-3).
+ */
+async function _anexarWhatsapp(transporte, protocolo, arquivo, descricao) {
+  const base = soap.nomeAnexoWhatsapp(arquivo?.nome, arquivo?.mime);
+  // definitivo: repetir não resolve (tipo, tamanho, arquivo vazio, montagem recusada).
+  if (!base) return { ok: false, definitivo: true, motivo: 'Tipo de arquivo não aceito pelo SoftExpert (' + String(arquivo?.nome || 'sem nome').slice(0, 80) + ').' };
+  if (!Buffer.isBuffer(arquivo?.conteudo) || !arquivo.conteudo.length) return { ok: false, definitivo: true, motivo: 'Arquivo vazio ou indisponível.' };
+  if (arquivo.conteudo.length > soap.MAX_ANEXO_WHATSAPP) return { ok: false, definitivo: true, motivo: 'Arquivo acima de 16 MB.' };
+  const nome = nomeComChamado(base, protocolo);
+  let xml;
+  try { xml = soap.montarAnexoGradeAbertura({ workflowId: String(protocolo), nome, conteudo: arquivo.conteudo, data: dataLocal(), texto: descricao, regra: 'whatsapp' }); }
+  catch (e) { return { ok: false, definitivo: true, nome, motivo: 'Anexo recusado na montagem: ' + e.message }; }
+  const { resposta, falha, indeterminado } = await _enviar(transporte, xml, 'newChildEntityRecord');
+  if (!falha && resposta?.Status === 'SUCCESS' && String(resposta?.Code) === '1') return { ok: true, nome, resposta };
+  return { ok: false, nome, indeterminado: !!indeterminado, resposta: resposta || null,
+    motivo: 'SoftExpert não confirmou o anexo: ' + String(falha?.message || texto(resposta?.Detail) || resposta?.Code || 'sem resposta').slice(0, 300) };
+}
+
+async function _prosseguir({ empresaId, fonteId, registro, arquivo, anexoPendente = null }) {
   let r = registro;
   const dados = JSON.parse(r.dados_json);
   // Autentica e executa com o usuário de integração (o solicitante não tem permissão
@@ -531,14 +553,25 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
     if (idp.parar) return _linha(r);
     if (origem.anexos > 0) {
       r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, { etapa: 'anexo', resultado: 'conferido', detalhe: origem.anexos + ' anexo(s) na origem.' });
-    } else if (r.canal === 'IA-WHATSAPP' && !r.arquivo_nome && !arquivo?.conteudo) {
-      r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, { etapa: 'anexo', resultado: 'dispensado', detalhe: 'Sem anexo enviado pelo WhatsApp.' });
+    } else if (r.canal === 'IA-WHATSAPP') {
+      // D-3: o chamado segue para "Abrir Chamado" com ou sem o arquivo; o cliente recebe o número
+      // e o anexo fica pendente para novas tentativas (anexarExtra). "Dispensado" só sem arquivo.
+      let evento;
+      if (arquivo?.conteudo) {
+        const res = await _anexarWhatsapp(transporte, r.protocolo, arquivo, 'Anexo enviado pelo WhatsApp (IA Service)');
+        evento = res.ok ? { etapa: 'anexo', resultado: 'anexado', detalhe: res.nome, resposta: _resumoResposta(res.resposta) }
+          : { etapa: 'anexo', resultado: 'pendente', detalhe: res.motivo, ...(res.resposta ? { resposta: _resumoResposta(res.resposta) } : {}) };
+      } else if (r.arquivo_nome || anexoPendente) {
+        evento = { etapa: 'anexo', resultado: 'pendente', detalhe: 'Arquivo do WhatsApp indisponível nesta tentativa: segue como anexo pendente.' };
+      } else {
+        evento = { etapa: 'anexo', resultado: 'dispensado', detalhe: 'Sem anexo enviado pelo WhatsApp.' };
+      }
+      r = _atualizar(r.id, r.versao, { estado: 'anexada', ultimo_erro: null }, evento);
     } else {
       if (!arquivo?.conteudo) erro('Arquivo indisponível para anexar. Reabra a prévia para retomar o envio do anexo.');
-      const nomeBase = r.canal === 'IA-WHATSAPP' ? String(arquivo?.nome || r.arquivo_nome || '').replace(/\.txt$/i, '.TXT') : r.arquivo_nome;
       const { resposta, falha } = await _enviar(transporte,
-        soap.montarAnexoGradeAbertura({ workflowId: r.protocolo, nome: nomeComChamado(nomeBase, r.protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
-          texto: r.canal === 'IA-WHATSAPP' ? 'Anexo enviado pelo WhatsApp (IA Service)' : 'Error.log recebido pelo IA Service (' + r.canal + ')' }), 'newChildEntityRecord');
+        soap.montarAnexoGradeAbertura({ workflowId: r.protocolo, nome: nomeComChamado(r.arquivo_nome, r.protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
+          texto: 'Error.log recebido pelo IA Service (' + r.canal + ')' }), 'newChildEntityRecord');
       const ok = !falha && resposta.Status === 'SUCCESS' && String(resposta.Code) === '1';
       if (!ok) {
         r = _atualizar(r.id, r.versao, { ultimo_erro: 'Anexo não confirmado: ' + (falha?.message || texto(resposta?.Detail) || resposta?.Code) },
@@ -590,7 +623,7 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo }) {
  * bytes e hash conferidos. Revalide no servidor antes de chamar: aqui só se
  * garante unicidade, ordem das etapas e conferência na origem.
  */
-async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo = null, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null }) {
+async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo = null, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null, anexoPendente = null }) {
   if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
   const temArquivo = Boolean(arquivo?.conteudo && Buffer.isBuffer(arquivo.conteudo));
   if (!temArquivo && canal !== 'IA-WHATSAPP') erro('Arquivo da abertura ausente.');
@@ -601,7 +634,7 @@ async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo 
   // A referência entra na descrição: é por ela que a origem é consultada se a resposta se perder.
   const dados = { ...campos, paragrafo3: campos.paragrafo3 + '\n\nReferência IA Service: ' + registro.referencia };
   const r = _atualizar(registro.id, registro.versao, { dados_json: JSON.stringify(dados) }, { etapa: 'reserva', resultado: 'reservado', autor: autor || null });
-  return _prosseguir({ empresaId, fonteId, registro: r, arquivo: temArquivo ? { ...arquivo, sha256 } : null });
+  return _prosseguir({ empresaId, fonteId, registro: r, arquivo: temArquivo ? { ...arquivo, sha256 } : null, anexoPendente });
 }
 
 
@@ -658,7 +691,7 @@ async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo
   return ok ? { anexado: true, nome } : { anexado: false, motivo: 'Anexo da repetição não confirmado no SoftExpert.' };
 }
 /** Retoma só a etapa pendente (ou concilia uma criação sem confirmação). */
-async function retomar({ empresaId, fonteId, canal, chave, arquivo }) {
+async function retomar({ empresaId, fonteId, canal, chave, arquivo, anexoPendente = null }) {
   if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND chave=?').get(empresaId, fonteId, canal, chave);
   if (!r) erro('Nenhuma abertura registrada para este incidente.');
@@ -670,7 +703,7 @@ async function retomar({ empresaId, fonteId, canal, chave, arquivo }) {
     registro = _atualizar(r.id, r.versao, { estado: 'indeterminada', ultimo_erro: 'Envio interrompido sem resposta.' }, { etapa: 'criacao', resultado: 'sem_confirmacao' });
   }
   const sha256 = arquivo?.conteudo ? crypto.createHash('sha256').update(arquivo.conteudo).digest('hex') : r.arquivo_sha256;
-  return _prosseguir({ empresaId, fonteId, registro, arquivo: arquivo ? { ...arquivo, sha256 } : null });
+  return _prosseguir({ empresaId, fonteId, registro, arquivo: arquivo ? { ...arquivo, sha256 } : null, anexoPendente });
 }
 
 // ── Aberturas pendentes e reconciliação (isolamento do Primeiro Atendimento, 18/12/2026) ──
@@ -765,13 +798,14 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
   return resumo;
 }
 
+/**
+ * Nova tentativa do anexo do WhatsApp num chamado já aberto (D-3). Mesma regra do canal.
+ * Devolve { ok, nome, motivo, indeterminado }; nunca lança por causa do arquivo.
+ */
 async function anexarExtra({ empresaId, fonteId, protocolo, arquivo }) {
-  if (!arquivo?.conteudo || !Buffer.isBuffer(arquivo.conteudo) || !protocolo) return false;
+  if (!protocolo) return { ok: false, motivo: 'Chamado sem número.' };
   const { transporte } = _transporte(empresaId, fonteId);
-  const { resposta, falha } = await _enviar(transporte,
-    soap.montarAnexoGradeAbertura({ workflowId: protocolo, nome: nomeComChamado(arquivo.nome || 'anexo', protocolo), conteudo: arquivo.conteudo, data: dataLocal(),
-      texto: 'Anexo adicional enviado pelo WhatsApp (IA Service)' }), 'newChildEntityRecord');
-  return !falha && resposta?.Status === 'SUCCESS' && String(resposta?.Code) === '1';
+  return _anexarWhatsapp(transporte, protocolo, arquivo, 'Anexo enviado pelo WhatsApp (IA Service)');
 }
 
 module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,

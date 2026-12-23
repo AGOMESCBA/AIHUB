@@ -46,8 +46,10 @@ function _temPendentes(e, f, canal) {
 // Abertura já concluída cujo número ainda não chegou ao e-mail do Radar ou à solicitação do WhatsApp.
 function _temSincronizacao(e, f, canal) {
   try {
-    return canal === 'IA-EMAIL' ? require('./radar-incidentes-service').haChamadosSemEmail(e, f)
-      : require('./jaade-whatsapp-se').haParaSincronizar(e, f);
+    if (canal === 'IA-EMAIL') return require('./radar-incidentes-service').haChamadosSemEmail(e, f);
+    const wa = require('./jaade-whatsapp-se');
+    // Anexo pendente de chamado já aberto (D-3) também precisa do ciclo.
+    return wa.haParaSincronizar(e, f) || wa.haAnexosPendentes(e, f);
   } catch { return false; }
 }
 
@@ -127,7 +129,12 @@ const TAREFAS = [
           throw _falha('Falha no processamento das solicitações do WhatsApp. Confira a aba Solicitações WhatsApp.');
         }
       }
-      return _resultado(resumo, { aviso: !!(resumo.reconciliacao.falhas || resumo.whatsapp?.falhas) });
+      // Novas tentativas do anexo pendente: o chamado já existe, então independe do modo Publicar.
+      if (continuar()) {
+        try { resumo.anexos = await require('./jaade-whatsapp-se').processarAnexosPendentes(e, f, continuar); }
+        catch { resumo.anexos = { processadas: 0, erro: true }; }
+      }
+      return _resultado(resumo, { aviso: !!(resumo.reconciliacao.falhas || resumo.whatsapp?.falhas || resumo.anexos?.falharam || resumo.anexos?.erro) });
     },
   },
 ];

@@ -273,7 +273,7 @@ class RascunhoAtendimento {
 
   gerarResumoTexto() {
     const partes = [];
-    const ambiente = { producao: 'produção', homologacao: 'homologação' }[this.dados.ambiente] || this.dados.ambiente;
+    const ambiente = { producao: 'produção', homologacao: 'homologação' }[String(this.dados.ambiente || '').toLowerCase()] || this.dados.ambiente;
     const onde = [this.dados.sistema, ambiente].filter(Boolean).join(' em ');
     if (onde) partes.push(onde);
     if (this.dados.relato) partes.push(this.dados.relato);
