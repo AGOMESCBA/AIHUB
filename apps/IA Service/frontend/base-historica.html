@@ -972,9 +972,13 @@
                 </div>
                 <div class="jade-sub">Error.log por e-mail — abertura</div>
                 <div class="jade-linha">
-                  <div><span class="jade-rot">Abrir chamado no SoftExpert</span><div class="jade-desc">Ao ligar, varre os e-mails do Radar ainda sem chamado (os antigos também) e integra o que faltar. Um por problema do cliente, até 5 e-mails por ciclo; o que precisar de decisão fica pendente na grade. Exige a chave da empresa ligada, acima.</div></div>
+                  <div><span class="jade-rot">Abrir chamado no SoftExpert</span><div class="jade-desc">Ao ligar, varre os e-mails do Radar ainda sem chamado (os antigos também) e integra o que faltar. Um por problema do cliente, na quantidade de e-mails por ciclo definida abaixo; o que precisar de decisão fica pendente na grade. Exige a chave da empresa ligada, acima.</div></div>
                   <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga a abertura de chamados no SoftExpert a partir dos e-mails de Error.log"><input type="checkbox" data-espelho="jade-abertura-email" aria-label="Abrir chamado no SoftExpert pelo e-mail"><span></span></label>
                     <select id="jade-abertura-email" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
+                </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-email-ciclo">E-mails por ciclo</label><div class="jade-desc">Quantos e-mails do Radar a Jaade integra em cada leitura (de 1 a 1000). Se a leitura chegar perto do tempo-limite, para antes e o restante fica para a próxima, pela ordem de chegada.</div></div>
+                  <div class="jade-ctl"><input type="number" id="jade-abertura-email-ciclo" class="form-control jade-num" min="1" max="1000" step="1"><span class="jade-un">por ciclo</span></div>
                 </div>
                 <div class="jade-sub">WhatsApp</div>
                 <div class="jade-linha">
@@ -1808,6 +1812,7 @@
     document.getElementById('jade-intervalo').value = config.intervaloMinutos;
     document.getElementById('jade-coletar-logs').value = config.coletarLogs ? '1' : '0';
     document.getElementById('jade-abertura-email').value = config.aberturaEmail ? '1' : '0';
+    document.getElementById('jade-abertura-email-ciclo').value = config.aberturaEmailPorCiclo ?? 20;
     document.getElementById('jade-abertura-whatsapp').value = config.aberturaWhatsapp ? '1' : '0';
     _carregarModulosAbertura(config.fonteId, config.aberturaModuloPadrao, config.aberturaModuloPadraoSe);
     document.getElementById('jade-limite').value = config.limiteDiario;
@@ -2637,7 +2642,7 @@
         liga('jade-aviso-arquivos') ? 'avisa arquivos não lidos' : 'não avisa arquivos não lidos',
         `direto IA-RESPONDIDO: Protheus ${qtdP} · SoftExpert ${qtdS}`],
       abertura: [admin ? (chaveLigada ? 'Chave da empresa ligada' : 'Chave da empresa desligada') : '', liga('jade-coletar-logs') ? 'coleta Error.log' : 'não coleta Error.log',
-        admin ? (liga('jade-abertura-email') ? 'abre pelo e-mail' : 'não abre pelo e-mail') : '',
+        admin ? (liga('jade-abertura-email') ? `abre pelo e-mail (${val('jade-abertura-email-ciclo').value || '—'} por ciclo)` : 'não abre pelo e-mail') : '',
         admin ? (liga('jade-abertura-whatsapp') ? 'abre pelo WhatsApp' : 'não abre pelo WhatsApp') : ''],
       avisos: talk
         ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado']
@@ -3358,6 +3363,7 @@
           // Só administradores veem as opções de abertura: oculto, mantém o que está salvo.
           ...(document.getElementById('jade-previa-se').hidden ? {} : {
             aberturaEmail: document.getElementById('jade-abertura-email').value === '1',
+            aberturaEmailPorCiclo: Number(document.getElementById('jade-abertura-email-ciclo').value),
             aberturaWhatsapp: document.getElementById('jade-abertura-whatsapp').value === '1',
             aberturaModuloPadrao: document.getElementById('jade-abertura-modulo').value ? JSON.parse(document.getElementById('jade-abertura-modulo').value) : null,
             aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,

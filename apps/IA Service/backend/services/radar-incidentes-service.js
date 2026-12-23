@@ -503,9 +503,13 @@ const JOB_REPETIR_PENDENCIA_MS = 6 * 60 * 60 * 1000;
  * anteriores a ela (decisão do usuário, 23/12: sem corte por data de ligar). Nunca repete chamado.
  * Módulo: fonte da pilha, depois módulo em execução (CMODULO), depois o módulo padrão
  * da configuração (decisão do usuário, 18/12). Outro bloqueio fica como pendência na grade,
- * para o botão. Até 5 por ciclo; pendência é reavaliada a cada 6 h.
+ * para o botão. Quantidade por ciclo configurável (aberturaEmailPorCiclo, 1 a 1000); o ciclo para de pegar
+ * e-mail novo ao passar de prazoMs (folga antes do tempo-limite de 15 min da tarefa): o resto fica para o
+ * próximo ciclo, nunca um chamado cortado no meio. Pendência é reavaliada a cada 6 h.
  */
-async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = {}) {
+const JOB_PRAZO_MS = 12 * 60 * 1000;
+async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, prazoMs = JOB_PRAZO_MS, relogio = Date.now } = {}) {
+  const inicioCiclo = relogio();
   const abertura = require('./softexpert-abertura-service');
   const cfg = require('../repositories/jade-pa-repository').getConfig(empresa, fonte);
   if (!cfg.aberturaEmail || !abertura.habilitada(empresa)) return null;
@@ -516,7 +520,7 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
     AND m.chamado_softexpert IS NULL AND (m.chamado_tentativa_em IS NULL OR m.chamado_tentativa_em<?)
     AND (m.chamado_pendencia IS NULL OR m.chamado_pendencia NOT LIKE 'Simulação:%')
     AND EXISTS (SELECT 1 FROM radar_log_anexos a JOIN radar_log_ocorrencias o ON o.anexo_id=a.id WHERE a.email_id=m.id)
-    ORDER BY m.id LIMIT ?`).all(empresa, fonte, limite, JOB_POR_CICLO).map(r => r.id);
+    ORDER BY m.id LIMIT ?`).all(empresa, fonte, limite, cfg.aberturaEmailPorCiclo || JOB_POR_CICLO).map(r => r.id);
   // Abertura pelo job segue o modo da Jaade (decisão do usuário, 18/12): só Publicar grava no SoftExpert.
   const simulacao = cfg.modo !== 'publicar';
   const resumo = { modo:simulacao ? 'simulacao' : 'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 };
@@ -527,6 +531,7 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
   const avisar = (id, tipo, dados) => { try { aviso.marcar(empresa, fonte, id, tipo, dados); } catch (e) { console.warn('[IA Service] Radar: aviso não marcado:', e.message); } };
   for (const id of emails) {
     if (!continuar()) break;
+    if (relogio() - inicioCiclo > prazoMs) { resumo.paradoPorTempo = true; break; }
     resumo.avaliados++;
     let p = null;
     try {

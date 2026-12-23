@@ -7,7 +7,7 @@
 // chaves por parâmetro.
 //
 // Escopo (aprovado 23/12/2026): só áudio de conversa com automação (e do consultor em abertura de
-// chamado). Desligada por padrão: sem linha ou ativa=0 = desligada.
+// chamado). Sem chave = desligada; ao cadastrar a primeira chave, liga sozinha (23/12).
 //
 // Webhook em espera: o evento mensagem.recebida do áudio é gravado com proxima_em no futuro (ESPERA_MS)
 // e ultimo_erro='aguardando_transcricao'. O despachante já segura os eventos seguintes da mesma
@@ -68,7 +68,11 @@ function salvar(db, empresaId, dados = {}, usuarioId = null) {
       cifradas[p] = cifrar(v.trim());
     } else cifradas[p] = anterior;
   }
-  const ativa = dados.ativa === undefined ? !!atual?.ativa : dados.ativa === true;
+  // 23/12 (decisão do usuário): ao cadastrar a primeira chave, a transcrição liga sozinha — ninguém esquece
+  // de ligar. A tela já marca "Ligada" ao digitar a 1ª chave; "Desligada" escolhido de propósito é respeitado.
+  const tinhaChave = PROVEDORES.some(p => atual?.[`${p}_chave_cifrada`]);
+  const ganhouChave = !tinhaChave && ordem.some(p => cifradas[p]);
+  const ativa = dados.ativa === undefined ? (ganhouChave || !!atual?.ativa) : dados.ativa === true;
   if (ativa && !ordem.some(p => cifradas[p])) {
     return { erro: 'Para ligar, cadastre a chave de pelo menos um dos provedores escolhidos.', campos: { ativa: 'Cadastre ao menos uma chave.' } };
   }
@@ -78,7 +82,7 @@ function salvar(db, empresaId, dados = {}, usuarioId = null) {
         openai_chave_cifrada = excluded.openai_chave_cifrada, gemini_chave_cifrada = excluded.gemini_chave_cifrada, idioma = excluded.idioma,
         atualizado_em = excluded.atualizado_em, atualizado_por = excluded.atualizado_por`)
     .run(empresaId, ativa ? 1 : 0, ordem.join(','), cifradas.groq, cifradas.openai, cifradas.gemini, idioma, agora(), usuarioId);
-  return {};
+  return ganhouChave && dados.ativa === undefined ? { ligadaAutomaticamente: true } : {};
 }
 
 /** Ligada e com pelo menos uma chave dos provedores escolhidos. Nunca lança. */

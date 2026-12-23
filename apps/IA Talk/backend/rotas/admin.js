@@ -385,7 +385,7 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
     const cfg = transcricao.paraTela(db, req.contexto.empresaId);
     const trocadas = transcricao.PROVEDORES.filter(p => c.chaves && c.chaves[p] !== undefined && !/^•+$/.test(String(c.chaves[p] || 'x')));
     auditar(req, 'transcricao.alterada', { resumo: `Transcrição de áudio ${cfg.ativa ? 'ligada' : 'desligada'} (${cfg.ordem.join(' → ')})${trocadas.length ? '; chave alterada: ' + trocadas.join(', ') : ''}` });
-    res.json(cfg);
+    res.json(r2.ligadaAutomaticamente ? { ...cfg, ligada_automaticamente: true } : cfg);
   });
 
   // ── Aplicações e tokens ──────────────────────────────────────────────────

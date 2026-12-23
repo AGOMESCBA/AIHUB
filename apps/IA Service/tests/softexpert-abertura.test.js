@@ -1305,3 +1305,29 @@ test('botão "Abrir chamado" do e-mail independe do job: abre com a abertura aut
   assert.ok((await linhaEmail(996)).chamado,'botão abriu sem a chave');
   await assert.rejects(abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-EMAIL', chave:'x', itens:[], campos:{}, arquivo:{ nome:'a.txt', conteudo:Buffer.from('a') } }), /desligada/, 'sem manual o motor segue exigindo a chave');
 });
+
+test('e-mails por ciclo: padrão 20, configurável de 1 a 1000 e respeitado pelo job (23/12)', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailPorCiclo,20,'padrão sem configuração');
+  jadeRepo.salvarConfig(1,fonte,{ modo:'simulacao', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
+  assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailPorCiclo,20,'padrão gravado');
+  for (const ruim of [0,1001,2.5,'x']) {
+    assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaEmailPorCiclo:ruim }), e => e.status === 400 && /E-mails por ciclo/.test(e.message));
+  }
+  jadeRepo.salvarConfig(1,fonte,{ aberturaEmailPorCiclo:2 });
+  assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailPorCiclo,2);
+  jadeRepo.salvarConfig(1,fonte,{ modo:'simulacao' });
+  assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailPorCiclo,2,'salvar outro campo mantém o valor');
+  db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=? WHERE chamado_softexpert IS NULL').run(new Date().toISOString());
+  for (const id of [1001,1002,1003]) incidente(id,{ assinatura:'ciclo-'+id });
+  const r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.avaliados,2,'job avalia só a quantidade configurada');
+  // Prazo do ciclo: com o relógio além do prazo, para antes do próximo e-mail e deixa o resto.
+  jadeRepo.salvarConfig(1,fonte,{ aberturaEmailPorCiclo:1000 });
+  db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=NULL, chamado_pendencia=NULL WHERE id IN (1001,1002,1003)').run();
+  let agora = 0;
+  const r2 = await incidentes.abrirPendentesDoJob(1,fonte,{ prazoMs:1000, relogio:() => { const v = agora; agora += 600; return v; } });
+  assert.equal(r2.paradoPorTempo,true);
+  assert.equal(r2.avaliados,1,'parou ao passar do prazo');
+});

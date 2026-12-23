@@ -25,6 +25,9 @@ async function ambiente(t, conversa) {
   const id = { status: 'verificado', fonte: fonte.id, cliente: 'Cliente Teste',
     solicitante: { id: '160', cduser: '160', iduser: '001', cddepartment: '52', nome: 'Pessoa Teste' } };
   t.mock.method(contatos, 'identificar', async () => id);
+  // 23/12: as chaves da Jaade nascem ligadas; este teste cobre o fluxo com elas desligadas (quem desligar na tela).
+  { const store = require('../../IAHUB/backend/parametros/store'); const orig = store.valores;
+    t.mock.method(store, 'valores', (e) => ({ ...orig.call(store, e), 'iatalk.jaade.maquina_v2': false, 'iatalk.jaade.dialogo_ia': false, 'iatalk.jaade.consulta': false })); }
   const enviadas = [];
   const criar = () => criarConsumidor({ OrquestradorJaade, registroLocal: true, resolver: async () => id,
     registrarDecisao: async () => true, entregar: async ({ texto }) => { enviadas.push(texto); return true; },

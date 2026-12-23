@@ -272,6 +272,9 @@
   let sitesEditados = [];
   let emailAtual = null;
   const PROVEDORES_TR = ['groq', 'openai', 'gemini'];
+  // 23/12: sem nenhuma chave cadastrada, digitar a 1ª chave já marca "Ligada" (o usuário pode trocar antes de salvar).
+  let trSemChave = false;
+  let trAtivaMexida = false;
 
   function renderizarTranscricao(cfg) {
     const form = $('form-transcricao');
@@ -286,7 +289,14 @@
       $('tr-sit-' + p).textContent = cfg.chaves?.[p] ? 'Cadastrada' : 'Não cadastrada';
     });
     $('transcricao-pill').innerHTML = cfg.ativa ? '<span class="tlk-pill tlk-pill--ok">Ligada</span>' : '<span class="tlk-pill">Desligada</span>';
+    trSemChave = !PROVEDORES_TR.some((p) => cfg.chaves?.[p]);
+    trAtivaMexida = false;
   }
+
+  $('c-tr-ativa').addEventListener('change', () => { trAtivaMexida = true; });
+  PROVEDORES_TR.forEach((p) => $('c-tr-' + p).addEventListener('input', (ev) => {
+    if (trSemChave && !trAtivaMexida && ev.target.value.trim()) $('form-transcricao').ativa.value = 'true';
+  }));
 
   $('form-transcricao').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -303,8 +313,9 @@
     btn.disabled = true;
     TalkIcones.definirBotao(btn, { icone: 'salvar', texto: 'Salvando…' });
     try {
-      renderizarTranscricao(await TalkApi.put('/transcricao', corpo));
-      TalkUI.toast('Transcrição de áudio salva.', 'ok');
+      const salvo = await TalkApi.put('/transcricao', corpo);
+      renderizarTranscricao(salvo);
+      TalkUI.toast(salvo.ligada_automaticamente ? 'Chave cadastrada: a transcrição de áudio foi ligada.' : 'Transcrição de áudio salva.', 'ok');
     } catch (err) {
       if (!TalkUI.errosNoFormulario(form, err)) {
         $('alerta-transcricao').textContent = err.message;

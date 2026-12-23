@@ -162,6 +162,9 @@ test('fluxo completo ponta a ponta: menu IA Command "1" -> relato -> anexo (ate 
     assert.equal(arg.telefone, '5565999875116');
     return idMock;
   });
+  // 23/12: as chaves da Jaade nascem ligadas; este teste cobre o fluxo com elas desligadas (quem desligar na tela).
+  { const store = require('../../IAHUB/backend/parametros/store'); const orig = store.valores;
+    t.mock.method(store, 'valores', (e) => ({ ...orig.call(store, e), 'iatalk.jaade.maquina_v2': false, 'iatalk.jaade.dialogo_ia': false, 'iatalk.jaade.consulta': false })); }
 
   const enviadas = [];
   const { tratar } = criarConsumidor({

@@ -794,7 +794,7 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
       const {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp, aberturaSoftexpert,
-        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar, aberturaEmailPorCiclo,
       } = req.body || {};
       // Chave da empresa "Abertura no SoftExpert" (antes em Parâmetros por Empresa): só administrador.
       const salvo = await require('../services/jaade-empresa-config').salvarComChave({
@@ -802,7 +802,7 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
       }, () => jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp,
-        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar, aberturaEmailPorCiclo,
       }));
       res.json(salvo);
     } catch (err) {

@@ -1917,4 +1917,17 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 104,
+  descricao: 'Liga "Suporte para quem e autorizado" nos canais que ja repassam ao IA Talk (decisao do usuario 23/12/2026)',
+  sql: '-- Atualizacao feita em run.',
+  run(db) {
+    // So os canais com o repasse ao IA Talk ligado (o numero compartilhado); roda uma vez: quem desligar
+    // depois na tela (IA Talk > Canais) continua desligado. Canais novos seguem nascendo com 0.
+    const colunas = db.prepare('PRAGMA table_info(whatsapp_channels)').all().map(c => c.name);
+    if (!colunas.includes('talk_suporte_autorizados') || !colunas.includes('repassar_nao_autorizados_talk')) return;
+    db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE repassar_nao_autorizados_talk = 1 AND talk_suporte_autorizados = 0').run();
+  },
+});
+
 module.exports = MIGRATIONS;

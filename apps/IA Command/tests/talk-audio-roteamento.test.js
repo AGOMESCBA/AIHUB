@@ -177,3 +177,19 @@ test('D-6: _semAnuncioDeChamado troca o anúncio só com a chave ligada; o resto
   assert.doesNotMatch(talk.TEXTO_CHAMADO_PELA_JAADE, /chamado (?:foi )?(?:aberto|registrado)/i);
   chaves({ repasse: 0, audio: 0 });
 });
+
+test('migração 104: liga "Suporte para quem é autorizado" só nos canais que repassam ao IA Talk; desligar depois vale', () => {
+  const m = MIGRACOES.find(x => x.version === 104);
+  assert.ok(m, 'migração 104 existe');
+  const antes = db.prepare('SELECT repassar_nao_autorizados_talk AS r, talk_suporte_autorizados AS s FROM whatsapp_channels WHERE id = ?').get(CANAL);
+  try {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+    m.run(db);
+    assert.equal(db.prepare('SELECT talk_suporte_autorizados AS v FROM whatsapp_channels WHERE id = ?').get(CANAL).v, 0, 'sem repasse: não liga');
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 1 WHERE id = ?').run(CANAL);
+    m.run(db);
+    assert.equal(db.prepare('SELECT talk_suporte_autorizados AS v FROM whatsapp_channels WHERE id = ?').get(CANAL).v, 1, 'com repasse: liga');
+  } finally {
+    db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = ?, talk_suporte_autorizados = ? WHERE id = ?').run(antes.r, antes.s, CANAL);
+  }
+});

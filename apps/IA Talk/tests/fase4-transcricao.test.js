@@ -264,3 +264,18 @@ test('ordem do consultor: evento seguinte espera o áudio em transcrição', asy
   const ordem = entregues.filter(c => c.tipo === 'consultor.chamado').map(c => c.dados.mensagem.transcricao?.texto || c.dados.mensagem.texto);
   assert.deepEqual(ordem, ['/chamado', 'é na Caieira', 'Elson']);
 });
+
+test('23/12: a 1ª chave cadastrada liga a transcrição sozinha; "Desligada" escolhido de propósito é respeitado', () => {
+  const e = 'emp_auto_transc';
+  db.prepare("INSERT OR IGNORE INTO empresas (id, nome, apelido, criado_em, atualizado_em) VALUES (?, 'Auto', 'auto', ?, ?)").run(e, agora(), agora());
+  assert.deepEqual(transcricao.salvar(db, e, { chaves: { groq: 'gsk_auto_1' } }), { ligadaAutomaticamente: true });
+  assert.equal(transcricao.paraTela(db, e).ativa, true);
+  assert.deepEqual(transcricao.salvar(db, e, { ativa: false }), {});
+  assert.equal(transcricao.paraTela(db, e).ativa, false, 'desligar depois vale');
+  assert.deepEqual(transcricao.salvar(db, e, { chaves: { openai: 'sk-auto-2' } }), {}, 'já tinha chave: não religa');
+  assert.equal(transcricao.paraTela(db, e).ativa, false);
+  const e2 = 'emp_auto_transc2';
+  db.prepare("INSERT OR IGNORE INTO empresas (id, nome, apelido, criado_em, atualizado_em) VALUES (?, 'Auto2', 'auto2', ?, ?)").run(e2, agora(), agora());
+  assert.deepEqual(transcricao.salvar(db, e2, { ativa: false, chaves: { groq: 'gsk_auto_3' } }), {});
+  assert.equal(transcricao.paraTela(db, e2).ativa, false, 'Desligada explícita respeitada');
+});

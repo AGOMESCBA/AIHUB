@@ -2335,6 +2335,14 @@ const MIGRATIONS = [
       adicionarColuna(db, 'jade_pa_execucoes', 'origem_canal', 'TEXT DEFAULT NULL');
     },
   },
+  {
+    version: 129,
+    descricao: 'Jaade: quantidade de e-mails do Radar por ciclo na abertura automática de chamados (antes fixa em 5; padrão 20, faixa 1 a 1000; o job para antes do tempo-limite da tarefa).',
+    sql: '-- Coluna garantida de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'jade_pa_config', 'abertura_email_por_ciclo', 'INTEGER NOT NULL DEFAULT 20 CHECK (abertura_email_por_ciclo BETWEEN 1 AND 1000)');
+    },
+  },
 ];
 
 module.exports = MIGRATIONS;
