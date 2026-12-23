@@ -493,3 +493,41 @@ test('destinatariosWhatsapp salva, lista e deduplica múltiplos destinatários p
     ]);
   } finally { dbRef.exec('ROLLBACK TO dest_whats; RELEASE dest_whats'); }
 });
+
+test('23/12: buscar() por nome traz o telefone do SoftExpert (IDPHONE)', async t => {
+  const clientes = require('../backend/services/radar-clientes-service');
+  const agente = require('../backend/services/agente-local-service');
+  t.mock.method(agente, 'executarSelectNaFonte', async (e, f, { params }) => {
+    assert.match(String(params.termo), /maria/i);
+    return [{ CDUSER: 161, IDUSER: '00161', NMUSER: 'Maria Silva', DSUSEREMAIL: 'maria@cliente.com.br', IDPHONE: '(65) 99911-2233',
+      CDDEPARTMENT: 47, IDDEPARTMENT: '07265758000109', NMDEPARTMENT: 'APROSOJA' }];
+  });
+  const rows = await clientes.buscar(1, fonte, 'Maria', false);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].telefone, '(65) 99911-2233');
+  assert.equal(rows[0].solicitante, 'Maria Silva');
+});
+
+test('23/12: destinatariosWhatsapp preserva o e-mail informado (e ignora e-mail inválido)', async () => {
+  const clientes = require('../backend/services/radar-clientes-service');
+  const dbRef = require('../backend/database').getDB();
+  dbRef.exec('SAVEPOINT dest_email');
+  try {
+    dbRef.prepare(`INSERT INTO radar_log_clientes
+      (remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo,destinatarios_whatsapp,empresa_id,fonte_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      '@aprosoja.com.br', '', '48', 'APROSOJA', '07265758000109', '160', '001640059199', 'Renner Viana', 'renner.viana@aprosoja.com.br', 1,
+      JSON.stringify([
+        { nome: 'Maria Silva', telefone: '65999112233', cduser: '161', email: 'Maria@Aprosoja.com.br' },
+        { nome: 'João Souza', telefone: '65999110003', cduser: '162', email: 'sem-arroba' },
+      ]),
+      1, fonte
+    );
+    assert.deepEqual(clientes.destinatariosWhatsappDoCliente(1, fonte, { cddepartment: '48' }), [
+      { nome: 'Maria Silva', telefone: '65999112233', cduser: '161', email: 'maria@aprosoja.com.br' },
+      { nome: 'João Souza', telefone: '65999110003', cduser: '162' },
+    ]);
+    const registro = clientes.listar(1, fonte).find(r => r.cddepartment === '48');
+    assert.equal(registro.destinatariosWhatsapp[0].email, 'maria@aprosoja.com.br');
+  } finally { dbRef.exec('ROLLBACK TO dest_email; RELEASE dest_email'); }
+});

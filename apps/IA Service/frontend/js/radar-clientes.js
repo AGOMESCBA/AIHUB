@@ -1,6 +1,8 @@
 'use strict';
 
 window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar }) => {
+  // Mesma lista do backend (radar-clientes-service.js): domínio desses provedores não identifica o cliente.
+  const PROVEDORES_COMPARTILHADOS = new Set(('gmail.com googlemail.com hotmail.com hotmail.com.br outlook.com outlook.com.br live.com msn.com yahoo.com yahoo.com.br icloud.com me.com proton.me protonmail.com bol.com.br terra.com.br uol.com.br ig.com.br globo.com globomail.com email-ssl.com.br').split(' '));
   const $ = id => document.getElementById('rc-'+id);
   const helper = window.IaServiceGrade;
   const colunas = [
@@ -25,13 +27,14 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border,#e5e7eb);border-radius:6px;background:var(--surface-2,#f8fafc);font-size:13px';
       const info = document.createElement('span');
-      info.textContent = `${d.nome} · ${d.telefone}${d.cduser ? ' · CDUSER ' + d.cduser : ''}`;
+      info.textContent = [d.nome, d.telefone, d.email].filter(Boolean).join(' - ');
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'btn btn-ghost';
       rm.style.cssText = 'padding:2px 8px;font-size:12px';
       rm.textContent = 'Remover';
-      rm.onclick = () => { whatsLista.splice(idx, 1); renderWhatsLista(); };
+      rm.setAttribute('aria-label', 'Remover ' + d.nome + ' da lista de retorno');
+      rm.onclick = () => { whatsLista.splice(idx, 1); renderWhatsLista(); avisoWhats(''); };
       row.append(info, rm);
       el.append(row);
     });
@@ -42,7 +45,9 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     dl.replaceChildren();
     dl.hidden = !p;
     if (!p) return;
-    for (const [campo,rotulo] of colunas.filter(([k])=>!['remetente','ambiente','situacao','recebidos','ultimo'].includes(k))) {
+    const campos = colunas.filter(([k])=>!['remetente','ambiente','situacao','recebidos','ultimo','destinatariosResumo'].includes(k));
+    campos.push(['telefone','Telefone']);
+    for (const [campo,rotulo] of campos) {
       const item = document.createElement('div');
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       dt.textContent = campo === 'cddepartment' ? 'Código SE (CDDEPARTMENT)' : rotulo;
@@ -57,6 +62,19 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     rows.forEach((p,i)=>$('pessoa').add(new Option(p.cliente+' · '+p.solicitante+' · '+p.cduser+(p.telefone?' · '+p.telefone:''),i)));
     if (selecionar && rows.length === 1) $('pessoa').value = '0';
     identidade();
+    const sel = $('whats-pessoa');
+    if (sel) {
+      sel.replaceChildren(new Option(rows.length ? 'Escolha a pessoa para adicionar' : 'Busque acima e escolha a pessoa', ''));
+      rows.forEach((p,i)=>sel.add(new Option(p.solicitante+' · '+p.cliente+(p.telefone?' · '+p.telefone:' · sem telefone'),i)));
+    }
+  }
+  // Avisos do "+ Adicionar" logo abaixo da seção (o topo da página fica longe).
+  function avisoWhats(texto, erro = false) {
+    const el = $('whats-aviso');
+    if (!el) return erro && texto ? aviso(texto) : undefined;
+    el.textContent = texto;
+    el.hidden = !texto;
+    el.style.color = erro ? 'var(--danger,#b91c1c)' : '';
   }
   let emailOriginal = '', origemRadar;
   function configurarTipo() {
@@ -87,12 +105,15 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
     $('tipo').value = amplo ? 'dominio' : 'email';
     configurarTipo();
     if (amplo) $('remetente').value = chave.slice(1);
-    if (origem?.remetente?.includes('@')) $('termo').value = origem.remetente.slice(origem.remetente.lastIndexOf('@'));
+    // Provedor compartilhado (@gmail.com, @hotmail.com...) não identifica o cliente: não vira termo de busca.
+    const dominioOrigem = origem?.remetente?.includes('@') ? origem.remetente.slice(origem.remetente.lastIndexOf('@') + 1).toLowerCase() : '';
+    if (dominioOrigem && !PROVEDORES_COMPARTILHADOS.has(dominioOrigem)) $('termo').value = '@' + dominioOrigem;
     const ambientes = origem?.ambientes || '';
     $('ambiente').value = registro?.ambiente ?? origem?.ambiente ?? (ambientes.includes(',') ? '' : ambientes);
     $('ativo').value = registro?.ativo === 0 ? '0' : '1';
     whatsLista = Array.isArray(registro?.destinatariosWhatsapp) ? registro.destinatariosWhatsapp.map(d => ({ ...d })) : [];
     renderWhatsLista();
+    avisoWhats('');
     opcoes(registro ? [registro] : [],true);
     mostrar('rc-form');
     $('alcance').hidden = !origem;
@@ -160,14 +181,16 @@ window.criarClientesRadar = ({ api, executar, mostrar, aviso, alterado, retornar
   $('voltar').onclick = ()=>origemRadar ? retornar() : executar(listar);
   $('pessoa').onchange = identidade;
   if ($('add-whats')) $('add-whats').onclick = () => {
-    const p = pessoas[$('pessoa').value];
-    if (!p) return aviso('Selecione um usuário do SoftExpert no campo acima para adicionar.');
+    const sel = $('whats-pessoa');
+    const p = pessoas[sel ? sel.value : $('pessoa').value];
+    if (!p) return avisoWhats('Busque no SoftExpert e escolha a pessoa no campo acima do botão.', true);
     const tel = String(p.telefone || '').replace(/\D/g, '');
-    if (tel.length < 10) return aviso(`O usuário ${p.solicitante} não possui telefone válido cadastrado no SoftExpert (IDPHONE).`);
-    if (whatsLista.some(d => String(d.telefone).slice(-8) === tel.slice(-8))) return aviso(`${p.solicitante} já está na lista de retorno WhatsApp.`);
-    whatsLista.push({ nome: p.solicitante, telefone: tel, cduser: p.cduser });
+    if (tel.length < 10) return avisoWhats(`${p.solicitante} não tem telefone válido no SoftExpert (IDPHONE). Cadastre o telefone lá e busque de novo.`, true);
+    if (whatsLista.some(d => String(d.telefone).slice(-8) === tel.slice(-8))) return avisoWhats(`${p.solicitante} já está na lista de retorno.`, true);
+    whatsLista.push({ nome: p.solicitante, telefone: tel, cduser: p.cduser, ...(p.email ? { email: p.email } : {}) });
     renderWhatsLista();
-    aviso('');
+    if (sel) sel.value = '';
+    avisoWhats(`${p.solicitante} adicionado. Clique em Salvar para gravar.`);
   };
   $('termo').onkeydown = e=>{if(e.key==='Enter'){e.preventDefault();$('buscar').click();}};
   $('buscar').onclick = ()=>executar(async()=>{

@@ -45,7 +45,7 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
   return unicos.map(r => ({
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
     cddepartment:texto(r.CDDEPARTMENT), documento:texto(r.IDDEPARTMENT), cliente:texto(r.NMDEPARTMENT),
-    ...(porCodigo || aberturaRadar ? { telefone:texto(r.IDPHONE) } : {}),
+    telefone:texto(r.IDPHONE), // busca por nome também traz o telefone (destinatários de retorno, 23/12)
     ...(aberturaRadar ? (() => {
       const areaBruta = texto(r.AREA);
       const area = (areaBruta === '52' || areaBruta === '53') ? areaBruta : '53';
@@ -66,11 +66,12 @@ function _lerDestinatariosWhatsapp(raw) {
       const nome = texto(item?.nome || item?.solicitante);
       const tel = texto(item?.telefone).replace(/\D/g, '');
       const cduser = texto(item?.cduser);
+      const email = texto(item?.email).toLowerCase();
       if (!nome || tel.length < 10) continue;
       const chave = tel.slice(-8);
       if (vistos.has(chave)) continue;
       vistos.add(chave);
-      out.push({ nome, telefone: tel, ...(cduser ? { cduser } : {}) });
+      out.push({ nome, telefone: tel, ...(cduser ? { cduser } : {}), ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? { email } : {}) });
     }
     return out;
   } catch { return []; }
