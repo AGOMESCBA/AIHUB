@@ -1395,6 +1395,7 @@
       if (!riscoTable) {
         gridEl.innerHTML = '';
         riscoTable = new Tabulator(gridEl, {
+          movableColumns: true,
           data: linhas,
           layout: 'fitDataTable',
           height: '100%',

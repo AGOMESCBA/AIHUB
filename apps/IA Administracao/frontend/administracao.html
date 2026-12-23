@@ -1520,6 +1520,7 @@
 </div>
 
 <script src="https://unpkg.com/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="/js/seletor-sistemas.js"></script>
 <script src="/js/auth.js"></script>
 <script src="/js/grid-group-panel.js"></script>
 <script src="/js/mascara-telefone.js"></script>
@@ -2037,6 +2038,7 @@ function empLimparFiltrosRapidos() {
 
 function empInitTabulator(dados) {
   _empTable = new Tabulator('#emp-grid', {
+    movableColumns: true,
     data: dados,
     layout: 'fitColumns',
     height: 'calc(100vh - 380px)',
@@ -2750,6 +2752,7 @@ function usuLimparFiltrosRapidos() {
 
 function usuInitTabulator(dados) {
   _usuTable = new Tabulator('#usu-grid', {
+    movableColumns: true,
     data: dados,
     layout: 'fitColumns',
     height: 'calc(100vh - 240px)',
@@ -3474,6 +3477,7 @@ function audToggleFiltros() {
 
 function audInitTabulator(dados) {
   _audTable = new Tabulator('#aud-grid', {
+    movableColumns: true,
     data: dados,
     layout: 'fitColumns',
     height: 'calc(100vh - 300px)',

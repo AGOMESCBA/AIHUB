@@ -29,15 +29,8 @@ const GRUPOS = [
       { id: 'telegram', titulo: 'Telegram', descricao: 'Mensagem por um bot do Telegram. Opcional, para quem acompanha o Telegram.', teste: 'telegram' },
     ],
   },
-  {
-    id: 'iaservice',
-    titulo: 'IA Service · Abertura no SoftExpert',
-    icone: '🎫',
-    descricao: 'Abertura manual de chamados no SoftExpert (processo ITSM-02) pela Jaade. Começa desligada: enquanto estiver assim, a prévia funciona e nenhum chamado é criado.',
-    secoes: [
-      { id: 'abertura', titulo: 'Abertura de chamados', descricao: 'Liga o botão de abertura depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.' },
-    ],
-  },
+  // IA Service · Abertura no SoftExpert: desde 19/12/2026 a chave fica nas Configurações da Jaade
+  // (tabela jaade_empresa_config do IA Service). O valor antigo segue gravado em platform_parametros.
   {
     id: 'iatalk',
     titulo: 'Envio pelo IA Talk',
@@ -168,18 +161,7 @@ const PARAMETROS = [
     validar: (v) => (/^-?\d{3,20}$/.test(v) ? null : 'Só números (com "-" na frente para grupos).'),
   },
 
-  // ── IA Service · Abertura no SoftExpert ──────────────────────────────────
-  {
-    chave: 'iaservice.abertura.softexpert', grupo: 'iaservice', secao: 'abertura', titulo: 'Abrir chamados no SoftExpert (Radar e WhatsApp)', tipo: 'booleano', padrao: false,
-    descricao: 'Ligado, permite abrir chamados no SoftExpert pelo Radar de Erros e pelas Solicitações WhatsApp (manualmente pela tela ou nos ciclos agendados do IAHub-Jobs). Desligado, nenhum chamado é enviado ao SoftExpert.',
-    ajuda: [
-      'Antes de ligar, confira na tela do IA Service (Jaade IA › Primeiro Atendimento) se o usuário da Jaade no SoftExpert e os módulos padrão estão preenchidos.',
-      'Teste a prévia de um chamado real (Radar de Erros ou Solicitações WhatsApp) com o responsável pelo SoftExpert.',
-      'Com tudo validado, ligue esta chave e salve para liberar a criação real no processo ITSM-02.',
-    ],
-  },
-
-  // ── IA Talk (Jaade — configurados na tela da Jaade IA) ───────────────────
+  // ── IA Talk ────────────────────────────────────────────────────────────
   {
     chave: 'iatalk.jaade.ativo', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Receber eventos da Jaade', tipo: 'booleano', padrao: false,
     descricao: 'Ative somente após homologar o canal, o setor automatizado e o receptor. Exige o canal de envio explícito.',

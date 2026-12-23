@@ -29,6 +29,7 @@
   let tabela;
   const painelGrupo = TalkUI.agruparGrade('#tabela-listas', 'talk_listas_grupo', () => tabela);
   tabela = new Tabulator('#tabela-listas', {
+    movableColumns: true,
     layout: 'fitColumns', maxHeight: 'calc(100vh - 240px)', index: 'id',
     placeholder: () => tabela.getDataCount() ? 'Nenhuma lista com estes filtros.' : 'Nenhuma lista cadastrada. Clique em Nova lista para começar.',
     groupHeader: (valor, total) => `${TalkUI.esc(valor ?? 'Sem valor')} <span>(${total})</span>`,

@@ -1,0 +1,129 @@
+PROMPT PARA O ANTIGRAVITY — Seletor de sistemas no cabeçalho (trocar de sistema sem voltar ao IAHub)
+J2A Consultoria · preparado em 20/12/2026
+
+======================================================================
+0. REGRAS DE TRABALHO (OBRIGATÓRIAS)
+======================================================================
+- Tudo em português do Brasil (UI, mensagens, comentários). Comentários novos com "J2A Consultoria" e a data.
+- Pasta de trabalho: C:\Apps\iahub-jaade-paralelismo (branch jaade/paralelismo-pa).
+- Você já está trabalhando nesta pasta na tarefa "Jaade + Setores" (docs/prompt-antigravity-jaade-setores.txt).
+  Faça ESTA tarefa separada: não misture arquivos das duas e não desfaça nada que não seja seu.
+- PROIBIDO: git stash, checkout, restore, reset, commit, push, gerar pacote, publicar, alterar .env, gravar em banco de
+  produção, copiar bancos/sessões/segredos de outra pasta.
+- Não invente função, rota ou tabela: confirme no código antes de usar. Na dúvida, pare e pergunte.
+- Siga o DESIGN.md e reaproveite os componentes que já existem (abaixo). Sem dependências novas, sem framework novo.
+- IA Command está em produção para três empresas: a mudança nele é só visual no cabeçalho; nenhuma regra, rota ou
+  fluxo do IA Command muda. Avalie e informe o impacto nele na entrega.
+- Nenhuma permissão nova: o seletor só mostra o que o usuário JÁ pode abrir hoje pela tela inicial do IAHub.
+
+======================================================================
+1. OBJETIVO
+======================================================================
+Hoje, para ir do IA Service para o IA Command (ou qualquer outro sistema), o usuário clica em "Voltar ao IAHub",
+espera a tela inicial e escolhe o card. Queremos trocar de sistema direto do cabeçalho, como já se troca de empresa
+(e como no Protheus se troca de módulo).
+
+======================================================================
+2. DECISÃO DE LOCAL E FORMATO (já decidida — siga)
+======================================================================
+O botão "Voltar ao IAHub" (ícone de casa no cabeçalho) VIRA o "Seletor de sistemas".
+  - Fica no mesmo lugar onde o usuário já procura para sair do sistema, ao lado do seletor de empresa.
+  - O cabeçalho é comum a todos os sistemas; a barra lateral muda de sistema para sistema e recolhe — por isso NÃO na lateral.
+  - Visual do botão: ícone de grade 3x3 (aplicativos) + nome do sistema atual + seta ▾ (mesmo estilo do botão
+    .shell-nav-btn / seletor de empresa). Em tela ≤ 900 px: só o ícone (com title e aria-label).
+  - Ordem no cabeçalho: [Seletor de sistemas] [Seletor de empresa] [demais botões já existentes]. Não remova botões existentes
+    além do "Voltar ao IAHub" (que passa a ser o último item do painel do seletor).
+
+Painel aberto (mesmo componente visual do seletor de empresa — classes .seletor-empresa-painel/-ativa/-rotulo/-lista/-opcao
+de packages/ui/frontend/css/iahub.css; se precisar de variação, crie classes .seletor-sistema-* NO MESMO arquivo, com os
+mesmos tokens):
+    ┌──────────────────────────────┐
+    │ Sistema ativo                │
+    │ ▣ IA Service                 │  (destaque, não clicável)
+    │ Trocar de sistema            │
+    │ ▣ IA Command              ›  │
+    │ ▣ IA Talk                 ›  │
+    │ ▣ IA Gestão               ›  │
+    │ ─────────────────────────── │
+    │ ⌂ Página inicial do IAHub    │
+    └──────────────────────────────┘
+  - Ícone de cada sistema: o mesmo da tela inicial (SYSTEM_ICONS / imagem em apps/IAHUB/frontend/iahub.html). Extraia para
+    um ponto único compartilhado em vez de copiar (ver item 4).
+  - Ordem: a mesma da tela inicial do IAHub.
+  - Clique normal: abre o sistema na MESMA janela. Ctrl/Cmd+clique ou botão do meio: nova aba.
+  - Acessibilidade: botão com aria-haspopup e aria-expanded; setas ↑/↓ navegam, Enter abre, Esc fecha e devolve o foco;
+    fecha ao clicar fora (mesmo comportamento do seletor de empresa).
+
+======================================================================
+3. COMO A TROCA FUNCIONA (reaproveitar o que existe)
+======================================================================
+- Lista: GET /api/sistemas/disponiveis (apps/IAHUB/backend/sistemas/routes.js) — já filtra por empresa da sessão, sistema
+  ativo, empresa com o sistema e usuário com acesso. NÃO crie rota nova.
+- Troca: exatamente a mesma lógica de selecionarSistema() de apps/IAHUB/frontend/iahub.html:
+    POST /api/sistemas/selecionar { system_code, empresa_id } → location.href = redirectUrl.
+  Extraia essa função para o módulo compartilhado e faça o iahub.html usar o mesmo código (uma regra só).
+  Erro (403/404): mostrar a mensagem no padrão de aviso já usado (_iahub_aviso) sem quebrar a tela atual.
+- Empresa: vai a empresa ativa da sessão (a mesma do seletor de empresa). Trocar a empresa no cabeçalho atualiza a lista de
+  sistemas (o seletor de empresa já dispara a troca — escute esse mesmo ponto, ex.: window._trocarEmpresa /
+  trocarEmpresaTodasAbas; confirme no código qual evento usar).
+- IA Talk e IA Licita entram por rota própria (url /api/ia-talk/entrar, idem Licita): use o redirectUrl devolvido, sem tratar
+  à parte.
+- Shells com abas (tab-manager.js): o estado das abas já é salvo por sistema; confirme que voltar ao sistema restaura as abas.
+- Formulário com alteração não salva: respeitar o beforeunload que a página já tiver (não forçar a saída).
+
+======================================================================
+4. ONDE MEXER
+======================================================================
+Novo módulo compartilhado (um só para todos):
+  packages/ui/frontend/js/seletor-sistemas.js  → monta o botão e o painel, busca a lista (cache em memória por empresa,
+                                                 recarrega ao trocar empresa), ícones e selecionarSistema().
+  packages/ui/frontend/css/iahub.css            → estilos (tokens do DESIGN.md).
+Pontos de entrada a ajustar (confirme cada um; podem existir outros — liste-os):
+  packages/auth/frontend/js/auth.js            → _injetarEmpresaTopbar injeta hoje o botão "Voltar ao IAHub" (homeBtn) nas
+                                                 páginas sem shell próprio: trocar pelo seletor.
+  apps/IA Command/frontend/shell.html           → <a class="shell-nav-btn" href="/iahub.html" title="Voltar ao IAHub">
+  apps/IA Service/frontend/shell.html
+  apps/IA Recruit/frontend/shell.html
+  apps/Master Crypto/frontend/shell.html
+  apps/IA Administracao/frontend/administracao.html
+  apps/IA Talk/frontend/shell.html              → #btn-iahub (hoje só aparece para quem entrou pelo card)
+  apps/IA Licita/frontend/shell.html
+  apps/IAHUB/frontend/iahub.html                → passa a usar selecionarSistema() e os ícones do módulo compartilhado.
+Confirme como cada sistema serve os arquivos de packages/ui (apps/registry.js — SHARED_STATIC_DIRS) e, para IA Talk e
+IA Licita (servidores próprios), se /api/sistemas/disponiveis responde com a sessão do IAHub naquele endereço. Se não
+responder, NÃO crie atalho de autenticação: mantenha nesses dois o botão "Voltar ao IAHub" como está e informe na entrega.
+
+======================================================================
+5. QUANDO NÃO MOSTRAR (segurança)
+======================================================================
+O seletor não aparece (fica o comportamento atual) quando:
+  - não há sessão do IAHub (login externo por telefone do IA Service, portal do atendente do IA Talk, cliente externo);
+  - modo monitor (?empresa=ID na URL, selo de empresa somente leitura);
+  - a lista falhar ou tiver só o sistema atual → mostrar só "Página inicial do IAHub" no lugar do antigo botão.
+Nunca montar URL de sistema no navegador: só redirectUrl devolvido pelo servidor. Escapar todo texto (nome de sistema).
+
+======================================================================
+6. TESTES
+======================================================================
+Ambiente: NODE_PATH="C:/Apps/iahub/node_modules;C:/Apps/iahub/apps/IA Service/node_modules", IA_SERVICE_BLOQUEAR_TDN=1,
+IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1 (IA Service com --test-concurrency=4).
+Testes novos (padrão node:test + JSDOM já usado nos testes de tela do projeto; confirme qual):
+  - lista mostra só os sistemas de /api/sistemas/disponiveis, na ordem da tela inicial, com o atual destacado e não clicável;
+  - clique chama POST /api/sistemas/selecionar com system_code e empresa_id e navega para redirectUrl;
+  - erro 403 mostra aviso e não navega; trocar empresa recarrega a lista;
+  - não aparece sem sessão do IAHub, no modo monitor e no portal/login externo;
+  - teclado: ↑/↓, Enter, Esc; aria-expanded correto;
+  - nome de sistema com HTML é exibido como texto.
+Rodar também as suítes inteiras afetadas (IAHUB, IA Service, IA Command, IA Talk) e informar o resultado exato.
+Falhas de ambiente já conhecidas nesta pasta (não são regressão): IA Service — etapa2-extracao, fundacao-services,
+historico-acessos, login-externo-telefone, sincronizacao-preferencia-platform; IA Talk — c8-atendimento, servidor-simulado.
+
+======================================================================
+7. ENTREGA
+======================================================================
+- Arquivos alterados com CAMINHO COMPLETO.
+- Print (ou descrição) do cabeçalho em: IA Service, IA Command, IA Talk, IA Gestão — desktop e celular, tema claro e escuro.
+- Onde o seletor NÃO entrou e por quê (ex.: Talk/Licita sem sessão do IAHub).
+- Impacto no IA Command (deve ser só o botão do cabeçalho).
+- Resultado dos testes.
+- NÃO commitar. O Claude audita antes de qualquer commit.

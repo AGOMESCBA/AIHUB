@@ -787,6 +787,27 @@ a { text-decoration: none; color: inherit; }
   background: var(--bg-card); color: var(--text-hi); text-align: left; font: inherit; cursor: pointer;
 }
 .seletor-empresa-painel .seletor-empresa-opcao:hover { background: var(--bg-hover); }
+.seletor-sistema { position: relative; display: inline-flex; align-items: center; }
+.seletor-sistema-painel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 10000;
+  min-width: 250px; border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, .28);
+}
+.seletor-sistema-painel[hidden] { display: none; }
+.seletor-sistema-item-row { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.seletor-sistema-ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--accent); }
+.seletor-sistema-ico svg { width: 16px; height: 16px; stroke: currentColor; }
+.seletor-sistema-sep { height: 1px; background: var(--border); margin: 2px 0; }
+.seletor-sistema-home { text-decoration: none; }
+.seletor-sistema-aviso {
+  position: fixed; top: 16px; right: 16px; z-index: 10100; max-width: 380px;
+  padding: 10px 14px; border-radius: 8px; border: 1px solid var(--danger, #dc2626);
+  background: var(--bg-card); color: var(--danger, #dc2626); font-size: 13px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
+}
+@media (max-width: 900px) {
+  .seletor-sistema-nome, .seletor-sistema-seta { display: none; }
+}
 @media (max-width: 540px) {
   .listagem-acoes { justify-content: flex-end; }
 }

@@ -147,7 +147,9 @@ async function gerarAssuntoCurto(e, relato) {
   return (espaco > 60 ? corte.slice(0, espaco) : corte) + '...';
 }
 
-async function preparar(e,f,id) {
+// A chave da empresa governa só o job; o botão Integrar SE (manual, administrador) abre sem ela.
+async function preparar(e,f,id,{manual=false}={}) {
+  if (!manual && !se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
   const {r,d}=ler(e,f,id);
   if (r.idprocess) erro('Esta solicitação já possui chamado.');
   const p=await pessoa(e,f,d);
@@ -196,14 +198,15 @@ async function preparar(e,f,id) {
   const assuntoCurto = await gerarAssuntoCurto(e, relato);
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:assuntoCurto,descricao});
-  const habilitada = se.habilitada(e);
+  // Abertura manual (botão do administrador) não depende da chave da empresa; o job, sim.
+  const habilitada = manual || se.habilitada(e);
   const previa={produto,modulo:modulo.nome,servico:servico.nome,
     coordenador:coordenador?.nome||coordenador?.id||'',
     cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
     email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
     titulo:assuntoCurto,descricao,arquivo:arquivo ? arquivo.nome : 'Sem anexo',
     pode: habilitada,
-    bloqueio: habilitada ? null : 'Abertura no SoftExpert desativada para a empresa. Ative em IA Gestão › Parâmetros (iaservice.abertura.softexpert).',
+    bloqueio: habilitada ? null : 'Abertura no SoftExpert desativada para a empresa. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.',
     assinatura:hash([e,f,chave,campos,r.versao])};
   return {previa,chave,arquivo,campos,p,d,r};
 }
@@ -336,10 +339,10 @@ async function avisar(e,f,id) {
   }
 }
 async function executar(e,f,id,op={}) {
-  if (!se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
+  // Botão manual independe da chave da empresa (decisão de 19/12); o job é barrado em preparar().
   const db=getDB();
   if (ler(e,f,id).r.idprocess) return avisar(e,f,id);
-  const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id);
+  const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id,{manual:!op.job});
   if (op.job) {
     if (!op.continuar() || !intervalo(e,f) || !['fila','manual','abrindo'].includes(r.integracao)) return;
   } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
@@ -358,7 +361,7 @@ async function executar(e,f,id,op={}) {
       console.error(`[Jaade WhatsApp] falha ao baixar anexo (empresa ${e}, solicitacao ${r.id}): ${textoCurto(err, 300)}`);
     }
   }
-  const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal,anexoPendente:anexo && !arquivoReal ? (anexo.nome || 'anexo') : null};
+  const args={empresaId:e,fonteId:f,canal,chave,arquivo:arquivoReal,anexoPendente:anexo && !arquivoReal ? (anexo.nome || 'anexo') : null,manual:!op.job};
   try {
     const anterior=se.consultar(e,f,canal,chave);
     let a=anterior?.estado==='concluida'?anterior:anterior && anterior.estado!=='recusada'?
@@ -600,5 +603,5 @@ async function ciclo(e,f,continuar) {
   resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id)).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
+module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
   reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO,ESPERAS_ANEXO_MS};

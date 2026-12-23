@@ -64,12 +64,35 @@ function saudacaoDoHorario(instante) {
   return 'Boa noite';
 }
 
+// J2A Consultoria — helpers para escolha de setor pelo cliente na transferência para equipe.
+const normalizarSetor=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const formatarListaSetores=setores=>setores.map((x,i)=>`${i+1}) ${x.texto}`).join('\n');
+const ehDesistenciaSetor=texto=>/^(?:voltar|cancelar|desistir|deixa)$/.test(normalizarSetor(texto));
+function casarSetorEscolhido(texto,setores) {
+  const bruto=String(texto||'').trim();
+  const m=bruto.match(/^(\d{1,2})\s*[.)]?\s*$/);
+  if (m) {
+    const idx=Number(m[1])-1;
+    if (idx>=0 && idx<setores.length) return setores[idx];
+  }
+  const norm=normalizarSetor(bruto);
+  if (!norm) return null;
+  return setores.find(s=>normalizarSetor(s.texto)===norm || normalizarSetor(s.codigo)===norm) || null;
+}
+// Palavra de entrada (J2A Consultoria): "suporte", "chamado" ou "abrir chamado" sozinha é só o pedido para
+// falar com o suporte (o IA Command usa as mesmas palavras para passar o autorizado ao Talk). A Jaade
+// cumprimenta normalmente, mas a palavra não entra no relato do problema.
+const ehPalavraSuporte=texto=>/^(?:suporte|chamado|abrir chamado)$/.test(String(texto||'').normalize('NFD')
+  .replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+
 // Identidade inconclusiva (piloto 1.0): depois deste número de tentativas de identificação sem sucesso
 // (e-mail ou código), ou quando a fonte é ambígua, a conversa vai para a equipe (setor humano configurado).
 // RC1: a Jaade renuncia primeiro à conversa nesta versão (gravado no banco, vale após reinício) e só então
 // pede a transferência, sem prometer nada ao cliente. Aceita, a conversa vai ao setor humano; recusada ou
 // sem resposta, a Jaade fica em silêncio e a contingência do IA Talk devolve a conversa à fila do setor.
 const LIMITE_IDENTIFICACAO=4;
+// Prazo para o cliente escolher o setor na lista; vencido, vai ao setor reserva.
+const PRAZO_ESCOLHA_MS=15*60000;
 
 // Fase 2: máquina de etapas (jaade-maquina-v2.js), só com a chave iatalk.jaade.maquina_v2 ligada
 // para a empresa. Desligada (padrão), tudo segue exatamente pelo fluxo atual.
@@ -82,7 +105,7 @@ const TEXTO_FALHA_EVENTO='Tive um problema ao processar a sua última mensagem. 
 // Composição explícita pelo integrador (jaade-talk-execucao.js). Nenhum agendamento ou envio ao importar.
 // encaminharHumano/humanoDisponivel são opcionais: sem eles, a identidade inconclusiva só recebe orientação.
 function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolver=contatos.resolver,registroLocal=false,
-  encaminharHumano=null, humanoDisponivel=null}) {
+  encaminharHumano=null, humanoDisponivel=null, listarSetores=null}) {
   if (typeof OrquestradorJaade!=='function' || typeof entregar!=='function' || typeof registrarDecisao!=='function')
     throw new Error('Consumidor sem adaptadores obrigatórios.');
   const sessoes=new Map();
@@ -118,13 +141,31 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       delete s.pendente;
       return true;
     }
-    async function encaminhar(motivo) {
+    async function encaminhar(motivo, setor=null) {
       sessoes.delete(chave);
       if (!fila.renunciar({empresa,aplicacao,canal,conversa},responsavel_versao)) return true;
-      try { await encaminharHumano({...destino,idempotencyKey:'trf:'+evento,motivo}); } catch { /* contingência do Talk */ }
+      try {
+        const ok=await encaminharHumano({...destino,idempotencyKey:'trf:'+evento,motivo,...(setor?{setor}:{})});
+        // J2A Consultoria (auditoria 20/12): setor escolhido recusado pelo Talk (ex.: ficou sem atendente depois da
+        // lista) → tenta o setor reserva, com outra chave, para a conversa não ficar sem ninguém.
+        if (ok===false && setor) await encaminharHumano({...destino,idempotencyKey:'trf:'+evento+':reserva',motivo});
+      } catch { /* contingência do Talk */ }
       return true;
     }
     const humano=typeof encaminharHumano==='function' && typeof humanoDisponivel==='function' && humanoDisponivel(empresa)===true;
+    const escopoCv={empresa,aplicacao,canal,conversa};
+    async function iniciarEncaminhamento(motivo,{responderSemSetor=true}={}) {
+      const elegiveis=typeof listarSetores==='function' ? await listarSetores(empresa).catch(()=>[]) : [];
+      if (Array.isArray(elegiveis) && elegiveis.length===1) return encaminhar(motivo,elegiveis[0].codigo);
+      if (Array.isArray(elegiveis) && elegiveis.length>=2) {
+        fila.gravarEscolha(escopoCv,responsavel_versao,{setores:elegiveis,tentativas:0,motivo},agora);
+        return responder('Vou te passar para a equipe. Com qual área você quer falar?\n'+formatarListaSetores(elegiveis));
+      }
+      if (humano) return encaminhar(motivo);
+      if (responderSemSetor)
+        return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
+      return null;
+    }
     if (s.pendente?.evento===evento) {
       if (s.identidade && s.fonte) {
         const atual=await resolver({...ctx,telefone,fonteSelecionada:s.fonte,texto:''});
@@ -137,12 +178,38 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     }
     // B6/A3: nota de voz nunca vira anexo nem relato; a etapa atual é mantida.
     if (classificarMidia(ctx)==='voz') return responder(textoMidiaRecusada('voz',!!s.aguardandoAnexos || etapaV2==='ANEXO',false,!!ctx.transcricao));
+    // Escolha de setor pendente: gravada no banco (sobrevive a reinício; o prazo também é vencido pelo laço).
+    const pend=ctx.tipo==='texto' ? fila.lerEscolha(escopoCv,responsavel_versao) : null;
+    if (pend) {
+      if (agora-pend.abertoEm>PRAZO_ESCOLHA_MS) {
+        fila.apagarEscolha(escopoCv);
+        if (humano) return encaminhar(pend.motivo);
+        return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
+      }
+      if (ehDesistenciaSetor(ctx.texto)) {
+        fila.apagarEscolha(escopoCv);
+        return responder('Tudo bem, continuamos por aqui. Como posso ajudar?');
+      }
+      const escolhido=casarSetorEscolhido(ctx.texto,pend.setores);
+      if (escolhido) {
+        fila.apagarEscolha(escopoCv);
+        await responder(`Pronto, passei para o ${escolhido.texto}. Um atendente vai continuar com você por aqui.`);
+        return encaminhar(pend.motivo,escolhido.codigo);
+      }
+      pend.tentativas+=1;
+      if (pend.tentativas===1) {
+        fila.gravarEscolha(escopoCv,responsavel_versao,pend,pend.abertoEm);
+        return responder('Não entendi qual área você escolheu. Responda com o número ou o nome:\n'+formatarListaSetores(pend.setores));
+      }
+      fila.apagarEscolha(escopoCv);
+      if (humano) return encaminhar(pend.motivo);
+      return responder('Não consegui encaminhar agora. Posso continuar com você por aqui. O que aconteceu?');
+    }
     // O Talk já validou a empresa, a aplicação, o contato e a versão da conversa.
     // Pedir uma pessoa não libera dados de cadastro nem cria uma solicitação.
     // Na máquina nova, "2" dentro de uma etapa é resposta da etapa (ex.: SoftExpert), não pedido de atendente.
     if (ctx.tipo==='texto' && (pedidoDeAtendimento(ctx.texto) || (s.saudou && !emEtapaV2 && /^\s*2\s*$/.test(ctx.texto)))) {
-      if (humano) return encaminhar('Cliente pediu atendimento humano');
-      return responder('Não consigo chamar a equipe por aqui agora. Posso continuar com você e registrar o problema para análise. O que aconteceu?');
+      return iniciarEncaminhamento('Cliente pediu atendimento humano',{responderSemSetor:true});
     }
     const pedidoChamado = ctx.tipo==='texto' && ((s.saudou && ehPedidoChamado(ctx.texto)) || (!s.saudou && !s.orq && (/^\s*1\s*$/.test(ctx.texto) || ehPedidoChamado(ctx.texto))));
     if (pedidoChamado) s.saudou=false;
@@ -161,7 +228,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     if (id.status!=='verificado' && (codigo || ehIdentificacao(ctx.texto))) s.tentativasId=(s.tentativasId||0)+1;
     const inconclusiva=id.status==='selecao_necessaria' || (id.status==='verificado' && s.exigirCodigo) ||
       (id.status!=='verificado' && s.tentativasId>=LIMITE_IDENTIFICACAO);
-    if (inconclusiva && humano) return encaminhar('Identidade não confirmada pela Jaade');
+    if (inconclusiva) {
+      const tentou=await iniciarEncaminhamento('Identidade não confirmada pela Jaade',{responderSemSetor:false});
+      if (tentou!==null) return tentou;
+    }
     if (id.status==='verificado' && s.exigirCodigo)
       return responder('Não foi possível concluir a verificação. Informe novamente o e-mail cadastrado ou procure a equipe de atendimento.');
     if (id.status!=='verificado') {
@@ -181,7 +251,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       if (pedidoChamado)
         return responder('Perfeito! Para abrir o seu chamado, qual é o *e-mail* cadastrado no suporte da J2A?');
       // B7: na máquina nova nada dito antes da identificação vira relato.
-      if (!v2 && ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && id.status==='verificacao_necessaria' &&
+      if (!v2 && ctx.tipo==='texto' && !codigo && !ehIdentificacao(ctx.texto) && !ehPalavraSuporte(ctx.texto) && id.status==='verificacao_necessaria' &&
           identificarIntencao({texto:ctx.texto}).intencao!==INTENCOES.SAUDACAO) {
         const trecho=protegerTexto(ctx.texto).trim();
         if (trecho && !s.relato?.texto.split('\n').includes(trecho))
@@ -396,7 +466,25 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     return {reservaMs:180000,aoFalhar:async c=>entregar({empresa:c.empresa,aplicacao:c.aplicacao,canal:c.canal,conversa:c.conversa,
       responsavel_versao:c.responsavel_versao,idempotencyKey:'falha:'+c.evento,texto:TEXTO_FALHA_EVENTO})};
   }
-  return {tratar,processarProximo:empresa=>fila.processarProximo(empresa,tratar,opcoesFila(empresa))};
+  // J2A Consultoria (20/12) — cliente não respondeu à lista de setores no prazo: o laço da Jaade manda a conversa
+  // ao setor reserva sem esperar nova mensagem. Sem reserva, a escolha só é descartada (a Jaade segue na próxima).
+  async function vencerEscolhas(empresa,agora=Date.now()) {
+    let n=0;
+    for (const e of fila.escolhasVencidas(empresa,agora-PRAZO_ESCOLHA_MS)) {
+      const escopo={empresa:e.empresa,aplicacao:e.aplicacao,canal:e.canal,conversa:e.conversa};
+      if (!fila.apagarEscolha(escopo)) continue; // outro processo já tratou
+      n++;
+      if (typeof encaminharHumano!=='function' || typeof humanoDisponivel!=='function' || humanoDisponivel(empresa)!==true) continue;
+      if (!fila.renunciar(escopo,e.versao)) continue;
+      sessoes.delete(JSON.stringify([escopo.empresa,escopo.aplicacao,escopo.canal,escopo.conversa]));
+      try {
+        await encaminharHumano({...escopo,responsavel_versao:e.versao,idempotencyKey:'trf:prazo:'+e.conversa+':'+e.versao,
+          motivo:e.dados?.motivo||'Cliente pediu atendimento humano'});
+      } catch { /* contingência do Talk */ }
+    }
+    return n;
+  }
+  return {tratar,processarProximo:empresa=>fila.processarProximo(empresa,tratar,opcoesFila(empresa)),vencerEscolhas};
 }
 
 module.exports={criarConsumidor};

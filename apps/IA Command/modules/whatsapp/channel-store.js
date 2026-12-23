@@ -97,12 +97,22 @@ function _channelFromRow(row) {
     repassar_nao_autorizados_talk: row.repassar_nao_autorizados_talk ? 1 : 0,
     // Fase 4: áudio transcrito antes de decidir quem atende (só vale com o repasse ao IA Talk ligado).
     audio_roteamento_talk: row.audio_roteamento_talk ? 1 : 0,
+    // Jaade: 1 = autorizado que manda só "suporte", "chamado" ou "abrir chamado" vai para o Talk.
+    talk_suporte_autorizados: row.talk_suporte_autorizados ? 1 : 0,
   };
 }
+
 
 // Chave do áudio no número compartilhado (nasce 0). Mesmo padrão de definirRepassarTalk.
 function definirAudioRoteamentoTalk(channelId, valor) {
   getDB().prepare('UPDATE whatsapp_channels SET audio_roteamento_talk = ?, atualizado_em = ? WHERE id = ?')
+    .run(Number(valor) === 1 ? 1 : 0, agora(), channelId);
+}
+
+
+// Chave das palavras de suporte (nasce 0). Só tem efeito com repassar_nao_autorizados_talk ligada.
+function definirSuporteTalk(channelId, valor) {
+  getDB().prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = ?, atualizado_em = ? WHERE id = ?')
     .run(Number(valor) === 1 ? 1 : 0, agora(), channelId);
 }
 
@@ -477,4 +487,5 @@ module.exports = {
   atualizarCanalWindowsService,
   definirRepassarTalk,
   definirAudioRoteamentoTalk,
+  definirSuporteTalk,
 };

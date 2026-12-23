@@ -61,6 +61,8 @@ test('G2 canais.html: lista mascarada, QR, atuação híbrida e 5 abas', async (
     assert.match(await page.textContent('#meta-canal'), /\+55 65 9••••-7777/);
     assert.equal((await page.content()).includes('5565988887777'), false, 'número completo nunca na tela depois de salvo');
     // Trocar o número pela aba Conexão
+    // 22/12: o bloco Estado/número nasce recolhido; abre antes de usar o botão.
+    if (await page.locator('#bloco-meta-canal.recolhido').count()) await page.click('#btn-toggle-meta-canal');
     await page.click('#meta-canal [data-acao="alterar-numero"]');
     await page.fill('#c-numero', '5565988886666');
     await page.click('#btn-salvar-numero');

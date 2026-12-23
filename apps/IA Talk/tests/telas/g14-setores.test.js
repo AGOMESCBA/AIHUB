@@ -69,6 +69,7 @@ test('G14 setores.html: criar setor (código fixo depois, membros, 2 intervalos/
     // 2. Abre Novo setor e confere que mensagem de fora do horário nasce desligada
     await page.click('#btn-novo-setor');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos
     assert.equal(await page.isChecked('#s-fh-ligado'), false, 'mensagem de fora do horário deve nascer desligada');
     assert.equal(await page.locator('#s-codigo').evaluate((el) => el.readOnly), false, 'código editável na criação');
 
@@ -110,6 +111,7 @@ test('G14 setores.html: criar setor (código fixo depois, membros, 2 intervalos/
     const idNovo = await cardNovo.getAttribute('data-setor-id');
     await page.click(`[data-editar-setor="${idNovo}"]`);
     await page.waitForSelector('#vista-setor:not([hidden])');
+    await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos
     assert.equal(await page.locator('#s-codigo').evaluate((el) => el.readOnly), true, 'código deve ser somente leitura após criado');
     assert.equal(await page.inputValue('#s-codigo'), 'fiscal-e-tributos');
 

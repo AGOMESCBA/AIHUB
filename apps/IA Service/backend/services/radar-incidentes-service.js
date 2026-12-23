@@ -164,7 +164,7 @@ async function previaChamado(empresa, fonte, id, selecao = {}) {
     ? 'Este incidente já tem o chamado ' + existente.protocolo + ' (' + existente.estado + ').' : 'Já existe uma abertura em andamento para este incidente.');
   const outros = abertura.itensEmAbertura(empresa,fonte,'IA-EMAIL',inc.itens).filter(r=>r.id!==existente?.id);
   if (outros.length) bloqueios.push('Parte das ocorrências já pertence a outra abertura' + (outros[0].protocolo ? ' (chamado '+outros[0].protocolo+')' : '') + '.');
-  return _previa(empresa,fonte,id,selecao,{ codigo:inc.codigo, itens:inc.itens, inc, existente, bloqueios });
+  return _previa(empresa,fonte,id,selecao,{ codigo:inc.codigo, itens:inc.itens, inc, existente, bloqueios, manual:true });
 }
 
 /**
@@ -177,7 +177,8 @@ async function _previa(empresa, fonte, id, selecao, unidade) {
   const base = await conferirAbertura(empresa,fonte,id);
   const { inc, existente } = unidade;
   const bloqueios = [];
-  if (!abertura.habilitada(empresa)) bloqueios.push('Abertura desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+  // A chave da empresa vale só para o job; o botão do administrador (manual) abre sem ela.
+  if (!unidade.manual && !abertura.habilitada(empresa)) bloqueios.push('Abertura desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
   bloqueios.push(...unidade.bloqueios);
   let coordenador = null;
   try { coordenador = await abertura.coordenador(empresa,fonte,base.area); }
@@ -249,7 +250,7 @@ async function abrirChamado(empresa, fonte, id, corpo = {}, autor = null) {
   const p = await previaChamado(empresa,fonte,id,corpo);
   if (!p.pode) throw Object.assign(new Error('Abertura bloqueada: ' + p.bloqueios.join(' ')), { radar:true });
   if (corpo.assinatura !== p.assinatura) throw Object.assign(new Error('A prévia mudou desde a conferência. Reabra a prévia e confira de novo.'), { radar:true });
-  return { abertura: await _abrirDaPrevia(empresa, fonte, p, corpo, autor) };
+  return { abertura: await _abrirDaPrevia(empresa, fonte, p, corpo, autor, { manual:true }) };
 }
 
 async function _abrirDaPrevia(empresa, fonte, p, corpo = {}, autor = null, opcoes = {}) {
@@ -260,7 +261,7 @@ async function _abrirDaPrevia(empresa, fonte, p, corpo = {}, autor = null, opcoe
   try {
     const resultado = await abertura.abrir({ empresaId:empresa, fonteId:fonte, canal:'IA-EMAIL', chave:p._interno.codigo,
       itens:p._interno.itens, campos, arquivo:{ nome:p._interno.arquivo.nome, conteudo:p._interno.arquivo.conteudo }, autor,
-      repetida:opcoes.repetida === true, problema:p._interno.problema, anteriorId:p._interno.anteriorId, reincidenciaDe:p._interno.reincidenciaDe });
+      repetida:opcoes.repetida === true, problema:p._interno.problema, anteriorId:p._interno.anteriorId, reincidenciaDe:p._interno.reincidenciaDe, manual:opcoes.manual === true });
     registrarNosEmails(empresa, fonte, resultado);
     if (resultado?.estado === 'concluida' && resultado?.protocolo) {
       try {
@@ -283,10 +284,10 @@ async function _abrirDaPrevia(empresa, fonte, p, corpo = {}, autor = null, opcoe
 
 async function retomarChamado(empresa, fonte, id) {
   const inc = consultar(empresa,fonte,id);
-  return _retomar(empresa, fonte, id, inc.codigo, 'Nenhuma abertura registrada para este incidente.');
+  return _retomar(empresa, fonte, id, inc.codigo, 'Nenhuma abertura registrada para este incidente.', true);
 }
 
-async function _retomar(empresa, fonte, ocorrencia, chave, semRegistro) {
+async function _retomar(empresa, fonte, ocorrencia, chave, semRegistro, manual = false) {
   const abertura = require('./softexpert-abertura-service');
   const atual = abertura.consultar(empresa,fonte,'IA-EMAIL',chave);
   if (!atual) throw Object.assign(new Error(semRegistro), { radar:true });
@@ -294,7 +295,7 @@ async function _retomar(empresa, fonte, ocorrencia, chave, semRegistro) {
   const arquivo = arquivoDaOcorrencia(empresa,fonte,ocorrencia,base.vinculo,base.cliente);
   const usar = arquivo.sha256 === atual.arquivo?.sha256 && !arquivo.bloqueios.length ? { nome:arquivo.nome, conteudo:arquivo.conteudo } : null;
   try {
-    const resultado = await abertura.retomar({ empresaId:empresa, fonteId:fonte, canal:'IA-EMAIL', chave, arquivo:usar });
+    const resultado = await abertura.retomar({ empresaId:empresa, fonteId:fonte, canal:'IA-EMAIL', chave, arquivo:usar, manual });
     registrarNosEmails(empresa, fonte, resultado);
     return { abertura: resultado };
   } finally {
@@ -386,7 +387,7 @@ function _chaveLivre(empresa, fonte, emailId) {
  * nesse caso só abre outro com repetir=true (a tela pergunta antes). Abertura sem
  * número (em andamento ou sem confirmação) bloqueia sempre: confira antes.
  */
-async function previaEmail(empresa, fonte, emailId, selecao = {}, { repetir = false } = {}) {
+async function previaEmail(empresa, fonte, emailId, selecao = {}, { repetir = false, manual = false } = {}) {
   const { email, ocorrencias } = _email(empresa, fonte, emailId);
   const itens = ocorrencias.map(o => o.id);
   const existentes = chamadosDoEmail(empresa, fonte, email.id, itens);
@@ -424,7 +425,7 @@ async function previaEmail(empresa, fonte, emailId, selecao = {}, { repetir = fa
   const datas = ocorrencias.map(o => o.data).filter(Boolean);
   const inc = { quantidade:ocorrencias.length, primeira:datas[0] || null, ultima:datas.at(-1) || null };
   const p = await _previa(empresa, fonte, principal.id, selecao, { codigo:_chaveLivre(empresa, fonte, email.id), itens, inc,
-    existente:null, bloqueios, outrosErros, repetir });
+    existente:null, bloqueios, outrosErros, repetir, manual });
   // Chamado do incidente gerado antes do botão existir: a coluna do e-mail passa a mostrá-lo.
   if (jaGerado.length && !email.chamado_softexpert) {
     const ultimo = existentes.filter(r => r.protocolo).at(-1);
@@ -437,11 +438,11 @@ async function abrirEmail(empresa, fonte, emailId, corpo = {}, autor = null) {
   const falha = (m, extra = {}) => { throw Object.assign(new Error(m), { radar:true, ...extra }); };
   if (corpo.confirmar !== true) falha('Confirme a abertura.');
   const repetir = corpo.repetir === true;
-  const p = await previaEmail(empresa, fonte, emailId, { modulo:corpo.modulo, familia:corpo.familia }, { repetir });
+  const p = await previaEmail(empresa, fonte, emailId, { modulo:corpo.modulo, familia:corpo.familia }, { repetir, manual:true });
   if (p.jaGerado.length && !repetir) falha('Este e-mail já gerou o chamado ' + p.jaGerado.map(r => r.protocolo).join(', ') + '. Confirme para gerar outro.', { conflito:true });
   if (!p.pode) falha('Abertura bloqueada: ' + p.bloqueios.join(' '));
   if (corpo.assinatura !== p.assinatura) falha('A prévia mudou desde a conferência. Gere de novo.');
-  return { abertura: await _abrirDaPrevia(empresa, fonte, p, {}, autor, { repetida:repetir }), email:p.email };
+  return { abertura: await _abrirDaPrevia(empresa, fonte, p, {}, autor, { repetida:repetir, manual:true }), email:p.email };
 }
 
 
@@ -450,7 +451,7 @@ async function abrirEmail(empresa, fonte, emailId, corpo = {}, autor = null) {
  * chamado (sem abrir outro) e o novo error.log vai anexado nele, no máximo um por dia.
  * Botão (com confirmação) e job usam o mesmo caminho.
  */
-async function _ligarRepeticao(empresa, fonte, p) {
+async function _ligarRepeticao(empresa, fonte, p, { manual = false } = {}) {
   const abertura = require('./softexpert-abertura-service');
   const { protocolo, aberturaId } = p.mesmoProblema;
   const db = getDB();
@@ -468,7 +469,7 @@ async function _ligarRepeticao(empresa, fonte, p) {
   let anexo = { anexado:false, motivo:arq.bloqueios?.[0] || null };
   if (!arq.bloqueios?.length) {
     try {
-      anexo = await abertura.anexarRepeticao({ empresaId:empresa, fonteId:fonte, aberturaId,
+      anexo = await abertura.anexarRepeticao({ empresaId:empresa, fonteId:fonte, aberturaId, manual,
         arquivo:{ nome:arq.nome, conteudo:arq.conteudo }, rotulo:'Nova ocorrência do mesmo erro (e-mail ' + p.email + ', ' + (p.ultima || p.primeira || 'data não informada') + ')' });
     } catch (e) { anexo = { anexado:false, motivo:e.radar ? e.message : 'Anexo da repetição não enviado.' }; }
   }
@@ -479,11 +480,11 @@ async function _ligarRepeticao(empresa, fonte, p) {
 async function vincularEmail(empresa, fonte, emailId, corpo = {}) {
   const falha = m => { throw Object.assign(new Error(m), { radar:true }); };
   if (corpo.confirmar !== true) falha('Confirme a ligação ao chamado do mesmo problema.');
-  const p = await previaEmail(empresa, fonte, emailId);
+  const p = await previaEmail(empresa, fonte, emailId, {}, { manual:true });
   if (!p.mesmoProblema) falha('O problema deste e-mail não tem chamado em andamento. Gere o chamado.');
   if (p.jaGerado.length) falha('Este e-mail já está ligado ao chamado ' + p.jaGerado.map(c => c.protocolo).join(', ') + '.');
   if (corpo.assinatura !== p.assinatura) falha('A prévia mudou desde a conferência. Tente de novo.');
-  return _ligarRepeticao(empresa, fonte, p);
+  return _ligarRepeticao(empresa, fonte, p, { manual:true });
 }
 /** Retoma a última abertura do e-mail que ficou sem concluir (mesma regra do incidente). */
 async function retomarEmail(empresa, fonte, emailId) {
@@ -491,15 +492,15 @@ async function retomarEmail(empresa, fonte, emailId) {
   const ultima = getDB().prepare(`SELECT chave FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal='IA-EMAIL'
     AND (chave=? OR chave LIKE ?) ORDER BY id DESC LIMIT 1`).get(empresa, fonte, CHAVE_EMAIL(email.id), CHAVE_EMAIL(email.id) + '#%');
   if (!ultima) throw Object.assign(new Error('Nenhuma abertura registrada para este e-mail.'), { radar:true });
-  return { ...(await _retomar(empresa, fonte, ocorrencias[0].id, ultima.chave, 'Nenhuma abertura registrada para este e-mail.')), email:email.id };
+  return { ...(await _retomar(empresa, fonte, ocorrencias[0].id, ultima.chave, 'Nenhuma abertura registrada para este e-mail.', true)), email:email.id };
 }
 
 const JOB_POR_CICLO = 5;
 const JOB_REPETIR_PENDENCIA_MS = 6 * 60 * 60 * 1000;
 
 /**
- * Job da Jaade: abre chamado dos e-mails que chegaram depois de ligar a opção
- * (id > aberturaEmailDesdeId), sem chamado e com ocorrência. Nunca repete chamado.
+ * Job da Jaade: ligada a opção, varre todos os e-mails sem chamado e com ocorrência, inclusive os
+ * anteriores a ela (decisão do usuário, 23/12: sem corte por data de ligar). Nunca repete chamado.
  * Módulo: fonte da pilha, depois módulo em execução (CMODULO), depois o módulo padrão
  * da configuração (decisão do usuário, 18/12). Outro bloqueio fica como pendência na grade,
  * para o botão. Até 5 por ciclo; pendência é reavaliada a cada 6 h.
@@ -521,12 +522,16 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
   const resumo = { modo:simulacao ? 'simulacao' : 'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 };
   const marcar = (id, pendencia) => db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=?, chamado_pendencia=? WHERE id=?')
     .run(new Date().toISOString(), pendencia ? String(pendencia).slice(0, 500) : null, id);
+  // Aviso à equipe por WhatsApp (radar-aviso-service.js): só marca com o aviso ligado; nunca derruba o job.
+  const aviso = require('./radar-aviso-service');
+  const avisar = (id, tipo, dados) => { try { aviso.marcar(empresa, fonte, id, tipo, dados); } catch (e) { console.warn('[IA Service] Radar: aviso não marcado:', e.message); } };
   for (const id of emails) {
     if (!continuar()) break;
     resumo.avaliados++;
+    let p = null;
     try {
       // Módulo padrão do job só vale quando nem o fonte nem o módulo em execução indicam o módulo.
-      const p = await previaEmail(empresa, fonte, id, padrao ? { modulo:padrao.nome, familia:padrao.familia, padrao:true } : {});
+      p = await previaEmail(empresa, fonte, id, padrao ? { modulo:padrao.nome, familia:padrao.familia, padrao:true } : {});
       // Jaade em Simulação: nada é gravado no SoftExpert; a grade mostra o que o job faria.
       // O e-mail simulado não é aberto depois automaticamente (fica para o botão).
       if (simulacao) {
@@ -534,20 +539,32 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true } = 
           : p.mesmoProblema ? 'ligaria ao chamado ' + p.mesmoProblema.protocolo + ' (mesmo problema em andamento) e anexaria o log.'
             : p.pode ? 'abriria o chamado (' + [p.servico?.nome, p.modulo?.nome, p.reincidenciaDe ? 'reincidência do ' + p.reincidenciaDe : ''].filter(Boolean).join(' · ') + ').'
               : 'não abriria: ' + p.bloqueios.join(' ');
-        if (acao) { resumo.simulados++; marcar(id, 'Simulação: ' + acao); } else marcar(id, null);
+        if (acao) { resumo.simulados++; marcar(id, 'Simulação: ' + acao); avisar(id, 'simulacao', aviso.dadosDaPrevia(p, { acao })); } else marcar(id, null);
         continue;
       }
       if (p.jaGerado.length) { marcar(id, null); continue; }
       // Mesmo problema com chamado em andamento: liga e anexa, nunca abre outro.
-      if (p.mesmoProblema) { marcar(id, null); const v = await _ligarRepeticao(empresa, fonte, p); resumo.repeticoes.push({ email:id, chamado:v.chamado, anexado:v.anexo.anexado }); continue; }
-      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); continue; }
+      if (p.mesmoProblema) {
+        marcar(id, null);
+        const v = await _ligarRepeticao(empresa, fonte, p);
+        resumo.repeticoes.push({ email:id, chamado:v.chamado, anexado:v.anexo.anexado });
+        avisar(id, 'repeticao', aviso.dadosDaPrevia(p, { anexado:v.anexo.anexado === true }));
+        continue;
+      }
+      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); avisar(id, 'pendencia', aviso.dadosDaPrevia(p, { motivo:p.bloqueios.join(' ') })); continue; }
       marcar(id, null);
       const r = await _abrirDaPrevia(empresa, fonte, p, {}, null);
       resumo.abertos.push({ email:id, chamado:r.protocolo || null, estado:r.estado });
+      // Sem número ainda (abertura em conferência): o aviso espera o número gravado no e-mail.
+      avisar(id, 'aberto', aviso.dadosDaPrevia(p));
     } catch (e) {
       resumo.erros++;
       // Só mensagens próprias (sem resposta bruta do SoftExpert nem dados do log).
-      marcar(id, e.radar ? e.message : 'Falha ao abrir o chamado. Use o botão da grade para conferir.');
+      const motivo = e.radar ? e.message : 'Falha ao abrir o chamado. Use o botão da grade para conferir.';
+      marcar(id, motivo);
+      // Falha depois de criar (anexo, conferência) já tem número no e-mail: avisa como aberto.
+      const comNumero = !!db.prepare('SELECT chamado_softexpert FROM radar_log_emails WHERE id=?').get(id)?.chamado_softexpert;
+      avisar(id, comNumero && p ? 'aberto' : 'pendencia', aviso.dadosDaPrevia(p, comNumero ? {} : { motivo }));
     }
   }
   return resumo;

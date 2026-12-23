@@ -709,37 +709,36 @@ async function _injetarEmpresaTopbar() {
     || location.pathname.endsWith('/administracao.html');
   const isIaCommand   = location.pathname.includes('/app/ia-command/');
   const isIaService   = location.pathname.includes('/app/ia-service/');
-  if (!isAdminApp && !isIaCommand && !topbar.querySelector('#_guia-btn')) {
-    if (!document.getElementById('_shell-nav-btn-style')) {
-      const style = document.createElement('style');
-      style.id = '_shell-nav-btn-style';
-      style.textContent = `
-        .shell-nav-btn {
-          height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-          padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
-          background: var(--bg-card); color: var(--text-hi); font-size: 13px; font-weight: 800;
-          text-decoration: none; transition: border-color .15s, background .15s, color .15s, transform .15s;
-          white-space: nowrap;
-        }
-        .shell-nav-btn:hover { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); transform: translateY(-1px); }
-        .shell-nav-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-        .shell-nav-btn.primary:hover { color: #fff; filter: brightness(0.92); }
-        @media (max-width: 760px) { .shell-nav-btn span { display: none; } }
-      `;
-      document.head.appendChild(style);
-    }
+  const btnHubExistente = topbar.querySelector('a.shell-nav-btn[href="/iahub.html"]');
 
-    // Sem margin-left:auto aqui de propósito — o badge de empresa (mais
-    // abaixo neste arquivo) já tem seu próprio margin-left:auto, que empurra
-    // o GRUPO inteiro (IAHub + Guia + badge) para a direita, ficando colado
-    // como no shell.html do IA Command. Dois auto concorrentes deixavam um
-    // vão estranho entre o botão IAHub e o badge de empresa.
-    const homeBtn = document.createElement('a');
-    homeBtn.className = 'shell-nav-btn';
-    homeBtn.href = '/iahub.html';
-    homeBtn.title = 'Voltar ao IAHub';
-    homeBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>IAHub</span>`;
-    topbar.appendChild(homeBtn);
+  if (!document.getElementById('_shell-nav-btn-style')) {
+    const style = document.createElement('style');
+    style.id = '_shell-nav-btn-style';
+    style.textContent = `
+      .shell-nav-btn {
+        height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+        padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+        background: var(--bg-card); color: var(--text-hi); font-size: 13px; font-weight: 800;
+        text-decoration: none; transition: border-color .15s, background .15s, color .15s, transform .15s;
+        white-space: nowrap; cursor: pointer; font-family: inherit;
+      }
+      .shell-nav-btn:hover { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); transform: translateY(-1px); }
+      .shell-nav-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .shell-nav-btn.primary:hover { color: #fff; filter: brightness(0.92); }
+      @media (max-width: 760px) { .shell-nav-btn:not(.seletor-sistema-btn) span { display: none; } }
+    `;
+    document.head.appendChild(style);
+  }
+
+  let seletorSlot = null;
+  if (btnHubExistente) {
+    seletorSlot = document.createElement('span');
+    seletorSlot.className = 'seletor-sistema-slot';
+    btnHubExistente.replaceWith(seletorSlot);
+  } else if (!isAdminApp && !isIaCommand && !topbar.querySelector('#_guia-btn')) {
+    seletorSlot = document.createElement('span');
+    seletorSlot.className = 'seletor-sistema-slot';
+    topbar.appendChild(seletorSlot);
 
     const guiaHref = isIaService ? '/app/ia-service/guia/index.html' : '/guia/';
     const guiaBtn = document.createElement('a');
@@ -755,16 +754,41 @@ async function _injetarEmpresaTopbar() {
   badge.style.cssText = topbarTarget === topbar ? 'margin-left:auto;position:relative;' : 'margin-left:8px;position:relative;';
   topbarTarget.appendChild(badge);
 
+  let seletorInstancia = null;
+  async function inicializarSeletorSlot(eid) {
+    if (!seletorSlot) return;
+    if (!window.IAHSeletorSistemas) {
+      await new Promise((resolve) => {
+        const sc = document.createElement('script');
+        sc.src = '/js/seletor-sistemas.js';
+        sc.onload = resolve;
+        sc.onerror = resolve;
+        document.head.appendChild(sc);
+      });
+    }
+    if (window.IAHSeletorSistemas?.montarSeletorSistemas) {
+      seletorInstancia = await window.IAHSeletorSistemas.montarSeletorSistemas({ container: seletorSlot, empresaId: eid });
+    } else {
+      seletorSlot.innerHTML = '<a class="shell-nav-btn" href="/iahub.html" title="Voltar ao IAHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>IAHub</span></a>';
+    }
+  }
+  inicializarSeletorSlot(sessao.empresa_id);
+
   const btn      = document.getElementById('_empresa-btn');
   const dropdown = document.getElementById('_empresa-dropdown');
   let   aberto   = false;
   let   eidAtual = sessao.empresa_id;
 
   window._iahubAtualizarEmpresaBadge = function ({ id, nome } = {}) {
+    const mudou = id !== undefined && id !== null && Number(id) !== eidAtual;
     if (id !== undefined && id !== null) eidAtual = Number(id);
     if (nome !== undefined) {
       const nomeEl = document.getElementById('_empresa-nome');
       if (nomeEl) nomeEl.textContent = nome || '';
+    }
+    if (mudou && window.IAHSeletorSistemas) {
+      window.IAHSeletorSistemas.limparCache?.();
+      seletorInstancia?.recarregar?.(eidAtual);
     }
     fecharDropdown();
   };

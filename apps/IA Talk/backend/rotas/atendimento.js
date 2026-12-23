@@ -37,6 +37,15 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
   const central = exigirAlguma(ROTINAS.atendimento);
   const cadastro = exigirAlguma(ROTINAS.setores);
   const leitura = exigirAlguma(ROTINAS.atendimento, ROTINAS.setores);
+  const exigirAdminEmpresa = (req, _res, next) => {
+    if (!req.sessao) return next(erro('nao_autenticado', 'Sua sessão terminou. Entre de novo pelo link da sua empresa.'));
+    if (req.contexto.papel !== 'admin_empresa' && !req.contexto.plataforma) {
+      return next(erro('sem_permissao', 'Só o administrador da empresa pode alterar a automação do setor.'));
+    }
+    req.contexto.exigirEmpresa();
+    req.acesso = Atendimento.acessoDe(req.contexto, req.rotinas);
+    next();
+  };
   const auditar = (req, acao, alvoTipo, alvoId, resumo) => auditoria.registrar(db, req.contexto, { acao, alvoTipo, alvoId, resumo, ip: ipDe(req) });
   const detalhe = (req, cv) => atendimento.detalhe(req.acesso, cv);
 
@@ -77,6 +86,16 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
     const s = atendimento.atualizarSetor(req.acesso, req.params.id, req.body || {});
     auditar(req, 'setor.alterado', 'setor', s.id, `Alterou o setor ${s.nome}`);
     res.json(repo.paraSetor(db, s));
+  });
+  // J2A Consultoria — automação e lista do piloto do setor (só administrador; auditoria sem telefones).
+  r.get('/setores/:id/automacao', exigirAdminEmpresa, (req, res) => {
+    res.json(atendimento.automacaoDoSetorInfo(req.acesso, req.params.id));
+  });
+  r.put('/setores/:id/automacao', exigirAdminEmpresa, (req, res) => {
+    const r2 = atendimento.atualizarAutomacaoSetor(req.acesso, req.params.id, req.body || {});
+    auditar(req, 'setor.automacao_alterada', 'setor', req.params.id,
+      `Alterou a automação do setor ${r2.setor.nome} (aplicação: ${r2.setor.automacao_aplicacao_id || 'desligada'}, contatos: ${r2.total_contatos}, contingência: ${r2.contingencia_min} min)`);
+    res.json(r2);
   });
 
   // ── Respostas rápidas ─────────────────────────────────────────────────────

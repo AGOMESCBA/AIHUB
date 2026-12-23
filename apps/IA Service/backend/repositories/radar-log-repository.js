@@ -10,32 +10,63 @@ function abrirCaixa(db, cfg, validade, proximoUid) {
   if (inicio >= proximoUid) throw new Error('UID inicial inválido.');
   db.prepare(`INSERT INTO radar_log_caixas VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(caixa) DO NOTHING`).run(caixa, empresaId, fonteId, validade, inicio, new Date().toISOString());
-  const row = db.prepare('SELECT * FROM radar_log_caixas WHERE caixa=? AND empresa_id=? AND fonte_id=?')
+  let row = db.prepare('SELECT * FROM radar_log_caixas WHERE caixa=? AND empresa_id=? AND fonte_id=?')
     .get(caixa, empresaId, fonteId);
-  if (!row || row.validade !== validade || row.ultimo_uid >= proximoUid) {
+  if (!row) throw new Error('Conferir proprietário e validade da caixa.');
+  // Pasta recriada ou migrada no servidor (UIDVALIDITY novo): os UIDs antigos não valem
+  // mais. Como a leitura é pelos não lidos, recomeçar é seguro: o que já gerou ocorrência
+  // foi marcado como lido, e um log repetido cai na checagem de duplicado (mesmo e-mail e
+  // mesmo anexo). Só o dono da caixa (empresa e fonte) troca a validade.
+  if (row.validade !== validade) {
+    db.prepare(`UPDATE radar_log_caixas SET validade=?, ultimo_uid=0, atualizado_em=?
+      WHERE caixa=? AND empresa_id=? AND fonte_id=? AND validade=?`)
+      .run(validade, new Date().toISOString(), caixa, empresaId, fonteId, row.validade);
+    row = db.prepare('SELECT * FROM radar_log_caixas WHERE caixa=? AND empresa_id=? AND fonte_id=?')
+      .get(caixa, empresaId, fonteId);
+  }
+  if (row.validade !== validade || row.ultimo_uid >= proximoUid) {
     throw new Error('Conferir proprietário e validade da caixa.');
   }
   return row.ultimo_uid;
 }
 
-// O cursor só avança junto com a mensagem inteira. A comparação protege contra
-// retomada concorrente, inclusive na troca entre o site e o serviço de jobs.
-function gravar(db, cfg, validade, anterior, uid, email) {
+// Leitura pelos NÃO LIDOS (decisão do usuário, 19/12/2026): dos UIDs não lidos que o
+// servidor informou, devolve os que esta caixa ainda não registrou, do mais novo
+// para o mais antigo (UID maior = chegou depois). E-mail já lido nunca é buscado.
+function naoRegistrados(db, cfg, validade, uids, limite) {
+  const lista = [...new Set(uids)].filter(n => Number.isSafeInteger(n) && n > 0 && n >= (cfg.uidInicial || 1))
+    .sort((a, b) => b - a);
+  if (!lista.length) return { uids: [], restantes: 0 };
+  const registrados = new Set(db.prepare(`SELECT uid FROM radar_log_emails WHERE caixa=? AND validade=?
+    AND uid IN (SELECT value FROM json_each(?))`).all(cfg.caixa, validade, JSON.stringify(lista)).map(r => r.uid));
+  const novos = lista.filter(n => !registrados.has(n));
+  return { uids: novos.slice(0, limite), restantes: Math.max(0, novos.length - limite) };
+}
+
+// Registra o UID uma única vez (UNIQUE caixa+validade+uid): se o site e o serviço de
+// jobs lerem juntos, o segundo recebe null e não grava nada. E-mail alheio a erros
+// (email.foraDoRadar) deixa só a marca de "já conferido", sem remetente, assunto ou
+// conteúdo, e não aparece na grade: assim não é relido a cada ciclo nem marcado como lido.
+function gravar(db, cfg, validade, uid, email) {
   const { caixa, empresaId, fonteId } = cfg;
   return db.transaction(() => {
     const agora = new Date().toISOString();
-    const alterou = db.prepare(`UPDATE radar_log_caixas SET ultimo_uid=?, atualizado_em=?
-      WHERE caixa=? AND empresa_id=? AND fonte_id=? AND validade=? AND ultimo_uid=?`)
-      .run(uid, agora, caixa, empresaId, fonteId, validade, anterior);
-    if (!alterou.changes) throw new Error('Leitura concorrente.');
-    if (!email) return;
+    const caixaOk = db.prepare(`UPDATE radar_log_caixas SET ultimo_uid=max(ultimo_uid, ?), atualizado_em=?
+      WHERE caixa=? AND empresa_id=? AND fonte_id=? AND validade=?`)
+      .run(uid, agora, caixa, empresaId, fonteId, validade);
+    if (!caixaOk.changes) throw new Error('Conferir proprietário e validade da caixa.');
+    const fora = !!email.foraDoRadar;
     const { remetente, messageId, recebido, anexos, motivo } = email;
-    const id = db.prepare(`INSERT INTO radar_log_emails
+    const inserido = db.prepare(`INSERT INTO radar_log_emails
       (empresa_id, fonte_id, caixa, validade, uid, remetente, message_id, recebido_em, processado_em, situacao, motivo, assunto)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(empresaId, fonteId, caixa, validade, uid, remetente, messageId,
-        recebido, agora, anexos.length ? 'identificacao_pendente' : 'ignorado', motivo, email.assunto || null).lastInsertRowid;
-    return anexar(db, caixa, id, email);
-  })();
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(caixa, validade, uid) DO NOTHING`)
+      .run(empresaId, fonteId, caixa, validade, uid, fora ? null : remetente, fora ? null : messageId,
+        fora ? null : recebido, agora, fora ? 'fora_radar' : anexos.length ? 'identificacao_pendente' : 'ignorado',
+        motivo, fora ? null : email.assunto || null);
+    if (!inserido.changes) return null;
+    if (fora) return { salvos: 0, ocorrencias: 0, corpos: 0 };
+    return anexar(db, caixa, inserido.lastInsertRowid, email);
+  }).immediate();
 }
 
 function ignorado(db, cfg, id) {
@@ -111,4 +142,4 @@ function excluirEmails(db, empresaId, fonteId, ids) {
   }).immediate();
 }
 
-module.exports = { abrirCaixa, gravar, ignorado, recuperar, excluirEmails };
+module.exports = { abrirCaixa, naoRegistrados, gravar, ignorado, recuperar, excluirEmails };

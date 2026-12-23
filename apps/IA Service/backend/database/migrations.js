@@ -2,6 +2,12 @@
 // Banco proprio e exclusivo do IA Service (ia-service.db). Nunca referenciar
 // tabelas do IA Command (ia-command.db) — bancos fisicamente separados.
 
+// Coluna nova só quando ainda não existe (ALTER TABLE ADD COLUMN do SQLite não tem IF NOT EXISTS).
+function adicionarColuna(db, tabela, coluna, definicao) {
+  const existe = db.prepare(`PRAGMA table_info(${tabela})`).all().some(c => c.name === coluna);
+  if (!existe) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${definicao};`);
+}
+
 const MIGRATIONS = [
   {
     version: 1,
@@ -2194,49 +2200,98 @@ const MIGRATIONS = [
   },
   {
     version: 118,
-    descricao: 'Jaade WhatsApp: destinatários da equipe avisados quando um chamado é aberto pelo canal WhatsApp (IA Talk).',
-    sql: 'ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_whatsapp TEXT DEFAULT NULL;',
+    descricao: 'Jaade: chave da empresa "Abertura no SoftExpert" sai de IA Gestão › Parâmetros por Empresa para as Configurações da Jaade (decisão do usuário, 19/12/2026, migração autorizada). O valor antigo é copiado na primeira leitura de cada empresa e fica preservado no IAHub para retorno.',
+    sql: `CREATE TABLE IF NOT EXISTS jaade_empresa_config (
+      empresa_id INTEGER PRIMARY KEY,
+      abertura_softexpert INTEGER NOT NULL DEFAULT 0 CHECK (abertura_softexpert IN (0, 1)),
+      origem TEXT NOT NULL DEFAULT 'tela' CHECK (origem IN ('tela', 'copia_parametros')),
+      atualizado_em TEXT NOT NULL,
+      atualizado_por INTEGER
+    );`,
   },
   {
     version: 119,
-    descricao: 'Jaade WhatsApp: rastreio de entrega das notificações ao cliente e ao consultor (abertura emergencial).',
-    sql: `ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_msg_id TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_status TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_cliente_em INTEGER DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_msg_id TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_status TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN aviso_consultor_em INTEGER DEFAULT NULL;`,
+    descricao: 'Jaade: aviso por WhatsApp à equipe quando o job abre chamado pelo e-mail do Radar (nasce desligado; mesmo canal do aviso do PA). Situação do aviso por e-mail do Radar, com os dados do chamado guardados no momento da abertura.',
+    sql: `ALTER TABLE jade_pa_config ADD COLUMN aviso_radar INTEGER NOT NULL DEFAULT 0 CHECK (aviso_radar IN (0, 1));
+    ALTER TABLE jade_pa_config ADD COLUMN grupos_aviso_radar TEXT;
+    ALTER TABLE jade_pa_config ADD COLUMN destinatarios_aviso_radar TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso TEXT CHECK (chamado_aviso IS NULL OR chamado_aviso IN ('aberto', 'repeticao', 'pendencia', 'simulacao', 'agrupado'));
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso_dados TEXT;
+    ALTER TABLE radar_log_emails ADD COLUMN chamado_aviso_em TEXT;
+    CREATE INDEX IF NOT EXISTS radar_log_emails_aviso_pendente ON radar_log_emails(empresa_id, fonte_id, id)
+      WHERE chamado_aviso IS NOT NULL AND chamado_aviso_em IS NULL;`,
   },
   {
     version: 120,
+    descricao: 'Jaade no IA Talk: escolha de setor pendente gravada por conversa e versão (sobrevive a reinício; o laço vence o prazo e manda ao setor reserva sem esperar nova mensagem do cliente).',
+    sql: `CREATE TABLE IF NOT EXISTS jaade_talk_escolhas_setor (
+      empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL, conversa TEXT NOT NULL,
+      versao INTEGER NOT NULL, dados TEXT NOT NULL, aberto_em INTEGER NOT NULL,
+      PRIMARY KEY(empresa,aplicacao,canal,conversa)
+    );
+    CREATE INDEX IF NOT EXISTS jaade_talk_escolhas_prazo ON jaade_talk_escolhas_setor(empresa,aberto_em);`,
+  },
+  {
+    version: 121,
+    descricao: 'Jaade PA: registra a origem de abertura do chamado (DYNITSM.TEXTO77: manual, IA-EMAIL ou IA-WHATSAPP) para exibição na grade e na auditoria.',
+    sql: `ALTER TABLE jade_pa_execucoes ADD COLUMN origem_canal TEXT DEFAULT NULL;`,
+  },
+  // ── Merge feature/ia-talk × jaade/paralelismo-pa (23/12/2026) ─────────────────────────────────
+  // Produção aplicou as 118–121 acima (jaade/paralelismo-pa, 19–20/12). As 118–121 criadas em
+  // paralelo na feature/ia-talk viraram 122–125, e as da estabilização do WhatsApp (122–123)
+  // viraram 126–127. Com run(db) idempotente: um banco que já tenha os objetos não falha.
+  {
+    version: 122,
+    descricao: 'Jaade WhatsApp: destinatários da equipe avisados quando um chamado é aberto pelo canal WhatsApp (IA Talk).',
+    sql: '-- Coluna criada de forma idempotente em run.',
+    run(db) { adicionarColuna(db, 'jade_pa_config', 'destinatarios_aviso_whatsapp', 'TEXT DEFAULT NULL'); },
+  },
+  {
+    version: 123,
+    descricao: 'Jaade WhatsApp: rastreio de entrega das notificações ao cliente e ao consultor (abertura emergencial).',
+    sql: '-- Colunas criadas de forma idempotente em run.',
+    run(db) {
+      for (const c of ['aviso_cliente_msg_id TEXT', 'aviso_cliente_status TEXT', 'aviso_cliente_em INTEGER',
+        'aviso_consultor_msg_id TEXT', 'aviso_consultor_status TEXT', 'aviso_consultor_em INTEGER']) {
+        const [nome, tipo] = c.split(' ');
+        adicionarColuna(db, 'jaade_solicitacoes', nome, tipo + ' DEFAULT NULL');
+      }
+    },
+  },
+  {
+    version: 124,
     descricao: 'Cadastra fonte TOTVS Blog (todos os módulos) desligada por padrão na Central de Notícias.',
     sql: `INSERT OR IGNORE INTO noticias_fontes (empresa_id, sistema, nome, url, observacao, ativa, enviar_sem_data, criado_em, atualizado_em)
       SELECT DISTINCT f.empresa_id, 'TOTVS Protheus', 'TOTVS — Blog (Todos os módulos)', 'https://www.totvs.com/blog/', 'Blog oficial da TOTVS com publicações de Fiscal, Reforma Tributária, RH, Manufatura e demais módulos.', 0, 0, datetime('now'), datetime('now')
       FROM noticias_fontes f;`,
   },
   {
-    version: 121,
+    version: 125,
     descricao: 'Lista de destinatários adicionais para retorno no WhatsApp em Clientes e remetentes.',
-    sql: 'ALTER TABLE radar_log_clientes ADD COLUMN destinatarios_whatsapp TEXT DEFAULT NULL;',
+    sql: '-- Coluna criada de forma idempotente em run.',
+    run(db) { adicionarColuna(db, 'radar_log_clientes', 'destinatarios_whatsapp', 'TEXT DEFAULT NULL'); },
   },
   {
-    version: 122,
+    version: 126,
     descricao: 'Jaade WhatsApp: motivo da revisão, situação própria do anexo (pendente/enviado/falhou com novas tentativas) e referências para a consulta de chamados.',
     // Só colunas novas (todas opcionais) e índices: nenhuma linha existente muda de significado.
     // contato_ref/solicitante_ref guardam HMAC com a chave do servidor, nunca o telefone.
-    sql: `ALTER TABLE jaade_solicitacoes ADD COLUMN erro TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_status TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_erro TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_tentativas INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN anexo_proxima_em INTEGER DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN contato_ref TEXT DEFAULT NULL;
-    ALTER TABLE jaade_solicitacoes ADD COLUMN solicitante_ref TEXT DEFAULT NULL;
-    CREATE INDEX IF NOT EXISTS jaade_anexo_pendente ON jaade_solicitacoes(empresa,fonte,anexo_status,anexo_proxima_em);
+    sql: '-- Colunas e índices criados de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'jaade_solicitacoes', 'erro', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jaade_solicitacoes', 'anexo_status', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jaade_solicitacoes', 'anexo_erro', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jaade_solicitacoes', 'anexo_tentativas', 'INTEGER NOT NULL DEFAULT 0');
+      adicionarColuna(db, 'jaade_solicitacoes', 'anexo_proxima_em', 'INTEGER DEFAULT NULL');
+      adicionarColuna(db, 'jaade_solicitacoes', 'contato_ref', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jaade_solicitacoes', 'solicitante_ref', 'TEXT DEFAULT NULL');
+      db.exec(`CREATE INDEX IF NOT EXISTS jaade_anexo_pendente ON jaade_solicitacoes(empresa,fonte,anexo_status,anexo_proxima_em);
     CREATE INDEX IF NOT EXISTS jaade_consulta_contato ON jaade_solicitacoes(empresa,fonte,contato_ref,criado);
-    CREATE INDEX IF NOT EXISTS jaade_consulta_solicitante ON jaade_solicitacoes(empresa,fonte,solicitante_ref,criado);`,
+    CREATE INDEX IF NOT EXISTS jaade_consulta_solicitante ON jaade_solicitacoes(empresa,fonte,solicitante_ref,criado);`);
+    },
   },
   {
-    version: 123,
+    version: 127,
     descricao: 'Jaade WhatsApp (máquina de estados, chave iatalk.jaade.maquina_v2): etapa da conversa gravada no banco, com dados cifrados e controle de versão.',
     // Tabela nova: o fluxo atual (chave desligada) não lê nem grava aqui.
     sql: `CREATE TABLE IF NOT EXISTS jaade_conversa_estado (
@@ -2250,6 +2305,35 @@ const MIGRATIONS = [
       UNIQUE(empresa, aplicacao, canal, conversa)
     );
     CREATE INDEX IF NOT EXISTS jaade_conversa_estado_expira ON jaade_conversa_estado(expira);`,
+  },
+  {
+    version: 128,
+    descricao: 'Reconciliação do merge (23/12/2026): garante os objetos das migrações 118–121 de produção em bancos que aplicaram outra numeração. Em produção não muda nada.',
+    sql: '-- Objetos garantidos de forma idempotente em run.',
+    run(db) {
+      db.exec(`CREATE TABLE IF NOT EXISTS jaade_empresa_config (
+      empresa_id INTEGER PRIMARY KEY,
+      abertura_softexpert INTEGER NOT NULL DEFAULT 0 CHECK (abertura_softexpert IN (0, 1)),
+      origem TEXT NOT NULL DEFAULT 'tela' CHECK (origem IN ('tela', 'copia_parametros')),
+      atualizado_em TEXT NOT NULL,
+      atualizado_por INTEGER
+    );`);
+      adicionarColuna(db, 'jade_pa_config', 'aviso_radar', 'INTEGER NOT NULL DEFAULT 0 CHECK (aviso_radar IN (0, 1))');
+      adicionarColuna(db, 'jade_pa_config', 'grupos_aviso_radar', 'TEXT');
+      adicionarColuna(db, 'jade_pa_config', 'destinatarios_aviso_radar', 'TEXT');
+      adicionarColuna(db, 'radar_log_emails', 'chamado_aviso', "TEXT CHECK (chamado_aviso IS NULL OR chamado_aviso IN ('aberto', 'repeticao', 'pendencia', 'simulacao', 'agrupado'))");
+      adicionarColuna(db, 'radar_log_emails', 'chamado_aviso_dados', 'TEXT');
+      adicionarColuna(db, 'radar_log_emails', 'chamado_aviso_em', 'TEXT');
+      db.exec(`CREATE INDEX IF NOT EXISTS radar_log_emails_aviso_pendente ON radar_log_emails(empresa_id, fonte_id, id)
+      WHERE chamado_aviso IS NOT NULL AND chamado_aviso_em IS NULL;
+    CREATE TABLE IF NOT EXISTS jaade_talk_escolhas_setor (
+      empresa INTEGER NOT NULL, aplicacao TEXT NOT NULL, canal TEXT NOT NULL, conversa TEXT NOT NULL,
+      versao INTEGER NOT NULL, dados TEXT NOT NULL, aberto_em INTEGER NOT NULL,
+      PRIMARY KEY(empresa,aplicacao,canal,conversa)
+    );
+    CREATE INDEX IF NOT EXISTS jaade_talk_escolhas_prazo ON jaade_talk_escolhas_setor(empresa,aberto_em);`);
+      adicionarColuna(db, 'jade_pa_execucoes', 'origem_canal', 'TEXT DEFAULT NULL');
+    },
   },
 ];
 

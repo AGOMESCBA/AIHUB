@@ -38,6 +38,10 @@ function criarClienteIaCommand({ env = process.env, fetchFn = fetch, timeoutMs =
     batimento: (canal) => chamar('POST', '/api/ia-command/whatsapp/talk/batimento', { corpo: { canal } }),
     iniciado: (canal, numero, atividadeEm = null, reconciliacao = false) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-iniciado', { corpo: { canal, numero, atividade_em: atividadeEm, reconciliacao } }),
     encerrado: (canal, numero) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-encerrado', { corpo: { canal, numero } }),
+    // Chaves do número compartilhado (tela: Canais do Talk; valor: canal do IA Command).
+    // { canal_encontrado, repassar, suporte } ou null (IA Command fora do ar ou sem segredo).
+    chaves: (canal) => chamar('POST', '/api/ia-command/whatsapp/talk/chaves', { corpo: { canal } }),
+    definirChaves: (canal, { repassar, suporte } = {}) => chamar('POST', '/api/ia-command/whatsapp/talk/chaves/definir', { corpo: { canal, repassar, suporte } }),
   };
 }
 

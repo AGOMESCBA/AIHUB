@@ -69,6 +69,7 @@
     }
 
     tabela = new Tabulator('#gradeSegmentos', {
+      movableColumns: true,
       data: filtrados,
       layout: 'fitColumns',
       height: '66vh',

@@ -378,6 +378,7 @@
   function criarTabela() {
     const painelGrupo = TalkUI.agruparGrade('#tabela', 'talk_modelos_grupo', () => tabela);
     tabela = new Tabulator('#tabela', {
+      movableColumns: true,
       layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
       responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
       placeholder: 'Nenhum modelo com estes filtros.',
@@ -941,6 +942,7 @@
   const gruposModelo = { itens: null, sub: 'nao_autorizado', tabela: null, canal: null };
   function criarTabelaGrupos() {
     gruposModelo.tabela = new Tabulator('#tabela-grupos', {
+      movableColumns: true,
       layout: 'fitColumns', index: 'id', maxHeight: '460px', selectableRows: true,
       responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
       placeholder: 'Nenhum grupo nesta situação.',

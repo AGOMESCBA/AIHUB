@@ -11,10 +11,8 @@ const { getDB } = require('../database');
 const agente = require('./agente-local-service');
 const soap = require('./softexpert-soap-client');
 const retornoConfig = require('./retorno-softexpert-config');
-const parametros = require('../../../IAHUB/backend/parametros/store');
 const classificacao = require('./softexpert-classificacao');
 
-const CHAVE_PARAMETRO = 'iaservice.abertura.softexpert';
 const CANAIS = ['IA-EMAIL', 'IA-WHATSAPP'];
 const PRODUTOS = ['Protheus', 'SoftExpert'];
 const AREAS = { 52: 'SISTEMA S', 53: 'SETOR PRIVADO' };
@@ -25,8 +23,9 @@ const FINAIS = ['concluida'];
 const erro = (mensagem, extra = {}) => { throw Object.assign(new Error(mensagem), { radar: true, ...extra }); };
 const texto = v => v == null ? '' : String(v).trim();
 
+// Chave da empresa: desde 19/12/2026 nas Configurações da Jaade (jaade-empresa-config).
 function habilitada(empresaId) {
-  try { return parametros.valores(empresaId)[CHAVE_PARAMETRO] === true; } catch { return false; }
+  return require('./jaade-empresa-config').aberturaHabilitada(empresaId);
 }
 
 // TEXTO62 (Coordenador) é preenchido pela regra "0 - Carregar" do formulário itsm-02:
@@ -623,8 +622,10 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo, anexoPendent
  * bytes e hash conferidos. Revalide no servidor antes de chamar: aqui só se
  * garante unicidade, ordem das etapas e conferência na origem.
  */
-async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo = null, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null, anexoPendente = null }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ative em IA Gestão › Parâmetros por Empresa › IA Service · Abertura no SoftExpert.');
+async function abrir({ empresaId, fonteId, canal, chave, itens, campos, arquivo = null, autor, repetida = false, problema = null, anteriorId = null, reincidenciaDe = null, anexoPendente = null, manual = false }) {
+  // A chave da empresa governa só a abertura automática (job); o botão do administrador abre sem ela.
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada. Ligue em Jaade › Configurações › Coleta e abertura automática de chamados.');
+  // WhatsApp (D-3): o chamado abre mesmo sem o arquivo; o anexo segue pendente e é reenviado depois.
   const temArquivo = Boolean(arquivo?.conteudo && Buffer.isBuffer(arquivo.conteudo));
   if (!temArquivo && canal !== 'IA-WHATSAPP') erro('Arquivo da abertura ausente.');
   const sha256 = temArquivo ? crypto.createHash('sha256').update(arquivo.conteudo).digest('hex') : null;
@@ -657,8 +658,8 @@ async function situacaoChamado(empresaId, fonteId, protocolo) {
  * Documentos" do chamado aberto, no máximo um por dia por chamado. Falha no anexo não
  * desfaz a ligação do e-mail: devolve o motivo para a tela/registro.
  */
-async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
+async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo, manual = false }) {
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE id=? AND empresa_id=? AND fonte_id=?').get(aberturaId, empresaId, fonteId);
   if (!r?.protocolo) erro('Chamado do problema indisponível.');
   // Divergência registrada na última conferência (PA4-B): não escreve no chamado até nova prova válida.
@@ -691,8 +692,8 @@ async function anexarRepeticao({ empresaId, fonteId, aberturaId, arquivo, rotulo
   return ok ? { anexado: true, nome } : { anexado: false, motivo: 'Anexo da repetição não confirmado no SoftExpert.' };
 }
 /** Retoma só a etapa pendente (ou concilia uma criação sem confirmação). */
-async function retomar({ empresaId, fonteId, canal, chave, arquivo, anexoPendente = null }) {
-  if (!habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
+async function retomar({ empresaId, fonteId, canal, chave, arquivo, anexoPendente = null, manual = false }) {
+  if (!manual && !habilitada(empresaId)) erro('Abertura no SoftExpert desligada.');
   const r = getDB().prepare('SELECT * FROM softexpert_aberturas WHERE empresa_id=? AND fonte_id=? AND canal=? AND chave=?').get(empresaId, fonteId, canal, chave);
   if (!r) erro('Nenhuma abertura registrada para este incidente.');
   if (r.estado === 'recusada') erro('A última tentativa foi recusada. Revise a prévia e confirme uma nova abertura.');
@@ -811,4 +812,4 @@ async function anexarExtra({ empresaId, fonteId, protocolo, arquivo }) {
 module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,
   divergenciasIdentidade, divergenciasConclusao, conclusaoComprovada, registrarDivergencia,
   provaParaAviso, concluidasSemProva, haConcluidasParaSanear, sanearConcluidasSemProva, sanearConcluidas,
-  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, anexarExtra, dataLocal, AREAS, CHAVE_PARAMETRO, FINAIS };
+  habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, anexarExtra, dataLocal, AREAS, FINAIS };

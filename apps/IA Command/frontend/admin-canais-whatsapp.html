@@ -181,8 +181,10 @@
                   <div class="reg-field"><div class="reg-label">Status</div><select id="f-ativo" class="form-control"><option value="1">Ativo</option><option value="0">Inativo</option></select></div>
                   <div class="reg-field"><div class="reg-label">Padrao nesta empresa</div><select id="f-padrao" class="form-control"><option value="0">Nao</option><option value="1">Sim</option></select></div>
                   <div class="reg-field"><div class="reg-label">Aliases nesta empresa</div><textarea id="f-aliases" class="form-control" rows="3"></textarea></div>
-                  <div class="reg-field"><div class="reg-label">Quem não está autorizado</div><select id="f-talk" class="form-control" title="Vale para todas as empresas deste canal"><option value="0">Responder "número não autorizado" (atual)</option><option value="1">Deixar para o IA Talk atender</option></select>
-                    <div style="font-size:11px;color:var(--text-lo);margin-top:4px">Use só quando o número também estiver no IA Talk. Quem é autorizado continua com o assistente e pode escrever "atendente" para falar com uma pessoa.</div></div>
+                  <div class="reg-field"><div class="reg-label">Quem não está autorizado</div><select id="f-talk" class="form-control" disabled title="Configurado no IA Talk › Canais (número compartilhado)"><option value="0">Responder "número não autorizado" (atual)</option><option value="1">Deixar para o IA Talk atender</option></select>
+                    <div style="font-size:11px;color:var(--text-lo);margin-top:4px">Só leitura: configure no IA Talk › Canais, no número compartilhado. Quem é autorizado continua com o assistente e pode escrever "atendente" para falar com uma pessoa.</div></div>
+                  <div class="reg-field"><div class="reg-label">Suporte para quem é autorizado</div><select id="f-talk-suporte" class="form-control" disabled title="Configurado no IA Talk › Canais (número compartilhado)"><option value="0">Desligado (atual)</option><option value="1">"suporte", "chamado" ou "abrir chamado" vai para o IA Talk</option></select>
+                    <div style="font-size:11px;color:var(--text-lo);margin-top:4px">Só leitura: configure no IA Talk › Canais, no número compartilhado. A mensagem precisa ser só uma dessas palavras.</div></div>
                   <div class="reg-field"><div class="reg-label">Áudio no número compartilhado</div><select id="f-audio-talk" class="form-control" title="Vale para todas as empresas deste canal"><option value="0">Como hoje (atual)</option><option value="1">Transcrever antes de decidir quem atende</option></select>
                     <div style="font-size:11px;color:var(--text-lo);margin-top:4px">Só vale com o IA Talk atendendo este número. Um áudio pedindo chamado vai para a Jaade, igual ao texto, e o assistente nunca anuncia chamado aberto.</div></div>
                 </div>
@@ -358,6 +360,7 @@
     document.getElementById('f-padrao').value = String(edit?.padrao ?? 0);
     document.getElementById('f-aliases').value = edit?.aliases || '';
     document.getElementById('f-talk').value = String(edit?.repassar_nao_autorizados_talk ?? 0);
+    document.getElementById('f-talk-suporte').value = String(edit?.talk_suporte_autorizados ?? 0);
     document.getElementById('f-audio-talk').value = String(edit?.audio_roteamento_talk ?? 0);
     document.getElementById('tab-btn-empresas').disabled = !edit;
     setAba('dados');
@@ -418,7 +421,6 @@
       ativo: parseInt(document.getElementById('f-ativo').value),
       padrao: parseInt(document.getElementById('f-padrao').value),
       aliases: document.getElementById('f-aliases').value.trim() || null,
-      repassar_nao_autorizados_talk: parseInt(document.getElementById('f-talk').value),
       audio_roteamento_talk: parseInt(document.getElementById('f-audio-talk').value),
     };
     const url = edit ? `/api/ia-command/admin/canais-whatsapp/${encodeURIComponent(edit.id)}` : '/api/ia-command/admin/canais-whatsapp';

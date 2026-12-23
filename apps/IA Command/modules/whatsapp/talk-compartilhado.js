@@ -41,6 +41,13 @@ const GATILHOS = new Set([
   'falar com humano', 'falar com uma pessoa', 'falar com alguem',
   'quero falar com atendente', 'quero falar com um atendente', 'quero falar com uma pessoa',
 ]);
+// Lista de produção (até 20/12): sem a chave de suporte, só estas passam o autorizado ao Talk.
+const GATILHOS_BASE = new Set([
+  'atendente', 'atendimento', 'humano',
+  'falar com atendente', 'falar com um atendente', 'falar com o atendente',
+  'falar com humano', 'falar com uma pessoa', 'falar com alguem',
+  'quero falar com atendente', 'quero falar com um atendente', 'quero falar com uma pessoa',
+]);
 const VOLTAR = new Set([
   'voltar ao ia command', 'voltar para o ia command', 'voltar ia command',
   'voltar ao assistente', 'voltar para o assistente', 'voltar assistente',
@@ -48,8 +55,14 @@ const VOLTAR = new Set([
 const MENU_GATILHOS = new Set([
   'menu', 'opcoes', 'opcao', 'voltar ao menu', 'voltar menu',
 ]);
+// Jaade (J2A Consultoria): palavras de suporte para quem é AUTORIZADO, só com a chave do canal
+// talk_suporte_autorizados ligada (nasce 0). Mesmo caminho do "atendente" (recibo, desfazer,
+// "voltar ao assistente"); muda só o texto. Quem não é autorizado já vai ao Talk sem palavra nenhuma.
+const SUPORTE = new Set(['suporte', 'chamado', 'abrir chamado']);
 const TEXTOS = Object.freeze({
   passar: 'Certo! Vou te passar para o atendimento.\nSe quiser voltar ao menu, escreva *menu* ou *opções*.',
+  // Só avisa a passagem: quem conduz a conversa a partir daqui é a Jaade (ela cumprimenta e pede os dados).
+  suporte: 'Certo! Vou te passar para o suporte da J2A.\nPara voltar ao assistente, escreva *voltar ao assistente*.',
   voltar: 'Pronto, o IA Command voltou. Pode perguntar.',
   indisponivel: 'O atendimento com a equipe não está disponível agora. O IA Command continua por aqui; tente de novo em alguns minutos.',
   menuAutorizado: 'Olá! 😊 Como posso ajudar você hoje?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
@@ -101,13 +114,25 @@ const SAUDACOES = new Set(['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'he
 const ehSaudacao = (texto) => SAUDACOES.has(normalizarTexto(texto));
 const DICA_SUPORTE = 'Se precisar abrir chamado ou falar com o suporte, digite *jaade* ou *chamado*.';
 const ehComandoJaade = (texto) => /^\s*(?:\/?itsm|\/chamado)(?:\s|$)/i.test(String(texto || ''));
+// Palavra de suporte com a chave do canal ligada (c = linha do canal com a coluna "suporte").
+const pedeSuporte = (c, texto) => Number(c?.suporte) === 1 && SUPORTE.has(normalizarTexto(texto));
+// Merge 23/12 (produção preservada): o que veio de 22/12 para o AUTORIZADO — menu de 3 opções na
+// saudação, "chamado"/"jaade" com erro de digitação passando em silêncio à Jaade, /itsm e /chamado —
+// só vale com a chave "Suporte para quem é autorizado" (talk_suporte_autorizados, nasce 0) ligada.
+// Desligada, o autorizado segue exatamente como em produção: só "atendente" e afins passam ao Talk.
+const extrasAutorizado = (c) => Number(c?.suporte) === 1;
+const pedeAtendimentoCanal = (c, texto) => GATILHOS_BASE.has(normalizarTexto(texto)) || (extrasAutorizado(c) && pedeAtendimento(texto));
+const pedeChamadoCanal = (c, texto) => extrasAutorizado(c) && !SUPORTE.has(normalizarTexto(texto)) &&
+  (pedeChamadoSilencioso(texto) || ehComandoJaade(texto));
+const pedePassagem = (c, texto) => pedeAtendimentoCanal(c, texto) || pedeSuporte(c, texto) || pedeChamadoCanal(c, texto);
+function extrasAtivos(channelId) { try { const c = _canal(channelId); return chaveLigada(c) && extrasAutorizado(c); } catch (_) { return false; } }
 
 const telefoneResolvido = (sender) => /^\d{10,15}@c\.us$/.test(String(sender || ''));
 const digitos = (sender) => String(sender || '').split('@')[0].replace(/\D/g, '');
 
 function _canal(channelId) {
   if (!channelId) return null;
-  return db().prepare('SELECT repassar_nao_autorizados_talk AS chave, talk_batimento_em AS batimento FROM whatsapp_channels WHERE id = ?').get(String(channelId)) || null;
+  return db().prepare('SELECT repassar_nao_autorizados_talk AS chave, talk_suporte_autorizados AS suporte, talk_batimento_em AS batimento FROM whatsapp_channels WHERE id = ?').get(String(channelId)) || null;
 }
 const chaveLigada = (c) => Number(c?.chave) === 1;
 const talkVivo = (c, agoraMs = Date.now()) => !!c?.batimento && agoraMs - Date.parse(c.batimento) <= BATIMENTO_MS;
@@ -179,7 +204,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
         db().prepare('INSERT OR REPLACE INTO talk_retorno_assistente (channel_id, numero, em) VALUES (?, ?, ?)').run(String(channelId), numero, new Date(agoraMs).toISOString());
         return { resposta: TEXTOS.voltar, motivo: 'voltou ao assistente' };
       }
-      if (MENU_GATILHOS.has(t)) {
+      if (extrasAutorizado(c) && MENU_GATILHOS.has(t)) {
         encerrar(channelId, numero);
         db().prepare('INSERT OR REPLACE INTO talk_retorno_assistente (channel_id, numero, em) VALUES (?, ?, ?)').run(String(channelId), numero, new Date(agoraMs).toISOString());
         _menuPendente.set(`${channelId}:${numero}`, { ate: agoraMs + VALIDADE_MS });
@@ -188,14 +213,15 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       tocar(channelId, numero, agoraMs);
       // Já em atendimento (inclusive marcado pelo Talk, que recebeu a cópia primeiro): o aviso de
       // passagem sai do mesmo jeito, mas uma falha nele NÃO desfaz o atendimento que já existia.
-      if (pedeChamadoSilencioso(texto)) return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
-      if (pedeAtendimento(texto)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
+      if (pedeSuporte(c, t)) return { resposta: TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: false };
+      if (pedeChamadoCanal(c, texto)) return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+      if (pedeAtendimentoCanal(c, texto)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
       // Silêncio só com o recibo do Talk (quem chama espera por ele; sem recibo, assistente).
       return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };
     }
     const chaveMenu = `${channelId}:${numero}`;
     const pend = _menuPendente.get(chaveMenu);
-    if (pend && pend.ate > agoraMs) {
+    if (pend && pend.ate > agoraMs && extrasAutorizado(c)) {
       _menuPendente.delete(chaveMenu);
       if (t === '1') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
@@ -213,17 +239,17 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
     } else if (pend) {
       _menuPendente.delete(chaveMenu);
     }
-    if (pedeChamadoSilencioso(texto) || ehComandoJaade(texto)) {
+    if (pedeChamadoCanal(c, texto)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
       return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
     }
-    if (pedeAtendimento(texto)) {
+    if (pedeAtendimentoCanal(c, texto) || pedeSuporte(c, t)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
-      return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
+      return { resposta: GATILHOS_BASE.has(t) ? TEXTOS.passar : TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: true };
     }
-    if ((ehSaudacao(texto) || MENU_GATILHOS.has(t)) && talkVivo(c, agoraMs)) {
+    if (extrasAutorizado(c) && (ehSaudacao(texto) || MENU_GATILHOS.has(t)) && talkVivo(c, agoraMs)) {
       _menuPendente.set(chaveMenu, { ate: agoraMs + VALIDADE_MS });
       if (_menuPendente.size > 500) _menuPendente.delete(_menuPendente.keys().next().value);
       return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
@@ -306,7 +332,7 @@ function desfazerPassagem(channelId, sender) {
 function canalPorNumero(numeroCanal) {
   const variantes = channelStore.variantesNumeroBrasil(numeroCanal);
   if (!variantes.length) return null;
-  return db().prepare(`SELECT id, repassar_nao_autorizados_talk AS chave, talk_batimento_em AS batimento FROM whatsapp_channels
+  return db().prepare(`SELECT id, repassar_nao_autorizados_talk AS chave, talk_suporte_autorizados AS suporte, talk_batimento_em AS batimento FROM whatsapp_channels
       WHERE ativo = 1 AND numero IN (${variantes.map(() => '?').join(', ')}) ORDER BY criado_em LIMIT 1`).get(...variantes) || null;
 }
 
@@ -322,7 +348,7 @@ function mensagemNoTalk(numeroCanal, numero, texto, { recibo = true, agoraMs = D
   const canal = canalPorNumero(numeroCanal);
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, autorizado: false, em_atendimento: false };
   const e = _estado(canal, numero, agoraMs);
-  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && (pedeAtendimento(texto) || ehComandoJaade(texto)) && talkVivo(canal, agoraMs)) {
+  if (recibo && e.repassar_ligado && e.autorizado && !e.em_atendimento && pedePassagem(canal, texto) && talkVivo(canal, agoraMs)) {
     e.em_atendimento = true;
   }
   return e;
@@ -334,9 +360,9 @@ function decidirMensagem(numeroCanal, numero, mensagemId, texto) {
   if (!chaveLigada(canal)) return { canal_encontrado: true, repassar_ligado: false, dono: null };
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
   const normTexto = normalizarTexto(texto);
-  const desejado = (VOLTAR.has(normTexto) || MENU_GATILHOS.has(normTexto)) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
+  const desejado = (VOLTAR.has(normTexto) || (extrasAutorizado(canal) && MENU_GATILHOS.has(normTexto))) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
   let dono = escolherDono(canal.id, numero, mensagemId, desejado, { naoAutorizado: !estado.autorizado });
-  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && (pedeAtendimento(texto) || ehComandoJaade(texto))) iniciar(canal.id, digitos(numero));
+  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && pedePassagem(canal, texto)) iniciar(canal.id, digitos(numero));
   // O assistente ficou com a mensagem de quem NÃO é autorizado e ainda não respondeu: o Talk espera
   // (aguardar) e, passados alguns minutos sem resposta (IA Command caiu), assume — essa pessoa só
   // receberia o aviso de "não autorizado". Pergunta de usuário do ERP nunca é assumida pelo Talk.
@@ -416,9 +442,36 @@ function anunciaChamado(texto) {
 }
 const TEXTO_CHAMADO_PELA_JAADE = 'Não consigo abrir chamados por aqui. Para abrir um chamado, envie *quero abrir um chamado* (por texto ou áudio) que a Jaade, nossa assistente de chamados, conduz a abertura com você. 😊';
 
+// ── Chaves do número compartilhado, configuradas pelo IA Talk (Canais) ──
+// O valor continua aqui, no canal do IA Command: é aqui que cada mensagem é decidida,
+// sem depender do Talk estar no ar. Só a tela mudou de lugar (o Talk grava pela rota interna).
+function chavesDoCanal(numeroCanal) {
+  const c = canalPorNumero(numeroCanal);
+  if (!c) return { canal_encontrado: false };
+  return { canal_encontrado: true, repassar: chaveLigada(c), suporte: Number(c.suporte) === 1 };
+}
+
+// valores: { repassar?: boolean, suporte?: boolean }. Só muda o que veio.
+function definirChavesDoCanal(numeroCanal, valores = {}) {
+  const c = canalPorNumero(numeroCanal);
+  if (!c) return { canal_encontrado: false };
+  if (typeof valores.repassar === 'boolean') channelStore.definirRepassarTalk(c.id, valores.repassar ? 1 : 0);
+  if (typeof valores.suporte === 'boolean') channelStore.definirSuporteTalk(c.id, valores.suporte ? 1 : 0);
+  return chavesDoCanal(numeroCanal);
+}
+
+// Para a Jaade mostrar (só leitura) se algum canal leva "suporte" ao Talk.
+function canaisComSuporte() {
+  return db().prepare(`SELECT nome, repassar_nao_autorizados_talk AS chave FROM whatsapp_channels
+      WHERE ativo = 1 AND talk_suporte_autorizados = 1 ORDER BY nome`).all()
+    .map(c => ({ nome: c.nome, efetivo: Number(c.chave) === 1 }));
+}
+
 module.exports = {
+  extrasAtivos,
   audioRoteamentoAtivo, anunciaChamado, TEXTO_CHAMADO_PELA_JAADE,
-  VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao,
+  chavesDoCanal, definirChavesDoCanal, canaisComSuporte,
+  VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao, SUPORTE,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
   mensagemNoTalk, decidirMensagem, estadoDoNumero, registrarBatimento, iniciarPorNumero, encerrarPorNumero,
   _test: { emAtendimento, iniciar, encerrar, canalPorNumero, definirEsperaRecibo: (ms) => { esperaReciboMs = ms; } },

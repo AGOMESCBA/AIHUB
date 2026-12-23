@@ -30,7 +30,10 @@ async function abrir(viewport, { filtrarConsole = [] } = {}) {
   const externas = []; const iaCommand = []; const erros = [];
   await page.route('**/*', (route) => {
     const url = route.request().url();
-    if (/\/ia-command(\/|$)/i.test(new URL(url).pathname)) iaCommand.push(url);
+    // Exceção (20/12): a leitura das chaves do número compartilhado (GET .../canais/:id/ia-command, rota do Talk)
+    // é outra função da tela Canais; qualquer outra chamada com ia-command continua proibida.
+    const leituraChaves = route.request().method() === 'GET' && /\/api\/admin\/canais\/[^/]+\/ia-command$/.test(new URL(url).pathname);
+    if (!leituraChaves && /\/ia-command(\/|$)/i.test(new URL(url).pathname)) iaCommand.push(url);
     if (url.startsWith(origem) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
     externas.push(url);
     return route.abort();

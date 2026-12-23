@@ -170,7 +170,8 @@ module.exports = function registrar(app) {
       count(DISTINCT CASE WHEN a.parte NOT LIKE 'corpo:%' THEN a.id END) anexos,
       count(DISTINCT CASE WHEN a.parte LIKE 'corpo:%' THEN a.id END) corpos,
       json_group_array(DISTINCT o.ambiente) ambientes_json, count(o.id) erros, group_concat(DISTINCT o.ambiente) ambientes
-      FROM (SELECT * FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id<? ORDER BY id DESC LIMIT 500) m
+      FROM (SELECT * FROM radar_log_emails WHERE empresa_id=? AND fonte_id=? AND id<? AND situacao<>'fora_radar'
+        ORDER BY id DESC LIMIT 500) m
       LEFT JOIN radar_log_anexos a ON a.email_id=m.id LEFT JOIN radar_log_ocorrencias o ON o.anexo_id=a.id
       GROUP BY m.id ORDER BY m.id DESC`).all(e, f, ate);
     return clientes.associar(e,f,registros).map(({ ambientes_json, ...r })=>r);
@@ -191,7 +192,7 @@ module.exports = function registrar(app) {
   // Chamado por e-mail (botão da grade): prévia só leitura; o POST exige confirmar=true e a
   // assinatura da prévia. E-mail que já gerou chamado só abre outro com repetir=true.
   rota('get', '/emails/:id/chamado', async (e,f,req) =>
-    incidentes._semInterno(await incidentes.previaEmail(e,f,req.params.id,req.query,{ repetir:req.query.repetir === '1' })));
+    incidentes._semInterno(await incidentes.previaEmail(e,f,req.params.id,req.query,{ repetir:req.query.repetir === '1', manual:true })));
   rota('post', '/emails/:id/chamado', async (e,f,req,res) => {
     try { return await incidentes.abrirEmail(e,f,req.params.id,req.body,Number(req.session.user_id) || null); }
     catch (err) { if (err.conflito) return res.status(409).json({ error: err.message }); throw err; }

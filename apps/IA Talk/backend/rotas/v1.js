@@ -322,6 +322,11 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
       res.json(atendimento.consultoresDaAutomacao(req.aplicacao, { setor: req.query.setor ?? null, nome: req.query.nome ?? null }));
     });
 
+    // J2A Consultoria — setores humanos elegíveis (ativos, no menu, com membro ativo, sem automação).
+    r.get('/setores', exigirEscopo('atendimento:transferir'), (req, res) => {
+      res.json(atendimento.setoresDaAutomacao(req.aplicacao));
+    });
+
     // F06.1/F06.2 (Jaade) — a automação pede atendimento humano. Idempotency-Key obrigatória: guardada
     // com a impressão do pedido (conversa, versão, setor, consultor, motivo) em transferencias_automacao.
     // Mesma chave e mesmo pedido → 200 + Idempotent-Replayed com a transferência ORIGINAL e a situação

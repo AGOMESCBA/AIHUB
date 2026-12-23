@@ -21,6 +21,38 @@
     .g14-secao-topo::after { content: '▾'; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--tlk-texto-suave, #64748b); transition: transform .15s; }
     .g14-secao.recolhida .g14-secao-topo::after { transform: translateY(-50%) rotate(-90deg); }
     .g14-secao.recolhida > :not(.g14-secao-topo) { display: none !important; }
+
+    .tlk-grupos-barra { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
+    .tlk-grupos-barra-acoes { display:flex; gap:8px; flex-wrap:wrap; }
+    .tlk-grupos { display:flex; flex-direction:column; gap:10px; }
+    .tlk-grupo { border:1px solid var(--border); border-radius:var(--radius, 10px); background:var(--bg-card); box-shadow:var(--shadow-sm); overflow:hidden; }
+    .tlk-grupo:not(.recolhido) { border-color:var(--border-hi, var(--accent)); }
+    .tlk-grupo.tlk-grupo--erro { border-color:var(--danger, #dc2626); }
+    .tlk-grupo-cab { display:grid; grid-template-columns:34px minmax(0,1fr) auto auto 26px; align-items:center; gap:12px; width:100%; padding:12px 16px; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+    .tlk-grupo-cab:hover { background:var(--bg-hover); }
+    .tlk-grupo-ico { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--accent-glow); color:var(--accent); font-size:15px; font-weight:700; }
+    .tlk-grupo-txt { display:flex; flex-direction:column; min-width:0; }
+    .tlk-grupo-tit-linha { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .tlk-grupo-tit { font-weight:700; font-size:14px; color:var(--text-hi); }
+    .tlk-grupo-ponto { width:8px; height:8px; border-radius:999px; background:var(--accent); display:none; }
+    .tlk-grupo.tlk-grupo--alterado .tlk-grupo-ponto { display:inline-block; }
+    .tlk-grupo-selo-erro { display:none; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(220,38,38,.12); color:var(--danger, #dc2626); }
+    .tlk-grupo.tlk-grupo--erro .tlk-grupo-selo-erro { display:inline-block; }
+    .tlk-grupo-resumo { font-size:12.5px; color:var(--text-md); text-align:right; max-width:420px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tlk-grupo:not(.recolhido) .tlk-grupo-resumo { display:none; }
+    .tlk-grupo-seta { width:26px; height:26px; border-radius:7px; display:grid; place-items:center; border:1px solid var(--border); color:var(--text-md); font-size:16px; transition:transform .15s; }
+    .tlk-grupo:not(.recolhido) .tlk-grupo-seta { transform:rotate(90deg); color:var(--accent); border-color:var(--accent); }
+    .tlk-grupo-corpo { border-top:1px solid var(--border); padding:16px; }
+    .tlk-grupo.recolhido .tlk-grupo-corpo { display:none; }
+    .tlk-grupo-corpo .g14-secao:first-child { margin-top:0; border-top:0; padding-top:0; }
+    .jaade-auto-apps { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+    .jaade-auto-avisos { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+    .jaade-auto-modo-desab { opacity:.65; cursor:not-allowed; }
+    @media (max-width: 900px) {
+      .tlk-grupo-cab { grid-template-columns:30px minmax(0,1fr) 26px; row-gap:4px; }
+      .tlk-grupo-resumo { grid-column:2 / 3; text-align:left; max-width:100%; white-space:normal; }
+      .tlk-grupo-selo-erro { grid-column:2 / 3; justify-self:start; }
+    }
   </style>
 </head>
 <body class="tlk-pagina">
@@ -102,7 +134,6 @@
     <div class="editor-bar">
       <div class="editor-title"><strong id="titulo-setor">Novo setor</strong><span id="sub-setor"></span></div>
       <div class="editor-acoes">
-        <button class="btn btn-ghost btn-sm" type="button" id="btn-setor-todos-grupos" onclick="alternarTodosGruposSetor()">⇳ Recolher tudo</button>
         <button class="btn btn-ghost tlk-btn-voltar" type="button" id="btn-voltar-setor" title="Voltar à lista: fecha o editor de setor sem salvar alterações pendentes" aria-label="Voltar à lista: fecha o editor de setor sem salvar alterações pendentes"><span data-ico="voltar"></span> Voltar à lista</button>
         <span class="editor-acoes-sep" id="sep-acoes-setor" aria-hidden="true"></span>
         <button class="btn btn-ghost tlk-btn-cancelar" type="button" id="btn-cancelar-setor" title="Cancelar: descarta as alterações e volta à lista de setores" aria-label="Cancelar: descarta as alterações e volta à lista de setores"><span data-ico="cancelar"></span> Cancelar</button>
@@ -119,49 +150,85 @@
 
         <form id="form-setor" novalidate>
           <fieldset class="g16-fieldset" id="fieldset-setor">
-            <div class="tlk-form">
-              <div class="tlk-campo">
-                <label for="s-nome">Nome do setor</label>
-                <input class="form-control" id="s-nome" name="nome" type="text" maxlength="60" required placeholder="Ex.: Fiscal e Tributos" autocomplete="off">
-                <span class="form-hint">De 1 a 60 caracteres, único na empresa.</span>
-              </div>
-
-              <div class="tlk-campo">
-                <label for="s-codigo">Código do setor (API v1)</label>
-                <input class="form-control" id="s-codigo" name="codigo" type="text" maxlength="30" placeholder="Gerado automaticamente do nome" autocomplete="off">
-                <span class="form-hint" id="dica-codigo">Opcional na criação (2 a 30 caracteres: a-z, 0-9 e hífen). Depois de criado, não pode ser alterado.</span>
-              </div>
-
-              <div class="tlk-campo tlk-largo">
-                <label for="s-descricao">Descrição</label>
-                <input class="form-control" id="s-descricao" name="descricao" type="text" maxlength="200" placeholder="Para que serve este setor (até 200 caracteres)" autocomplete="off">
-              </div>
-
-              <div class="tlk-campo" id="campo-s-situacao" hidden>
-                <label for="s-situacao">Situação</label>
-                <select class="form-control" id="s-situacao" name="situacao">
-                  <option value="ativo">Ativo</option>
-                  <option value="inativo">Inativo</option>
-                </select>
-                <span class="form-hint">Setores com conversas abertas ou definidos como setor padrão de um canal não podem ser inativados.</span>
+            <div class="tlk-grupos-barra">
+              <span class="form-hint">Abra apenas os grupos que deseja editar. Grupos com erro abrem automaticamente ao salvar.</span>
+              <div class="tlk-grupos-barra-acoes">
+                <button class="btn btn-ghost btn-sm" type="button" id="btn-grupos-expandir">Expandir tudo</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="btn-grupos-recolher">Recolher tudo</button>
               </div>
             </div>
 
-            <!-- Membros -->
-            <div class="g14-secao" id="secao-membros">
-              <div class="g14-secao-topo">
-                <div>
-                  <h2>Membros do setor</h2>
-                  <p>Usuários ativos que atendem as conversas deste setor na Central.</p>
+            <div class="tlk-grupos" id="tlk-grupos-setor">
+              <!-- Grupo 1: Dados e equipe -->
+              <section class="tlk-grupo" data-grupo="dados" id="grupo-dados">
+                <button type="button" class="tlk-grupo-cab" aria-expanded="true" aria-controls="grupo-corpo-dados">
+                  <span class="tlk-grupo-ico" aria-hidden="true">1</span>
+                  <span class="tlk-grupo-txt">
+                    <span class="tlk-grupo-tit-linha"><span class="tlk-grupo-tit">Dados e equipe</span><span class="tlk-grupo-ponto" title="Alteração não salva"></span></span>
+                  </span>
+                  <span class="tlk-grupo-selo-erro">Confira este grupo</span>
+                  <span class="tlk-grupo-resumo" id="resumo-grupo-dados"></span>
+                  <span class="tlk-grupo-seta" aria-hidden="true">›</span>
+                </button>
+                <div class="tlk-grupo-corpo" id="grupo-corpo-dados">
+                  <div class="tlk-form">
+                    <div class="tlk-campo">
+                      <label for="s-nome">Nome do setor</label>
+                      <input class="form-control" id="s-nome" name="nome" type="text" maxlength="60" required placeholder="Ex.: Fiscal e Tributos" autocomplete="off">
+                      <span class="form-hint">De 1 a 60 caracteres, único na empresa.</span>
+                    </div>
+
+                    <div class="tlk-campo">
+                      <label for="s-codigo">Código do setor (API v1)</label>
+                      <input class="form-control" id="s-codigo" name="codigo" type="text" maxlength="30" placeholder="Gerado automaticamente do nome" autocomplete="off">
+                      <span class="form-hint" id="dica-codigo">Opcional na criação (2 a 30 caracteres: a-z, 0-9 e hífen). Depois de criado, não pode ser alterado.</span>
+                    </div>
+
+                    <div class="tlk-campo tlk-largo">
+                      <label for="s-descricao">Descrição</label>
+                      <input class="form-control" id="s-descricao" name="descricao" type="text" maxlength="200" placeholder="Para que serve este setor (até 200 caracteres)" autocomplete="off">
+                    </div>
+
+                    <div class="tlk-campo" id="campo-s-situacao" hidden>
+                      <label for="s-situacao">Situação</label>
+                      <select class="form-control" id="s-situacao" name="situacao">
+                        <option value="ativo">Ativo</option>
+                        <option value="inativo">Inativo</option>
+                      </select>
+                      <span class="form-hint">Setores com conversas abertas ou definidos como setor padrão de um canal não podem ser inativados.</span>
+                    </div>
+                  </div>
+
+                  <!-- Membros -->
+                  <div class="g14-secao" id="secao-membros">
+                    <div class="g14-secao-topo">
+                      <div>
+                        <h2>Membros do setor</h2>
+                        <p>Usuários ativos que atendem as conversas deste setor na Central.</p>
+                      </div>
+                      <span class="head-count" id="cnt-membros-sel"></span>
+                    </div>
+                    <div class="tlk-campo">
+                      <input type="hidden" name="membros">
+                      <div class="tlk-alerta tlk-alerta--aviso" id="aviso-membros" hidden></div>
+                      <div class="tlk-opcoes-grid" id="lista-membros"></div>
+                    </div>
+                  </div>
                 </div>
-                <span class="head-count" id="cnt-membros-sel"></span>
-              </div>
-              <div class="tlk-campo">
-                <input type="hidden" name="membros">
-                <div class="tlk-alerta tlk-alerta--aviso" id="aviso-membros" hidden></div>
-                <div class="tlk-opcoes-grid" id="lista-membros"></div>
-              </div>
-            </div>
+              </section>
+
+              <!-- Grupo 2: Horário -->
+              <section class="tlk-grupo recolhido" data-grupo="horario" id="grupo-horario">
+                <button type="button" class="tlk-grupo-cab" aria-expanded="false" aria-controls="grupo-corpo-horario">
+                  <span class="tlk-grupo-ico" aria-hidden="true">2</span>
+                  <span class="tlk-grupo-txt">
+                    <span class="tlk-grupo-tit-linha"><span class="tlk-grupo-tit">Horário</span><span class="tlk-grupo-ponto" title="Alteração não salva"></span></span>
+                  </span>
+                  <span class="tlk-grupo-selo-erro">Confira este grupo</span>
+                  <span class="tlk-grupo-resumo" id="resumo-grupo-horario"></span>
+                  <span class="tlk-grupo-seta" aria-hidden="true">›</span>
+                </button>
+                <div class="tlk-grupo-corpo" id="grupo-corpo-horario">
 
             <!-- Horário de atendimento -->
             <div class="g14-secao" id="secao-horario">
@@ -236,6 +303,21 @@
                 </div>
               </div>
             </div>
+                </div>
+              </section>
+
+              <!-- Grupo 3: Entrada das conversas -->
+              <section class="tlk-grupo recolhido" data-grupo="entrada" id="grupo-entrada">
+                <button type="button" class="tlk-grupo-cab" aria-expanded="false" aria-controls="grupo-corpo-entrada">
+                  <span class="tlk-grupo-ico" aria-hidden="true">3</span>
+                  <span class="tlk-grupo-txt">
+                    <span class="tlk-grupo-tit-linha"><span class="tlk-grupo-tit">Entrada das conversas</span><span class="tlk-grupo-ponto" title="Alteração não salva"></span></span>
+                  </span>
+                  <span class="tlk-grupo-selo-erro">Confira este grupo</span>
+                  <span class="tlk-grupo-resumo" id="resumo-grupo-entrada"></span>
+                  <span class="tlk-grupo-seta" aria-hidden="true">›</span>
+                </button>
+                <div class="tlk-grupo-corpo" id="grupo-corpo-entrada">
 
             <!-- G16 · 1. Menu no WhatsApp (§9.3) -->
             <div class="g14-secao" id="secao-menu" data-bloco="menu">
@@ -272,6 +354,73 @@
                     <span class="form-hint">Vazio usa o nome do setor automaticamente.</span>
                     <span class="g14-contador" id="cnt-menu-texto">0 / 60</span>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Atendimento automático (Jaade, Parte B) -->
+            <div class="g14-secao" id="secao-automacao" data-bloco="automacao">
+              <div class="g14-secao-topo">
+                <div>
+                  <h2>Atendimento automático (Jaade)</h2>
+                  <p>Permite que a aplicação da Jaade atenda automaticamente os contatos autorizados do piloto neste setor.</p>
+                </div>
+              </div>
+              <div class="tlk-alerta tlk-alerta--erro g16-secao-erro" id="erro-secao-automacao" role="alert" hidden></div>
+              <div class="tlk-alerta tlk-alerta--info" id="aviso-auto-admin" hidden>
+                Apenas o administrador da empresa pode visualizar e alterar a configuração de automação e a lista de contatos do piloto.
+              </div>
+
+              <div id="area-auto-admin">
+                <div class="g16-campos-grid">
+                  <div class="tlk-campo">
+                    <label for="s-auto-app">Aplicação que atende</label>
+                    <select class="form-control" id="s-auto-app" name="automacao_aplicacao_id">
+                      <option value="">Desligada (setor 100% humano)</option>
+                    </select>
+                    <span class="form-hint" id="dica-auto-app">Vazio = setor 100% humano. Desligar devolve conversas abertas para a fila humana sem apagar nada.</span>
+                  </div>
+
+                  <div class="tlk-campo">
+                    <label for="s-auto-contingencia">Prazo de contingência (min)</label>
+                    <input class="form-control" id="s-auto-contingencia" name="automacao_contingencia_min" type="number" min="0" max="1440" step="1" value="0">
+                    <span class="form-hint">De 0 a 1440 minutos (0 = desligada). Recomendamos informar um prazo maior que 0 para devolver à fila humana se a Jaade não responder.</span>
+                  </div>
+                </div>
+
+                <div class="tlk-campo" style="margin-top:12px;">
+                  <label>Quem a automação atende</label>
+                  <div class="g16-modos-grid" role="radiogroup" aria-label="Quem a automação atende">
+                    <label class="g16-modo-card">
+                      <input type="radio" name="s_auto_modo" id="s-auto-modo-lista" value="lista" checked>
+                      <div>
+                        <strong>Somente os contatos da lista (piloto)</strong>
+                        <span>Apenas os telefones cadastrados abaixo vão para a automação; os demais seguem para a fila humana.</span>
+                      </div>
+                    </label>
+                    <label class="g16-modo-card jaade-auto-modo-desab" title="Disponível após o piloto">
+                      <input type="radio" name="s_auto_modo" id="s-auto-modo-todos" value="todos" disabled>
+                      <div>
+                        <strong>Todos os contatos</strong>
+                        <span>Disponível após o piloto.</span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="tlk-campo" style="margin-top:12px;">
+                  <label for="s-auto-contatos">Lista de contatos do piloto (um telefone por linha)</label>
+                  <textarea class="form-control" id="s-auto-contatos" name="automacao_contatos" rows="4" placeholder="5565900000001&#10;5565900000002"></textarea>
+                  <div class="g14-campo-rodape">
+                    <span class="form-hint">Até 50 números no formato <code>55DDNNNNNNNNN</code> (12 ou 13 dígitos, sem espaços ou símbolos).</span>
+                    <span class="g14-contador" id="cnt-auto-contatos">0 / 50</span>
+                  </div>
+                </div>
+
+                <div class="jaade-auto-avisos" id="jaade-auto-avisos">
+                  <div class="tlk-alerta tlk-alerta--aviso" id="aviso-auto-atendentes" hidden></div>
+                  <div class="tlk-alerta tlk-alerta--info" id="aviso-auto-canal-padrao" hidden></div>
+                  <div class="tlk-alerta tlk-alerta--aviso" id="aviso-auto-menu" hidden></div>
                 </div>
               </div>
             </div>
@@ -320,6 +469,21 @@
                 </div>
               </div>
             </div>
+                </div>
+              </section>
+
+              <!-- Grupo 4: Acompanhamento -->
+              <section class="tlk-grupo recolhido" data-grupo="acompanhamento" id="grupo-acompanhamento">
+                <button type="button" class="tlk-grupo-cab" aria-expanded="false" aria-controls="grupo-corpo-acompanhamento">
+                  <span class="tlk-grupo-ico" aria-hidden="true">4</span>
+                  <span class="tlk-grupo-txt">
+                    <span class="tlk-grupo-tit-linha"><span class="tlk-grupo-tit">Acompanhamento</span><span class="tlk-grupo-ponto" title="Alteração não salva"></span></span>
+                  </span>
+                  <span class="tlk-grupo-selo-erro">Confira este grupo</span>
+                  <span class="tlk-grupo-resumo" id="resumo-grupo-acompanhamento"></span>
+                  <span class="tlk-grupo-seta" aria-hidden="true">›</span>
+                </button>
+                <div class="tlk-grupo-corpo" id="grupo-corpo-acompanhamento">
 
             <!-- G16 · 3. Alertas (§9.5) -->
             <div class="g14-secao" id="secao-alertas" data-bloco="alertas">
@@ -402,6 +566,21 @@
                 </div>
               </div>
             </div>
+                </div>
+              </section>
+
+              <!-- Grupo 5: Pesquisa de satisfação -->
+              <section class="tlk-grupo recolhido" data-grupo="pesquisa" id="grupo-pesquisa">
+                <button type="button" class="tlk-grupo-cab" aria-expanded="false" aria-controls="grupo-corpo-pesquisa">
+                  <span class="tlk-grupo-ico" aria-hidden="true">5</span>
+                  <span class="tlk-grupo-txt">
+                    <span class="tlk-grupo-tit-linha"><span class="tlk-grupo-tit">Pesquisa de satisfação</span><span class="tlk-grupo-ponto" title="Alteração não salva"></span></span>
+                  </span>
+                  <span class="tlk-grupo-selo-erro">Confira este grupo</span>
+                  <span class="tlk-grupo-resumo" id="resumo-grupo-pesquisa"></span>
+                  <span class="tlk-grupo-seta" aria-hidden="true">›</span>
+                </button>
+                <div class="tlk-grupo-corpo" id="grupo-corpo-pesquisa">
 
             <!-- G16 · 5. Pesquisa de satisfação (§9.7) -->
             <div class="g14-secao" id="secao-pesquisa" data-bloco="pesquisa">
@@ -440,6 +619,9 @@
                 </div>
                 <div class="g16-whats-balao" id="previa-pesquisa-whatsapp"></div>
               </div>
+            </div>
+                </div>
+              </section>
             </div>
           </fieldset>
         </form>
@@ -551,6 +733,7 @@
   };
 
   let podeEditar = true;
+  let ehAdminEmpresa = false;
   let setores = [];
   let respostas = [];
   let atendentesEmpresa = [];
@@ -560,6 +743,8 @@
   let recursosAtendimento = { ok: false, dados: null };
   let setorEditando = null;
   let estadoInicialSetor = null;
+  let estadoInicialAuto = null;
+  let autoInfoAtual = null;
   let respostaEditando = null;
   let confirmandoInativarSetorId = null;
   // Mapa dia (0..6) -> [{ inicio: '08:00', fim: '12:00' }]
@@ -621,8 +806,10 @@
       const s = await api.get('/sessao');
       const rotinas = Array.isArray(s?.rotinas) ? s.rotinas : [];
       podeEditar = rotinas.includes('talk-setores');
+      ehAdminEmpresa = s?.papel === 'admin_empresa' || !!s?.usuario?.administrador_plataforma;
     } catch (_) {
       podeEditar = false;
+      ehAdminEmpresa = false;
     }
     aplicarModoSomenteLeitura();
   }
@@ -1168,25 +1355,190 @@
     const err = $(`erro-secao-${bloco}`);
     if (sec) sec.classList.remove('g16-secao--erro');
     if (err) { err.hidden = true; err.textContent = ''; }
+    const gId = grupoDoBloco(bloco);
+    const g = gId && $(`grupo-${gId}`);
+    if (g && !g.querySelector('.g16-secao--erro, .tlk-campo--erro')) g.classList.remove('tlk-grupo--erro');
   }
 
   function limparTodosErrosSecoes() {
-    BLOCOS_ONDA1.forEach(limparErroSecao);
+    [...BLOCOS_ONDA1, 'automacao'].forEach(limparErroSecao);
+    document.querySelectorAll('#tlk-grupos-setor .tlk-grupo').forEach((g) => g.classList.remove('tlk-grupo--erro'));
+  }
+
+  const GRUPOS_STORAGE = 'talk.setores.grupos';
+  const BLOCO_GRUPO = {
+    nome: 'dados', codigo: 'dados', descricao: 'dados', situacao: 'dados', membros: 'dados',
+    horario: 'horario', fora_horario: 'horario',
+    menu: 'entrada', distribuicao: 'entrada', automacao: 'entrada', automacao_aplicacao_id: 'entrada',
+    automacao_contatos: 'entrada', automacao_contingencia_min: 'entrada',
+    alertas: 'acompanhamento', sla: 'acompanhamento',
+    pesquisa: 'pesquisa',
+  };
+  function grupoDoBloco(chave) { return BLOCO_GRUPO[chave] || null; }
+
+  function abrirGrupoSetor(id, abrir = true) {
+    const g = $(`grupo-${id}`);
+    if (!g) return;
+    g.classList.toggle('recolhido', !abrir);
+    const cab = g.querySelector('.tlk-grupo-cab');
+    if (cab) cab.setAttribute('aria-expanded', String(abrir));
+  }
+
+  function salvarEstadoGruposLocal() {
+    try {
+      const estado = {};
+      document.querySelectorAll('#tlk-grupos-setor .tlk-grupo').forEach((g) => {
+        estado[g.dataset.grupo] = !g.classList.contains('recolhido');
+      });
+      localStorage.setItem(GRUPOS_STORAGE, JSON.stringify(estado));
+    } catch (_) {}
+  }
+
+  function alternarGrupoSetor(id) {
+    const g = $(`grupo-${id}`);
+    if (!g) return;
+    abrirGrupoSetor(id, g.classList.contains('recolhido'));
+    salvarEstadoGruposLocal();
+  }
+
+  function aplicarEstadoInicialGrupos(editando) {
+    let salvo = null;
+    try { salvo = JSON.parse(localStorage.getItem(GRUPOS_STORAGE) || 'null'); } catch (_) {}
+    document.querySelectorAll('#tlk-grupos-setor .tlk-grupo').forEach((g) => {
+      const id = g.dataset.grupo;
+      // Somente leitura: os cabeçalhos ficam dentro do fieldset desativado e não abrem; mostra todos os grupos abertos.
+      const aberto = !podeEditar ? true : !editando ? id === 'dados' : (salvo && typeof salvo[id] === 'boolean' ? salvo[id] : id === 'dados');
+      abrirGrupoSetor(id, aberto);
+    });
+  }
+
+  function coletarAutomacaoPayload() {
+    const linhas = String($('s-auto-contatos').value || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const rawCont = String($('s-auto-contingencia').value ?? '').trim();
+    return {
+      aplicacao_id: $('s-auto-app').value || null,
+      contatos: linhas,
+      contingencia_min: rawCont === '' ? 0 : Number(rawCont),
+    };
+  }
+
+  function validarAutomacaoLocal(auto) {
+    if (!Number.isInteger(auto.contingencia_min) || auto.contingencia_min < 0 || auto.contingencia_min > 1440) {
+      return 'Prazo de contingência deve ser um inteiro entre 0 e 1440 minutos.';
+    }
+    if (auto.contatos.length > 50) return 'Máximo de 50 contatos na lista do piloto.';
+    for (let i = 0; i < auto.contatos.length; i++) {
+      if (!/^\d{12,13}$/.test(auto.contatos[i])) {
+        return `Linha ${i + 1} inválida ("${auto.contatos[i]}"): use 12 ou 13 dígitos no formato 55DDNNNNNNNNN.`;
+      }
+    }
+    return null;
+  }
+
+  function atualizarAvisosAutomacao() {
+    const auto = coletarAutomacaoPayload();
+    $('cnt-auto-contatos').textContent = `${auto.contatos.length} / 50`;
+    const qtdAtendentes = usuariosSemPermissao
+      ? (setorEditando?.membros || []).length
+      : [...$('lista-membros').querySelectorAll('input[type="checkbox"]:checked')].length;
+    const avisoAtd = $('aviso-auto-atendentes');
+    if (auto.aplicacao_id && qtdAtendentes > 0) {
+      avisoAtd.textContent = `Este setor tem ${qtdAtendentes} atendente${qtdAtendentes === 1 ? '' : 's'}: conversas com a Jaade não aparecem na fila deles.`;
+      avisoAtd.hidden = false;
+    } else { avisoAtd.hidden = true; }
+
+    const canais = autoInfoAtual?.canais_padrao || [];
+    const avisoCanal = $('aviso-auto-canal-padrao');
+    if (canais.length) {
+      avisoCanal.textContent = `Este setor é o setor padrão do canal: ${canais.map((c) => c.nome).join(', ')}.`;
+      avisoCanal.hidden = false;
+    } else { avisoCanal.hidden = true; }
+
+    const avisoMenu = $('aviso-auto-menu');
+    if (auto.aplicacao_id && $('s-menu-aparece').checked) {
+      avisoMenu.textContent = '"Aparece no menu" está marcado, mas setor com automação não entra na lista de setores que a Jaade oferece ao cliente.';
+      avisoMenu.hidden = false;
+    } else { avisoMenu.hidden = true; }
+  }
+
+  function atualizarResumosSetor() {
+    const sit = $('s-situacao').value === 'inativo' ? 'Inativo' : 'Ativo';
+    const qtdMembros = usuariosSemPermissao
+      ? (setorEditando?.membros || []).length
+      : [...$('lista-membros').querySelectorAll('input[type="checkbox"]:checked')].length;
+    $('resumo-grupo-dados').textContent = `${sit} · ${qtdMembros} atendente${qtdMembros === 1 ? '' : 's'}`;
+
+    const hor = coletarHorarioPayload();
+    const fhLig = $('s-fh-ligado').checked;
+    let txtHor = 'Sempre aberto';
+    if (hor.ligado) {
+      const ativos = (hor.dias || []).filter((d) => d.intervalos?.length);
+      if (!ativos.length) txtHor = 'Controlado (sem intervalos)';
+      else if (ativos.length === 5 && ativos.every((d) => d.dia >= 1 && d.dia <= 5)) {
+        const ref = ativos[0].intervalos.map((i) => `${i.inicio.slice(0, 2)}–${i.fim.slice(0, 2)}h`).join(' e ');
+        txtHor = `Seg–sex ${ref}`;
+      } else {
+        txtHor = `${ativos.length} dia${ativos.length === 1 ? '' : 's'} com horário`;
+      }
+    }
+    $('resumo-grupo-horario').textContent = `${txtHor} · mensagem fora do horário ${fhLig ? 'ligada' : 'desligada'}`;
+
+    const noMenu = $('s-menu-aparece').checked ? `No menu (ordem ${$('s-menu-ordem').value || 1})` : 'Fora do menu';
+    const appSel = $('s-auto-app').value;
+    const autoTxt = !ehAdminEmpresa ? (setorEditando?.automacao_aplicacao_id ? 'Jaade: ligada' : 'Jaade: desligada')
+      : (appSel ? `Jaade: ligada (${coletarAutomacaoPayload().contatos.length} contato(s))` : 'Jaade: desligada');
+    const distTxt = $('s-dist-rodizio').checked ? 'Rodízio' : 'Fila livre';
+    $('resumo-grupo-entrada').textContent = `${noMenu} · ${autoTxt} · ${distTxt}`;
+
+    const alrTxt = $('s-alr-whatsapp').checked ? 'Alertas + WhatsApp' : `Alertas (${$('s-alr-espera').value || 5} min)`;
+    $('resumo-grupo-acompanhamento').textContent = `${alrTxt} · SLA ${$('s-sla-prazo').value || 10} min`;
+
+    $('resumo-grupo-pesquisa').textContent = $('s-pesq-ligada').checked ? 'Ligada (1 a 5)' : 'Desligada';
+
+    if (estadoInicialSetor) {
+      const mAtual = usuariosSemPermissao ? (setorEditando?.membros || []).map((m) => m.id)
+        : [...$('lista-membros').querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.value);
+      const o1 = coletarBlocosOnda1();
+      const fhAtual = { ligado: $('s-fh-ligado').checked, texto: $('s-fh-texto').value.trim() };
+      const altDados = $('s-nome').value.trim() !== estadoInicialSetor.nome || $('s-descricao').value.trim() !== estadoInicialSetor.descricao
+        || $('s-situacao').value !== estadoInicialSetor.situacao || !igualJson(mAtual, estadoInicialSetor.membros);
+      const altHor = !igualJson(hor, estadoInicialSetor.horario) || !igualJson(fhAtual, estadoInicialSetor.fora_horario);
+      const altAuto = ehAdminEmpresa && estadoInicialAuto ? !igualJson(coletarAutomacaoPayload(), estadoInicialAuto) : false;
+      const altEnt = !igualJson(o1.menu, estadoInicialSetor.menu) || !igualJson(o1.distribuicao, estadoInicialSetor.distribuicao) || altAuto;
+      const altAcomp = !igualJson(o1.alertas, estadoInicialSetor.alertas) || !igualJson(o1.sla, estadoInicialSetor.sla);
+      const altPesq = !igualJson(o1.pesquisa, estadoInicialSetor.pesquisa);
+      $('grupo-dados').classList.toggle('tlk-grupo--alterado', altDados);
+      $('grupo-horario').classList.toggle('tlk-grupo--alterado', altHor);
+      $('grupo-entrada').classList.toggle('tlk-grupo--alterado', altEnt);
+      $('grupo-acompanhamento').classList.toggle('tlk-grupo--alterado', altAcomp);
+      $('grupo-pesquisa').classList.toggle('tlk-grupo--alterado', altPesq);
+    }
+    atualizarAvisosAutomacao();
   }
 
   function destacarErrosSecoes(campos) {
     if (!campos || typeof campos !== 'object') return false;
     let primeiraSecao = null;
-    for (const bloco of BLOCOS_ONDA1) {
-      if (!campos[bloco]) continue;
-      const sec = $(`secao-${bloco}`);
-      const err = $(`erro-secao-${bloco}`);
-      if (sec) sec.classList.add('g16-secao--erro');
-      if (err) {
-        err.textContent = campos[bloco];
-        err.hidden = false;
+    for (const [chave, msg] of Object.entries(campos)) {
+      const gId = grupoDoBloco(chave);
+      if (gId) {
+        abrirGrupoSetor(gId, true);
+        const g = $(`grupo-${gId}`);
+        if (g) g.classList.add('tlk-grupo--erro');
       }
-      primeiraSecao ||= sec;
+      if (BLOCOS_ONDA1.includes(chave)) {
+        const sec = $(`secao-${chave}`);
+        const err = $(`erro-secao-${chave}`);
+        if (sec) sec.classList.add('g16-secao--erro');
+        if (err) { err.textContent = msg; err.hidden = false; }
+        primeiraSecao ||= sec;
+      } else if (chave.startsWith('automacao')) {
+        const sec = $('secao-automacao');
+        const err = $('erro-secao-automacao');
+        if (sec) sec.classList.add('g16-secao--erro');
+        if (err) { err.textContent = msg; err.hidden = false; }
+        primeiraSecao ||= sec;
+      }
     }
     if (primeiraSecao) {
       primeiraSecao.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1194,6 +1546,23 @@
     }
     return false;
   }
+
+  document.querySelectorAll('#tlk-grupos-setor .tlk-grupo-cab').forEach((cab) => {
+    cab.addEventListener('click', () => alternarGrupoSetor(cab.closest('.tlk-grupo').dataset.grupo));
+  });
+  $('btn-grupos-expandir').addEventListener('click', () => {
+    document.querySelectorAll('#tlk-grupos-setor .tlk-grupo').forEach((g) => abrirGrupoSetor(g.dataset.grupo, true));
+    salvarEstadoGruposLocal();
+  });
+  $('btn-grupos-recolher').addEventListener('click', () => {
+    document.querySelectorAll('#tlk-grupos-setor .tlk-grupo').forEach((g) => abrirGrupoSetor(g.dataset.grupo, false));
+    salvarEstadoGruposLocal();
+  });
+  $('form-setor').addEventListener('input', atualizarResumosSetor);
+  $('form-setor').addEventListener('change', atualizarResumosSetor);
+  $('s-auto-app').addEventListener('change', () => limparErroSecao('automacao'));
+  $('s-auto-contatos').addEventListener('input', () => limparErroSecao('automacao'));
+  $('s-auto-contingencia').addEventListener('input', () => limparErroSecao('automacao'));
 
   $('s-menu-texto').addEventListener('input', () => { atualizarPlaceholderMenuTexto(); limparErroSecao('menu'); });
   $('s-menu-aparece').addEventListener('change', () => limparErroSecao('menu'));
@@ -1294,7 +1663,7 @@
     $('alerta-setor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function abrirEditorSetor(setor = null) {
+  async function abrirEditorSetor(setor = null) {
     setorEditando = setor;
     const form = $('form-setor');
     TalkUI.limparErros(form);
@@ -1370,6 +1739,48 @@
     TalkRecursos.aplicarSelos($('vista-setor'), recursosAtendimento);
     aplicarModoSomenteLeitura();
 
+    // Automação (Parte B): visível apenas para administrador da empresa
+    $('aviso-auto-admin').hidden = ehAdminEmpresa;
+    $('area-auto-admin').hidden = !ehAdminEmpresa;
+    autoInfoAtual = null;
+    estadoInicialAuto = null;
+    $('s-auto-app').innerHTML = '<option value="">Desligada (setor 100% humano)</option>';
+    $('s-auto-contatos').value = '';
+    $('s-auto-contingencia').value = '0';
+    if (ehAdminEmpresa) {
+      try {
+        if (editando && setor?.id) {
+          autoInfoAtual = await api.get(`/setores/${encodeURIComponent(setor.id)}/automacao`);
+        } else {
+          const appsResp = await api.get('/aplicacoes');
+          const listaApps = Array.isArray(appsResp?.itens) ? appsResp.itens : [];
+          autoInfoAtual = {
+            aplicacao_id: null,
+            contatos: [],
+            contingencia_min: 0,
+            canais_padrao: [],
+            aplicacoes: listaApps.map((a) => {
+              const pend = [];
+              if (a.situacao !== 'ativa') pend.push('aplicação inativa');
+              if (!a.webhook_ativo) pend.push('webhook desligado');
+              if (!a.webhook_url) pend.push('sem URL de webhook');
+              return { id: a.id, nome: a.nome, pronta: pend.length === 0, pendencias: pend };
+            }),
+          };
+        }
+        for (const a of (autoInfoAtual.aplicacoes || [])) {
+          const opt = document.createElement('option');
+          opt.value = a.id;
+          opt.textContent = a.pronta ? `${a.nome} (Pronta)` : `${a.nome} (Falta: ${a.pendencias.join(', ')})`;
+          $('s-auto-app').appendChild(opt);
+        }
+        $('s-auto-app').value = autoInfoAtual.aplicacao_id || '';
+        $('s-auto-contatos').value = (autoInfoAtual.contatos || []).join('\n');
+        $('s-auto-contingencia').value = String(autoInfoAtual.contingencia_min ?? 0);
+        estadoInicialAuto = coletarAutomacaoPayload();
+      } catch (_) {}
+    }
+
     // Fotografia inicial normalizada para enviar no PUT apenas os blocos que mudaram
     estadoInicialSetor = {
       nome: $('s-nome').value.trim(),
@@ -1383,6 +1794,8 @@
       ...coletarBlocosOnda1(),
     };
 
+    aplicarEstadoInicialGrupos(editando);
+    atualizarResumosSetor();
     mostrarVista('setor');
     if (podeEditar) $('s-nome').focus();
   }
@@ -1409,6 +1822,7 @@
     const horario = coletarHorarioPayload();
     const erroHor = validarHorarioLocal(horario);
     if (erroHor) {
+      destacarErrosSecoes({ horario: erroHor });
       TalkUI.errosNoFormulario(form, { campos: { horario: erroHor } });
       return;
     }
@@ -1418,9 +1832,19 @@
       texto: $('s-fh-texto').value.trim(),
     };
     if (foraHorario.ligado && !foraHorario.texto) {
+      destacarErrosSecoes({ fora_horario: 'Escreva a mensagem de fora do horário ou desligue o aviso.' });
       TalkUI.errosNoFormulario(form, { campos: { fora_horario: 'Escreva a mensagem de fora do horário ou desligue o aviso.' } });
       $('s-fh-texto').focus();
       return;
+    }
+
+    const autoPayload = ehAdminEmpresa ? coletarAutomacaoPayload() : null;
+    if (autoPayload) {
+      const erroAuto = validarAutomacaoLocal(autoPayload);
+      if (erroAuto) {
+        destacarErrosSecoes({ automacao_contatos: erroAuto });
+        return;
+      }
     }
 
     const nome = $('s-nome').value.trim();
@@ -1472,19 +1896,35 @@
     const btn = $('btn-salvar-setor');
     btn.disabled = true;
     try {
+      let salvoSetor;
       if (setorEditando) {
-        await api.put(`/setores/${encodeURIComponent(setorEditando.id)}`, corpo);
-        TalkUI.toast('Setor atualizado.', 'ok');
+        salvoSetor = await api.put(`/setores/${encodeURIComponent(setorEditando.id)}`, corpo);
       } else {
-        await api.post('/setores', corpo);
-        TalkUI.toast('Setor criado.', 'ok');
+        salvoSetor = await api.post('/setores', corpo);
       }
+      if (ehAdminEmpresa && autoPayload && salvoSetor?.id && (!estadoInicialAuto || !igualJson(autoPayload, estadoInicialAuto))) {
+        try {
+          await api.put(`/setores/${encodeURIComponent(salvoSetor.id)}/automacao`, {
+            ...autoPayload,
+            versao: salvoSetor.versao,
+          });
+        } catch (errAuto) {
+          // J2A Consultoria (auditoria 20/12): o setor já foi salvo e só a automação falhou. A tela passa a apontar
+          // para o setor gravado (versão nova; setor novo não é criado de novo) e o próximo Salvar repete só o que falta.
+          setorEditando = salvoSetor;
+          errAuto.setorJaSalvo = true;
+          throw errAuto;
+        }
+      }
+      TalkUI.toast(setorEditando ? 'Setor atualizado.' : 'Setor criado.', 'ok');
       mostrarVista('principal');
       await carregarSetores();
     } catch (err) {
       const marcouSecao = destacarErrosSecoes(err?.campos);
       const marcouCampo = TalkUI.errosNoFormulario(form, err);
-      if (!marcouSecao && !marcouCampo) {
+      if (err?.setorJaSalvo) {
+        mostrarAlertaSetor(`O setor foi salvo, mas a automação não: ${err.message} Confira o grupo "Entrada das conversas" e salve de novo.`);
+      } else if (!marcouSecao && !marcouCampo) {
         const conflitoVersao = err?.status === 409 && /outra sess[aã]o|outra pessoa|vers[aã]o|recarregue/i.test(err.message || '');
         const msg409 = conflitoVersao
           ? 'Outra pessoa alterou este setor. Recarregue para ver a versão atual.'

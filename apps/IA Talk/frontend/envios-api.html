@@ -108,6 +108,7 @@
   function criarTabela() {
     const painelGrupo = TalkUI.agruparGrade('#tabela', 'talk_envios_api_grupo', () => tabela);
     tabela = new Tabulator('#tabela', {
+      movableColumns: true,
       layout: 'fitDataFill', index: 'id', height: 'calc(100vh - 290px)',
       responsiveLayout: 'collapse', responsiveLayoutCollapseStartOpen: false,
       placeholder: 'Nenhum lote com estes filtros.',

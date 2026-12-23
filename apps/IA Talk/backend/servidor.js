@@ -139,7 +139,7 @@ function montarPaginaEntrada(app, db) {
   });
 }
 
-function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null } = {}) {
+function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null, iaCommand = null } = {}) {
   const app = express();
   aplicarSegurancaHttp(app);
   app.use(rateLimit({
@@ -172,7 +172,7 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     // Sem despachante (testes de rotas): a fila só grava; ninguém envia.
     const atd = atendimento || new Atendimento({ db, despachante, log });
     app.use(config.API_V1, criarRotasV1({ db, despachante, atendimento: atd, log }));
-    app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log }));
+    app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log, iaCommand: iaCommand || require('./atendimento/ia-command').criarClienteIaCommand() }));
     app.use(config.API_ADMIN, criarRotasMensagens({ db, despachante, log }));
     app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, log }));
     app.use(config.API_ADMIN, criarRotasMensageria({ db, log, despachante }));

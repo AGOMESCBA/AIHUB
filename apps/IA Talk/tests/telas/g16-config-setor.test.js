@@ -56,6 +56,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // Novo setor: pesquisa nasce desligada + prévia padrão + selos G22 ("Ainda não ativo") nos recursos false
     await page.click('#btn-novo-setor');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     assert.equal(await page.isChecked('#s-pesq-ligada'), false, 'Pesquisa deve nascer desligada');
     assert.match(await page.textContent('#previa-pesquisa-whatsapp'), /Como você avalia este atendimento/);
     assert.match(await page.textContent('#secao-alertas'), /0 = não escalona/);
@@ -78,6 +79,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // 1. Bloco menu: abre Financeiro (fila_livre), confere placeholder do texto da opção e salva só { versao, menu }
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     assert.match(await page.getAttribute('#s-menu-texto', 'placeholder'), /Financeiro/);
     assert.equal(await page.isVisible('#campo-dist-tempo'), false, 'Tempo para aceitar fica oculto em Fila livre');
 
@@ -91,6 +93,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // 2. Bloco distribuicao: "Tempo para aceitar" aparece ao marcar Rodízio e salva só { versao, distribuicao }
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     await page.check('#s-dist-rodizio');
     assert.equal(await page.isVisible('#campo-dist-tempo'), true, 'Tempo para aceitar deve aparecer no Rodízio');
     await page.fill('#s-dist-limite', '8');
@@ -103,6 +106,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // 3. Bloco alertas: salva só { versao, alertas }
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     await page.check('#s-alr-whatsapp');
     await page.fill('#s-alr-espera', '7');
     await page.fill('#s-alr-escalonar', '20');
@@ -118,6 +122,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // 4. Bloco sla: salva só { versao, sla }
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     await page.fill('#s-sla-prazo', '15');
     await page.fill('#s-sla-atencao', '85');
     await page.click('#btn-salvar-setor');
@@ -128,6 +133,7 @@ test('G16 setores.html: salvar cada bloco isoladamente, Tempo para aceitar só n
     // 5. Bloco pesquisa: liga, atualiza prévia em tempo real e salva só { versao, pesquisa }
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     await page.check('#s-pesq-ligada');
     await page.fill('#s-pesq-pergunta', 'De 1 a 5, como foi o atendimento do Financeiro?');
     assert.equal(await page.textContent('#previa-pesquisa-whatsapp'), 'De 1 a 5, como foi o atendimento do Financeiro?');
@@ -162,6 +168,7 @@ test('G16 setores.html: erro 400 destaca e rola até a seção certa; conflito 4
     // 1. Erro 400 na seção distribuicao (limite_por_atendente = 0)
     await page.click('[data-editar-setor="set_comercial"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     await page.fill('#s-dist-limite', '0');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.click('#btn-salvar-setor');
@@ -205,6 +212,8 @@ test('G16 setores.html: erro 400 destaca e rola até a seção certa; conflito 4
 
     await page.click('[data-editar-setor="set_suporte"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    // somente leitura: grupos já nascem abertos (o botão fica no fieldset desativado)
+    assert.equal(await page.locator('#tlk-grupos-setor .tlk-grupo.recolhido').count(), 0);
     assert.equal(await page.isVisible('#btn-salvar-setor'), false);
     assert.equal(await page.isDisabled('#s-nome'), true);
     assert.equal(await page.isDisabled('#s-menu-ordem'), true);
@@ -246,7 +255,7 @@ test('G16 canais.html: menu de setores, prévia ordenada, avisos (compartilhado,
     assert.equal(await page.isVisible('#r-menu-aviso-compartilhado'), true);
     assert.equal(
       (await page.textContent('#r-menu-aviso-compartilhado')).trim(),
-      "O menu só é enviado depois que a pessoa pedir 'atendente' ao assistente."
+      "O menu só é enviado depois que a pessoa pedir 'atendente' ao IA Command."
     );
     assert.equal(await page.isVisible('#r-menu-aviso-um'), false);
     assert.equal(await page.isVisible('#r-menu-aviso-zero'), false);
@@ -372,6 +381,7 @@ test('G22 setores.html: estado ativo oculta selos; rota de recursos falhando ocu
     await page.goto(`${baseUrl}/setores.html`, { waitUntil: 'networkidle' });
     await page.click('[data-editar-setor="set_financeiro"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
     assert.equal(await page.locator('[data-selo-recurso]:visible').count(), 0, 'com recursos ativos não há selo');
 
     // 2. Se /atendimento/recursos falhar (500) + /atendentes 404 + /usuarios 403 -> sem selo, sem erro, e "Escalonar para" vem dos membros dos setores
@@ -396,6 +406,7 @@ test('G22 setores.html: estado ativo oculta selos; rota de recursos falhando ocu
     await page.goto(`${baseUrl}/setores.html`, { waitUntil: 'networkidle' });
     await page.click('[data-editar-setor="set_comercial"]');
     await page.waitForSelector('#vista-setor:not([hidden])');
+    if (await page.locator('#btn-grupos-expandir').isVisible()) await page.click('#btn-grupos-expandir'); // 20/12: grupos do editor nascem recolhidos (somente leitura não tem o botão)
 
     assert.equal(await page.locator('[data-selo-recurso]:visible').count(), 0, 'se a rota de recursos falhar, não mostra selo');
     assert.equal(await page.isHidden('#alerta-setor'), true, 'sem aviso de erro ao falhar recursos');

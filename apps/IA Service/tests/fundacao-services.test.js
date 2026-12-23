@@ -2,6 +2,7 @@
 // validacao contra usuarios reais do IA HUB, orquestracao atendimento+mensagem).
 // Executar: node "apps/IA Service/tests/fundacao-services.test.js"
 
+require('./helpers/iahub-dados-teste'); // dados do IAHub em memória: não depende nem mexe na pasta de dados real
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -15,8 +16,8 @@ database.inicializarDB(dbTmpPath);
 const atendimentoService = require('../backend/services/atendimento-service');
 const consultorService = require('../backend/services/consultor-service');
 
-// Usuário 1 (admin) já existe nos dados reais do IA HUB — leitura apenas,
-// nenhuma escrita é feita em usuarios.json por este teste.
+// Usuário 1 (admin) vem dos dados de teste (tests/helpers/iahub-dados-teste.js),
+// nunca do usuarios.json real.
 const USUARIO_IAHUB_EXISTENTE = 1;
 const USUARIO_IAHUB_INEXISTENTE = 999999;
 const EMPRESA = 9101;

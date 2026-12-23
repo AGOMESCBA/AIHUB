@@ -4459,7 +4459,7 @@ class IACWhatsAppService extends EventEmitter {
       }
       try {
         await this._finalizeProgressMessage(progressMessage, '✅ *IA Command* consulta concluída');
-        const respostaFinal = (talkCompartilhado.chaveAtiva(this._channelId) && talkCompartilhado.ehSaudacao(texto) && typeof resposta === 'string' && resposta.trim())
+        const respostaFinal = (talkCompartilhado.extrasAtivos(this._channelId) && talkCompartilhado.ehSaudacao(texto) && typeof resposta === 'string' && resposta.trim())
           ? `${resposta.trim()}\n\n${talkCompartilhado.DICA_SUPORTE}`
           : resposta;
         const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, this._semAnuncioDeChamado(respostaFinal));

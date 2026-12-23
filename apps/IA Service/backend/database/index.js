@@ -84,7 +84,9 @@ function _executarMigracoes() {
     if (aplicadas.has(migration.version)) continue;
 
     try {
-      _db.exec(migration.sql);
+      // run(db) opcional: migração idempotente (ex.: coluna só se ainda não existir). Sem run, só o SQL.
+      if (typeof migration.run === 'function') migration.run(_db);
+      else _db.exec(migration.sql);
       inserir.run(migration.version, migration.descricao, new Date().toISOString());
       console.log(`[IA Service] Migração v${migration.version} aplicada: ${migration.descricao}`);
     } catch (err) {

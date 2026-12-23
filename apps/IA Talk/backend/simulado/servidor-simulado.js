@@ -147,6 +147,8 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
   const app = express();
   aplicarSegurancaHttp(app);
   app.use(express.json({ limit: '20mb' }));
+  // Seletor de sistemas (packages/ui): sem IAHub no simulado, não há empresa na sessão (o seletor some).
+  app.get('/api/session/empresa', (req, res) => res.json({ empresa_id: null }));
 
   // ── API administrativa (sessão) ─────────────────────────────────────────────
   const admin = express.Router();
@@ -415,6 +417,43 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     if (req.params.usuarioId === atual.titular?.id) throw erro('conflito', 'A autorização do titular não pode ser revogada.');
     atual.autorizados = atual.autorizados.filter(a => a.id !== req.params.usuarioId);
     res.json(atual);
+  });
+
+  // Chaves do número compartilhado (no real, gravadas no canal do IA Command). Nascem desligadas.
+  const chavesIac = new Map();
+  const chavesDoCanalSim = (id) => {
+    const c = acharOu404(dados.canais, id, 'Canal');
+    if (c.uso !== 'compartilhado') throw erro('conflito', 'Estas chaves só existem no número compartilhado com o IA Command.');
+    if (!chavesIac.has(id)) chavesIac.set(id, { canal_encontrado: true, repassar: false, suporte: false });
+    return chavesIac.get(id);
+  };
+  admin.get('/canais/:id/ia-command', (req, res) => res.json({ ...chavesDoCanalSim(req.params.id), pode_alterar: true }));
+  admin.put('/canais/:id/ia-command', (req, res) => {
+    const atual = chavesDoCanalSim(req.params.id);
+    for (const k of ['repassar', 'suporte']) {
+      if (req.body?.[k] === undefined) continue;
+      if (typeof req.body[k] !== 'boolean') throw erro('requisicao_invalida', 'Use verdadeiro ou falso.');
+      atual[k] = req.body[k];
+    }
+    res.json({ ...atual, pode_alterar: true });
+  });
+
+  // Jaade no canal (22/12) e transcrição de áudio (Fase 4): mesmo formato das rotas reais, só leitura/memória.
+  admin.get('/canais/:id/jaade', (req, res) => {
+    acharOu404(dados.canais, req.params.id, 'Canal');
+    res.json({ ativo: false, hub_empresa_id: null, aplicacao_id: null, aplicacao_nome: 'Jaade IA', setor_jaade_id: null,
+      autorizada_no_canal: false, webhook_url: null, segredo_configurado: false, url_webhook_sugerida: null, ultimo_webhook: null });
+  });
+  let transcricaoSim = { ativa: false, ordem: ['groq', 'openai', 'gemini'], idioma: 'pt', chaves: { groq: false, openai: false, gemini: false }, atualizado_em: null };
+  admin.get('/transcricao', (req, res) => res.json(transcricaoSim));
+  admin.put('/transcricao', (req, res) => {
+    const c = req.body || {};
+    if (c.ativa !== undefined && typeof c.ativa !== 'boolean') throw erro('requisicao_invalida', 'Escolha ligada ou desligada.');
+    const chaves = { ...transcricaoSim.chaves };
+    for (const p of Object.keys(chaves)) if (c.chaves && c.chaves[p] !== undefined) chaves[p] = c.chaves[p] !== null && c.chaves[p] !== '';
+    transcricaoSim = { ...transcricaoSim, ...(c.ativa !== undefined ? { ativa: c.ativa } : {}), ...(Array.isArray(c.ordem) ? { ordem: c.ordem } : {}),
+      ...(c.idioma ? { idioma: String(c.idioma) } : {}), chaves, atualizado_em: new Date().toISOString() };
+    res.json(transcricaoSim);
   });
 
   admin.get('/canais/:id', (req, res) => res.json(canalPublico(acharOu404(dados.canais.filter(canalVisivel), req.params.id, 'Canal'))));

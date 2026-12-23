@@ -112,6 +112,8 @@
   flex-basis: 280px;
   min-width: 260px;
 }
+/* Lista compacta (trilho de avatares): sem a largura mínima, senão a coluna cobre o chat e o botão de expandir. */
+.atd-workspace.lista-compacta .atd-col--lista { min-width: 0; }
 .atd-lista-topo {
   padding: 8px 10px;
   gap: 6px;

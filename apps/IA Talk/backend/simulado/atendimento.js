@@ -612,6 +612,43 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
       res.json(setorPublico(s));
     });
 
+    // Automação do setor (espelho simulado de servico.automacaoDoSetorInfo / atualizarAutomacaoSetor).
+    admin.get('/setores/:id/automacao', (req, res) => {
+      leitura(req);
+      const s = acharDaEmpresa(at.setores, req.params.id, 'Setor');
+      const canaisPadrao = dados.canais.filter(c => c.atendimento?.setor_padrao?.id === s.id).map(c => ({ id: c.id, nome: c.nome }));
+      const aplicacoes = (dados.aplicacoes || []).map(a => {
+        const pendencias = [];
+        if (a.situacao !== 'ativa') pendencias.push('aplicação inativa');
+        if (!a.webhook_ativo) pendencias.push('webhook desligado');
+        if (!a.webhook_url) pendencias.push('sem URL de webhook');
+        return { id: a.id, nome: a.nome, pronta: pendencias.length === 0, pendencias };
+      });
+      res.json({ setor_id: s.id, versao: s.versao, aplicacao_id: s.automacao_aplicacao_id || null,
+        contatos: s.automacao_contatos || [], contingencia_min: s.automacao_contingencia_min || 0, aplicacoes, canais_padrao: canaisPadrao });
+    });
+    admin.put('/setores/:id/automacao', (req, res) => {
+      exigirRotina(req, R.setores);
+      const s = acharDaEmpresa(at.setores, req.params.id, 'Setor');
+      const b = req.body || {};
+      if (b.versao !== undefined && Number(b.versao) !== s.versao) throw erro('conflito', 'Este setor foi alterado por outra pessoa. Recarregue antes de salvar.');
+      const aplicacaoId = b.aplicacao_id ? String(b.aplicacao_id).trim() : null;
+      if (aplicacaoId && !(dados.aplicacoes || []).some(a => a.id === aplicacaoId)) {
+        throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { automacao_aplicacao_id: 'Aplicação não encontrada nesta empresa.' } });
+      }
+      const cont = b.contingencia_min === undefined || b.contingencia_min === null || b.contingencia_min === '' ? 0 : Number(b.contingencia_min);
+      if (!Number.isInteger(cont) || cont < 0 || cont > 1440) {
+        throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { automacao_contingencia_min: 'Informe um número inteiro de 0 a 1440 minutos.' } });
+      }
+      const contatos = (Array.isArray(b.contatos) ? b.contatos : String(b.contatos || '').split(/\r?\n/)).map(x => String(x || '').trim()).filter(Boolean);
+      const ruim = contatos.findIndex(x => !/^\d{12,13}$/.test(x));
+      if (ruim >= 0) throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { automacao_contatos: `Linha ${ruim + 1} inválida: use somente 12 ou 13 dígitos (55DDNNNNNNNNN).` } });
+      const desligou = !!(s.automacao_aplicacao_id && !aplicacaoId);
+      Object.assign(s, { automacao_aplicacao_id: aplicacaoId, automacao_contatos: contatos, automacao_contingencia_min: cont, versao: s.versao + 1, atualizado_em: agora() });
+      auditar('setor.automacao_alterada', `Alterou a automação do setor ${s.nome}`);
+      res.json({ setor: setorPublico(s), total_contatos: contatos.length, contingencia_min: cont, desligou, devolvidas: 0 });
+    });
+
     // Respostas rápidas
     admin.get('/respostas-rapidas', (req, res) => {
       leitura(req);

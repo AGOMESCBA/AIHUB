@@ -796,6 +796,7 @@
         $('nome-fonte').hidden = varias;
         $('nome-fonte').textContent = $('fonte').selectedOptions?.[0]?.textContent || '';
       }
+      if ($('fonte-nome')) $('fonte-nome').textContent = origem.selectedOptions[0]?.textContent || '';
     }
     limparEstado();
     if (grade) return carregar();

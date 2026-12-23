@@ -80,9 +80,9 @@ function audio({ from = AUTORIZADO, semMidia = false } = {}) {
 // Recibo do Talk: ele recebeu a cópia e pediu a decisão (o texto que o Talk vê do áudio é o transcrito).
 const reciboDoTalk = (msg, texto) => talk.decidirMensagem(NUMERO_CANAL, '5565999995116', msg.id.id, texto);
 
-test('migração 102: coluna nasce 0 em todos os canais e roda de novo sem erro', () => {
-  const m = MIGRACOES.find(x => x.version === 102);
-  assert.ok(m, 'migração 102 existe');
+test('migração 103: coluna nasce 0 em todos os canais e roda de novo sem erro', () => {
+  const m = MIGRACOES.find(x => x.version === 103);
+  assert.ok(m, 'migração 103 existe');
   m.run(db);
   assert.equal(db.prepare('SELECT audio_roteamento_talk AS v FROM whatsapp_channels WHERE id = ?').get(CANAL).v, 0);
 });
@@ -116,9 +116,12 @@ test('chave de áudio DESLIGADA: nenhuma transcrição extra e _handleAudio como
   }
 });
 
-test('chave LIGADA: "quero abrir um chamado" falado vai para o IA Talk (Jaade), como o texto digitado', async () => {
+test('chave LIGADA: "quero abrir um chamado" falado vai para o IA Talk (Jaade), como o texto digitado', async (t) => {
   limparEstado();
   chaves({ repasse: 1, audio: 1 });
+  // Merge 23/12: chamado silencioso do autorizado só com a chave de suporte ligada.
+  db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE id = ?').run(CANAL);
+  t.after(() => db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL));
   transcricoes.chamadas = 0;
   transcricoes.resposta = async () => 'Quero abrir um chamado';
   const svc = servico();

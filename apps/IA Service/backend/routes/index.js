@@ -733,7 +733,9 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   // ── Jaade no Primeiro Atendimento (configuração por fonte) ────────────────
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa', (req, res) => {
     try {
-      res.json(jadePaService.getPainel(req.svcEmpresaId, req.params.id));
+      const painel = jadePaService.getPainel(req.svcEmpresaId, req.params.id);
+      // Chave da empresa "Abertura no SoftExpert" (Configurações da Jaade, desde 19/12/2026).
+      res.json({ ...painel, aberturaSoftexpert: require('../services/jaade-empresa-config').situacaoAbertura(req.svcEmpresaId) });
     } catch (err) {
       _handleErro(res, err);
     }
@@ -791,12 +793,18 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     try {
       const {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
-        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp,
+        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp, aberturaSoftexpert,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
       } = req.body || {};
-      res.json(await jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
+      // Chave da empresa "Abertura no SoftExpert" (antes em Parâmetros por Empresa): só administrador.
+      const salvo = await require('../services/jaade-empresa-config').salvarComChave({
+        empresaId: req.svcEmpresaId, usuarioId: req.session?.user_id, papel: req.session?.role, alvo: req.params.id, aberturaSoftexpert,
+      }, () => jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
         ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
         gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp,
+        avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar,
       }));
+      res.json(salvo);
     } catch (err) {
       _handleErro(res, err);
     }
@@ -812,6 +820,46 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     }
   });
 
+  // J2A Consultoria — Parte C: setor reserva (iatalk.jaade.setor_humano) e prévia dos setores elegíveis do IA Talk.
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-setores', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const paramsStore = require('../../../IAHUB/backend/parametros/store');
+      const envio = require('../services/iatalk-envio-service');
+      const setorReserva = String(paramsStore.valores(req.svcEmpresaId)['iatalk.jaade.setor_humano'] || '').trim();
+      const r = await envio.listarSetoresJaade(req.svcEmpresaId);
+      const papel = String(req.session?.role || req.session?.papel || '').toLowerCase();
+      const podeAlterar = !!(req.session?.is_admin || req.session?.admin || papel === 'admin');
+      res.json({
+        setor_reserva: setorReserva,
+        elegiveis: r.itens || [],
+        opcoes_reserva: r.reserva || [],
+        erro_talk: r.sucesso ? null : (r.erro || 'IA Talk indisponível'),
+        pode_alterar: podeAlterar,
+      });
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  app.put('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-setores', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const papel = String(req.session?.role || req.session?.papel || '').toLowerCase();
+      const podeAlterar = !!(req.session?.is_admin || req.session?.admin || papel === 'admin');
+      if (!podeAlterar) return res.status(403).json({ erro: 'Apenas administradores podem alterar o setor reserva.' });
+      const paramsStore = require('../../../IAHUB/backend/parametros/store');
+      const codigo = String(req.body?.setor_reserva ?? '').trim();
+      // Mesmo formato aceito na leitura (jaade-talk-execucao.js setorHumano); vazio = sem reserva.
+      if (codigo && !/^[w.-]{1,64}$/.test(codigo)) return res.status(400).json({ erro: 'Código de setor inválido.' });
+      const usuario = req.session?.email || req.session?.nome || String(req.session?.user_id || 'admin');
+      paramsStore.salvar(req.svcEmpresaId, { alteracoes: { 'iatalk.jaade.setor_humano': codigo } }, { usuario });
+      res.json({ ok: true, setor_reserva: codigo });
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/execucoes/:execucaoId/entrega', async (req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
@@ -822,6 +870,16 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   });
 
   // Grupos de WhatsApp (cadastro do IA Command) para os avisos de fim de lote.
+  // Só leitura: palavras de suporte do número compartilhado (a chave é do IA Talk › Canais).
+  app.get('/api/ia-service/base-historica/jade-pa/talk-suporte', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json({ disponivel: true, ...(await require('../services/jade-pa-aviso-service').canaisSuporteTalk()) });
+    } catch (_) {
+      res.json({ disponivel: false, itens: [] });
+    }
+  });
+
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/grupos-whatsapp', async (req, res) => {
     try {
       res.set('Cache-Control', 'no-store');

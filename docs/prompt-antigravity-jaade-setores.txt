@@ -1,0 +1,166 @@
+PROMPT PARA O ANTIGRAVITY — Jaade no IA Talk: escolha de setor pelo cliente + tela de Setores reorganizada
+J2A Consultoria · preparado em 20/12/2026
+
+======================================================================
+0. REGRAS DE TRABALHO (OBRIGATÓRIAS)
+======================================================================
+- Responda e escreva TUDO em português do Brasil (UI, mensagens, comentários). Comentários novos com "J2A Consultoria".
+- Pasta de trabalho: C:\Apps\iahub-jaade-paralelismo (branch jaade/paralelismo-pa). NÃO use a pasta C:\Apps\iahub.
+- Já existem alterações NÃO commitadas do Claude nesta pasta (botões manuais de abertura no SoftExpert):
+    apps/IA Service/backend/routes/radar-email-routes.js
+    apps/IA Service/backend/services/jaade-whatsapp-se.js
+    apps/IA Service/backend/services/radar-incidentes-service.js
+    apps/IA Service/backend/services/softexpert-abertura-service.js
+    apps/IA Service/frontend/base-historica.html
+    apps/IA Service/frontend/js/jaade-solicitacoes.js
+    apps/IA Service/tests/jaade-whatsapp-se.test.js
+    apps/IA Service/tests/softexpert-abertura.test.js
+  Não desfaça nem reformate nada disso. Em base-historica.html mexa só no trecho da Jaade › Configurações que esta tarefa pede.
+- PROIBIDO: git stash, checkout, restore, reset, commit, push, gerar pacote, publicar, alterar .env, copiar bancos/sessões/segredos
+  de outra pasta, conectar o número real, enviar mensagem real, abrir chamado real, gravar no banco de produção.
+- TUDO NOVO NASCE DESLIGADO. Sem configuração, o comportamento tem que ser exatamente o atual.
+- Nada de chave, token, segredo ou telefone no código, nos logs ou nos testes (use dados fictícios, ex.: 5565900000001).
+- Não invente função, tabela ou rota: confirme no código antes de usar. Na dúvida, pare e pergunte.
+- Siga o padrão visual existente (DESIGN.md do IA Talk e os componentes já usados nas telas do Talk). Sem dependências novas.
+- O IA Command está em produção para três empresas: NÃO altere apps/IA Command nesta tarefa.
+
+======================================================================
+1. CONTEXTO (como funciona hoje)
+======================================================================
+- O número de WhatsApp é compartilhado entre IA Command e IA Talk. Quem não é autorizado no IA Command vai direto ao Talk;
+  o autorizado vai ao Talk quando escreve "suporte", "chamado" ou "abrir chamado".
+- No Talk, a conversa nova cai no SETOR PADRÃO do canal (canais.setor_padrao_id), ou no setor escolhido no menu de setores.
+- Um setor pode ser atendido por uma aplicação (automação) — a Jaade do IA Service:
+    setores.automacao_aplicacao_id                → aplicação que atende o setor (migração 26; sem tela hoje)
+    setores.distribuicao (JSON).automacao_contatos → lista do piloto (só esses telefones vão à automação; vazia = ninguém)
+    setores.distribuicao (JSON).automacao_contingencia_min → prazo para devolver à fila humana (0 = desligada; sem tela hoje)
+  Código: apps/IA Talk/backend/atendimento/servico.js (_automacaoDoSetor, _automacaoAoEntrarNoSetor, _soltarSeIndisponivel),
+          apps/IA Talk/backend/atendimento/automacao-contatos.js, apps/IA Talk/backend/atendimento/config-onda1.js
+          (config-onda1 hoje RECUSA automacao_contatos pela API de setores — de propósito, por segurança).
+  Aplicação "pronta" = ativa + webhook ligado + URL + segredo + autorizada no canal (apps/IA Talk/backend/webhooks/index.js aplicacaoPronta).
+- Quando o cliente pede atendente ("atendente", "humano", "pessoa", "consultor"...; intencoes.js pedidoDeAtendimento) ou a
+  identificação falha, a Jaade transfere para UM ÚNICO setor: parâmetro iatalk.jaade.setor_humano
+  (apps/IA Service/backend/services/jaade-talk-execucao.js setorHumano/encaminharHumano; jaade-talk-consumidor.js encaminhar).
+  A transferência usa POST /v1/conversas/:id/transferir {setor, consultor, motivo} (apps/IA Talk/backend/rotas/v1.js).
+- Problema: a empresa terá até ~10 setores, vários com atendentes. Um único "setor humano" vira gargalo.
+- O setor já tem o bloco "Menu no WhatsApp": s-menu-aparece (aparece no menu), s-menu-ordem, s-menu-texto (texto da opção).
+
+======================================================================
+2. O QUE CONSTRUIR
+======================================================================
+
+PARTE A — Jaade oferece os setores ao cliente (IA Talk + IA Service)
+---------------------------------------------------------------------
+Fluxo desejado quando a Jaade conclui que a conversa não é com ela (pedido de atendente ou identificação inconclusiva):
+  Jaade: "Vou te passar para a equipe. Com qual área você quer falar?
+          1) Suporte Protheus
+          2) Suporte SoftExpert
+          3) Financeiro"
+  Cliente: "1"  → transfere para Suporte Protheus (fila humana desse setor; atendentes assumem na Central).
+  Jaade confirma: "Pronto, passei para o Suporte Protheus. Um atendente vai continuar com você por aqui."
+Regras:
+  A1. A lista vem dos setores ELEGÍVEIS da empresa: situação ativa + "aparece no menu" marcado + com pelo menos um membro ativo
+      + SEM automação (o setor da própria Jaade nunca aparece). Ordem e texto = s-menu-ordem / s-menu-texto (vazio = nome).
+      REAPROVEITE esses campos; não crie campo novo para isso.
+  A2. Exatamente 1 setor elegível → transfere direto, sem perguntar.
+  A3. Aceitar o número ("1") ou o nome do setor (sem acento/maiúsculas). Resposta inválida → repete a lista uma vez.
+      Segunda inválida, ou sem resposta no prazo → SETOR RESERVA.
+  A4. Nenhum setor elegível → SETOR RESERVA. Sem setor reserva configurado → comportamento atual (mensagem "Não consigo chamar
+      a equipe por aqui agora..." e a Jaade continua).
+  A5. Enquanto a lista está aberta, "voltar"/"cancelar" desiste e a Jaade continua o atendimento normal.
+  A6. A escolha é por conversa e respeita responsavel_versao (se alguém assumir no meio, a Jaade para e descarta a pendência).
+  A7. Retrocompatível: se ninguém marcou setores e só existe iatalk.jaade.setor_humano, ele passa a ser o SETOR RESERVA.
+  A8. "Assunto fora do suporte" (comercial, financeiro...) NÃO faz parte desta entrega: a Jaade só oferece a lista nos dois
+      gatilhos que já existem.
+Implementação sugerida (confirme no código antes):
+  - IA Talk: nova rota GET /v1/setores (escopo atendimento:transferir), só da empresa da aplicação, devolvendo os elegíveis
+    { codigo, texto, ordem } — nunca membros, telefones ou configuração. Na transferência, recusar setor não elegível.
+  - IA Service: jaade-talk-execucao.js consulta essa rota (cache curto, ex.: 60 s); jaade-talk-consumidor.js guarda o estado
+    "aguardando escolha" na sessão (como já faz com identificação) e chama encaminharHumano com o setor escolhido.
+
+PARTE B — Configuração da automação no cadastro do Setor (IA Talk)
+---------------------------------------------------------------------
+Bloco novo "Atendimento automático (Jaade)" no setor, DESLIGADO por padrão:
+  B1. Aplicação que atende: lista das aplicações da empresa, com selo do estado ("Pronta" ou o que falta: webhook, URL,
+      segredo, autorização no canal). Vazio = setor 100% humano.
+  B2. Quem a automação atende: "Somente os contatos da lista (piloto)" + campo de telefones (máx. 50, formato 55DDNNNNNNNNN,
+      um por linha, validação item a item com mensagem clara). Deixe preparada no visual, porém DESABILITADA, a opção futura
+      "Todos os contatos" (texto: "disponível após o piloto") — não implemente a regra dela.
+  B3. Prazo de contingência (minutos, 0–1440; 0 = desligada; recomendar > 0 no texto de ajuda).
+  B4. Avisos na tela: (a) "Este setor tem N atendentes: conversas com a Jaade não aparecem na fila deles";
+      (b) se o setor for o setor padrão de algum canal, informar; (c) "aparece no menu" marcado num setor com automação →
+      avisar que ele não entra na lista da Jaade.
+  B5. Segurança: só administrador da empresa grava a automação e a lista do piloto (rota própria, separada do PUT de setores,
+      que continua recusando automacao_contatos). Registrar na auditoria quem alterou (sem gravar os telefones no log;
+      só a quantidade). A lista nunca sai inteira para quem não é administrador.
+  B6. Desligar (aplicação vazia) devolve as conversas abertas com a automação para a fila humana do setor, usando o caminho
+      que já existe (_soltarSeIndisponivel / 'automacao_indisponivel'). Nada é apagado.
+  B7. Preferir sem migração (as colunas/JSON já existem). Se precisar de migração, explique antes e faça-a idempotente.
+
+PARTE C — Jaade › Configurações (IA Service, base-historica.html)
+---------------------------------------------------------------------
+  C1. Novo grupo recolhível "Atendimento pelo IA Talk" no mesmo padrão dos grupos já existentes (.jade-grupo).
+  C2. Campo "Setor reserva": lista de setores vinda do Talk (substitui o texto livre de iatalk.jaade.setor_humano; manter
+      leitura do valor antigo — A7). Só administrador altera.
+  C3. Prévia, só leitura: "Setores que a Jaade oferece ao cliente" (a mesma lista da A1, na ordem em que o cliente verá).
+  C4. Resumo do grupo recolhido: "Reserva: X · N setores na lista".
+
+======================================================================
+3. TELA DE SETORES — REORGANIZAÇÃO (apps/IA Talk/frontend/setores.html)
+======================================================================
+Hoje o editor do setor é uma página longa com 9 seções soltas (dados, Membros, Horário, Mensagem fora do horário,
+Menu no WhatsApp, Distribuição, Alertas, SLA, Pesquisa de satisfação) e vai ganhar mais uma.
+Decisão: GRUPOS RECOLHÍVEIS com resumo (o mesmo conceito dos grupos da Jaade › Configurações), NÃO abas.
+Motivo: com abas, erro de validação fica escondido em aba fechada e 6+ abas não cabem bem no celular; grupos mostram o
+resumo de tudo numa olhada, abrem só o que interessa e já são um padrão que os usuários aprovaram.
+Organização (5 grupos, nesta ordem):
+  1. Dados e equipe ............ nome, código, descrição, situação, membros       (SEMPRE aberto ao criar setor novo)
+     resumo: "Ativo · 3 atendentes"
+  2. Horário ................... horário de atendimento + mensagem fora do horário
+     resumo: "Seg–sex 08–12h e 13–18h · mensagem fora do horário ligada"
+  3. Entrada das conversas ..... Menu no WhatsApp + Atendimento automático (Jaade, Parte B) + Distribuição
+     resumo: "No menu (ordem 1) · Jaade: desligada · Rodízio"
+  4. Acompanhamento ............ Alertas + SLA
+     resumo: "Alertas ligados · SLA 30 min"
+  5. Pesquisa de satisfação .... resumo: "Desligada" / "Ligada (1 a 5)"
+Comportamento:
+  - Cabeçalho do grupo: ícone, título, resumo à direita, seta; clique/Enter/Espaço alterna; aria-expanded/aria-controls.
+  - Ao editar setor existente, todos recolhidos exceto "Dados e equipe". Lembrar o estado aberto/fechado por usuário
+    (localStorage), como na Jaade › Configurações.
+  - Erro de validação ao salvar: abre automaticamente o grupo com erro, rola até o campo e marca o grupo com selo de erro.
+  - Grupo com alteração não salva mostra um ponto indicador; botão Salvar continua único, no topo (como hoje).
+  - Botões "Expandir tudo / Recolher tudo".
+  - Modo somente leitura (aplicarModoSomenteLeitura) e selos de recurso (TalkRecursos.aplicarSelos) continuam funcionando.
+  - Celular (≤ 900 px): grupos em coluna única, resumo quebra para a linha de baixo.
+  - NÃO mudar ids de campos, nomes enviados à API, validações nem regras: é reorganização visual + Parte B.
+
+======================================================================
+4. TESTES (obrigatórios antes de entregar)
+======================================================================
+Ambiente: NODE_PATH="C:/Apps/iahub/node_modules;C:/Apps/iahub/apps/IA Service/node_modules", IA_SERVICE_BLOQUEAR_TDN=1,
+IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1. Suíte do IA Service com --test-concurrency=4.
+Novos testes cobrindo no mínimo:
+  - lista de elegíveis: ativo + no menu + com membro + sem automação; outra empresa nunca aparece; texto/ordem do menu;
+  - 1 elegível transfere direto; escolha por número e por nome; inválida 2x → reserva; sem elegível → reserva;
+    sem reserva → comportamento atual; "cancelar" volta à Jaade; alguém assume no meio → nada é transferido;
+  - transferência para setor não elegível é recusada pelo Talk;
+  - nada configurado = comportamento idêntico ao atual (regressão);
+  - rota da automação/lista só para administrador; PUT de setores continua recusando automacao_contatos;
+    auditoria sem telefones; desligar a automação devolve conversas à fila sem apagar nada;
+  - tela: grupo com erro abre sozinho; resumo de cada grupo reflete os campos.
+Rodar também as suítes inteiras do IA Talk e do IA Service e informar o resultado exato. Falhas de ambiente já conhecidas
+nesta pasta (não são regressão): IA Service — etapa2-extracao, fundacao-services, historico-acessos, login-externo-telefone,
+sincronizacao-preferencia-platform; IA Talk — c8-atendimento, servidor-simulado.
+
+======================================================================
+5. ENTREGA
+======================================================================
+- Lista de arquivos alterados com CAMINHO COMPLETO.
+- O que foi feito por parte (A, B, C e tela), decisões tomadas e o que ficou de fora.
+- Resultado dos testes (novos e suítes inteiras).
+- Roteiro de ativação para produção (sem executar): criar a aplicação Jaade com webhook em Aplicações, autorizá-la no canal,
+  criar o setor "Atendimento Jaade" (sem atendentes) e defini-lo como setor padrão do canal, ligar a automação nele com o
+  telefone de teste e contingência > 0, marcar "aparece no menu" nos setores humanos, escolher o setor reserva na Jaade,
+  preencher iatalk.jaade.aplicacao / iatalk.jaade.segredo / iatalk.envio.canal e ligar iatalk.jaade.ativo e
+  iatalk.jaade.atendimento — e como desligar (limpar a automação do setor).
+- NÃO commitar. O Claude audita a entrega antes de qualquer commit.

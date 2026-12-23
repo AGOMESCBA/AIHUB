@@ -7,6 +7,7 @@
 // login-externo-telefone.test.js: listarEmpresasDoTelefone descarta empresa
 // que não existe em empresas.json.
 
+require('./helpers/iahub-dados-teste'); // dados do IAHub em memória: não depende nem mexe na pasta de dados real
 const assert = require('assert');
 process.env.SVC_ALLOW_LEGACY_CONSULTORES = '1';
 const crypto = require('crypto');

@@ -214,6 +214,21 @@ async function cancelarMensagem(empresaId,id) {
   return _chamar(token,`/mensagens/${encodeURIComponent(id)}/cancelar`,{metodo:'POST'});
 }
 
+/** J2A Consultoria — setores elegíveis no IA Talk para a Jaade oferecer ao cliente (GET /v1/setores). */
+async function listarSetoresJaade(empresaId) {
+  try {
+    const { token } = _credencial(empresaId);
+    const { dados } = await _chamar(token, '/setores');
+    return {
+      sucesso: true,
+      itens: Array.isArray(dados?.itens) ? dados.itens : [],
+      reserva: Array.isArray(dados?.reserva) ? dados.reserva : [],
+    };
+  } catch (err) {
+    return { sucesso: false, itens: [], reserva: [], erro: err.message };
+  }
+}
+
 /** Telefone na auditoria (guardada sem prazo): só DDI, DDD, 1º dígito e os 4 finais. */
 function mascarar(telefone) {
   const d = String(telefone || '').replace(/\D/g, '');
@@ -332,4 +347,4 @@ async function conferirLeituraMidia(empresaId) {
     aviso: algum ? null : 'Nenhum token consegue ler os arquivos recebidos pelo WhatsApp (GET /midias). Dê o escopo "mensagens:ler" à aplicação do IA Talk; sem ele o chamado abre sem o anexo.' };
 }
 
-module.exports = { conferirLeituraMidia, criarTransporteJaade, listarCanais, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };
+module.exports = { conferirLeituraMidia, criarTransporteJaade, listarCanais, listarSetoresJaade, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };

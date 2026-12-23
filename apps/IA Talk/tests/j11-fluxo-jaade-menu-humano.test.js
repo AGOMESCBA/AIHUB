@@ -59,6 +59,12 @@ test.before(async () => {
   ins("INSERT INTO setores (id, empresa_id, codigo, nome, menu, horario, fora_horario, criado_em, atualizado_em) VALUES (?, ?, 'suporte-softexpert', 'Suporte Softexpert', ?, '{\"ligado\":false}', '{\"ligado\":false}', ?, ?)",
     ids.softexpert, ids.e1, menuAtivo(3), t0, t0);
 
+  // Regra de produção (20/12): setor humano só recebe transferência se tiver atendente ativo.
+  ins("INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES ('usr_atd', 'Atendente', '5565911110000', ?, ?)", t0, t0);
+  ins("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES ('mbr_atd', ?, 'usr_atd', 'atendente', ?, ?)", ids.e1, t0, t0);
+  ins('INSERT INTO setor_membros (setor_id, usuario_id) VALUES (?, ?)', ids.protheus, 'usr_atd');
+  ins('INSERT INTO setor_membros (setor_id, usuario_id) VALUES (?, ?)', ids.softexpert, 'usr_atd');
+
   ids.app = novoId('aplicacao');
   ins(`INSERT INTO aplicacoes (id, empresa_id, nome, situacao, escopos, webhook_url, webhook_ativo, webhook_segredo_cifrado, criado_em, atualizado_em)
        VALUES (?, ?, 'Jaade', 'ativa', '["atendimento:transferir","mensagens:enviar"]', 'https://jaade.teste/webhook', 1, ?, ?, ?)`,

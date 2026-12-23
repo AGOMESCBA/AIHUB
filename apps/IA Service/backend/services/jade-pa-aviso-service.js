@@ -34,14 +34,14 @@ function _segredo() {
   return String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET || process.env.SVC_WHATSAPP_OTP_SECRET || '').trim();
 }
 
-async function _iaCommand(caminho, { corpo = null } = {}) {
+async function _iaCommand(caminho, { corpo = null, timeoutMs = TIMEOUT_MS } = {}) {
   const segredo = _segredo();
   if (!segredo) throw new Error('Envio de WhatsApp não configurado (segredo do serviço externo ausente).');
   const r = await fetch(`${_base()}${caminho}`, {
     method: corpo ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-servico-externo-secret': segredo },
     body: corpo ? JSON.stringify(corpo) : undefined,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const json = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(json.error || `IA Command respondeu HTTP ${r.status}.`);
@@ -271,4 +271,16 @@ async function avisarLote(empresaId, fonteId, { loteId = null } = {}) {
   return resultado;
 }
 
-module.exports = { avisarLote, listarGrupos, classificar, montarMensagem, linhaDoChamado };
+// Mesmo envio a grupos do IA Command, para outros avisos da Jaade (radar-aviso-service.js).
+function enviarParaGruposIaCommand(empresaId, grupoIds, texto, { finalidade, referencia = '' }) {
+  return _iaCommand('/api/ia-command/whatsapp/enviar-grupo-servico-externo', {
+    corpo: { empresaId: Number(empresaId), grupoIds, texto, finalidadeEnvio: finalidade, referencia },
+  });
+}
+
+/** Só leitura: canais do IA Command em que "suporte" leva à Jaade (configurado no IA Talk › Canais). */
+function canaisSuporteTalk() {
+  return _iaCommand('/api/ia-command/whatsapp/talk/canais-suporte', { corpo: {}, timeoutMs: 5000 });
+}
+
+module.exports = { canaisSuporteTalk, avisarLote, listarGrupos, classificar, montarMensagem, linhaDoChamado, enviarParaGruposIaCommand };

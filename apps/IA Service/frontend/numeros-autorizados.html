@@ -384,6 +384,7 @@
 
   function criarGrade() {
     grade = new Tabulator('#numeros-grid', {
+      movableColumns: true,
       layout: 'fitColumns',
       height: $('numeros-card').classList.contains('iasvc-em-tela-cheia') ? '100%' : undefined,
       placeholder: () => st.itens.length ? 'Nenhum número com esses filtros.' : mensagemVazia,

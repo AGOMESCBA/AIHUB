@@ -368,6 +368,7 @@
   // ── Tabulator ───────────────────────────────────────────────────────────────
   function initTabulator(dados) {
     table = new Tabulator('#grid', {
+      movableColumns: true,
       data: dados,
       layout: 'fitColumns',
       height: 'calc(100vh - 315px)',
