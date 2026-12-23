@@ -3,7 +3,7 @@
 const fila=require('./jaade-talk-fila');
 const contatos=require('./jaade-talk-contatos');
 const {protegerTexto}=require('./jaade-protecao');
-const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,INTENCOES}=require('./jaade-conversa/intencoes');
+const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,soCitaSistema,INTENCOES}=require('./jaade-conversa/intencoes');
 
 // Anexo do chamado (D-1/D-5): 1 arquivo de até 16 MB, imagem, PDF, .zip, Word, Excel, .txt, .log ou vídeo .mp4.
 const LIMITE_ANEXO=16*1024*1024;
@@ -356,7 +356,15 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       } else {
         const relatoValido=temConteudoDeRelato(normalizarTexto(ctx.texto));
         const citado=relatoValido && extrairEntidadesBasicas(ctx.texto).sistema;
-        if (citado) {
+        if (citado && soCitaSistema(ctx.texto)) {
+          // Bateria real 23/12: "é no protheus" responde só a pergunta do sistema; não é relato.
+          delete s.aguardandoSistemaInicial;
+          s.sistemaInicial=citado;
+          if (!s.relatoAntecipado)
+            return responder('Perfeito! Agora pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊');
+          ctx={...ctx,texto:s.relatoAntecipado};
+          delete s.relatoAntecipado;
+        } else if (citado) {
           delete s.aguardandoSistemaInicial;
           s.sistemaInicial=citado;
         } else if (relatoValido) {

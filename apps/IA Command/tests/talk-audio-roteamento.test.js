@@ -193,3 +193,15 @@ test('migração 104: liga "Suporte para quem é autorizado" só nos canais que 
     db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = ?, talk_suporte_autorizados = ? WHERE id = ?').run(antes.r, antes.s, CANAL);
   }
 });
+
+test('migração 105: banco com outra numeração (sem talk_suporte_autorizados) ganha a coluna; rodar de novo não falha', () => {
+  const m = MIGRACOES.find(x => x.version === 105);
+  assert.ok(m, 'migração 105 existe');
+  const Database2 = require('better-sqlite3');
+  const d = new Database2(':memory:');
+  d.exec('CREATE TABLE whatsapp_channels (id TEXT PRIMARY KEY, repassar_nao_autorizados_talk INTEGER NOT NULL DEFAULT 0)');
+  m.run(d); m.run(d);
+  const cols = d.prepare('PRAGMA table_info(whatsapp_channels)').all().map(c => c.name);
+  assert.ok(cols.includes('talk_suporte_autorizados') && cols.includes('audio_roteamento_talk'));
+  m.run(db); // banco completo: nada muda
+});

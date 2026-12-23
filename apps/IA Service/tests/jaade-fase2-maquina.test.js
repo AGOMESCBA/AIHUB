@@ -399,3 +399,16 @@ test('e-mail ou código de identificação no início nunca viram relato', async
     assert.equal(a.estado().dados.relato, undefined, x);
   }
 });
+
+test('bateria real 23/12: "é no protheus" responde só o sistema e a Jaade pede o relato; sistema + relato numa frase segue como relato', async t => {
+  const a = await ambiente(t, 'cv-so-sistema', { ligada: true });
+  assert.match(await a.enviar('1'), /Em qual \*sistema\*/);
+  assert.match(await a.enviar('é no protheus'), /me cont(?:e|ar) com suas palavras/i);
+  assert.match(await a.enviar(RELATO), /gostaria de enviar um arquivo/);
+  const resumo = await a.enviar('não');
+  assert.match(resumo, /Relato:\* O relatório de vendas do IREPORT/);
+  assert.doesNotMatch(resumo, /Relato:\* é no protheus/);
+  const b = await ambiente(t, 'cv-sistema-e-relato', { ligada: true });
+  assert.match(await b.enviar('1'), /Em qual \*sistema\*/);
+  assert.match(await b.enviar('no protheus o relatório de vendas do IREPORT aborta quando clico em imprimir'), /gostaria de enviar um arquivo/);
+});

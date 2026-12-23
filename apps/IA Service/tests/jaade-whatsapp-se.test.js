@@ -444,11 +444,13 @@ test('classificação de módulo percorre tabela via IA e usa padrão quando nã
   let respostaIA = '{"indice": 1}';
   t.mock.method(aiCli, 'chamarIA', async () => ({ texto: respostaIA }));
 
+  fila._limparMemoIA();
   const p1 = await fila.previa(1, 'f', 1);
   assert.equal(p1.modulo, 'SIGAFIN');
 
   // Sem nada próximo: IA retorna null e relato genérico sem palavra-chave -> cai no padrão configurado.
   respostaIA = '{"indice": null}';
+  fila._limparMemoIA(); // a prévia lembra a resposta da IA por 30 min (bateria real 23/12)
   const p2 = await fila.previa(1, 'f', 1);
   assert.equal(p2.modulo, 'Fiscal');
 });
@@ -525,6 +527,26 @@ test('gera assunto curto (<= 120 chars) para relato longo mantendo descrição c
   assert.ok(aberturas[0].campos.texto31.length <= 120);
   assert.equal(aberturas[0].arquivo.nome, 'error.log.txt');
   assert.equal(aberturas[0].arquivo.conteudo.toString(), 'FATAL ERROR LINE 42');
+});
+// Bateria real 23/12: a IA respondia título diferente a cada chamada e o botão recusava ("Confira a prévia atualizada").
+test('botão Integrar SE: título e módulo da IA ficam iguais entre a prévia e a confirmação', async t => {
+  const aiCfg = require('../backend/services/ai-config-service');
+  const aiCli = require('../backend/services/ai-provider-client');
+  fila._limparMemoIA();
+  t.mock.method(aiCfg, 'resolverKeysEOrdem', () => ({ keys: { gemini: 'k' }, cfg: { ordem: ['gemini'] } }));
+  t.mock.method(aiCli, 'candidatosElegiveis', () => ['gemini']);
+  let n = 0;
+  t.mock.method(aiCli, 'chamarIA', async (_k, _c, system) => ({ texto: /assunto/.test(system) ? 'Assunto gerado número ' + (++n) : '{"indice": null}' }));
+  const relatoLongo = 'Ao emitir a nota de saída no faturamento aparece erro de validação e a nota não é gerada; o usuário tenta de novo e o erro se repete em todas as filiais da empresa.';
+  const ctx = { empresa: 1, aplicacao: 'a', canal: 'c', conversa: 'cv', contato: 'ct', responsavel_versao: 1, evento: 'ev_memo', texto: relatoLongo };
+  const r = { rascunhoVersao: 1, dadosConhecidos: { sistema: 'TOTVS Protheus', ambiente: 'producao', relato: relatoLongo }, respostaTexto: 'Resumo', proximoPasso: 'apresentar_previa_para_confirmacao' };
+  await solicitacoes.registrar(ctx, identidade, r);
+  await solicitacoes.registrar({ ...ctx, evento: 'ev_memo_conf', texto: 'sim' }, identidade, { ...r, proximoPasso: 'confirmar_registro_local' });
+  const p = await fila.previa(1, 'f', 1);
+  assert.equal(p.titulo, 'Assunto gerado número 1');
+  await fila.executar(1, 'f', 1, { confirmar: true, assinatura: p.assinatura });
+  assert.equal(aberturas.length, 1, 'abriu com a assinatura da prévia');
+  assert.equal(aberturas[0].campos.texto31, 'Assunto gerado número 1');
 });
 // Botão "Integrar SE" independe do job (decisão do usuário, 19/12/2026): só a chave da empresa e o módulo padrão.
 test('botão manual abre e avisa com o job de abertura desligado e a Jaade em Simulação',async()=>{

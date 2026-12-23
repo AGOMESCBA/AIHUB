@@ -18,7 +18,7 @@
 //   código e com o bloco fixo de opções. Sem a chave (ia=null) os textos são exatamente os fixos.
 const estadoRepo=require('./jaade-conversa-estado');
 const {protegerTexto}=require('./jaade-protecao');
-const {normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,identificarIntencao,INTENCOES}=require('./jaade-conversa/intencoes');
+const {normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,identificarIntencao,soCitaSistema,INTENCOES}=require('./jaade-conversa/intencoes');
 
 const PERGUNTA_SISTEMA='Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert';
 const PERGUNTA_RELATO='Agora me conte com suas palavras o que está acontecendo. 😊';
@@ -286,7 +286,8 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
     if (s) {
       d.sistema=s;
       // Relato junto com o sistema ("no protheus a nota não sai"): aproveita só sem relato ainda.
-      if (!d.relato && relatoValido(textoBruto) && !/^(?:1|2)$/.test(n(textoBruto))) d.relato=texto.trim().slice(0,6000);
+      // "é no protheus" responde só o sistema: não vira relato (bateria real 23/12).
+      if (!d.relato && relatoValido(textoBruto) && !/^(?:1|2)$/.test(n(textoBruto)) && !soCitaSistema(textoBruto)) d.relato=texto.trim().slice(0,6000);
       return seguir('Perfeito!');
     }
     const c=await classificar([{id:'TOTVS Protheus',descricao:'TOTVS Protheus (ERP)'},{id:'SoftExpert',descricao:'SoftExpert (SE Suite: workflow, documentos, processos)'}]);

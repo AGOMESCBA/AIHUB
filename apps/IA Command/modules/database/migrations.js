@@ -1930,4 +1930,16 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 105,
+  descricao: 'Reconciliacao do merge (23/12/2026): garante talk_suporte_autorizados e audio_roteamento_talk em bancos que aplicaram outra numeracao. Em producao nao muda nada.',
+  sql: '-- Colunas garantidas de forma idempotente em run.',
+  run(db) {
+    const colunas = db.prepare('PRAGMA table_info(whatsapp_channels)').all().map(c => c.name);
+    if (!colunas.length) return;
+    if (!colunas.includes('talk_suporte_autorizados')) db.exec('ALTER TABLE whatsapp_channels ADD COLUMN talk_suporte_autorizados INTEGER NOT NULL DEFAULT 0;');
+    if (!colunas.includes('audio_roteamento_talk')) db.exec('ALTER TABLE whatsapp_channels ADD COLUMN audio_roteamento_talk INTEGER NOT NULL DEFAULT 0;');
+  },
+});
+
 module.exports = MIGRATIONS;

@@ -221,7 +221,17 @@ function identificarIntencao({ texto, tipo = 'texto', contexto = {}, mensagemCit
   return { intencao: INTENCOES.AMBIGUA, confianca: 0.4, entidades, motivo: 'nao_classificada_com_seguranca' };
 }
 
+// Resposta que só nomeia o sistema ("é no protheus", "foi no softexpert", "sistema protheus 12"),
+// sem nenhuma palavra de relato: escolhe o sistema e a Jaade pergunta o relato (bateria real 23/12).
+const PALAVRAS_SO_SISTEMA=new Set(['e','eh','no','na','o','a','do','da','de','em','pelo','pela','sistema','sistemas','foi','e o','ta','esta','eh o',
+  'protheus','totvs','softexpert','soft','expert','se','suite','12','p12','v12','versao','meu','nosso','aqui','isso','aconteceu','acontece','acontecendo','ai','la','mesmo','sim','ok','opcao','1','2']);
+function soCitaSistema(texto) {
+  const palavras=normalizarTexto(texto).replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).filter(Boolean);
+  return palavras.length>0 && palavras.length<=8 && palavras.every(p=>PALAVRAS_SO_SISTEMA.has(p));
+}
+
 module.exports = {
+  soCitaSistema,
   INTENCOES,
   LISTA_INTENCOES,
   normalizarTexto,

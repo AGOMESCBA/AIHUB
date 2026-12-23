@@ -147,6 +147,21 @@ async function gerarAssuntoCurto(e, relato) {
   return (espaco > 60 ? corte.slice(0, espaco) : corte) + '...';
 }
 
+// Bateria real 23/12: título e módulo vêm da IA, que pode responder diferente a cada chamada. A prévia e a
+// confirmação precisam ver o MESMO resultado (senão a assinatura muda e o botão recusa): guarda a resposta
+// por solicitação + relato durante 30 min. Relato alterado = chave nova = IA de novo.
+const MEMO_IA_MS = 30 * 60 * 1000;
+const _memoIA = new Map();
+async function _lembrarIA(chave, fn) {
+  const agora = Date.now();
+  for (const [k, v] of _memoIA) if (v.ate < agora) _memoIA.delete(k);
+  const atual = _memoIA.get(chave);
+  if (atual) return atual.valor;
+  const valor = await fn();
+  _memoIA.set(chave, { valor, ate: agora + MEMO_IA_MS });
+  return valor;
+}
+
 // A chave da empresa governa só o job; o botão Integrar SE (manual, administrador) abre sem ela.
 async function preparar(e,f,id,{manual=false}={}) {
   if (!manual && !se.habilitada(e)) erro('Abertura no SoftExpert desativada para a empresa.');
@@ -162,7 +177,8 @@ async function preparar(e,f,id,{manual=false}={}) {
   if (!padrao) erro('Configure o módulo padrão de '+produto+' no Agendamento.');
   const cat=await (pro?clientes.catalogoProtheus:clientes.modulosSoftexpert)(e,f);
   const relato=protegerTexto(d.dados.relato);
-  const sugerido=await _classificarModuloPorIA(e, relato, cat.modulos, produto, d.dados.modulo);
+  const memo=hash([e,f,r.id,relato,produto,d.dados.modulo||'']);
+  const sugerido=await _lembrarIA('modulo:'+memo, () => _classificarModuloPorIA(e, relato, cat.modulos, produto, d.dados.modulo));
   let modulo = sugerido?.modulo || null;
   let origemModulo = sugerido?.origem || 'padrao';
   if (!modulo) {
@@ -195,7 +211,7 @@ async function preparar(e,f,id,{manual=false}={}) {
   ].join('\n');
   const anexo = anexoDa(d);
   const arquivo = anexo ? { nome: anexo.nome || 'anexo', midiaId: anexo.id } : null;
-  const assuntoCurto = await gerarAssuntoCurto(e, relato);
+  const assuntoCurto = await _lembrarIA('titulo:'+memo, () => gerarAssuntoCurto(e, relato));
   const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
     servico,modulo,coordenador,canal,area:p.area,produto,titulo:assuntoCurto,descricao});
   // Abertura manual (botão do administrador) não depende da chave da empresa; o job, sim.
@@ -603,5 +619,5 @@ async function ciclo(e,f,continuar) {
   resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }
-module.exports={intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
+module.exports={_limparMemoIA:()=>_memoIA.clear(),intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
   reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO,ESPERAS_ANEXO_MS};
