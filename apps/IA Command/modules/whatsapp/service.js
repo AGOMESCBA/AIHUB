@@ -4328,7 +4328,14 @@ class IACWhatsAppService extends EventEmitter {
 
     // IA Talk (número compartilhado): autorizado que escreveu "atendente" ou que já está em
     // atendimento humano. null = seguir normal (chave desligada, erro ou mensagem comum).
-    let desvioTalk = talkCompartilhado.desvioAutorizado(this._channelId, sender, (tipo === 'chat' || tipo === 'text') ? msg.body : '');
+    // Fase 4 (áudio): com a chave do canal (audio_roteamento_talk + repasse ao IA Talk), o áudio é
+    // transcrito ANTES da decisão de quem atende, que passa a valer igual para texto e áudio. Desligada
+    // (padrão) ou falha na transcrição: exatamente como antes ('' para mensagens que não são texto).
+    let transcricaoPrevia = null;
+    if (['audio', 'ptt', 'voice'].includes(tipo) && talkCompartilhado.audioRoteamentoAtivo(this._channelId)) {
+      transcricaoPrevia = await this._transcreverParaRoteamento(msg, sender);
+    }
+    let desvioTalk = talkCompartilhado.desvioAutorizado(this._channelId, sender, (tipo === 'chat' || tipo === 'text') ? msg.body : (transcricaoPrevia || ''));
     // Em atendimento: o silêncio também depende do recibo do Talk; sem ele, o assistente responde.
     if ((desvioTalk?.aguardarRecibo || desvioTalk?.motivo === 'pediu atendimento') && !(idDecisao && await talkCompartilhado.aguardarRecibo(this._channelId, sender, idDecisao, { aoFalhar: (e) => this._falhaDecisaoTalk(e) }))) {
       this.log(`IA Talk sem recibo desta mensagem de quem está em atendimento: o assistente responde (${this._contatoParaLog(sender)}).`, 'warning');
@@ -4372,7 +4379,7 @@ class IACWhatsAppService extends EventEmitter {
         // quando 'location' caia direto no else abaixo e era ignorado).
         await this._handleText(msg, sender);
       } else if (['audio', 'ptt', 'voice'].includes(tipo)) {
-        await this._handleAudio(msg, sender);
+        await this._handleAudio(msg, sender, transcricaoPrevia ? { transcricaoPrevia } : {});
       } else {
         this.log(`Tipo "${tipo}" ignorado nesta fase.`, 'info');
       }
@@ -4455,7 +4462,7 @@ class IACWhatsAppService extends EventEmitter {
         const respostaFinal = (talkCompartilhado.chaveAtiva(this._channelId) && talkCompartilhado.ehSaudacao(texto) && typeof resposta === 'string' && resposta.trim())
           ? `${resposta.trim()}\n\n${talkCompartilhado.DICA_SUPORTE}`
           : resposta;
-        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, respostaFinal);
+        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, this._semAnuncioDeChamado(respostaFinal));
         const entregueMs = Date.now() - t0;
         if (partesEnviadas > 1) this.log(`Resposta dividida em ${partesEnviadas} partes para ${sender}.`, 'info');
         this.log(`✅ Resposta enviada para ${this._contatoParaLog(sender)} (${entregueMs}ms)`, 'success');
@@ -4488,7 +4495,39 @@ class IACWhatsAppService extends EventEmitter {
     }
   }
 
-  async _handleAudio(msg, sender = msg.from) {
+  // Fase 4: transcrição usada na decisão de quem atende (chave do canal). Nunca lança: null = como antes.
+  async _transcreverParaRoteamento(msg, sender) {
+    let tmpPath = null;
+    try {
+      fs.mkdirSync(TEMP_DIR, { recursive: true });
+      const media = await msg.downloadMedia();
+      if (!media) return null;
+      const ext = media.mimetype?.includes('ogg') ? 'ogg' : 'mp3';
+      tmpPath = path.join(TEMP_DIR, `audio_rot_${Date.now()}_${this._empresaId}.${ext}`);
+      fs.writeFileSync(tmpPath, Buffer.from(media.data, 'base64'));
+      const texto = String(await transcriptionService.transcrever(tmpPath, this._empresaId) || '').trim();
+      this.log(`Áudio transcrito antes do roteamento (${this._contatoParaLog(sender)}): "${texto.slice(0, 100)}"`, 'info');
+      return texto || null;
+    } catch (err) {
+      this.log(`Transcrição antes do roteamento falhou (${this._contatoParaLog(sender)}): ${err.message}`, 'warning');
+      return null;
+    } finally {
+      if (tmpPath && fs.existsSync(tmpPath)) { try { fs.unlinkSync(tmpPath); } catch (_) {} }
+    }
+  }
+
+  // Fase 4 (D-6): com a chave de áudio do canal ligada, nenhuma resposta anuncia chamado aberto/registrado
+  // (a abertura é exclusiva da Jaade). Desligada ou resposta que não é texto: como antes.
+  _semAnuncioDeChamado(resposta) {
+    try {
+      if (typeof resposta !== 'string' || !talkCompartilhado.audioRoteamentoAtivo(this._channelId)) return resposta;
+      if (!talkCompartilhado.anunciaChamado(resposta)) return resposta;
+      this.log('Resposta com anúncio de chamado bloqueada (D-6): orientando a abertura pela Jaade.', 'warning');
+      return talkCompartilhado.TEXTO_CHAMADO_PELA_JAADE;
+    } catch (_) { return resposta; }
+  }
+
+  async _handleAudio(msg, sender = msg.from, opts = {}) {
     this._tipoMensagemAtual = msg.type || 'audio';
     this.log(`Áudio recebido de ${this._contatoParaLog(sender)} (${msg.type}) — baixando...`, 'info');
 
@@ -4496,6 +4535,17 @@ class IACWhatsAppService extends EventEmitter {
 
     let tmpPath = null;
     try {
+      let chat;
+      let transcricao;
+      if (opts.transcricaoPrevia) {
+        // Fase 4: já transcrito antes da decisão de quem atende; não baixa nem transcreve de novo.
+        chat = await msg.getChat();
+        await chat.sendMessage(messageTemplates.render(this._empresaId, 'audio_recebido', {
+          canal_nome: this._channelName || '',
+          numero: this._normalizarNumeroWa(sender),
+        }));
+        transcricao = opts.transcricaoPrevia;
+      } else {
       const media = await msg.downloadMedia();
       if (!media) return this.log('Falha ao baixar áudio.', 'error');
 
@@ -4506,13 +4556,12 @@ class IACWhatsAppService extends EventEmitter {
       const sizeKb = Math.round(fs.statSync(tmpPath).size / 1024);
       this.log(`Áudio salvo: ${path.basename(tmpPath)} (${sizeKb} KB) — transcrevendo...`, 'info');
 
-      const chat = await msg.getChat();
+      chat = await msg.getChat();
       await chat.sendMessage(messageTemplates.render(this._empresaId, 'audio_recebido', {
         canal_nome: this._channelName || '',
         numero: this._normalizarNumeroWa(sender),
       }));
 
-      let transcricao;
       try {
         transcricao = await transcriptionService.transcrever(tmpPath, this._empresaId);
         this.log(`Transcrição: "${transcricao.slice(0, 100)}"`, 'info');
@@ -4522,6 +4571,7 @@ class IACWhatsAppService extends EventEmitter {
           await chat.sendMessage(messageTemplates.render(this._empresaId, 'erro_transcricao', { erro: transcErr.message }));
         } catch (_) {}
         return;
+      }
       }
 
       const _audioT0 = Date.now();
@@ -4535,7 +4585,7 @@ class IACWhatsAppService extends EventEmitter {
         try {
           await chat.sendMessage(messageTemplates.render(this._empresaId, 'audio_resposta_prefixo', {
             transcricao: `${transcricao.slice(0, 120)}${transcricao.length > 120 ? '...' : ''}`,
-            resposta,
+            resposta: this._semAnuncioDeChamado(resposta),
           }));
           const _audioEntregueMs = Date.now() - _audioT0;
           this.log(`Resposta de áudio enviada para ${this._contatoParaLog(sender)} (${_audioEntregueMs}ms)`, 'success');

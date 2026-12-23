@@ -1890,4 +1890,17 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 102,
+  descricao: 'Audio no numero compartilhado com o IA Talk: chave por canal (nasce desligada) para transcrever antes de decidir quem atende',
+  sql: '-- Coluna criada de forma idempotente em run.',
+  run(db) {
+    // 0 = comportamento de sempre. Com 1 (e o repasse ao IA Talk ligado), o audio e transcrito antes
+    // da decisao de quem atende e a resposta nunca anuncia chamado aberto (Fase 4, D-6).
+    const existe = db.prepare('PRAGMA table_info(whatsapp_channels)').all()
+      .some(coluna => coluna.name === 'audio_roteamento_talk');
+    if (!existe) db.exec('ALTER TABLE whatsapp_channels ADD COLUMN audio_roteamento_talk INTEGER NOT NULL DEFAULT 0;');
+  },
+});
+
 module.exports = MIGRATIONS;

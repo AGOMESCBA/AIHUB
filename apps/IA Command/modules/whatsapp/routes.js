@@ -150,6 +150,10 @@ module.exports = function registrarRotasWhatsApp(app, { requireAuth, requireIaCo
     if (req.body?.repassar_nao_autorizados_talk !== undefined) {
       channels.definirRepassarTalk(req.params.id, req.body.repassar_nao_autorizados_talk);
     }
+    // Fase 4 (áudio): só muda quando a tela manda o campo.
+    if (req.body?.audio_roteamento_talk !== undefined) {
+      channels.definirAudioRoteamentoTalk(req.params.id, req.body.audio_roteamento_talk);
+    }
     if (existing.empresas.some(e => Number(e.empresa_id) === Number(empresaId))) {
       channels.vincularEmpresa(req.params.id, empresaId, {
         aliases: req.body?.aliases ?? existing.aliases,

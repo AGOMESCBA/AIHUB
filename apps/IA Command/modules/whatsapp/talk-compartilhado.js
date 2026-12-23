@@ -392,7 +392,32 @@ function encerrarPorNumero(numeroCanal, numero) {
   return { canal_encontrado: true, encerrados: encerrar(canal.id, digitos(numero)) };
 }
 
+// ── Fase 4 (áudio, D-6) ── chave própria do canal (audio_roteamento_talk, nasce 0) que só vale com o
+// repasse ao IA Talk ligado. Desligada: nada muda no IA Command.
+function audioRoteamentoAtivo(channelId) {
+  try {
+    const c = db().prepare('SELECT repassar_nao_autorizados_talk AS chave, audio_roteamento_talk AS audio FROM whatsapp_channels WHERE id = ?').get(String(channelId));
+    return Number(c?.chave) === 1 && Number(c?.audio) === 1;
+  } catch (_) { return false; }
+}
+
+// D-6: a abertura de chamado é exclusiva do fluxo Jaade → SoftExpert. O IA Command nunca anuncia
+// chamado aberto/registrado/criado nem número de protocolo de chamado. Plural ('chamados abertos',
+// relatórios) não é anúncio e passa.
+const ANUNCIO_CHAMADO = [
+  /\bchamado (?:n[o0]? ?[0-9a-z-]+ )?(?:(?:ja |foi |ja foi |esta |sera )?)(?:aberto|registrado|criado|gerado|cadastrado)\b/,
+  /\b(?:abri|registrei|criei|gerei|cadastrei) (?:o |um |seu |novo )?chamado\b/,
+  /\bprotocolo (?:do |de )?(?:chamado|atendimento|solicitacao)\b/,
+  /\bnumero do (?:seu )?chamado (?:e|eh)\b/,
+];
+function anunciaChamado(texto) {
+  const t = normalizarTexto(texto);
+  return !!t && ANUNCIO_CHAMADO.some(re => re.test(t));
+}
+const TEXTO_CHAMADO_PELA_JAADE = 'Não consigo abrir chamados por aqui. Para abrir um chamado, envie *quero abrir um chamado* (por texto ou áudio) que a Jaade, nossa assistente de chamados, conduz a abertura com você. 😊';
+
 module.exports = {
+  audioRoteamentoAtivo, anunciaChamado, TEXTO_CHAMADO_PELA_JAADE,
   VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
   mensagemNoTalk, decidirMensagem, estadoDoNumero, registrarBatimento, iniciarPorNumero, encerrarPorNumero,
