@@ -262,3 +262,31 @@ test('isolamento: aplicação de outra empresa não lê nem responde a conversa 
   const r = await api(`/conversas/${cv.id}/mensagens`, { metodo: 'POST', chave: 'outra-empresa-1', tk: tokenE2, corpo: { texto: 'x', responsavel_versao: 0 } });
   assert.equal(r.status, 404);
 });
+
+test('D1 (23/12/2026): mídia no mensagem.recebida informa voz, disponivel, tamanho e motivo (aditivo)', () => {
+  db.prepare('UPDATE aplicacoes SET webhook_ativo = 1 WHERE id = ?').run(ids.app);
+  const tel = '5565988880040'; // na lista do piloto restrito do setor
+  const antes = eventos("WHERE tipo = 'mensagem.recebida'").length;
+  assert.ok(atendimento.receber(ids.canal, msg(tel, '', { tipo: 'documento',
+    arquivo_falha: { motivo: 'grande', nome: 'video.mp4', mime: 'video/mp4', tamanho: 20 * 1024 * 1024 } })));
+  assert.ok(atendimento.receber(ids.canal, msg(tel, '', { tipo: 'audio',
+    arquivo_falha: { motivo: 'falhou', nome: 'audio', mime: 'audio/ogg', tamanho: 800, voz: true } })));
+  const recebidas = eventos("WHERE tipo = 'mensagem.recebida'").slice(antes).map(corpoDe);
+  assert.equal(recebidas.length, 2);
+  const [grande, voz] = recebidas.map(r => r.dados.mensagem.midia);
+  // id/nome/mime continuam (retrocompatível); o arquivo não guardado vem marcado como indisponível.
+  assert.ok(grande.id && grande.nome === 'video.mp4' && grande.mime === 'video/mp4');
+  assert.equal(grande.disponivel, false);
+  assert.equal(grande.motivo, 'grande');
+  assert.equal(grande.tamanho, 20 * 1024 * 1024);
+  assert.equal(grande.voz, false);
+  assert.equal(voz.voz, true);
+  assert.equal(voz.disponivel, false);
+  assert.equal(recebidas[1].dados.mensagem.tipo, 'audio');
+});
+
+test('D1: falha ao montar os campos novos da mídia não derruba o webhook (formato anterior)', (t) => {
+  t.mock.method(require('../backend/midias/armazem'), 'paraMidia', () => { throw new Error('falha simulada'); });
+  const r = atendimento._midiaParaAutomacao({ id: 'md_x', nome: 'nota.pdf', mime: 'application/pdf', tamanho: 10 });
+  assert.deepEqual(r, { id: 'md_x', nome: 'nota.pdf', mime: 'application/pdf' });
+});

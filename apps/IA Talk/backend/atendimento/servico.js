@@ -30,6 +30,13 @@ const idempotencia = require('../lib/idempotencia');
 const { ehCodigoVerificacao, TEXTO_CODIGO_OCULTO } = require('../lib/codigo-verificacao');
 const { protegerCredenciais } = require('../lib/protecao-credenciais');
 const automacaoContatos = require('./automacao-contatos');
+const transcricao = require('../transcricao');
+
+// Pedido de abertura do consultor (texto ou transcrição da voz).
+const COMANDO_CONSULTOR = {
+  test: (t) => /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(String(t || ''))
+    || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(String(t || '')),
+};
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
 const LIMITE_NOTA = 2000;
@@ -256,24 +263,32 @@ class Atendimento {
     const appId = this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
     if (!appId) return null;
     const texto = String(m.texto || '');
-    const ehComando = m.tipo === 'texto' && (
-      /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(texto)
-      || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(texto)
-    );
+    const ehComando = m.tipo === 'texto' && COMANDO_CONSULTOR.test(texto);
     if (!this._sessoesConsultorChamado) this._sessoesConsultorChamado = new Map();
     const chaveSessao = `${empresaId}:${canalId}:${consultor.usuario_id}`;
     const agoraMs = Date.now();
     const sessaoAtiva = (this._sessoesConsultorChamado.get(chaveSessao) || 0) > agoraMs;
-    const ehMidia = ['imagem', 'documento'].includes(m.tipo) || !!m.midia;
+    // A4 (Fase 4): a mensagem normalizada traz o arquivo em m.arquivo/m.arquivo_falha (m.midia não existe).
+    // Com a sessão de chamado ativa, áudio e vídeo também vão à Jaade (antes eram descartados sem aviso).
+    const temArquivo = !!(m.arquivo || m.arquivo_falha || m.midia);
+    const ehMidia = ['imagem', 'documento'].includes(m.tipo) || !!m.midia || (sessaoAtiva && ['audio', 'video'].includes(m.tipo) && temArquivo);
+    // Voz sem sessão: com a transcrição ligada (e sem intermediação, onde a voz vai ao cliente), o
+    // áudio é transcrito para saber se é o pedido de abertura. Sem transcrição, nada muda.
+    if (m.tipo === 'audio' && !sessaoAtiva && temArquivo && transcricao.ativa(this.db, empresaId) && !this._intermediacaoNaEmpresa(empresaId)) {
+      return this._consultorVozSemSessao(canal, m, consultor, appId, chaveSessao);
+    }
     if (m.tipo !== 'texto' && (!sessaoAtiva || !ehMidia)) return null;
     const p = intermediacao.interpretar(texto);
     if (m.citada || p.marca || p.malformado) return null;
     if (!ehComando && !sessaoAtiva) return null;
     if (/^\s*(?:cancelar|sair|parar|0)\s*$/i.test(texto)) this._sessoesConsultorChamado.delete(chaveSessao);
     else this._sessoesConsultorChamado.set(chaveSessao, agoraMs + 15 * 60000);
-    const md = ehMidia ? this._midiaDaEntrada(empresaId, canalId, 'consultor_' + consultor.usuario_id, m) : null;
+    // Mídia do consultor não tem conversa (conversa_id nulo). Antes ia 'consultor_<id>', que a chave
+    // estrangeira de midias.conversa_id recusava: o anexo do consultor nunca era gravado (corrigido 23/12).
+    const md = ehMidia ? this._midiaDaEntrada(empresaId, canalId, null, m) : null;
     const tipoMsg = md?.caminho ? armazem.tipoDoMime(md.mime) : (m.tipo || 'texto');
-    webhooks.enfileirar(this.db, {
+    const audio = this._transcricaoDaEntrada(empresaId, md);
+    const eventoId = webhooks.enfileirar(this.db, {
       aplicacaoId: appId,
       empresaId,
       tipo: 'consultor.chamado',
@@ -287,11 +302,51 @@ class Atendimento {
           tipo: tipoMsg,
           texto,
           em: m.em || agora(),
-          midia: md?.id ? { id: md.id, nome: md.nome || null, mime: md.mime || null } : null,
+          midia: md?.id ? (audio ? this._midiaParaAutomacao(md) : { id: md.id, nome: md.nome || null, mime: md.mime || null }) : null,
+          ...(audio ? { transcricao: audio.inicial } : {}),
         },
       },
     });
+    if (audio?.transcrever && eventoId) {
+      transcricao.segurarEvento(this.db, eventoId);
+      (this._transcricoesPendentes ||= []).push({ empresaId, midiaId: md.id, eventoId });
+      this._dispararTranscricoes();
+    }
     this.webhooksDespachante?.acordar();
+    return { consultor: true, comando: 'chamado' };
+  }
+
+  // Fase 4: voz do consultor sem sessão de chamado. O evento fica em espera; depois da transcrição:
+  // pedido de abertura → sessão aberta e evento liberado; outra coisa → evento descartado e o mesmo
+  // aviso de sempre ao consultor (_avisarConsultorSemAbertura). A mensagem nunca vira conversa de cliente.
+  _consultorVozSemSessao(canal, m, consultor, appId, chaveSessao) {
+    const canalId = canal.id;
+    const empresaId = canal.atendimento_empresa_id;
+    const md = this._midiaDaEntrada(empresaId, canalId, null, m);
+    const avisarSemAbertura = () => {
+      this._avisarConsultorSemAbertura(canalId, empresaId, m.de.valor, consultor.usuario_id);
+      this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) no número atendido pela automação: não virou conversa de cliente.`);
+    };
+    if (!md?.caminho) { avisarSemAbertura(); return { consultor: true }; }
+    const eventoId = webhooks.enfileirar(this.db, {
+      aplicacaoId: appId, empresaId, tipo: 'consultor.chamado',
+      chave: `consultor-chamado:${canalId}:${m.id_provedor || agora()}`, conversaId: null,
+      dados: {
+        canal: canalId,
+        consultor: { id: consultor.usuario_id, nome: consultor.nome, telefone: m.de.valor },
+        mensagem: { id: m.id_provedor || null, tipo: 'audio', texto: '', em: m.em || agora(), midia: this._midiaParaAutomacao(md),
+          transcricao: { status: 'falhou', texto: null } },
+      },
+    });
+    if (!eventoId) return { consultor: true, comando: 'chamado' }; // repetida
+    transcricao.segurarEvento(this.db, eventoId);
+    (this._transcricoesPendentes ||= []).push({ empresaId, midiaId: md.id, eventoId,
+      decidir: (r) => r.status === 'ok' && COMANDO_CONSULTOR.test(r.texto),
+      depois: (r, liberou, liberar) => {
+        if (liberou) this._sessoesConsultorChamado.set(chaveSessao, Date.now() + 15 * 60000);
+        else if (!liberar) avisarSemAbertura(); // espera já vencida: o evento saiu sozinho, sem aviso duplicado
+      } });
+    this._dispararTranscricoes();
     return { consultor: true, comando: 'chamado' };
   }
 
@@ -406,14 +461,69 @@ class Atendimento {
     const cv = this.db.prepare('SELECT id, empresa_id, protocolo, automacao_aplicacao_id, responsavel_versao FROM conversas WHERE id = ?').get(conversaId);
     if (!cv?.automacao_aplicacao_id) return;
     const texto = textoReal !== undefined ? textoReal : item.texto;
-    webhooks.enfileirar(this.db, { aplicacaoId: cv.automacao_aplicacao_id, empresaId: cv.empresa_id, tipo: 'mensagem.recebida',
+    // Fase 4 (áudio): só para áudio; mensagens sem áudio seguem exatamente como antes (sem o campo).
+    const audio = this._transcricaoDaEntrada(cv.empresa_id, midia);
+    const eventoId = webhooks.enfileirar(this.db, { aplicacaoId: cv.automacao_aplicacao_id, empresaId: cv.empresa_id, tipo: 'mensagem.recebida',
       chave: `mensagem:${canalId}:${idProvedor || item.id}`, conversaId: cv.id,
       dados: {
         conversa: { id: cv.id, protocolo: cv.protocolo, canal: canalId, responsavel_versao: cv.responsavel_versao },
         contato: { id: contato.id, nome: contato.nome || null, telefone: contato.telefone },
         mensagem: { id: item.id, tipo: item.tipo, texto: texto || null, em: item.em, citada, // { item_id, direcao } ou null (F07)
-          midia: midia?.id ? { id: midia.id, nome: midia.nome || null, mime: midia.mime || null } : null },
+          midia: midia?.id ? this._midiaParaAutomacao(midia) : null,
+          ...(audio ? { transcricao: audio.inicial } : {}) },
       } });
+    if (audio?.transcrever && eventoId) {
+      transcricao.segurarEvento(this.db, eventoId);
+      (this._transcricoesPendentes ||= []).push({ empresaId: cv.empresa_id, midiaId: midia.id, eventoId });
+    }
+  }
+
+  // Fase 4 (áudio, D-2): o que vai no webhook de uma mídia de áudio. null = não é áudio (nada muda).
+  // Transcrição desligada → status 'desligada'. Ligada → 'falhou' como valor de reserva (vale se a
+  // espera vencer) e o evento fica em espera até a transcrição terminar (_dispararTranscricoes).
+  _transcricaoDaEntrada(empresaId, midia) {
+    try {
+      if (!midia?.id || !transcricao.ehAudio(midia)) return null;
+      if (!transcricao.ativa(this.db, empresaId)) return { inicial: { status: 'desligada', texto: null }, transcrever: false };
+      if (!midia.caminho) return { inicial: { status: 'falhou', texto: null }, transcrever: false };
+      return { inicial: { status: 'falhou', texto: null }, transcrever: true };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Depois do commit: transcreve fora da transação e libera cada evento em espera. Nunca lança.
+  _dispararTranscricoes() {
+    const lista = this._transcricoesPendentes || [];
+    this._transcricoesPendentes = [];
+    for (const t of lista) {
+      transcricao.transcreverMidia(this.db, t.empresaId, t.midiaId, this._motorTranscricao ? { motor: this._motorTranscricao } : {})
+        .then((r) => {
+          try {
+            const liberar = t.decidir ? t.decidir(r) : true;
+            const liberou = liberar ? transcricao.liberarEvento(this.db, t.eventoId, r) : (transcricao.descartarEvento(this.db, t.eventoId), false);
+            if (liberou) this.webhooksDespachante?.acordar();
+            if (t.depois) t.depois(r, liberou, liberar);
+          } catch (err) { (this.log || console).warn?.(`[IA Talk] Transcrição: ${err.message}`); }
+        })
+        .catch(() => {});
+    }
+  }
+
+  // Referência da mídia para a automação (aditivo e retrocompatível: id/nome/mime continuam iguais).
+  // disponivel=false quando o arquivo não foi guardado (grande, tipo recusado, download falhou): o id
+  // existe só para auditoria e não serve como anexo (D1, 23/12/2026). voz=true para nota de voz.
+  // Roda dentro da transação que grava a mensagem recebida: nunca pode derrubá-la. Em qualquer falha
+  // ao montar os campos novos, segue o formato anterior ({ id, nome, mime }).
+  _midiaParaAutomacao(midia) {
+    const base = { id: midia.id, nome: midia.nome || null, mime: midia.mime || null };
+    try {
+      const pub = armazem.paraMidia(midia);
+      return { ...base, voz: !!pub?.voz, disponivel: !!pub?.disponivel, tamanho: Number(midia.tamanho) || 0,
+        motivo: pub?.disponivel ? null : (pub?.motivo || 'indisponivel') };
+    } catch (_) {
+      return base;
+    }
   }
 
   // Resposta da automação à conversa (API v1). Só a aplicação que atende agora, com a versão que ela
@@ -1099,9 +1209,11 @@ class Atendimento {
       return { id: aberta.id, empresa_id: empresaId, itens, triagem };
     });
     let cv;
-    try { cv = gravar(); } catch (err) { guardadas.forEach(armazem.descartar); throw err; }
-    if (!cv) return null;
+    this._transcricoesPendentes = [];
+    try { cv = gravar(); } catch (err) { this._transcricoesPendentes = []; guardadas.forEach(armazem.descartar); throw err; }
+    if (!cv) { this._transcricoesPendentes = []; return null; }
     this.webhooksDespachante?.acordar();
+    this._dispararTranscricoes();
     // Avisos só depois de gravado (a tela nunca vê o que não está no banco).
     for (const it of cv.itens) this.aoItem(cv.id, repo.paraItem(it));
     // F07: mensagem do cliente vai também ao WhatsApp do responsável (se a intermediação estiver ligada).

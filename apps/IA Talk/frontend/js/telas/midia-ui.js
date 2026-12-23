@@ -165,6 +165,15 @@
    * @param {{ simular?: string }} [opcoes]
    * @returns {string}
    */
+  // Fase 4: transcrição do áudio (só aparece quando o IA Talk transcreveu).
+  function transcricaoHtml(md) {
+    const t = md && md.transcricao;
+    if (!t) return '';
+    if (t.status === 'ok' && t.texto) return `<div class="atd-midia-transcricao" style="margin-top:6px;font-size:var(--text-sm,13px);color:var(--text-muted,#555)"><strong>Transcrição:</strong> ${esc(t.texto)}</div>`;
+    if (t.status === 'falhou') return '<div class="atd-midia-transcricao" style="margin-top:6px;font-size:var(--text-sm,13px);color:var(--text-muted,#555)">Transcrição indisponível para este áudio.</div>';
+    return '';
+  }
+
   function renderizarConteudoMensagemComMidia(it, { simular = '' } = {}) {
     const md = it?.midia;
     if (!md) {
@@ -225,6 +234,7 @@
           </div>
           <audio class="atd-midia-audio" controls preload="none" src="${esc(srcInline)}"></audio>
         </div>
+        ${transcricaoHtml(md)}
         ${legendaHtml}
       </div>`;
     }

@@ -28,6 +28,8 @@ function corpoFinal(corpo) {
     if (c?.tipo === 'mensagem.recebida' && ehCodigoVerificacao(c?.dados?.mensagem?.texto)) c.dados.mensagem.texto = TEXTO_CODIGO_OCULTO;
     // Credenciais (piloto 1.0, RC2): o corpo guardado para diagnóstico também sai protegido após a entrega.
     else if ((c?.tipo === 'mensagem.recebida' || c?.tipo === 'consultor.chamado') && typeof c?.dados?.mensagem?.texto === 'string') c.dados.mensagem.texto = protegerCredenciais(c.dados.mensagem.texto);
+    // Transcrição do áudio (Fase 4): mesmo cuidado do texto digitado.
+    if (typeof c?.dados?.mensagem?.transcricao?.texto === 'string') c.dados.mensagem.transcricao.texto = protegerCredenciais(c.dados.mensagem.transcricao.texto);
     return JSON.stringify(c);
   } catch (_) { return corpo; }
 }
@@ -84,6 +86,12 @@ class DespachanteWebhooks {
             AND NOT EXISTS (SELECT 1 FROM webhook_eventos a WHERE a.aplicacao_id = e.aplicacao_id AND e.conversa_id IS NOT NULL
               AND a.conversa_id = e.conversa_id AND a.situacao IN ('pendente', 'falhando')
               AND (a.criado_em < e.criado_em OR (a.criado_em = e.criado_em AND a.rowid < e.rowid)))
+            -- Fase 4: evento do consultor (sem conversa) em espera da transcrição segura os seguintes do
+            -- mesmo consultor. Só existe com a transcrição ligada; sem ela, nada muda.
+            AND NOT (e.tipo = 'consultor.chamado' AND EXISTS (SELECT 1 FROM webhook_eventos b WHERE b.aplicacao_id = e.aplicacao_id
+              AND b.tipo = 'consultor.chamado' AND b.situacao = 'pendente' AND b.ultimo_erro = 'aguardando_transcricao' AND b.id <> e.id
+              AND json_extract(b.corpo, '$.dados.consultor.id') = json_extract(e.corpo, '$.dados.consultor.id')
+              AND (b.criado_em < e.criado_em OR (b.criado_em = e.criado_em AND b.rowid < e.rowid))))
           ORDER BY e.criado_em, e.rowid LIMIT ${LOTE}`).all(ate);
       for (const ev of vencidos) await this._entregar(ev, agoraMs);
       return vencidos.length;

@@ -142,7 +142,9 @@ function paraMidia(m, agoraMs = Date.now()) {
   const ok = disponivel(m, agoraMs);
   const motivo = ok ? null : (m.motivo || (m.caminho && !m.apagada_em ? 'ausente' : 'expirado'));
   return { id: m.id, nome: m.nome, mime: m.mime, tamanho: m.tamanho, voz: !!m.voz, disponivel: ok,
-    motivo, motivo_texto: ok ? null : (DETALHES[m.motivo_detalhe] || TEXTOS_MOTIVO[motivo] || null), expira_em: null };
+    motivo, motivo_texto: ok ? null : (DETALHES[m.motivo_detalhe] || TEXTOS_MOTIVO[motivo] || null), expira_em: null,
+    // Fase 4 (aditivo): só aparece quando o áudio passou pela transcrição.
+    ...(m.transcricao_status ? { transcricao: { status: m.transcricao_status, texto: m.transcricao_texto || null } } : {}) };
 }
 
 // Conteúdo decifrado, ou null se não está disponível.

@@ -83,7 +83,10 @@ test('login por código: pedido, confirmação, erros e limites', async () => {
   const novo = await navAdmin.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Bruno Supervisor', telefone: '55 65 99999-0002', papel: 'supervisor' } });
   assert.equal(novo.status, 201);
   forma('usuario', novo.corpo);
-  assert.doesNotMatch(JSON.stringify(novo.corpo), /5565999990002/);
+  // Cadastro de usuários (rotina Usuários): devolve o celular completo para a tela poder editá-lo
+  // (commit b19ef1d9, decisão confirmada em 23/12/2026). A sessão e as demais respostas seguem só com o mascarado.
+  assert.equal(novo.corpo.telefone, '5565999990002');
+  assert.equal(novo.corpo.telefone_mascarado, '+55 65 9••••-0002');
 
   const nav = navegador();
   const empresa = await nav.ir('/api/publico/empresa/j2a');

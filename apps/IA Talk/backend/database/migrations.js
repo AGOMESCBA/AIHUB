@@ -1207,5 +1207,28 @@ module.exports = [
       CREATE INDEX idx_transferencias_automacao_empresa ON transferencias_automacao (empresa_id, criada_em);
     `,
   },
+  {
+    // Fase 4 (áudio, decisão D-2): o Talk transcreve sozinho, sem depender do IA Command. Desligada por
+    // padrão (sem linha = desligada). Chaves cifradas com seguranca/cifra.js, nunca devolvidas à tela.
+    // A transcrição fica junto do áudio em midias (conversa_itens não muda) e aparece na Central.
+    versao: 28,
+    descricao: 'Áudio: configuração de transcrição por empresa e resultado guardado junto do áudio',
+    sql: `
+      CREATE TABLE transcricao_config (
+        empresa_id           TEXT PRIMARY KEY REFERENCES empresas(id) ON DELETE CASCADE,
+        ativa                INTEGER NOT NULL DEFAULT 0 CHECK (ativa IN (0, 1)),
+        ordem                TEXT NOT NULL DEFAULT 'groq,openai,gemini',
+        groq_chave_cifrada   TEXT,
+        openai_chave_cifrada TEXT,
+        gemini_chave_cifrada TEXT,
+        idioma               TEXT NOT NULL DEFAULT 'pt',
+        atualizado_em        TEXT NOT NULL,
+        atualizado_por       TEXT REFERENCES usuarios(id) ON DELETE SET NULL
+      );
+      ALTER TABLE midias ADD COLUMN transcricao_status TEXT
+        CHECK (transcricao_status IS NULL OR transcricao_status IN ('ok', 'falhou', 'desligada'));
+      ALTER TABLE midias ADD COLUMN transcricao_texto TEXT;
+    `,
+  },
 
 ];

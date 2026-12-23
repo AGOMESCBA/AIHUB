@@ -109,7 +109,8 @@ test('ponta a ponta: consultor envia itsm no IA Talk -> DespachanteWebhooks entr
   assert.equal(proc, true);
   assert.equal(enviosParaConsultor.length, 1);
   assert.equal(enviosParaConsultor[0].pessoas[0].telefone, '5565999995116', 'telefone sem + para não virar ++');
-  assert.match(enviosParaConsultor[0].texto, /Caieira \| Elson/);
+  assert.match(enviosParaConsultor[0].texto, /Para qual \*cliente\* deseja abrir o chamado/);
+  assert.match(enviosParaConsultor[0].texto, /Cliente \| Usuário/);
 
   t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [{
     cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'e@caieira.com',
@@ -125,5 +126,6 @@ test('ponta a ponta: consultor envia itsm no IA Talk -> DespachanteWebhooks entr
   await despachanteWebhooks.processar();
   await consumidor.processarProximo(1);
   assert.equal(enviosParaConsultor.length, 2);
-  assert.match(enviosParaConsultor[1].texto, /Qual é o \*sistema\*/);
+  assert.match(enviosParaConsultor[1].texto, /Cliente: \*Caieira Ltda\* \(Solicitante: Elson Silva\)/);
+  assert.match(enviosParaConsultor[1].texto, /Em qual \*sistema\* isso aconteceu/);
 });

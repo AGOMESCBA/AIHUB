@@ -21,6 +21,7 @@ const { ESCOPOS_APLICACAO } = require('../contratos');
 const { gerarSegredo } = require('../lib/assinatura');
 const { contarEmAndamento } = require('../atendimento/transferencia-lote');
 const atuacao = require('../atuacao');
+const transcricao = require('../transcricao');
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const APELIDO = /^[a-z0-9-]{3,40}$/;
@@ -371,6 +372,20 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
       auditar(req, 'email_envio.testado', { resumo: ok ? 'Teste do e-mail de envio funcionou' : 'Teste do e-mail de envio falhou' });
       res.json({ ok, etapas });
     } catch (err) { next(err); }
+  });
+
+  // ── Transcrição de áudio (Fase 4, D-2): chaves cifradas, nunca devolvidas ─
+  r.get('/transcricao', exigirRotina(ROTINAS.configuracoes), (req, res) => res.json(transcricao.paraTela(db, req.contexto.empresaId)));
+  r.put('/transcricao', exigirRotina(ROTINAS.configuracoes), (req, res) => {
+    const c = req.body || {};
+    if (c.ativa !== undefined && typeof c.ativa !== 'boolean') throw erro('requisicao_invalida', 'Escolha ligada ou desligada.', { campos: { ativa: 'Escolha ligada ou desligada.' } });
+    if (c.chaves !== undefined && (typeof c.chaves !== 'object' || Array.isArray(c.chaves))) throw erro('requisicao_invalida', 'Chaves inválidas.');
+    const r2 = db.transaction(() => transcricao.salvar(db, req.contexto.empresaId, c, req.contexto.usuarioId)).immediate();
+    if (r2.erro) throw erro('requisicao_invalida', r2.erro, { campos: r2.campos });
+    const cfg = transcricao.paraTela(db, req.contexto.empresaId);
+    const trocadas = transcricao.PROVEDORES.filter(p => c.chaves && c.chaves[p] !== undefined && !/^•+$/.test(String(c.chaves[p] || 'x')));
+    auditar(req, 'transcricao.alterada', { resumo: `Transcrição de áudio ${cfg.ativa ? 'ligada' : 'desligada'} (${cfg.ordem.join(' → ')})${trocadas.length ? '; chave alterada: ' + trocadas.join(', ') : ''}` });
+    res.json(cfg);
   });
 
   // ── Aplicações e tokens ──────────────────────────────────────────────────

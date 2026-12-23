@@ -33,9 +33,12 @@
         <button class="btn btn-ghost tlk-btn-enviar" type="button" id="btn-testar-email" title="Testar envio (SMTP): salva e valida DNS, porta, autenticação e envio de teste" aria-label="Testar envio (SMTP): salva e valida DNS, porta, autenticação e envio de teste"><span data-ico="enviar"></span> Testar envio (SMTP)</button>
         <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-email" id="btn-salvar-email" title="Salvar configuração: grava os dados do servidor de e-mail de envio" aria-label="Salvar configuração: grava os dados do servidor de e-mail de envio"><span data-ico="salvar"></span> Salvar configuração</button>
       </div>
+      <div class="editor-acoes-grupo" id="acoes-aba-transcricao" hidden>
+        <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-transcricao" id="btn-salvar-transcricao" title="Salvar transcrição: grava a configuração de transcrição de áudio da empresa" aria-label="Salvar transcrição: grava a configuração de transcrição de áudio da empresa"><span data-ico="salvar"></span> Salvar transcrição</button>
+      </div>
     </div>
   </div>
-  <p class="head-sub">Ajuste o link de acesso da empresa, os sistemas externos autorizados a incorporar telas do IA Talk e o e-mail de reserva para envio do código de login.</p>
+  <p class="head-sub">Ajuste o link de acesso da empresa, os sistemas externos autorizados a incorporar telas do IA Talk, o e-mail de reserva para envio do código de login e a transcrição de áudio.</p>
 
   <div id="estado-geral" hidden></div>
 
@@ -44,6 +47,7 @@
       <button class="tlk-aba" type="button" role="tab" id="aba-link" aria-controls="painel-link" aria-selected="true">Link de entrada</button>
       <button class="tlk-aba" type="button" role="tab" id="aba-sites" aria-controls="painel-sites" aria-selected="false">Sites autorizados</button>
       <button class="tlk-aba" type="button" role="tab" id="aba-email" aria-controls="painel-email" aria-selected="false">E-mail de envio</button>
+      <button class="tlk-aba" type="button" role="tab" id="aba-transcricao" aria-controls="painel-transcricao" aria-selected="false">Transcrição de áudio</button>
     </div>
 
     <!-- ── Aba 1: Link de entrada ────────────────────────────────────── -->
@@ -174,6 +178,77 @@
         • Após alterar qualquer campo, salve e clique em <strong>Testar envio (SMTP)</strong> para confirmar DNS, porta, autenticação e entrega.
       </div>
     </div>
+
+    <!-- ── Aba 4: Transcrição de áudio (Fase 4, D-2) ─────────────────── -->
+    <div class="tlk-painel-aba" id="painel-transcricao" role="tabpanel" aria-labelledby="aba-transcricao" hidden>
+      <div class="tlk-secao-cab">
+        <div>
+          <h2>Transcrição de áudio</h2>
+          <p>Ligada, o IA Talk transcreve as notas de voz das conversas atendidas pela automação (Jaade) e envia o texto junto com o áudio. A transcrição também aparece na Central.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span id="transcricao-pill"></span></div>
+      </div>
+
+      <div class="tlk-alerta tlk-alerta--erro" id="alerta-transcricao" role="alert" hidden></div>
+
+      <form id="form-transcricao" novalidate>
+        <div class="tlk-form">
+          <div class="tlk-campo">
+            <label for="c-tr-ativa">Transcrição</label>
+            <select class="form-control" id="c-tr-ativa" name="ativa">
+              <option value="false">Desligada</option>
+              <option value="true">Ligada</option>
+            </select>
+            <span class="form-hint">Para ligar, cadastre a chave de pelo menos um provedor.</span>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-idioma">Idioma do áudio</label>
+            <input class="form-control" id="c-tr-idioma" name="idioma" type="text" maxlength="5" placeholder="pt">
+            <span class="form-hint">Código do idioma (pt = português).</span>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-ordem1">1º provedor</label>
+            <select class="form-control" id="c-tr-ordem1" name="ordem1"><option value="">— nenhum —</option><option value="groq">Groq</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-ordem2">2º provedor (se o 1º falhar)</label>
+            <select class="form-control" id="c-tr-ordem2" name="ordem2"><option value="">— nenhum —</option><option value="groq">Groq</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-ordem3">3º provedor (se o 2º falhar)</label>
+            <select class="form-control" id="c-tr-ordem3" name="ordem3"><option value="">— nenhum —</option><option value="groq">Groq</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-groq">Chave Groq</label>
+            <div class="tlk-pass-wrap">
+              <input class="form-control" id="c-tr-groq" name="groq" type="password" autocomplete="new-password" maxlength="500" placeholder="••••••••">
+            </div>
+            <span class="form-hint"><span id="tr-sit-groq">Não cadastrada</span> · Deixe em branco para manter. <label style="display:inline-flex;align-items:center;gap:4px;font-weight:400"><input type="checkbox" id="c-tr-groq-remover"> Remover chave</label></span>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-openai">Chave OpenAI</label>
+            <div class="tlk-pass-wrap">
+              <input class="form-control" id="c-tr-openai" name="openai" type="password" autocomplete="new-password" maxlength="500" placeholder="••••••••">
+            </div>
+            <span class="form-hint"><span id="tr-sit-openai">Não cadastrada</span> · Deixe em branco para manter. <label style="display:inline-flex;align-items:center;gap:4px;font-weight:400"><input type="checkbox" id="c-tr-openai-remover"> Remover chave</label></span>
+          </div>
+          <div class="tlk-campo">
+            <label for="c-tr-gemini">Chave Gemini</label>
+            <div class="tlk-pass-wrap">
+              <input class="form-control" id="c-tr-gemini" name="gemini" type="password" autocomplete="new-password" maxlength="500" placeholder="••••••••">
+            </div>
+            <span class="form-hint"><span id="tr-sit-gemini">Não cadastrada</span> · Deixe em branco para manter. <label style="display:inline-flex;align-items:center;gap:4px;font-weight:400"><input type="checkbox" id="c-tr-gemini-remover"> Remover chave</label></span>
+          </div>
+        </div>
+      </form>
+
+      <div class="tlk-box-ajuda">
+        <strong>Como funciona:</strong><br>
+        • As chaves ficam cifradas no IA Talk e nunca são exibidas de volta.<br>
+        • Só notas de voz de conversas com a automação são transcritas (conversas com pessoas não geram custo).<br>
+        • Se nenhum provedor responder, a Jaade pede ao cliente para repetir ou digitar. A mensagem nunca fica presa.
+      </div>
+    </div>
   </div>
 
 </main>
@@ -196,6 +271,50 @@
   let sitesOriginais = { origens: [], versao: 1, atualizado_em: null };
   let sitesEditados = [];
   let emailAtual = null;
+  const PROVEDORES_TR = ['groq', 'openai', 'gemini'];
+
+  function renderizarTranscricao(cfg) {
+    const form = $('form-transcricao');
+    TalkUI.limparErros(form);
+    $('alerta-transcricao').hidden = true;
+    form.ativa.value = cfg.ativa ? 'true' : 'false';
+    form.idioma.value = cfg.idioma || 'pt';
+    [1, 2, 3].forEach((i) => { form['ordem' + i].value = (cfg.ordem || [])[i - 1] || ''; });
+    PROVEDORES_TR.forEach((p) => {
+      form[p].value = '';
+      $('c-tr-' + p + '-remover').checked = false;
+      $('tr-sit-' + p).textContent = cfg.chaves?.[p] ? 'Cadastrada' : 'Não cadastrada';
+    });
+    $('transcricao-pill').innerHTML = cfg.ativa ? '<span class="tlk-pill tlk-pill--ok">Ligada</span>' : '<span class="tlk-pill">Desligada</span>';
+  }
+
+  $('form-transcricao').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = $('form-transcricao');
+    const btn = $('btn-salvar-transcricao');
+    TalkUI.limparErros(form);
+    $('alerta-transcricao').hidden = true;
+    const ordem = [1, 2, 3].map((i) => form['ordem' + i].value).filter(Boolean);
+    const corpo = { ativa: form.ativa.value === 'true', idioma: form.idioma.value.trim() || 'pt', ordem, chaves: {} };
+    PROVEDORES_TR.forEach((p) => {
+      if ($('c-tr-' + p + '-remover').checked) corpo.chaves[p] = null;
+      else if (form[p].value.trim()) corpo.chaves[p] = form[p].value.trim();
+    });
+    btn.disabled = true;
+    TalkIcones.definirBotao(btn, { icone: 'salvar', texto: 'Salvando…' });
+    try {
+      renderizarTranscricao(await TalkApi.put('/transcricao', corpo));
+      TalkUI.toast('Transcrição de áudio salva.', 'ok');
+    } catch (err) {
+      if (!TalkUI.errosNoFormulario(form, err)) {
+        $('alerta-transcricao').textContent = err.message;
+        $('alerta-transcricao').hidden = false;
+      }
+    } finally {
+      btn.disabled = false;
+      TalkIcones.definirBotao(btn, { icone: 'salvar', texto: 'Salvar transcrição' });
+    }
+  });
 
   function iniciais(nome) {
     return String(nome || 'IA').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || 'IA';
@@ -464,10 +583,11 @@
     $('cartao-config').hidden = true;
     TalkUI.estado(estado, 'carregando', { titulo: 'Carregando configurações…' });
     try {
-      const [sessao, sites, email] = await Promise.all([
+      const [sessao, sites, email, transcricao] = await Promise.all([
         TalkApi.get('/sessao'),
         TalkApi.get('/sites-autorizados'),
         TalkApi.get('/email-envio'),
+        TalkApi.get('/transcricao'),
       ]);
       sessaoAtual = sessao;
       sitesOriginais = sites;
@@ -476,6 +596,7 @@
       renderizarLink(sessao);
       renderizarSites();
       renderizarEmail(email);
+      renderizarTranscricao(transcricao);
 
       estado.hidden = true;
       $('cartao-config').hidden = false;
@@ -488,8 +609,10 @@
     const abaSites = $('aba-sites').getAttribute('aria-selected') === 'true';
     const abaEmail = $('aba-email').getAttribute('aria-selected') === 'true';
     $('acoes-aba-sites').hidden = !abaSites;
+    const abaTranscricao = $('aba-transcricao').getAttribute('aria-selected') === 'true';
     $('acoes-aba-email').hidden = !abaEmail;
-    $('sep-acoes-cfg').hidden = !abaSites && !abaEmail;
+    $('acoes-aba-transcricao').hidden = !abaTranscricao;
+    $('sep-acoes-cfg').hidden = !abaSites && !abaEmail && !abaTranscricao;
   }
 
   $('btn-atualizar').addEventListener('click', () => carregarTudo());
