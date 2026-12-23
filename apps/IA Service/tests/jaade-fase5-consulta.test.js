@@ -109,7 +109,9 @@ test('sem rascunho: lista em ordem crescente no formato do §3.7, com SE e situa
   await abrir(a, 'Segundo problema: o relatório de vendas aborta.');
   const [c1, c2] = a.confirmados();
   assert.equal(c1.contato_ref, 'ref-f5-lista', 'contato_ref gravado na confirmação');
-  assert.ok(c1.solicitante_ref && !c1.solicitante_ref.includes('160'), 'solicitante_ref é HMAC');
+  // HMAC-SHA256 em hex (64 caracteres): nunca o código cru do solicitante. Não usar includes('160'):
+  // o hex aleatório contém essa sequência por acaso em ~1,5% das execuções (falso vermelho).
+  assert.match(String(c1.solicitante_ref || ''), /^[0-9a-f]{64}$/, 'solicitante_ref é HMAC');
   a.db.prepare("UPDATE jaade_solicitacoes SET integracao='aberta', idprocess='037512' WHERE id=?").run(c1.id);
   a.db.prepare("UPDATE jaade_solicitacoes SET integracao='fila' WHERE id=?").run(c2.id);
   const r = await a.enviar('cadê o número do chamado');

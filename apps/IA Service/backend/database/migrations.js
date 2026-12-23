@@ -2343,6 +2343,15 @@ const MIGRATIONS = [
       adicionarColuna(db, 'jade_pa_config', 'abertura_email_por_ciclo', 'INTEGER NOT NULL DEFAULT 20 CHECK (abertura_email_por_ciclo BETWEEN 1 AND 1000)');
     },
   },
+  {
+    version: 130,
+    descricao: 'Radar: garante radar_log_clientes.destinatarios_whatsapp (vínculo de cliente) e e-mails abertos ao mesmo tempo na abertura automática (padrão 3, 1 a 10).',
+    sql: '-- Colunas garantidas de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'radar_log_clientes', 'destinatarios_whatsapp', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jade_pa_config', 'abertura_email_simultaneos', 'INTEGER NOT NULL DEFAULT 3 CHECK (abertura_email_simultaneos BETWEEN 1 AND 10)');
+    },
+  },
 ];
 
 module.exports = MIGRATIONS;

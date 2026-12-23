@@ -6,7 +6,7 @@ const { getDB } = require('../database');
 const servicosResponder = require('../services/jade-pa-servicos');
 
 const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], servicosResponderSe: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
-  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], destinatariosAvisoWhatsapp: [], aberturaEmail: false, aberturaEmailPorCiclo: 20, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null,
+  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], destinatariosAvisoWhatsapp: [], aberturaEmail: false, aberturaEmailPorCiclo: 20, aberturaEmailSimultaneos: 3, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null,
   avisoRadar: false, gruposAvisoRadar: [], destinatariosAvisoRadar: [] };
 
 // Módulo do chamado quando o error.log não identifica o módulo: { nome, familia } como em DYNITSM01.
@@ -71,7 +71,8 @@ function _config(row, empresaId, fonteId) {
     devolucaoAtiva: row.devolucao_ativa === 1, referenciaAtiva: row.referencia_ativa === 1, avisoArquivosAtivo: row.aviso_arquivos_ativo === 1,
     coletarLogs: row.coletar_logs === 1,
     // Abertura de chamados no SoftExpert pelo job: varre todos os e-mails sem chamado (23/12), N por ciclo.
-    aberturaEmail: row.abertura_email === 1, aberturaEmailPorCiclo: row.abertura_email_por_ciclo ?? PADRAO.aberturaEmailPorCiclo, aberturaWhatsapp: row.abertura_whatsapp === 1, aberturaEmailDesdeId: row.abertura_email_desde_id ?? null,
+    aberturaEmail: row.abertura_email === 1, aberturaEmailPorCiclo: row.abertura_email_por_ciclo ?? PADRAO.aberturaEmailPorCiclo,
+    aberturaEmailSimultaneos: row.abertura_email_simultaneos ?? PADRAO.aberturaEmailSimultaneos, aberturaWhatsapp: row.abertura_whatsapp === 1, aberturaEmailDesdeId: row.abertura_email_desde_id ?? null,
     // Módulo padrão por produto, comum aos canais: Protheus (e-mail e WhatsApp) e SoftExpert (WhatsApp).
     aberturaModuloPadrao: _moduloPadrao(row.abertura_modulo_padrao), aberturaModuloPadraoSe: _moduloPadrao(row.abertura_modulo_padrao_se),
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
@@ -125,6 +126,7 @@ function salvarConfig(empresaId, fonteId, dados) {
     destinatariosAvisoWhatsapp: dados.destinatariosAvisoWhatsapp === undefined ? atual.destinatariosAvisoWhatsapp : _validarDestinatarios(dados.destinatariosAvisoWhatsapp, 'Abertura WhatsApp'),
     aberturaEmail: dados.aberturaEmail === undefined ? atual.aberturaEmail : dados.aberturaEmail === true,
     aberturaEmailPorCiclo: dados.aberturaEmailPorCiclo === undefined ? atual.aberturaEmailPorCiclo : _inteiro(dados.aberturaEmailPorCiclo, 1, 1000, 'E-mails por ciclo'),
+    aberturaEmailSimultaneos: dados.aberturaEmailSimultaneos === undefined ? atual.aberturaEmailSimultaneos : _inteiro(dados.aberturaEmailSimultaneos, 1, 10, 'E-mails abertos ao mesmo tempo'),
     aberturaWhatsapp: dados.aberturaWhatsapp === undefined ? atual.aberturaWhatsapp : dados.aberturaWhatsapp === true,
     aberturaModuloPadrao: dados.aberturaModuloPadrao === undefined ? atual.aberturaModuloPadrao : _moduloPadrao(dados.aberturaModuloPadrao),
     aberturaModuloPadraoSe: dados.aberturaModuloPadraoSe === undefined ? atual.aberturaModuloPadraoSe : _moduloPadrao(dados.aberturaModuloPadraoSe),
@@ -157,8 +159,8 @@ function salvarConfig(empresaId, fonteId, dados) {
   }
   getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
       canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, destinatarios_aviso_whatsapp, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, servicos_responder_se,
-      aviso_radar, grupos_aviso_radar, destinatarios_aviso_radar, abertura_email_por_ciclo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      aviso_radar, grupos_aviso_radar, destinatarios_aviso_radar, abertura_email_por_ciclo, abertura_email_simultaneos)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
       referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo, coletar_logs = excluded.coletar_logs,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
@@ -171,7 +173,7 @@ function salvarConfig(empresaId, fonteId, dados) {
       abertura_modulo_padrao = excluded.abertura_modulo_padrao, abertura_modulo_padrao_se = excluded.abertura_modulo_padrao_se,
       servicos_responder_se = excluded.servicos_responder_se, aviso_radar = excluded.aviso_radar,
       grupos_aviso_radar = excluded.grupos_aviso_radar, destinatarios_aviso_radar = excluded.destinatarios_aviso_radar,
-      abertura_email_por_ciclo = excluded.abertura_email_por_ciclo`)
+      abertura_email_por_ciclo = excluded.abertura_email_por_ciclo, abertura_email_simultaneos = excluded.abertura_email_simultaneos`)
     .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
@@ -186,7 +188,7 @@ function salvarConfig(empresaId, fonteId, dados) {
       novo.aberturaModuloPadraoSe ? JSON.stringify(novo.aberturaModuloPadraoSe) : null,
       novo.servicosResponderSe.length ? JSON.stringify(novo.servicosResponderSe) : null,
       novo.avisoRadar ? 1 : 0, novo.gruposAvisoRadar.length ? JSON.stringify(novo.gruposAvisoRadar) : null,
-      novo.destinatariosAvisoRadar.length ? JSON.stringify(novo.destinatariosAvisoRadar) : null, novo.aberturaEmailPorCiclo);
+      novo.destinatariosAvisoRadar.length ? JSON.stringify(novo.destinatariosAvisoRadar) : null, novo.aberturaEmailPorCiclo, novo.aberturaEmailSimultaneos);
   // Contador da tela: iniciar o job ou mudar o intervalo começa a contagem do intervalo inteiro.
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos

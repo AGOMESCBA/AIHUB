@@ -506,6 +506,9 @@ const JOB_REPETIR_PENDENCIA_MS = 6 * 60 * 60 * 1000;
  * para o botão. Quantidade por ciclo configurável (aberturaEmailPorCiclo, 1 a 1000); o ciclo para de pegar
  * e-mail novo ao passar de prazoMs (folga antes do tempo-limite de 15 min da tarefa): o resto fica para o
  * próximo ciclo, nunca um chamado cortado no meio. Pendência é reavaliada a cada 6 h.
+ * Paralelo (aberturaEmailSimultaneos, 1 a 10): e-mails de problemas diferentes abrem ao mesmo tempo;
+ * e-mails que compartilham assinatura de erro ficam no mesmo grupo, em fila (o 2º vira repetição do 1º,
+ * nunca chamado duplicado). A reserva atômica por problema (softexpert-abertura) é a 2ª proteção.
  */
 const JOB_PRAZO_MS = 12 * 60 * 1000;
 async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, prazoMs = JOB_PRAZO_MS, relogio = Date.now } = {}) {
@@ -529,9 +532,15 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
   // Aviso à equipe por WhatsApp (radar-aviso-service.js): só marca com o aviso ligado; nunca derruba o job.
   const aviso = require('./radar-aviso-service');
   const avisar = (id, tipo, dados) => { try { aviso.marcar(empresa, fonte, id, tipo, dados); } catch (e) { console.warn('[IA Service] Radar: aviso não marcado:', e.message); } };
-  for (const id of emails) {
-    if (!continuar()) break;
-    if (relogio() - inicioCiclo > prazoMs) { resumo.paradoPorTempo = true; break; }
+  const simultaneos = Math.max(1, Math.min(10, Number(cfg.aberturaEmailSimultaneos) || 1));
+  let parar = false;
+  const seguir = () => {
+    if (parar) return false;
+    if (!continuar()) { parar = true; return false; }
+    if (relogio() - inicioCiclo > prazoMs) { resumo.paradoPorTempo = true; parar = true; return false; }
+    return true;
+  };
+  async function tratar(id) {
     resumo.avaliados++;
     let p = null;
     try {
@@ -545,18 +554,18 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
             : p.pode ? 'abriria o chamado (' + [p.servico?.nome, p.modulo?.nome, p.reincidenciaDe ? 'reincidência do ' + p.reincidenciaDe : ''].filter(Boolean).join(' · ') + ').'
               : 'não abriria: ' + p.bloqueios.join(' ');
         if (acao) { resumo.simulados++; marcar(id, 'Simulação: ' + acao); avisar(id, 'simulacao', aviso.dadosDaPrevia(p, { acao })); } else marcar(id, null);
-        continue;
+        return;
       }
-      if (p.jaGerado.length) { marcar(id, null); continue; }
+      if (p.jaGerado.length) { marcar(id, null); return; }
       // Mesmo problema com chamado em andamento: liga e anexa, nunca abre outro.
       if (p.mesmoProblema) {
         marcar(id, null);
         const v = await _ligarRepeticao(empresa, fonte, p);
         resumo.repeticoes.push({ email:id, chamado:v.chamado, anexado:v.anexo.anexado });
         avisar(id, 'repeticao', aviso.dadosDaPrevia(p, { anexado:v.anexo.anexado === true }));
-        continue;
+        return;
       }
-      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); avisar(id, 'pendencia', aviso.dadosDaPrevia(p, { motivo:p.bloqueios.join(' ') })); continue; }
+      if (!p.pode) { resumo.pendentes++; marcar(id, p.bloqueios.join(' ')); avisar(id, 'pendencia', aviso.dadosDaPrevia(p, { motivo:p.bloqueios.join(' ') })); return; }
       marcar(id, null);
       const r = await _abrirDaPrevia(empresa, fonte, p, {}, null);
       resumo.abertos.push({ email:id, chamado:r.protocolo || null, estado:r.estado });
@@ -572,6 +581,38 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
       avisar(id, comNumero && p ? 'aberto' : 'pendencia', aviso.dadosDaPrevia(p, comNumero ? {} : { motivo }));
     }
   }
+  // Grupos por problema: e-mails com qualquer assinatura de erro em comum ficam juntos e em fila.
+  // Com 1 simultâneo, segue exatamente a ordem de chegada de sempre.
+  let grupos;
+  if (simultaneos === 1) grupos = emails.map(id => [id]);
+  else {
+    const assinaturas = db.prepare(`SELECT DISTINCT o.assinatura FROM radar_log_ocorrencias o JOIN radar_log_anexos a ON a.id=o.anexo_id
+      WHERE a.email_id=? AND o.assinatura IS NOT NULL`);
+    const grupoDa = new Map();
+    grupos = [];
+    for (const id of emails) {
+      const chaves = assinaturas.all(id).map(r => r.assinatura);
+      const existentes = [...new Set(chaves.map(k => grupoDa.get(k)).filter(Boolean))];
+      let g = existentes[0];
+      if (!g) { g = []; grupos.push(g); }
+      for (const outro of existentes.slice(1)) { g.push(...outro); outro.length = 0; for (const [k, v] of grupoDa) if (v === outro) grupoDa.set(k, g); }
+      g.push(id);
+      for (const k of chaves) grupoDa.set(k, g);
+    }
+    grupos = grupos.filter(g => g.length).map(g => g.sort((a, b) => a - b));
+  }
+  const fila = [...grupos];
+  async function trabalhador() {
+    while (fila.length) {
+      const grupo = fila.shift();
+      for (const id of grupo) { if (!seguir()) return; await tratar(id); }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(simultaneos, fila.length) }, trabalhador));
+  // Ordem estável no resumo (o paralelo termina fora de ordem).
+  resumo.abertos.sort((a, b) => a.email - b.email);
+  resumo.repeticoes.sort((a, b) => a.email - b.email);
+  resumo.simultaneos = simultaneos;
   return resumo;
 }
 

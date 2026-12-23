@@ -846,7 +846,7 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   incidente(911);
   incidente(912,{ pilha:[{ funcao:'U_XPTO', fonte:'XPTO.PRW', linha:3 }] });
   let r = await incidentes.abrirPendentesDoJob(1,fonte);
-  assert.deepEqual(r,{ avaliados:3, abertos:[{ email:910, chamado:'037999', estado:'concluida' }, { email:911, chamado:'037999', estado:'concluida' }, { email:912, chamado:'037999', estado:'concluida' }], repeticoes:[], simulados:0, pendentes:0, erros:0, modo:'publicar' });
+  assert.deepEqual(r,{ avaliados:3, abertos:[{ email:910, chamado:'037999', estado:'concluida' }, { email:911, chamado:'037999', estado:'concluida' }, { email:912, chamado:'037999', estado:'concluida' }], repeticoes:[], simulados:0, pendentes:0, erros:0, modo:'publicar', simultaneos:3 });
   assert.equal((await linhaEmail(910)).chamado,'037999');
   assert.equal((await linhaEmail(911)).chamado,'037999');
   assert.equal((await linhaEmail(912)).chamado,'037999');
@@ -857,7 +857,7 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   assert.match(criacoes[2],/Módulo: Compras \(módulo padrão do job: o log não identifica o módulo; o N1 deve reclassificar\)/);
   // Próximo ciclo: nada de novo.
   r = await incidentes.abrirPendentesDoJob(1,fonte);
-  assert.deepEqual(r,{ modo:'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 });
+  assert.deepEqual(r,{ modo:'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0, simultaneos:3 });
   // Módulo padrão inativo no SoftExpert: fica pendente na grade (reavaliado a cada 6 h).
   jadeRepo.salvarConfig(1,fonte,{ aberturaModuloPadrao:{ nome:'Inexistente', familia:'X' } });
   incidente(913,{ pilha:[{ funcao:'U_XPTO', fonte:'XPTO.PRW', linha:3 }] });
@@ -1330,4 +1330,29 @@ test('e-mails por ciclo: padrão 20, configurável de 1 a 1000 e respeitado pelo
   const r2 = await incidentes.abrirPendentesDoJob(1,fonte,{ prazoMs:1000, relogio:() => { const v = agora; agora += 600; return v; } });
   assert.equal(r2.paradoPorTempo,true);
   assert.equal(r2.avaliados,1,'parou ao passar do prazo');
+});
+
+test('job em paralelo (23/12): problemas diferentes ao mesmo tempo; mesmo problema em fila vira repetição, nunca chamado duplicado', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=? WHERE chamado_softexpert IS NULL').run(new Date().toISOString());
+  jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
+  assert.equal(jadeRepo.getConfig(1,fonte).aberturaEmailSimultaneos,3,'padrão 3');
+  for (const ruim of [0,11,1.5]) assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaEmailSimultaneos:ruim }), e => e.status === 400 && /ao mesmo tempo/.test(e.message));
+  const antes = criacoes();
+  incidente(1101,{ assinatura:'par-a' });
+  incidente(1102,{ assinatura:'par-b' });
+  incidente(1103,{ assinatura:'par-a' });
+  incidente(1104,{ assinatura:'par-c' });
+  const r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.simultaneos,3);
+  assert.deepEqual(r.abertos.map(a => a.email),[1101,1102,1104],'um chamado por problema');
+  assert.deepEqual(r.repeticoes.map(x => x.email),[1103],'mesmo problema liga ao chamado do primeiro');
+  assert.equal(criacoes() - antes,3,'nenhum chamado duplicado');
+  // Com 1 simultâneo, o comportamento de sempre (ordem de chegada).
+  jadeRepo.salvarConfig(1,fonte,{ aberturaEmailSimultaneos:1 });
+  incidente(1105,{ assinatura:'par-d' });
+  const r1 = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r1.simultaneos,1);
+  assert.deepEqual(r1.abertos.map(a => a.email),[1105]);
 });

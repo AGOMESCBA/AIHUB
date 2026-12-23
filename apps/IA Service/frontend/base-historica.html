@@ -982,6 +982,10 @@
                   <div><label class="jade-rot" for="jade-abertura-email-ciclo">E-mails por ciclo</label><div class="jade-desc">Quantos e-mails do Radar a Jaade integra em cada leitura (de 1 a 1000). Se a leitura chegar perto do tempo-limite, para antes e o restante fica para a próxima, pela ordem de chegada.</div></div>
                   <div class="jade-ctl"><input type="number" id="jade-abertura-email-ciclo" class="form-control jade-num" min="1" max="1000" step="1"><span class="jade-un">por ciclo</span></div>
                 </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-email-paralelo">E-mails abertos ao mesmo tempo</label><div class="jade-desc">Quantos chamados de problemas diferentes a Jaade abre em paralelo (1 a 10). E-mails do mesmo problema seguem um de cada vez: o segundo é ligado ao chamado do primeiro, nunca duplicado.</div></div>
+                  <div class="jade-ctl"><input type="number" id="jade-abertura-email-paralelo" class="form-control jade-num" min="1" max="10" step="1"><span class="jade-un">simultâneos</span></div>
+                </div>
                 <div class="jade-sub">WhatsApp</div>
                 <div class="jade-linha">
                   <div><span class="jade-rot">Abrir chamado no SoftExpert</span><div class="jade-desc">Em produção, novas confirmações entram na fila quando a abertura da empresa está ativa. Até 5 itens por ciclo. Para abrir manualmente, use Integrar SE em Solicitações WhatsApp.</div></div>
@@ -1815,6 +1819,7 @@
     document.getElementById('jade-coletar-logs').value = config.coletarLogs ? '1' : '0';
     document.getElementById('jade-abertura-email').value = config.aberturaEmail ? '1' : '0';
     document.getElementById('jade-abertura-email-ciclo').value = config.aberturaEmailPorCiclo ?? 20;
+    document.getElementById('jade-abertura-email-paralelo').value = config.aberturaEmailSimultaneos ?? 3;
     document.getElementById('jade-abertura-whatsapp').value = config.aberturaWhatsapp ? '1' : '0';
     _carregarModulosAbertura(config.fonteId, config.aberturaModuloPadrao, config.aberturaModuloPadraoSe);
     document.getElementById('jade-limite').value = config.limiteDiario;
@@ -2644,7 +2649,7 @@
         liga('jade-aviso-arquivos') ? 'avisa arquivos não lidos' : 'não avisa arquivos não lidos',
         `direto IA-RESPONDIDO: Protheus ${qtdP} · SoftExpert ${qtdS}`],
       abertura: [admin ? (chaveLigada ? 'Chave da empresa ligada' : 'Chave da empresa desligada') : '', liga('jade-coletar-logs') ? 'coleta Error.log' : 'não coleta Error.log',
-        admin ? (liga('jade-abertura-email') ? `abre pelo e-mail (${val('jade-abertura-email-ciclo').value || '—'} por ciclo)` : 'não abre pelo e-mail') : '',
+        admin ? (liga('jade-abertura-email') ? `abre pelo e-mail (${val('jade-abertura-email-ciclo').value || '—'} por ciclo, ${val('jade-abertura-email-paralelo').value || '—'} ao mesmo tempo)` : 'não abre pelo e-mail') : '',
         admin ? (liga('jade-abertura-whatsapp') ? 'abre pelo WhatsApp' : 'não abre pelo WhatsApp') : ''],
       avisos: talk
         ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado']
@@ -3366,6 +3371,7 @@
           ...(document.getElementById('jade-previa-se').hidden ? {} : {
             aberturaEmail: document.getElementById('jade-abertura-email').value === '1',
             aberturaEmailPorCiclo: Number(document.getElementById('jade-abertura-email-ciclo').value),
+            aberturaEmailSimultaneos: Number(document.getElementById('jade-abertura-email-paralelo').value),
             aberturaWhatsapp: document.getElementById('jade-abertura-whatsapp').value === '1',
             aberturaModuloPadrao: document.getElementById('jade-abertura-modulo').value ? JSON.parse(document.getElementById('jade-abertura-modulo').value) : null,
             aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,
