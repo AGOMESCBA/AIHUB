@@ -366,6 +366,18 @@ test('G13: cartões numéricos retráteis no topo, setinha mágica do contato e 
       return { w: chat.width, h: chat.height };
     });
 
+    const arte = page.locator('#painel-lateral #arte-jaade');
+    await arte.evaluate(img => img.decode());
+    assert.ok(await arte.isVisible());
+    assert.equal(await page.locator('#btn-jaade').count(), 0);
+    const contato = page.locator('#painel-contato');
+    const posicao = await arte.boundingBox();
+    assert.equal(posicao.width, 128);
+    assert.equal(posicao.height, 128);
+    await contato.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.deepEqual(await arte.boundingBox(), posicao);
+    assert.ok(await contato.isVisible());
+
     // 1. Recolher cartões numéricos do topo -> ganha altura e mostra resumo inline clicável
     const qtdAbertas = (await page.textContent('#cnt-abertas')).trim();
     await page.click('#btn-toggle-resumo');
@@ -482,25 +494,15 @@ test('G13 (24/12): conversa encerrada aberta pelo Histórico fecha ao trocar par
     await page.waitForSelector('#estado-chat-vazio:not([hidden])');
     assert.equal(await page.isVisible('#chat-ativo'), false);
     assert.match(await page.textContent('#estado-chat-vazio'), /Selecione uma conversa/);
-    const arte = page.locator('.atd-topo-barra > .atd-jaade');
-    await arte.evaluate(img => img.decode());
-    assert.ok(await arte.isVisible());
-    assert.equal(await page.locator('#estado-chat-vazio img').count(), 0);
-    assert.ok(await arte.evaluate(img => {
-      const barra = img.parentElement;
-      const altura = barra.offsetHeight;
-      img.style.display = 'none';
-      const original = barra.offsetHeight;
-      img.style.display = '';
-      return altura === original && barra.scrollWidth <= barra.clientWidth;
-    }));
+    assert.equal(await page.locator('.atd-topo-barra img[src$="jaade-whatsapp.png"], #estado-chat-vazio img[src$="jaade-whatsapp.png"]').count(), 0);
+    assert.ok(await page.locator('.atd-topo-barra').evaluate(barra => barra.scrollWidth <= barra.clientWidth));
     assert.equal(await page.isVisible('#periodo-encerradas'), false);
     // Conversa em andamento continua aberta ao trocar de visão (não atrapalha quem está atendendo).
     await page.click('#lista-visoes [data-visao="abertas"]');
     await page.waitForSelector('#lista-conversas .atd-conv-item');
     await page.click('#lista-conversas .atd-conv-item');
     await page.waitForSelector('#chat-ativo:not([hidden])');
-    assert.ok(await arte.isVisible());
+    assert.ok(await page.isVisible('#btn-toggle-resumo'));
     await page.click('#lista-visoes [data-visao="fila"]');
     await page.waitForTimeout(300);
     assert.equal(await page.isVisible('#chat-ativo'), true);

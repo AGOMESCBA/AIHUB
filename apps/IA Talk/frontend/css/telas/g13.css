@@ -78,16 +78,6 @@ body.atd-body {
   flex: 1 1 auto;
   overflow: hidden;
 }
-.atd-topo-barra > .atd-jaade {
-  flex: none;
-  height: 38px;
-  width: auto;
-  margin-block: -5px;
-  border-radius: 6px;
-}
-@media (max-width: 900px) {
-  .atd-topo-barra > .atd-jaade { display: none; }
-}
 .atd-topo-dir {
   display: flex;
   align-items: center;
@@ -1063,6 +1053,14 @@ body.atd-body {
 .atd-lateral-head strong {
   font-size: 13px;
   color: var(--text-hi);
+}
+#arte-jaade {
+  flex: none;
+  align-self: center;
+  width: min(calc(100% - 28px), 24vh, 128px);
+  height: auto;
+  margin-top: 14px;
+  border-radius: 10px;
 }
 .atd-lateral-corpo {
   flex: 1 1 auto;

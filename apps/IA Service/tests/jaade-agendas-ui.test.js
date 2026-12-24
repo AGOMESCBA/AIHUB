@@ -21,7 +21,7 @@ const recursos = {
   '/js/ajuda-tela.js':path.resolve(__dirname,'../../../packages/ui/frontend/js/ajuda-tela.js'),
   '/css/iahub.css':path.resolve(__dirname,'../../../packages/ui/frontend/css/iahub.css'),
   '/iaservice/assets/grade-agrupamento.js':path.join(front,'j2a/assets/grade-agrupamento.js'),
-  '/images/jaade-chat.png':path.resolve(__dirname,'../../../packages/ui/frontend/images/jaade-chat.png'),
+  '/images/jaade-institucional.png':path.resolve(__dirname,'../../../packages/ui/frontend/images/jaade-institucional.png'),
 };
 for (const ext of ['css','js']) recursos['/vendor/tabulator/tabulator.min.'+ext]=path.resolve(__dirname,'../../IA Talk/frontend/vendor/tabulator/tabulator.min.'+ext);
 
@@ -152,6 +152,10 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
         assert.ok(marca,'Imagem ajustada em '+width);
         const ajuda=await p.locator('#jt-topo .ajuda-tela-botao').boundingBox();
         const relogios=await p.locator('#jt-relogios').boundingBox();
+        if(width>=900){
+          const arte=await p.locator('.jade-arte').boundingBox();
+          assert.ok(Math.abs(arte.y-relogios.y)<2 && Math.abs(arte.x+arte.width-relogios.x)<16,JSON.stringify({arte,relogios}));
+        }
         assert.ok(ajuda.y+ajuda.height<=relogios.y && Math.abs(ajuda.x+ajuda.width-relogios.x-relogios.width)<2,'Ajuda no canto superior direito');
       }
       if(width===1787)assert.equal(info[2],quantidade);
