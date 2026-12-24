@@ -78,6 +78,16 @@ body.atd-body {
   flex: 1 1 auto;
   overflow: hidden;
 }
+.atd-topo-barra > .atd-jaade {
+  flex: none;
+  height: 38px;
+  width: auto;
+  margin-block: -5px;
+  border-radius: 6px;
+}
+@media (max-width: 900px) {
+  .atd-topo-barra > .atd-jaade { display: none; }
+}
 .atd-topo-dir {
   display: flex;
   align-items: center;

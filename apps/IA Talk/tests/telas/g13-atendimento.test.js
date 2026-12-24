@@ -482,12 +482,25 @@ test('G13 (24/12): conversa encerrada aberta pelo Histórico fecha ao trocar par
     await page.waitForSelector('#estado-chat-vazio:not([hidden])');
     assert.equal(await page.isVisible('#chat-ativo'), false);
     assert.match(await page.textContent('#estado-chat-vazio'), /Selecione uma conversa/);
+    const arte = page.locator('.atd-topo-barra > .atd-jaade');
+    await arte.evaluate(img => img.decode());
+    assert.ok(await arte.isVisible());
+    assert.equal(await page.locator('#estado-chat-vazio img').count(), 0);
+    assert.ok(await arte.evaluate(img => {
+      const barra = img.parentElement;
+      const altura = barra.offsetHeight;
+      img.style.display = 'none';
+      const original = barra.offsetHeight;
+      img.style.display = '';
+      return altura === original && barra.scrollWidth <= barra.clientWidth;
+    }));
     assert.equal(await page.isVisible('#periodo-encerradas'), false);
     // Conversa em andamento continua aberta ao trocar de visão (não atrapalha quem está atendendo).
     await page.click('#lista-visoes [data-visao="abertas"]');
     await page.waitForSelector('#lista-conversas .atd-conv-item');
     await page.click('#lista-conversas .atd-conv-item');
     await page.waitForSelector('#chat-ativo:not([hidden])');
+    assert.ok(await arte.isVisible());
     await page.click('#lista-visoes [data-visao="fila"]');
     await page.waitForTimeout(300);
     assert.equal(await page.isVisible('#chat-ativo'), true);

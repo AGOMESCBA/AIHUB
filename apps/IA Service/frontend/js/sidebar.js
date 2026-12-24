@@ -50,7 +50,7 @@
         // não terminou o fetch assíncrono da empresa neste ponto.
         { id: 'svc-radar',        label: 'Radar de Chamados', hrefDinamico: radarHref,                    icon: '📡', novaGuia: true },
         // Mesma permissão da Base Histórica (as APIs da Jaade ficam em /api/ia-service/base-historica).
-        { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade IA – Atendimento', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
+        { id: 'svc-jaade-pa', rotina: 'svc-base-historica', label: 'Jaade - Atendimento Inteligente', href: '/app/ia-service/jaade-primeiro-atendimento.html', icon: '🤖' },
         { id: 'svc-ia-talk-atendimento', rotina: 'svc-atendimentos', label: 'Atendimento (IA Talk)', href: '/app/ia-service/ia-talk-atendimento.html', icon: '🎧' },
         { id: 'svc-atendimentos', label: 'Atendimentos',      href: '/app/ia-service/atendimentos.html', icon: '💬' },
         { id: 'svc-homologacao',  label: 'Homologação da IA', href: '/app/ia-service/homologacao.html',  icon: '📊' },
@@ -122,7 +122,7 @@
     const targetAttr = item.novaGuia ? ' target="_blank" rel="noopener"' : '';
     return `<a href="${href}" class="${cls}"${targetAttr}>
       <span class="nav-icon">${item.icon}</span>
-      <span class="nav-label">${item.label}</span>
+      <span class="nav-label"${item.id === 'svc-jaade-pa' ? ' style="white-space:normal;line-height:1.25;text-wrap:balance"' : ''}>${item.label}</span>
     </a>`;
   }
 

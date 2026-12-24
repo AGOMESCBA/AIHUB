@@ -18,12 +18,15 @@
     .page-kicker { font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-lo);font-weight:700;margin-bottom:3px; }
     .head-row { display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px; }
     .head-title { font-size:20px;font-weight:800;color:var(--text-hi);line-height:1.2; }
-    .modo-jaade .jade-identidade { display:grid; grid-template-columns:42px minmax(0,1fr); column-gap:10px; min-width:0; max-width:100%; container-type:inline-size; width:min(100%,490px); }
-    .modo-jaade .head-title { font-size:clamp(14px, calc(5.4cqi - 3px), 20px); letter-spacing:-.025em; text-wrap:balance; }
+    .modo-jaade .jade-identidade { display:grid; grid-template-columns:minmax(0,210px) auto; gap:6px 12px; align-content:center; align-items:center; min-width:0; max-width:100%; }
+    .modo-jaade .jade-identidade :is(.head-title,.page-kicker) { display:none; }
+    .modo-jaade .jade-arte { grid-row:1 / span 2; width:100%; height:auto; border-radius:11px; box-shadow:var(--shadow-sm); }
+    .modo-jaade .jade-identidade .listagem-titulo { display:none; }
+    .modo-jaade .jade-identidade #jt-paginas { margin:0; }
+    .modo-jaade #jt-topo > :is(#ajuda-base,.ajuda-tela-botao) { margin-inline-start:auto; }
     @media(max-width:640px) {
       .modo-jaade .topbar-title { display:none; }
-      .modo-jaade .jade-identidade { grid-template-columns:34px minmax(0,1fr); column-gap:6px; }
-      .modo-jaade .jade-identidade::before { max-width:34px; max-height:34px; }
+      .modo-jaade .jade-identidade { grid-template-columns:minmax(0,1fr) auto; column-gap:10px; }
     }
     .jade-abas { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; border-bottom:1px solid var(--border); }
     .jade-abas[hidden], .jade-abas [hidden], #jade-email[hidden], #jade-previa-se[hidden] { display:none; }
@@ -44,10 +47,6 @@
     .modo-jaade-isolado .jade-abas { display:none !important; }
     .modo-jaade #tab-jade-pa[data-vista="agenda"] #jade-parametros { display:block; }
     .modo-jaade #tab-jade-pa { padding:0; border:none; }
-    .modo-jaade .jade-identidade::before {
-      content:""; grid-row:1 / span 2; align-self:center; width:42px; height:42px;
-      border-radius:50%; background:white url("/iaservice/assets/jaade-whats.png") center / contain no-repeat;
-    }
     .head-subtitle { font-size:13px;color:var(--text-md);margin-top:4px; }
 
     .tabs { display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--bg-card);padding:0 16px;border-radius:var(--radius) var(--radius) 0 0; }
@@ -1564,7 +1563,12 @@
   function aplicarModoDaTela() {
     const abaJade = document.querySelector('.tab-btn[data-tab="tab-jade-pa"]');
     if (!MODO_JAADE) { abaJade?.remove(); return; }
-    const titulo = 'Jaade IA – Atendimento';
+    const titulo = 'Jaade IA - Atendimento Inteligente';
+    const arte = new Image();
+    arte.className = 'jade-arte';
+    arte.alt = 'Jaade da J2A Consultoria';
+    arte.src = '/images/jaade-chat.png';
+    document.querySelector('.jade-identidade').prepend(arte);
     document.title = `${titulo} - IA Service`;
     const topo = document.querySelector('.topbar-title');
     if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
@@ -1575,7 +1579,11 @@
     document.body.classList.add('modo-jaade');
     if (new URLSearchParams(location.search).has('vista')) document.body.classList.add('modo-jaade-isolado');
     const ajudaDet = document.getElementById('ajuda-base');
-    if (ajudaDet) { ajudaDet.dataset.guia = '/iaservice/guia#jaade-pa'; ajudaDet.dataset.titulo = `Ajuda — ${titulo}`; }
+    if (ajudaDet) {
+      ajudaDet.dataset.guia = '/iaservice/guia#jaade-pa';
+      ajudaDet.dataset.titulo = `Ajuda — ${titulo}`;
+      document.getElementById('jt-topo').prepend(ajudaDet);
+    }
     const gaveta = document.getElementById('ajuda-base-gaveta');
     if (gaveta) {
       gaveta.querySelector('.ajuda-tela-cab strong').textContent = `Ajuda — ${titulo}`;
@@ -2176,6 +2184,11 @@
     if (!c) return '';
     const partes = curto ? [c.produto, c.modulo] : [c.produto, c.familia, c.modulo, c.servico, cliente ? c.cliente : null];
     return partes.filter(Boolean).join(' · ');
+  }
+
+  function _identificacaoAuditoriaJade(cadastro) {
+    const sistema = _cadastroJade(cadastro, { curto: true });
+    return [cadastro?.cliente, sistema, cadastro?.servico?.trim()].filter(Boolean).join(' - ');
   }
 
   function _linhaChamadoJade(ex, neste) {
@@ -3224,9 +3237,7 @@
       ${orig ? `<span class="status-badge ${orig.classe}">${escapeHtml(orig.rotulo)}</span>` : ''}
       <span class="status-badge ${JADE_CLASSE[ex.estado] || ''}">${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}</span>
       ${ex.alerta ? '<span class="warn" title="Precisa da triagem">⚠ precisa da triagem</span>' : ''}`;
-    const cliente = jadeAuditoria.cadastro?.cliente;
-    const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
-    const linhaClienteSistema = [cliente, sistema].filter(Boolean).join(' - ');
+    const linhaClienteSistema = _identificacaoAuditoriaJade(jadeAuditoria.cadastro);
     const elCliente = document.getElementById('jade-modal-cliente');
     elCliente.textContent = linhaClienteSistema;
     elCliente.hidden = !linhaClienteSistema;
@@ -3380,11 +3391,9 @@
     const et = etapas.find(x => x.id === jadeEtapaSel);
     const evs = porEtapa[et.id];
     const descricao = jadeAuditoria.descricaoChamado;
-    const cliente = jadeAuditoria.cadastro?.cliente;
-    const sistema = _cadastroJade(jadeAuditoria.cadastro, { curto: true });
     // Chamado e cliente no próprio painel: quem copia a atividade leva os dois junto.
     const modalAberto = document.getElementById('jade-modal')?.classList.contains('jade-detalhe-cheia');
-    const clienteSistema = [cliente, sistema].filter(Boolean).join(' - ');
+    const clienteSistema = _identificacaoAuditoriaJade(jadeAuditoria.cadastro);
     let html = `<div class="jd-chamado">
         <div class="jd-chamado-titulo">Chamado ${escapeHtml(ex.numeroChamado)}${descricao ? ` — ${escapeHtml(descricao)}` : ''}</div>
         ${clienteSistema ? `<div class="jd-chamado-cliente">${escapeHtml(clienteSistema)}</div>` : ''}
