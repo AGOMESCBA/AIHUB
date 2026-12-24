@@ -88,6 +88,11 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     return 'Às ' + hora(t.proxima);
   }
 
+  function contador(t) {
+    if (t.ocupada) return t.inicio ? '↑ ' + _mmss(tempo()-Date.parse(t.inicio)) : '—';
+    return t.bloqueio || t.pendente ? '--:--' : _mmss(t.proxima ? Date.parse(t.proxima)-tempo() : 0);
+  }
+
   function desenhar() {
     if (!painel?.agendas || indisponivel) return;
     const itens = painel.agendas.itens;
@@ -95,8 +100,7 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     for (const btn of relogios.children) {
       const t = itens[btn.dataset.i];
       const falta = t.proxima ? Date.parse(t.proxima) - tempo() : 0;
-      const valor = t.ocupada ? (t.inicio ? '↑ ' + _mmss(tempo()-Date.parse(t.inicio)) : '—') :
-        t.bloqueio || t.pendente ? '--:--' : _mmss(falta);
+      const valor = contador(t);
       const falhou = ['erro','timeout','interrompido'].includes(t.resultado);
       const destaque = !t.ocupada && !t.pendente && Date.parse(t.proxima) === proxima;
       btn.classList.toggle('jt-proximo', destaque);
@@ -105,19 +109,37 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
       btn.querySelector('strong').textContent = valor;
       btn.querySelector('.jt-estado').textContent = (falhou ? 'Falha · ' : '') + situacao(t);
       btn.title = t.nome + ' · A cada ' + formato(t.minutos) + ' · Abrir opções';
-      if (dialogo.open && el('ao-vivo')?.dataset.id === t.id) el('ao-vivo').textContent = valor + ' · ' + situacao(t);
+    }
+    const vivo = dialogo.open && el('ao-vivo');
+    if (vivo) {
+      const t = itens.find(item => item.id === vivo.dataset.id);
+      if (!t) return dialogo.close();
+      el('contador').textContent = contador(t);
+      el('horario').textContent = situacao(t);
+      const estado = el('estado');
+      estado.textContent = t.ocupada ? 'Em execução' : t.pendente ? 'Pendente' : t.pausada || painel.agendas.pausada || /pausado/i.test(t.bloqueio) ? 'Pausado' : t.bloqueio ? 'Parado' : 'Ativo';
+      estado.dataset.parado = String(!!t.bloqueio || t.pausada || painel.agendas.pausada === true);
     }
   }
 
-  function botao(acao, texto, i, ativo = true) {
-    return '<button type="button" class="btn btn-ghost" data-acao="'+acao+'" data-i="'+i+'"'+(ativo ? '' : ' disabled')+'>'+texto+'</button>';
+  const icones = {
+    executar: 'M7 4v16l13-8Z', retomar: 'M7 4v16l13-8Z', pausar: 'M8 5v14M16 5v14',
+    reiniciar: 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
+    editar: 'M14 5l5 5M4 20l4-1L21 6l-4-4L4 15Z',
+    controle: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4ZM13 14v6h4v-6Z',
+    historico: 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
+    agenda: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2M8 17h2',
+  };
+  const icone = nome => '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icones[nome]+'"/></svg>';
+  function botao(acao, texto, i, ativo = true, card = false) {
+    return '<button type="button" class="btn btn-ghost" data-acao="'+acao+'" data-i="'+i+'"'+(ativo ? '' : ' disabled')+'>'+(card ? icone(acao) : '')+texto+'</button>';
   }
-  function acoes(t,i) {
+  function acoes(t,i,card = false) {
     if (!permite(t)) return '<small>Controle administrativo</small>';
-    return botao('executar','Executar agora',i,t.podeExecutar) +
-      botao('reiniciar','Reiniciar contador',i,t.podeReiniciar) +
-      botao(t.pausada?'retomar':'pausar',t.pausada?'Retomar':'Pausar',i) +
-      botao('editar','Editar',i) + botao('historico','Histórico',i);
+    return botao('executar','Executar agora',i,t.podeExecutar,card) +
+      botao('reiniciar','Reiniciar contador',i,t.podeReiniciar,card) +
+      botao(t.pausada?'retomar':'pausar',t.pausada?'Retomar':'Pausar',i,true,card) +
+      botao('editar',card?'Editar agendamento':'Editar',i,true,card) + (card?'':botao('historico','Histórico',i));
   }
   function preencher() {
     const { itens, disponiveis, pausada, admin } = painel.agendas;
@@ -162,7 +184,12 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
         relogios.hidden = !novo.agendas.itens.length;
         preencher();
         montarRelogios();
-        if (dialogo.open) el('form')?.oninput?.();
+        if (dialogo.open) {
+          el('form')?.oninput?.();
+          const id = el('ao-vivo')?.dataset.id;
+          const i = novo.agendas.itens.findIndex(t => t.id === id);
+          if (i >= 0) atualizarDetalhes(novo.agendas.itens[i], i);
+        }
         if (restaurar) document.querySelector('[data-acao="'+restaurar[0]+'"][data-i="'+restaurar[1]+'"]')?.focus({preventScroll:true});
       }
     }
@@ -246,6 +273,37 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
 
   el('novo').onclick = () => editar(null);
   el('geral').onclick = () => enviar({acao:painel.agendas.pausada?'retomarAgenda':'pausarAgenda'});
+  function atualizarDetalhes(t, i) {
+    versaoDetalhes = painel.agendas.versao;
+    el('intervalo').textContent = 'A cada ' + formato(t.minutos);
+    const controles = el('controles');
+    const html = acoes(t, i, true);
+    if (controles.dataset.modelo !== html) {
+      controles.innerHTML = html;
+      controles.dataset.modelo = html;
+    }
+    el('grupo-historico').hidden = !permite(t);
+    el('informacoes').innerHTML = [
+      ['Último início', t.ultimoInicio && formatarDataHora(t.ultimoInicio)],
+      ['Próximo início', !t.bloqueio && t.proxima && formatarDataHora(t.proxima)],
+      ['Último resultado', t.resultado],
+    ].map(([nome, valor]) => '<div><dt>'+nome+'</dt><dd>'+esc(valor || '—')+'</dd></div>').join('');
+  }
+
+  async function historico(t, alvo) {
+    const chave = endpoint() + '/historico' + consulta() + '&job=' + encodeURIComponent(t.id);
+    const espera = document.createElement('p');
+    espera.textContent = 'Consultando…';
+    alvo.replaceChildren(espera);
+    try {
+      const linhas = await api(chave);
+      if (!dialogo.open || !espera.isConnected || !mesmoContexto()) return;
+      alvo.innerHTML = linhas.map(l => '<p><b>'+esc(formatarDataHora(l.inicio))+' · '+esc(l.origem)+'</b><br>'+
+        esc(l.resultado || 'Em execução')+(l.fim?' · Fim '+esc(formatarDataHora(l.fim)):'')+
+        (l.duracaoMs!=null?' · '+_mmss(l.duracaoMs):'')+'</p>').join('') || 'Nenhuma execução registrada.';
+    } catch { espera.textContent = 'Não foi possível consultar o histórico.'; }
+  }
+
   async function agir(ev) {
     const b = ev.target.closest('[data-acao]');
     if (!b || b.disabled || !painel?.agendas || indisponivel || !mesmoContexto()) return;
@@ -253,22 +311,34 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     const t = painel.agendas.itens[i];
     if (!t || (dialogo.open && el('ao-vivo')?.dataset.id !== t.id)) return;
     if (acao === 'detalhes') {
-      versaoDetalhes = painel.agendas.versao;
-      abrir(t.nome, '<p id="jt-ao-vivo" data-id="'+esc(t.id)+'"></p><p>A cada '+formato(t.minutos)+
-        ' · Último início '+(t.ultimoInicio ? esc(formatarDataHora(t.ultimoInicio)) : '—')+'</p><p>Executar agora mantém o horário automático. Reiniciar contador começa um intervalo completo sem executar.</p><div class="jt-acoes">'+acoes(t,i)+'</div>');
+      abrir(t.nome, `
+        <div id="jt-ao-vivo" data-id="${esc(t.id)}">
+          <strong id="jt-contador"></strong><span id="jt-estado"></span>
+          <span id="jt-intervalo"></span><span id="jt-horario"></span>
+        </div>
+        <details class="jt-grupo">
+          <summary>${icone('controle')}Controle da execução</summary>
+          <div id="jt-controles"></div>
+          <p>Executar agora mantém o horário automático. Reiniciar contador inicia um novo intervalo sem executar a rotina.</p>
+        </details>
+        <details class="jt-grupo" id="jt-grupo-historico">
+          <summary>${icone('historico')}Histórico de execuções</summary>
+          <div id="jt-historico" role="status"></div>
+        </details>
+        <details class="jt-grupo">
+          <summary>${icone('agenda')}Informações do agendamento</summary>
+          <dl id="jt-informacoes"></dl>
+        </details>`);
+      atualizarDetalhes(t, i);
+      const grupo = el('grupo-historico');
+      grupo.ontoggle = () => {
+        if (grupo.open && grupo.isConnected && !grupo.hidden && mesmoContexto()) historico(t, el('historico'));
+      };
       desenhar();
     } else if (acao === 'editar') editar(t);
     else if (acao === 'historico') {
-      const chave = endpoint() + '/historico' + consulta() + '&job=' + encodeURIComponent(t.id);
-      abrir('Histórico · '+titulo(t),'<p id="jt-carregando">Consultando…</p>');
-      const espera = el('carregando');
-      try {
-        const linhas = await api(chave);
-        if (!dialogo.open || !espera.isConnected || !mesmoContexto()) return;
-        corpo.innerHTML = linhas.map(l => '<p><b>'+esc(formatarDataHora(l.inicio))+' · '+esc(l.origem)+'</b><br>'+
-          esc(l.resultado || 'Em execução')+(l.fim?' · Fim '+esc(formatarDataHora(l.fim)):'')+
-          (l.duracaoMs!=null?' · '+_mmss(l.duracaoMs):'')+'</p>').join('') || 'Nenhuma execução registrada.';
-      } catch { espera.textContent = 'Não foi possível consultar o histórico.'; }
+      abrir('Histórico · '+titulo(t), '');
+      await historico(t, corpo);
     } else enviar({acao,id:t.id,versao:dialogo.open ? versaoDetalhes : painel.agendas.versao});
   }
   for (const root of [relogios, lista, corpo]) root.addEventListener('click', agir);

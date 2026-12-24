@@ -31,7 +31,7 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
   const erros=[];
   p.on('pageerror',err=>{erros.push(err.message); console.error(err.stack);});
   p.setDefaultTimeout(4000);
-  let quantidade=0, falhar=false, admin=true;
+  let quantidade=0, falhar=false, admin=true, historicos=0;
   await p.addInitScript(()=>{window._iahubEmpresa={id:1,nome:'Teste'};window._iahubUser={role:'admin'};});
   await p.route('**/*',async route=>{
     const u=new URL(route.request().url()),s=u.pathname;
@@ -42,6 +42,10 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
       a.admin=admin;
       while(a.itens.length<quantidade)a.itens.push({...a.itens[0],id:'teste'+a.itens.length,nome:'Rotina '+(a.itens.length+1)});
       return route.fulfill({json:{config:repo.getConfig(1,fonte.id),agendas:a,agora:new Date().toISOString(),lotes:[],semLote:[],servicoJobs:{modo:'site'}}});
+    }
+    if(s.endsWith('/agendas/historico')){
+      historicos++;
+      return route.fulfill({json:[{inicio:new Date().toISOString(),origem:'teste',resultado:'Concluído'}]});
     }
     if(s.endsWith('/agendas')){
       const dados=route.request().postDataJSON();
@@ -77,6 +81,17 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
   await p.click('#jt-abas button:first-child');
   await p.evaluate(()=>{const campo=document.getElementById('jade-limite');campo.value='123';campo.dispatchEvent(new Event('input',{bubbles:true}));});
   await p.click('.jt-cartao:first-child');
+  assert.equal(await p.locator('#jt-corpo details:not([open])').count(),3);
+  assert.equal(historicos,0);
+  await p.click('#jt-grupo-historico summary');
+  await p.waitForSelector('#jt-historico p:has-text("Concluído")');
+  assert.equal(historicos,1);
+  await p.click('#jt-corpo details:first-of-type summary');
+  await p.click('#jt-corpo details:last-of-type summary');
+  await atualizar();
+  assert.equal(await p.locator('#jt-corpo details[open]').count(),3);
+  assert.equal(await p.locator('#jt-controles button').count(),4);
+  assert.ok(await p.isVisible('#jt-contador'));
   await p.click('#jt-corpo [data-acao=editar]');
   const jobs=require('../../../modules/jobs/repositorio');
   jobs.salvarControle('ia-service.jade-pa','1:'+fonte.id,{pausado:true});
@@ -134,6 +149,21 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
       }
       if(process.env.JAADE_PREVIAS && [4,10].includes(quantidade))await p.screenshot({path:path.join(process.env.JAADE_PREVIAS,'jaade-real-'+width+'-'+quantidade+'.png')});
     }
+  }
+  quantidade=4;
+  await atualizar();
+  for(let i=0;i<4;i++){
+    if(i===2) await p.click('#jt-paginas button:last-child');
+    await p.click('.jt-cartao[data-i="'+i+'"]');
+    assert.equal(await p.locator('#jt-corpo details[open]').count(),0);
+    await p.click('#jt-corpo details:first-of-type summary');
+    const medidas=await p.locator('#jt-controles button').evaluateAll(bs=>bs.map(b=>[b.offsetWidth,b.offsetHeight,b.offsetTop]));
+    assert.equal(medidas.length,4);
+    assert.equal(medidas[0][2],medidas[1][2]);
+    assert.ok(medidas[2][2]>medidas[0][2]);
+    assert.ok(medidas.every(([w,h])=>Math.abs(w-medidas[0][0])<=1 && h===medidas[0][1]));
+    assert.ok(await p.locator('#jt-dialogo').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    await p.keyboard.press('Escape');
   }
   quantidade=0;admin=false;
   await p.evaluate(()=>document.documentElement.dataset.theme='dark');

@@ -429,7 +429,7 @@
     .jade-serv-tag.base { background:var(--bg-hover); color:var(--text-md); }
     .jade-serv-tag.sumiu { background:color-mix(in srgb, var(--warning) 14%, transparent); color:var(--warning-text); }
     .jade-serv-vazio { padding:40px 20px; text-align:center; color:var(--text-lo); font-size:13px; }
-    .jade-serv-rodape { display:flex; align-items:center; gap:10px; padding:8px 20px; border-top:1px solid var(--border); }
+    .jade-serv-rodape { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 20px; border-top:1px solid var(--border); }
     .jade-serv-pendente { font-size:12.5px; font-weight:700; color:var(--warning-text); }
     .jade-serv-erro { font-size:12.5px; color:var(--error-text); }
     .jade-serv-rodape .btn:first-of-type { margin-left:auto; }
@@ -1191,6 +1191,7 @@
             <div class="jade-serv-rodape">
               <span class="jade-serv-pendente" id="jade-serv-pendente" hidden>Alterações não salvas</span>
               <span class="jade-serv-erro" id="jade-serv-erro" hidden></span>
+              <button class="btn btn-ghost" type="button" id="btn-jade-serv-exportar" onclick="exportarServicosJade()" title="Exportar a lista filtrada com as marcações atuais, inclusive as ainda não salvas">Exportar Excel</button>
               <button class="btn btn-ghost" type="button" onclick="fecharServicosJade()" data-dica="Fecha sem salvar a marcação dos serviços.">Cancelar</button>
               <button class="btn btn-primary" type="button" id="btn-jade-serv-salvar" onclick="salvarServicosJade()" data-dica="Grava a marcação dos serviços. Vale a partir da próxima leitura da Jaade.">Salvar marcação</button>
             </div>
@@ -2436,10 +2437,26 @@
     }
   }
 
-  function _iniciarTabulatorJade(linhas, primeiroGrupoValor) {
+  let primeiroGrupoJade = null;
+  // O Tabulator cria os grupos na ordem das linhas já ordenadas. Em ordem
+  // decrescente ele troca os argumentos, então compensamos só na chave do dia.
+  function ordenarColunaJade(a, b, linhaA, linhaB, coluna, direcao) {
+    const x = linhaA.getData(), y = linhaB.getData();
+    if (jadeAgrupCampos.includes('dataDiaRotulo')) {
+      const dia = y.dataDiaChave.localeCompare(x.dataDiaChave);
+      if (dia) return direcao === 'desc' ? -dia : dia;
+    }
+    if (coluna.getField() === 'detectadoTexto') {
+      return String(x.detectadoEm || '').localeCompare(String(y.detectadoEm || ''));
+    }
+    return String(a ?? '').localeCompare(String(b ?? ''), 'pt-BR', { sensitivity: 'base' });
+  }
+
+  function _iniciarTabulatorJade(linhas) {
     if (jadeTabulator) return jadeTabulator;
     jadeTabulator = new Tabulator('#jade-tabulator', {
       movableColumns: true,
+      columnDefaults: { sorter: ordenarColunaJade },
       persistenceID: 'ia_service_jade_pa_tab_v1',
       persistence: { columns: true },
       data: linhas,
@@ -2451,7 +2468,7 @@
       groupStartOpen: (value, _count, data) => {
         if (!jadeAgrupCampos.length) return true;
         const campo = jadeAgrupCampos[0];
-        if (campo === 'loteRotulo' || campo === 'dataDiaRotulo') return value === primeiroGrupoValor;
+        if (campo === 'loteRotulo' || campo === 'dataDiaRotulo') return value === primeiroGrupoJade;
         return (data || []).length <= 15;
       },
       groupHeader: (value, count, data) => {
@@ -2497,7 +2514,6 @@
         },
         {
           title: 'Detectado em', field: 'detectadoTexto', width: 155, headerFilter: 'input', headerFilterPlaceholder: 'dd/mm/aaaa…',
-          sorter: (_a, _b, aRow, bRow) => String(aRow.getData().detectadoEm || '').localeCompare(String(bRow.getData().detectadoEm || '')),
         },
         {
           title: 'Estado atual', field: 'estadoRotulo', width: 145, headerFilter: 'list', headerFilterParams: { valuesLookup: true, clearable: true }, headerFilterPlaceholder: 'Todos',
@@ -2542,12 +2558,12 @@
 
   function _desenharLotesJade({ lotes, semLote }) {
     const linhas = _linhasTabulatorJade({ lotes, semLote });
-    if (jadeAgrupCampos[0] === 'dataDiaRotulo') {
+    if (jadeAgrupCampos.includes('dataDiaRotulo')) {
       linhas.sort((a, b) => String(b.dataDiaChave || '').localeCompare(String(a.dataDiaChave || '')) || String(b.detectadoEm || '').localeCompare(String(a.detectadoEm || '')));
     }
-    const primeiroGrupoValor = jadeAgrupCampos.length && linhas.length ? linhas[0][jadeAgrupCampos[0]] : null;
+    primeiroGrupoJade = jadeAgrupCampos.length && linhas.length ? linhas[0][jadeAgrupCampos[0]] : null;
     if (!jadeTabulator) {
-      _iniciarTabulatorJade(linhas, primeiroGrupoValor);
+      _iniciarTabulatorJade(linhas);
     } else {
       jadeTabulator.setGroupBy(jadeAgrupCampos.length ? jadeAgrupCampos : false);
       jadeTabulator.setData(linhas);
@@ -3033,6 +3049,80 @@
     jadeServ.aberta = false;
     document.getElementById('jade-servicos').classList.remove('aberto');
     document.body.style.overflow = '';
+  }
+
+  let cargaExcelJade;
+  function carregarExcelJade() {
+    if (!cargaExcelJade) {
+      cargaExcelJade = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = '/iaservice/assets/exceljs.min.js';
+        script.onload = () => resolve(window.ExcelJS);
+        script.onerror = () => {
+          cargaExcelJade = null;
+          script.remove();
+          reject(new Error('Não foi possível carregar o gerador de planilhas. Tente novamente.'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return cargaExcelJade;
+  }
+
+  async function exportarServicosJade() {
+    const btn = document.getElementById('btn-jade-serv-exportar');
+    const erro = document.getElementById('jade-serv-erro');
+    erro.hidden = true;
+    const produto = jadeServ.produto;
+    // A grade também aplica filtros por coluna e ordenação depois da busca.
+    const porChave = new Map(jadeServ.lista.map(s => [s.chave, s]));
+    const linhas = [];
+    for (const tr of document.querySelectorAll('#jade-serv-tbody tr[data-chave]')) {
+      if (tr.hidden || getComputedStyle(tr).display === 'none') continue;
+      const s = porChave.get(tr.dataset.chave);
+      linhas.push([s.nome, jadeServ.marcados.has(s.chave) ? 'Sim' : 'Não',
+        Number(s.chamadosBase || 0), tr.querySelector('.jade-serv-sit').textContent.trim()]);
+    }
+    if (!linhas.length) {
+      erro.textContent = 'Nenhum serviço visível para exportar.';
+      erro.hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Exportando…';
+    try {
+      const Excel = await carregarExcelJade();
+      const arquivo = new Excel.Workbook();
+      const aba = arquivo.addWorksheet(produto, { views: [{ state: 'frozen', ySplit: 1 }] });
+      aba.columns = [
+        { header: 'Serviço', width: 74 }, { header: 'Direto para N1', width: 20 },
+        { header: 'Chamados desde 2025', width: 26 }, { header: 'Situação', width: 36 },
+      ];
+      aba.addRows(linhas);
+      aba.autoFilter = 'A1:D1';
+      aba.getColumn(3).numFmt = '#,##0';
+      aba.eachRow((linha, i) => {
+        linha.height = i === 1 ? 26 : 32;
+        linha.eachCell(celula => {
+          celula.alignment = { vertical: 'middle', wrapText: true };
+          celula.font = { bold: i === 1, color: { argb: i === 1 ? 'FFFFFFFF' : 'FF0F172A' } };
+          celula.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: i === 1 ? 'FF1D4ED8' : i % 2 ? 'FFFFFFFF' : 'FFEFF6FF' } };
+        });
+      });
+      const dados = await arquivo.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([dados], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `servicos-jaade-${produto}-${new Date().toLocaleDateString('sv-SE')}.xlsx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (err) {
+      erro.textContent = 'Falha ao exportar a lista. ' + err.message;
+      erro.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Exportar Excel';
+    }
   }
 
   async function salvarServicosJade() {
