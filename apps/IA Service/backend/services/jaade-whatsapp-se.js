@@ -257,6 +257,8 @@ async function avisar(e,f,id) {
     if (atual.idprocess!==r.idprocess || atual.aviso!=='pendente') return;
     const protLocal = 'JA-'+String(r.id).padStart(8,'0');
     const textoCliente = `Seu chamado foi aberto no SoftExpert! O número é ${r.idprocess}. Ele corresponde à solicitação ${protLocal}.`;
+    // Na conversa da Jaade, o número do chamado fecha o atendimento (24/12): o que vier depois é começo novo.
+    const textoConversa = `${textoCliente}\n\nEste atendimento foi encerrado. Se precisar de algo mais, é só mandar uma nova mensagem. 😊`;
     const envio = require('./iatalk-envio-service');
 
     if (ehConsultor(d)) {
@@ -265,7 +267,7 @@ async function avisar(e,f,id) {
       if (telConsultor) {
         try {
           const resCons = await envio.enviarParaPessoas(e, [{ nome: d.consultor?.nome || 'Consultor', telefone: telConsultor }],
-            `Chamado aberto no SoftExpert!\nNúmero: *${r.idprocess}* (${protLocal})\nCliente: ${d.cliente || p.cliente}\nSolicitante: ${p.solicitante}`,
+            `Chamado aberto no SoftExpert!\nNúmero: *${r.idprocess}* (${protLocal})\nCliente: ${d.cliente || p.cliente}\nSolicitante: ${p.solicitante}\n\nEste atendimento foi encerrado. Se precisar de algo mais, é só mandar uma nova mensagem. 😊`,
             { chaveBase: `abertura-cons-${f}-${r.id}`, origem: 'iaservice-jaade-consultor' });
           const dest = resCons?.destinatarios?.[0];
           consultorMsgId = dest?.mensagemId || null;
@@ -277,7 +279,12 @@ async function avisar(e,f,id) {
         }
       }
       const telCliente = _normalizarTelefoneBr(p.telefone);
-      if (telCliente) {
+      // Chamado do consultor para o próprio cadastro: mesmo telefone, uma mensagem só (a do consultor).
+      const mesmoTelefone = telCliente && telConsultor && telCliente.slice(-8) === telConsultor.slice(-8) && consultorMsgId;
+      if (mesmoTelefone) {
+        clienteStatus = 'mesmo_consultor';
+        clienteEm = Date.now();
+      } else if (telCliente) {
         try {
           const resCli = await envio.enviarParaPessoas(e, [{ nome: p.solicitante, telefone: telCliente }],
             textoCliente, { chaveBase: `abertura-cli-${f}-${r.id}`, origem: 'iaservice-jaade-abertura' });
@@ -294,6 +301,10 @@ async function avisar(e,f,id) {
         clienteEm = Date.now();
       }
       if (consultorMsgId || clienteMsgId) aviso = 'enfileirado';
+      // Chamado avisado: a sessão de chamado do consultor acaba e o número volta ao IA Command (menu).
+      if (aviso === 'enfileirado') {
+        try { await envio.encerrarSessaoConsultor(e, { canal: d.canal, consultor: d.consultor?.id }); } catch { /* segue */ }
+      }
     } else {
       const {aplicacao,versaoDono}=d.rota;
       const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
@@ -302,7 +313,7 @@ async function avisar(e,f,id) {
       else if (require('../../../IAHUB/backend/parametros/store').valores(e)['iatalk.jaade.atendimento']===true) {
         const x={empresa:e,aplicacao,canal:d.canal,conversa:d.conversa,responsavel_versao:versaoDono,
           idempotencyKey:'abertura-'+f+'-'+r.id,
-          texto:textoCliente};
+          texto:textoConversa};
         // Última conferência local, sem nenhuma espera entre ela e o envio.
         if (!_provaDoAviso(e,f,r,d)) return _suspenderAviso(e,f,id);
         const a=await envio.criarTransporteJaade(x).enviarResposta(x);
@@ -311,6 +322,13 @@ async function avisar(e,f,id) {
           clienteMsgId = a?.dados?.id || a?.id || null;
           clienteStatus = 'enfileirado';
           clienteEm = Date.now();
+          // Número entregue: encerra a conversa no IA Talk (marca "encerramento automático"). A versão é
+          // a do envio (a resposta não troca o dono). Falha aqui não desfaz o aviso: a conversa fica
+          // aberta como antes e o atendente pode encerrar.
+          try {
+            await envio.criarTransporteJaade(x).encerrarConversa({...x,idempotencyKey:'encerrar-'+f+'-'+r.id,
+              motivo:`Chamado ${r.idprocess} aberto no SoftExpert pela Jaade (${protLocal}).`});
+          } catch { /* conversa segue aberta */ }
         }
         else if (a?.status===409) aviso='revisar';
       }

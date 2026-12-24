@@ -862,3 +862,55 @@ test('tela do IA Command: PUT do canal recusa mudar as chaves (agora no Talk) e 
     db.prepare('UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 0, talk_suporte_autorizados = 0, nome = ? WHERE id = ?').run('Canal J2A', CANAL);
   }
 });
+
+test('24/12: no meio do atendimento (Jaade pedindo relato) "chamado", "suporte" e "atendente" não geram aviso; no começo continua', (t) => {
+  limparEstado();
+  ligarChave(1);
+  comExtras(t);
+  talk.registrarBatimento(NUMERO_CANAL);
+  const numero = '5565999995116';
+  const agora = Date.now();
+  // Atendimento marcado agora pelo Talk: o aviso de passagem continua (comportamento de produção).
+  talk.iniciarPorNumero(NUMERO_CANAL, numero, agora);
+  assert.equal(talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'chamado', agora + 1000).resposta, talk.TEXTOS.suporte);
+  // Dois minutos depois, no meio da abertura com a Jaade: silêncio, a mensagem é do Talk.
+  for (const texto of ['Chamado', 'suporte', 'atendente']) {
+    const d = talk.desvioAutorizado(CANAL, `${numero}@c.us`, texto, agora + 2 * 60 * 1000);
+    assert.equal(d.resposta, null, `${texto}: sem resposta do assistente`);
+    assert.equal(d.aguardarRecibo, true);
+    assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, true);
+  }
+  // "voltar ao assistente" e "menu" continuam valendo no meio do atendimento.
+  assert.equal(talk.desvioAutorizado(CANAL, `${numero}@c.us`, 'menu', agora + 150 * 1000).resposta, talk.TEXTOS.menuAutorizado);
+});
+
+test('24/12: encerramento pela Jaade após o chamado arma o menu; "3" vai ao ERP e "1" abre novo chamado', (t) => {
+  limparEstado();
+  ligarChave(1);
+  comExtras(t);
+  talk.registrarBatimento(NUMERO_CANAL);
+  const numero = '5565999995116';
+  talk.iniciarPorNumero(NUMERO_CANAL, numero);
+  // Sem o pedido de menu: resposta igual à de sempre (contrato sem campo novo).
+  assert.deepEqual(talk.encerrarPorNumero(NUMERO_CANAL, numero), { canal_encontrado: true, encerrados: 1 });
+  talk.iniciarPorNumero(NUMERO_CANAL, numero);
+  // Com o menu (número do Talk sem o nono dígito): vale para o número como o WhatsApp entrega.
+  assert.deepEqual(talk.encerrarPorNumero(NUMERO_CANAL, '556599995116', { menu: true }), { canal_encontrado: true, encerrados: 1, menu_armado: true });
+  assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, false);
+  assert.equal(talk.desvioAutorizado(CANAL, `${numero}@c.us`, '3').resposta, talk.TEXTOS.erpAtivo);
+  // Menu de novo (encerramento seguinte) e "1": nova abertura pelo Talk, sem texto do assistente.
+  talk.encerrarPorNumero(NUMERO_CANAL, numero, { menu: true });
+  const um = talk.desvioAutorizado(CANAL, `${numero}@c.us`, '1');
+  assert.equal(um.resposta, null);
+  assert.equal(um.aguardarRecibo, true);
+  assert.equal(talk.estadoDoNumero(NUMERO_CANAL, numero).em_atendimento, true);
+});
+
+test('24/12: sem a chave de suporte o encerramento com menu não arma nada', () => {
+  limparEstado();
+  ligarChave(1);
+  db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL);
+  const numero = '5565999995116';
+  talk.iniciarPorNumero(NUMERO_CANAL, numero);
+  assert.deepEqual(talk.encerrarPorNumero(NUMERO_CANAL, numero, { menu: true }), { canal_encontrado: true, encerrados: 1, menu_armado: false });
+});

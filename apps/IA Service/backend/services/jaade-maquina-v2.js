@@ -147,12 +147,18 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
     ir('ANEXO');
     return (intro?intro+'\n\n':'')+PERGUNTA_ANEXO;
   }
+  // Rodapé conforme o destino do "voltar": o resumo (veio da confirmação) ou a etapa em que parou.
+  function menuCorrecao() {
+    const anterior=(d.pilha||[]).slice(-1)[0];
+    if (!anterior || anterior==='CONFIRMACAO') return MENU_CORRECAO;
+    return MENU_CORRECAO.replace('Para ver o resumo de novo, digite *voltar*.','Para continuar de onde parou, digite *voltar*.');
+  }
   function pergunta(et) {
     if (et==='SISTEMA') return PERGUNTA_SISTEMA;
     if (et==='RELATO') return d.substituirRelato ? PERGUNTA_RELATO_NOVO : PERGUNTA_RELATO;
     if (et==='ANEXO') return d.trocandoAnexo ? PERGUNTA_TROCAR_ANEXO : PERGUNTA_ANEXO;
     if (et==='ANEXO_FALHOU') return OPCOES_ANEXO_FALHOU;
-    if (et==='CORRIGIR_CAMPO') return MENU_CORRECAO;
+    if (et==='CORRIGIR_CAMPO') return menuCorrecao();
     if (et==='CONFIRMACAO') return local.resumoPrevia(entradaCtx,id) || 'Responda *1* para confirmar a abertura, *2* para cancelar ou *3* para corrigir.';
     return PERGUNTA_SISTEMA;
   }
@@ -235,7 +241,8 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
       } else if (cmd==='corrigir' || (etapa==='CONFIRMACAO' && /^3$/.test(n(textoBruto)) && !tipoMidia)) {
         limparPendencias();
         if (!d.sistema && !d.relato) resposta='Ainda não há dados para corrigir. 😊\n\n'+pergunta(etapa);
-        else { ir('CORRIGIR_CAMPO'); resposta=MENU_CORRECAO; }
+        else if (!d.relato) resposta='Ainda não há resumo para corrigir: falta o relato. Para trocar o sistema, digite *voltar*. 😊\n\n'+pergunta(etapa);
+        else { ir('CORRIGIR_CAMPO'); resposta=menuCorrecao(); }
       } else if (cmd==='sistema' || cmd==='relato' || cmd==='anexo') {
         limparPendencias();
         resposta=irParaCampo(cmd);
@@ -258,7 +265,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
             {id:'sistema',descricao:'corrigir o sistema (TOTVS Protheus ou SoftExpert)'},
             {id:'relato',descricao:'corrigir o relato/descrição do problema'},
             {id:'anexo',descricao:'trocar, incluir ou remover o arquivo anexo'}]);
-          resposta=c!=='nenhuma' ? irParaCampo(c) : await reexplicar('entrada_invalida','Não entendi qual campo. 😊\n\n'+MENU_CORRECAO,MENU_CORRECAO);
+          resposta=c!=='nenhuma' ? irParaCampo(c) : await reexplicar('entrada_invalida','Não entendi qual campo. 😊\n\n'+menuCorrecao(),menuCorrecao());
         }
       } else if (etapa==='CONFIRMACAO') {
         resposta=await etapaConfirmacao();

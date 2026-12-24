@@ -12,7 +12,7 @@ const se = require('../backend/services/softexpert-abertura-service');
 const whatsSe = require('../backend/services/jaade-whatsapp-se');
 const solicitacoes = require('../backend/services/jaade-solicitacoes');
 
-let db, respostas, enviosParaPessoas, cfg;
+let db, respostas, enviosParaPessoas, cfg, sessoesEncerradas;
 
 function registrarProva(chave, protocolo = '000999') {
   if (!db.prepare("SELECT 1 FROM fontes_historicas WHERE id='f'").get()) {
@@ -53,6 +53,10 @@ beforeEach((t) => {
     id: 'f', nome: 'SE', sistemaOrigem: 'softexpert', ativo: true,
   }));
   t.mock.method(require('../backend/repositories/jade-pa-repository'), 'getConfig', () => cfg);
+  // 24/12: cadastro do próprio consultor pelo telefone (padrão: não encontrado, fluxo de sempre).
+  t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async () => []);
+  sessoesEncerradas = [];
+  t.mock.method(require('../backend/services/iatalk-envio-service'), 'encerrarSessaoConsultor', async (empresa, x) => { sessoesEncerradas.push({ empresa, ...x }); return { sucesso: true }; });
   t.mock.method(clientes, 'catalogoProtheus', async () => ({ modulos: [{ nome: 'Fiscal', familia: 'F', papel: 'F' }] }));
   t.mock.method(clientes, 'modulosSoftexpert', async () => ({ modulos: [{ nome: 'Workflow', familia: '' }] }));
   cfg.aberturaModuloPadraoSe = { nome: 'Workflow', familia: '' };
@@ -558,4 +562,66 @@ test('Fase 5: chamado confirmado pelo consultor grava a referência do solicitan
   const lista = require('../backend/services/jaade-consulta').listar({ empresa: 1, fonte: 'f', solicitante: { id: '444', cddepartment: '65' } });
   assert.equal(lista.length, 1);
   assert.match(lista[0].assunto, /Erro ao emitir NFe/);
+});
+
+// 24/12 (pedido do usuário): consultor com cadastro no SoftExpert escolhe para quem é o chamado.
+test('24/12: consultor escolhe "1 - seu cadastro": abre para ele, aviso único e sessão liberada no fim', async (t) => {
+  const proprio = { cduser: '444', iduser: '0444', solicitante: 'Alessandro Gomes', email: 'a@j2a.com', cddepartment: '10', documento: '10', cliente: 'J2A EMPRESA', telefone: '(65) 98888-7777', area: '53' };
+  t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async (_e, _f, tel) => {
+    assert.equal(tel, '5565988887777');
+    return [{ CDUSER: 444, DSUSEREMAIL: 'a@j2a.com', IDPHONE: '(65) 98888-7777' }];
+  });
+  t.mock.method(clientes, 'buscar', async () => [proprio]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons', nome: 'Alessandro Gomes', telefone: '5565988887777' } };
+
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd1', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Identifiquei que você é consultor/);
+  assert.match(respostas.at(-1), /Para quem é o chamado\?\n1 - \*J2A EMPRESA\* \(seu cadastro\)\n2 - \*Outro cliente\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd2', mensagem: { texto: 'talvez' } }, { envioFn });
+  assert.match(respostas.at(-1), /Responda \*1\* para abrir para \*J2A EMPRESA\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd3', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*J2A EMPRESA\* \(Solicitante: Alessandro Gomes\)/);
+  assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd4', mensagem: { texto: '1' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd5', mensagem: { texto: 'Custo médio zerado no relatório de saldo em estoque' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'd6', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Protocolo local: \*JA-00000001\*/);
+  assert.match(respostas.at(-1), /Em instantes o chamado é criado/);
+  assert.doesNotMatch(respostas.at(-1), /a cada \d+ min/);
+
+  await whatsSe.ciclo(1, 'f', () => true);
+  // Mesmo telefone do consultor e do solicitante: só a mensagem do consultor, que encerra o atendimento.
+  assert.equal(enviosParaPessoas.length, 1);
+  assert.match(enviosParaPessoas[0].texto, /000999/);
+  assert.match(enviosParaPessoas[0].texto, /Este atendimento foi encerrado/);
+  const row = db.prepare('SELECT * FROM jaade_solicitacoes WHERE id=1').get();
+  assert.equal(row.aviso, 'enfileirado');
+  assert.equal(row.aviso_cliente_status, 'mesmo_consultor');
+  assert.deepEqual(sessoesEncerradas, [{ empresa: 1, canal: 'cn_123', consultor: 'u_cons' }]);
+});
+
+test('24/12: consultor escolhe "2 - outro cliente" e segue o fluxo de sempre; cancelar libera a sessão', async (t) => {
+  t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async () => [{ CDUSER: 900, DSUSEREMAIL: 'a@j2a.com', IDPHONE: '65988887777' }]);
+  t.mock.method(clientes, 'buscar', async () => [{ cduser: '900', iduser: '0900', solicitante: 'Alessandro Gomes', cddepartment: '10', cliente: 'J2A EMPRESA', telefone: '' }]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons', nome: 'Alessandro Gomes', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o1', mensagem: { texto: '/chamado' } }, { envioFn });
+  assert.match(respostas.at(-1), /Para quem é o chamado\?/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o2', mensagem: { texto: '2' } }, { envioFn });
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'o3', mensagem: { texto: 'cancelar' } }, { envioFn });
+  assert.match(respostas.at(-1), /Abertura emergencial cancelada/);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(sessoesEncerradas, [{ empresa: 1, canal: 'cn_123', consultor: 'u_cons' }]);
+});
+
+test('24/12: /chamado com cliente na mesma linha não pergunta "para quem"; sem cadastro pelo telefone segue como antes', async (t) => {
+  const busca = t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async () => []);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_cons', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 's1', mensagem: { texto: '/chamado' } }, { envioFn });
+  assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
+  assert.doesNotMatch(respostas.at(-1), /Para quem é o chamado/);
+  assert.equal(busca.mock.callCount(), 1);
 });

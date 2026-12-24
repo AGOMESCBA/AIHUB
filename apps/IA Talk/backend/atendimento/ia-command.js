@@ -37,7 +37,9 @@ function criarClienteIaCommand({ env = process.env, fetchFn = fetch, timeoutMs =
     decisao: (canal, numero, mensagemId, texto = '') => chamar('POST', '/api/ia-command/whatsapp/talk/decisao', { corpo: { canal, numero, mensagem_id: mensagemId, texto } }),
     batimento: (canal) => chamar('POST', '/api/ia-command/whatsapp/talk/batimento', { corpo: { canal } }),
     iniciado: (canal, numero, atividadeEm = null, reconciliacao = false) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-iniciado', { corpo: { canal, numero, atividade_em: atividadeEm, reconciliacao } }),
-    encerrado: (canal, numero) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-encerrado', { corpo: { canal, numero } }),
+    // menu=true: a última mensagem já mostrou o menu "1/2/3" e o IA Command aceita a escolha numérica.
+    encerrado: (canal, numero, { menu = false } = {}) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-encerrado',
+      { corpo: { canal, numero, ...(menu ? { menu: true } : {}) } }),
     // Chaves do número compartilhado (tela: Canais do Talk; valor: canal do IA Command).
     // { canal_encontrado, repassar, suporte } ou null (IA Command fora do ar ou sem segredo).
     chaves: (canal) => chamar('POST', '/api/ia-command/whatsapp/talk/chaves', { corpo: { canal } }),

@@ -150,6 +150,8 @@ function criarRotasAtendimento({ db, atendimento, log = console }) {
       if (!q[campo]) continue;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(q[campo]))) throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { [campo]: 'Use AAAA-MM-DD.' } });
       onde.push(`substr(cv.atualizada_em, 1, 10) ${op} @${campo}`);
+      // Mesmo critério pela coluna crua (ISO ordena como texto): deixa o SQLite usar o índice da lista.
+      if (campo === 'de') onde.push('cv.atualizada_em >= @de');
       p[campo] = String(q[campo]);
     }
     if (q.setor_id) { onde.push('cv.setor_id = @setor'); p.setor = String(q.setor_id); }

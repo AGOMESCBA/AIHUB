@@ -257,4 +257,4 @@ function referenciaSolicitante(empresa,fonte,p) {
   if (!fonte || !usuario || !departamento) return null;
   return marca(empresa,fonte,'solicitante',usuario,departamento);
 }
-module.exports={solicitar,identificar,revogar,resolver,referencia,referenciaSolicitante,vigente};
+module.exports={solicitar,identificar,revogar,resolver,referencia,referenciaSolicitante,vigente,localizarPorTelefone};

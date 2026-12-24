@@ -80,8 +80,15 @@ test('G13 atendimento.html: visões, contadores por setor, ?simular=atendente (C
     assert.equal(await page.isDisabled('#campo-msg'), true);
     assert.equal(await page.isDisabled('#btn-enviar'), true);
 
-    // Visão Encerradas: mostra 3 conversas encerradas e motivo de bloqueio + botão Reabrir
+    // Visão Encerradas (Histórico): o simulado tem data fixa (nov/2026); o padrão de 7 dias pela data real
+    // não as alcança e 'Últimos 12 meses' traz as 3.
     await page.click('#lista-visoes [data-visao="encerradas"]');
+    // 24/12: Histórico por período (padrão 7 dias); o filtro só aparece em Encerradas e vai ao servidor como 'de'.
+    assert.equal(await page.isVisible('#periodo-encerradas'), true);
+    assert.equal(await page.inputValue('#periodo-encerradas'), '7');
+    const pedido = page.waitForRequest((rq) => rq.url().includes('/conversas?') && rq.url().includes('visao=encerradas') && /[?&]de=\d{4}-\d{2}-\d{2}/.test(rq.url()));
+    await page.selectOption('#periodo-encerradas', '365');
+    await pedido;
     await page.waitForFunction(() => document.querySelectorAll('#lista-conversas .atd-conv-item').length === 3);
     await page.click('[data-conversa-id="cv_ex07"]');
     await page.waitForSelector('#btn-reabrir:not([hidden])');
@@ -458,4 +465,34 @@ test('G13: respostas rápidas atrasadas não trocam o setor atual', async () => 
     assert.match(await page.textContent('#slash-menu'), /boleto/i);
     assert.doesNotMatch(await page.textContent('#slash-menu'), /acesso/i);
   } finally { await ctx.close(); await localSim.fechar(); }
+});
+
+test('G13 (24/12): conversa encerrada aberta pelo Histórico fecha ao trocar para Minhas; o filtro de período some', async () => {
+  const { ctx, page, erros } = await novaPagina({ width: 1440, height: 900 });
+  try {
+    await page.goto(`${baseUrl}/atendimento.html`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#lista-conversas .atd-conv-item');
+    await page.click('#lista-visoes [data-visao="encerradas"]');
+    await page.selectOption('#periodo-encerradas', '365'); // simulado com data fixa (nov/2026)
+    await page.waitForSelector('[data-conversa-id="cv_ex07"]');
+    await page.click('[data-conversa-id="cv_ex07"]');
+    await page.waitForSelector('#btn-reabrir:not([hidden])');
+    assert.equal(await page.isVisible('#chat-ativo'), true);
+    await page.click('#lista-visoes [data-visao="minhas"]');
+    await page.waitForSelector('#estado-chat-vazio:not([hidden])');
+    assert.equal(await page.isVisible('#chat-ativo'), false);
+    assert.match(await page.textContent('#estado-chat-vazio'), /Selecione uma conversa/);
+    assert.equal(await page.isVisible('#periodo-encerradas'), false);
+    // Conversa em andamento continua aberta ao trocar de visão (não atrapalha quem está atendendo).
+    await page.click('#lista-visoes [data-visao="abertas"]');
+    await page.waitForSelector('#lista-conversas .atd-conv-item');
+    await page.click('#lista-conversas .atd-conv-item');
+    await page.waitForSelector('#chat-ativo:not([hidden])');
+    await page.click('#lista-visoes [data-visao="fila"]');
+    await page.waitForTimeout(300);
+    assert.equal(await page.isVisible('#chat-ativo'), true);
+    assert.deepEqual(erros, []);
+  } finally {
+    await ctx.close();
+  }
 });

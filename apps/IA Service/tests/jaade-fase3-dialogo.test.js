@@ -288,3 +288,13 @@ test('conferirRedacao: converte **negrito** e títulos; aceita números que vier
   assert.equal(dialogo.conferirRedacao('Seu chamado já está registrado.'), null);
   assert.equal(dialogo.conferirRedacao('Criei o chamado.'), null);
 });
+
+test('conferirRedacao (teste real 24/12): tira o lembrete de comandos escrito pela IA; o resto fica', () => {
+  const real = 'Para eu te ajudar com TOTVS Protheus, preciso que você me conte um pouco melhor o que está acontecendo: qual tela/rotina, qual mensagem de erro aparece e o que você esperava que acontecesse. Se quiser, também pode enviar uma imagem; e, se precisar, você pode digitar voltar, corrigir, mudar sistema ou cancelar.';
+  const limpo = dialogo.conferirRedacao(real);
+  assert.doesNotMatch(limpo, /voltar|cancelar/);
+  assert.match(limpo, /qual tela\/rotina/);
+  assert.match(limpo, /Se quiser, também pode enviar uma imagem\.$/);
+  assert.equal(dialogo.conferirRedacao('Você pode digitar voltar ou cancelar.'), null, 'só o lembrete → texto fixo');
+  assert.equal(dialogo.conferirRedacao('Escolha o sistema.\nDepois me conte o problema.'), 'Escolha o sistema.\nDepois me conte o problema.', 'sem lembrete nada muda');
+});

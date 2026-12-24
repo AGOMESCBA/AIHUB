@@ -79,7 +79,7 @@ const SYSTEM_REDATOR=[
   '- Não invente dados: use só o que veio em "dados" e "mensagem".',
   '- Não liste as opções numeradas: o sistema acrescenta as opções depois do seu texto.',
   '- Formatação de WhatsApp: *negrito* com um asterisco, sem títulos, sem listas longas, sem links.',
-  '- Pode lembrar que o cliente pode digitar voltar, corrigir, mudar sistema ou cancelar.',
+  '- Não cite os comandos (voltar, corrigir, mudar sistema, cancelar): o sistema já acrescenta esse lembrete.',
 ].join('\n');
 
 // Conferência do texto da IA (código). Devolve o texto limpo ou null (usar o texto fixo).
@@ -95,6 +95,14 @@ function conferirRedacao(texto,{mensagem='',dados={}}={}) {
   if (/ambiente|homologa|producao/.test(s)) return null;
   if (/senha|password|token|credencia/.test(s)) return null;
   if (/https?:\/\/|www\.|[\w.+-]+@[\w-]+\.[\w.]+/.test(s)) return null;
+  // Lembrete de comandos escrito pela IA sai (o sistema já acrescenta o dele): só o trecho que os cita.
+  const trechos=t.split(/(?<=[.!?;])\s+/);
+  const mantidos=trechos.filter(trecho=>{
+    const x=trecho.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    return !(/\b(?:digitar|digite|escrever|escreva)\b/.test(x) && /\b(?:voltar|corrigir|cancelar)\b/.test(x));
+  });
+  if (mantidos.length!==trechos.length) t=mantidos.join(' ').replace(/;\s*$/,'.').trim();
+  if (!t) return null;
   // Números com 3+ dígitos que não vieram do cliente nem dos dados = dado inventado.
   const conhecidos=`${mensagem} ${JSON.stringify(dados)}`;
   for (const num of t.match(/\d{3,}/g)||[]) if (!conhecidos.includes(num)) return null;

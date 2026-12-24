@@ -166,6 +166,7 @@ test('G23 exibição: cv_ex01 (imagem <= 240px + lightbox, PDF Abrir/Baixar, áu
 
     // 5. cv_ex07 (Encerradas): áudio expirado esmaecido, sem botões, com texto do motivo
     await page.click('#lista-visoes [data-visao="encerradas"]');
+    await page.selectOption('#periodo-encerradas', '365'); // simulado com data fixa (nov/2026)
     await page.waitForSelector('[data-conversa-id="cv_ex07"]');
     await page.click('[data-conversa-id="cv_ex07"]');
     await page.waitForSelector('#lista-mensagens .atd-midia-indisponivel');

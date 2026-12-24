@@ -156,7 +156,8 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     // B2: com a pergunta do anexo, a resposta é a pergunta e o resumo fica guardado para depois.
     const perguntaAnexo=previa && ctx.perguntaAnexo ? String(ctx.perguntaAnexo) : null;
     const resposta=confirmar ? 'Registrei sua solicitação!\nProtocolo local '+protocolo({...r,estado})+
-      (minutos ? '\nSua solicitação entrou na fila de abertura (verificada a cada '+minutos+' min) e logo você receberá o número do chamado por aqui.'
+      // Sem o intervalo do job no texto (24/12): a abertura costuma sair em segundos e '5 min' assustava.
+      (minutos ? '\nSua solicitação entrou na fila de abertura e em instantes você receberá o número do chamado por aqui.'
         : '\nGuarde esse número para acompanhar o atendimento. Logo você receberá o número do chamado.')
       : (perguntaAnexo || resumo);
     const historico=antigo?.historico||[];

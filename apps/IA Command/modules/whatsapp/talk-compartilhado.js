@@ -29,6 +29,11 @@ const RECIBO_ESPERA_MS = 8000;
 const RECIBO_PASSO_MS = 400;
 // Decisão "assistente" de quem não é autorizado, sem resposta enviada: depois disto o Talk pode assumir.
 const RETOMADA_MS = 3 * 60 * 1000;
+// Aviso de passagem ("vou te passar...") só no começo do atendimento: o Talk pode marcar o atendimento
+// segundos antes desta decisão. Com a conversa já em andamento (ex.: a Jaade pedindo o relato), a
+// palavra "chamado"/"suporte"/"atendente" é do diálogo dela e o assistente fica em silêncio (teste real
+// 24/12: duas respostas para o mesmo "Chamado").
+const AVISO_PASSAGEM_MS = 60 * 1000;
 // Tentativas de gravar o dono quando o banco está ocupado ou falha (além do busy_timeout do SQLite).
 const ESPERAS_DONO_MS = [0, 300, 700];
 // Palavras fixas (não passam pela IA): a mensagem inteira precisa ser uma delas.
@@ -141,7 +146,7 @@ function chaveAtiva(channelId) { try { return chaveLigada(_canal(channelId)); } 
 function _linha(channelId, numero) {
   const variantes = channelStore.variantesNumeroBrasil(numero);
   if (!variantes.length) return null;
-  return db().prepare(`SELECT channel_id, numero, ultima_atividade_em FROM talk_atendimentos
+  return db().prepare(`SELECT channel_id, numero, iniciado_em, ultima_atividade_em FROM talk_atendimentos
       WHERE channel_id = ? AND numero IN (${variantes.map(() => '?').join(', ')})`).get(String(channelId), ...variantes) || null;
 }
 
@@ -210,9 +215,13 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
         _menuPendente.set(`${channelId}:${numero}`, { ate: agoraMs + VALIDADE_MS });
         return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
       }
+      const inicio = Date.parse(_linha(channelId, numero)?.iniciado_em || '');
+      const recemIniciado = Number.isFinite(inicio) && agoraMs - inicio <= AVISO_PASSAGEM_MS;
       tocar(channelId, numero, agoraMs);
-      // Já em atendimento (inclusive marcado pelo Talk, que recebeu a cópia primeiro): o aviso de
-      // passagem sai do mesmo jeito, mas uma falha nele NÃO desfaz o atendimento que já existia.
+      // Atendimento já em andamento: quem conversa é o Talk (Jaade ou atendente); nada de aviso duplicado.
+      if (!recemIniciado) return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };
+      // Recém-marcado pelo Talk (que recebeu a cópia primeiro): o aviso de passagem sai do mesmo jeito,
+      // mas uma falha nele NÃO desfaz o atendimento que já existia.
       if (pedeSuporte(c, t)) return { resposta: TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: false };
       if (pedeChamadoCanal(c, texto)) return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
       if (pedeAtendimentoCanal(c, texto)) return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
@@ -412,10 +421,21 @@ function iniciarPorNumero(numeroCanal, numero, agoraMs = Date.now(), atividadeEm
 }
 
 // O IA Talk encerrou a conversa: a pessoa volta para o assistente.
-function encerrarPorNumero(numeroCanal, numero) {
+// menu=true (Jaade, 24/12): a última mensagem dela já mostrou o menu "1/2/3"; a próxima resposta
+// numérica vale como escolha (mesma regra do menu inicial, só para autorizado com a chave de suporte).
+function encerrarPorNumero(numeroCanal, numero, { menu = false, agoraMs = Date.now() } = {}) {
   const canal = canalPorNumero(numeroCanal);
   if (!canal) return { canal_encontrado: false, encerrados: 0 };
-  return { canal_encontrado: true, encerrados: encerrar(canal.id, digitos(numero)) };
+  const encerrados = encerrar(canal.id, digitos(numero));
+  let menuArmado = false;
+  if (menu === true && extrasAutorizado(canal)) {
+    // Todas as variantes do nono dígito: a chave do menu usa o número como o WhatsApp entrega.
+    for (const v of new Set([digitos(numero), ...channelStore.variantesNumeroBrasil(numero)])) {
+      _menuPendente.set(`${canal.id}:${v}`, { ate: agoraMs + VALIDADE_MS });
+    }
+    menuArmado = true;
+  }
+  return { canal_encontrado: true, encerrados, ...(menu === true ? { menu_armado: menuArmado } : {}) };
 }
 
 // ── Fase 4 (áudio, D-6) ── chave própria do canal (audio_roteamento_talk, nasce 0) que só vale com o

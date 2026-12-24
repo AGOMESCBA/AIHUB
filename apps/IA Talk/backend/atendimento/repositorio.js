@@ -261,6 +261,9 @@ function paraConversaResumo(db, cv) {
     ultima_mensagem: ultima ? { previa: ultima.texto || ultima.tipo === 'texto' ? previaDe(ultima.texto) : armazem.previaDaMidia(ultima.tipo), direcao: ultima.direcao, autor_tipo: ultima.autor_tipo, em: ultima.em } : null,
     aguardando_desde: aguardandoDesde(db, cv), etiquetas: json(cv.etiquetas, []), prioridade: cv.prioridade,
     referencias: referenciasDaConversa(db, cv.id).map(refAdmin), aberta_em: cv.aberta_em, atualizada_em: cv.atualizada_em, encerrada_em: cv.encerrada_em,
+    // 24/12: origem do encerramento. Automático = encerrada sem pessoa, com a automação como última dona.
+    encerramento: cv.situacao === 'encerrada' ? (!cv.responsavel_id && cv.automacao_ultima_aplicacao_id ? 'automatico' : 'atendente') : null,
+    motivo_encerramento: cv.situacao === 'encerrada' ? (cv.motivo_encerramento || null) : null,
   };
 }
 

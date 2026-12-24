@@ -286,6 +286,8 @@ function criarTransporteJaade(escopo) {
     transferirHumano:entrada=>executar(url+'/transferir',entrada,
       {setor:entrada.setor,consultor:entrada.consultor??null,motivo:entrada.motivo}),
     enviarResposta:entrada=>executar(url+'/mensagens',entrada,{texto:entrada.texto}),
+    // 24/12: encerra a conversa depois do número do chamado (POST /v1/conversas/:id/encerrar).
+    encerrarConversa:entrada=>executar(url+'/encerrar',entrada,{motivo:entrada.motivo}),
     consultarTransferencia:async id=>{
       if (!identificador(id)) return {sucesso:false};
       const r=await executar('/transferencias/'+id,{empresa});
@@ -302,6 +304,46 @@ const TIMEOUT_MIDIA_MS = 60 * 1000;
  * falharem, a mensagem traz o motivo de cada um (ex.: 403 por falta do escopo mensagens:ler),
  * para a tela mostrar a causa real em vez do último erro só.
  */
+// Extensão pelo tipo do arquivo. A imagem do WhatsApp chega sem nome ("imagem"): sem extensão o anexo
+// no SoftExpert não abre com duplo clique (teste real 24/12, chamado 037579).
+const EXTENSOES = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic',
+  'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'video/mp4': 'mp4', 'video/3gpp': '3gp',
+};
+
+/**
+ * Nome do arquivo com extensão. Já tem extensão → fica como está. Sem extensão → acrescenta data/hora
+ * (o WhatsApp manda sempre o mesmo "imagem") e a extensão do tipo; tipo desconhecido → só a data/hora.
+ */
+function nomeComExtensao(nome, mime, agora = new Date()) {
+  const base = String(nome || '').trim() || 'anexo';
+  if (/\.[a-z0-9]{2,5}$/i.test(base)) return base;
+  const tipo = String(mime || '').toLowerCase().split(';')[0].trim();
+  const ext = EXTENSOES[tipo] || '';
+  const p = n => String(n).padStart(2, '0');
+  const carimbo = `${agora.getFullYear()}${p(agora.getMonth() + 1)}${p(agora.getDate())}-${p(agora.getHours())}${p(agora.getMinutes())}`;
+  return `${base}-${carimbo}${ext ? '.' + ext : ''}`;
+}
+
+/**
+ * Fim da abertura emergencial do consultor (24/12): o IA Talk encerra a sessão de chamado dele e, no
+ * número compartilhado, devolve o número ao IA Command com o menu. Nunca lança (a abertura já terminou).
+ */
+async function encerrarSessaoConsultor(empresaId, { canal, consultor }) {
+  try {
+    if (!canal || !consultor) return { sucesso: false };
+    const { token } = _credencial(empresaId);
+    const { dados } = await _chamar(token, '/consultores/sessao/encerrar', { metodo: 'POST', corpo: { canal: String(canal), consultor: String(consultor) }, conversa: true });
+    return { sucesso: true, ...(dados || {}) };
+  } catch (err) {
+    return { sucesso: false, erro: err?.message || String(err) };
+  }
+}
+
 async function baixarMidia(empresaId, midiaId) {
   const v = parametros.valores(empresaId);
   const candidatos = [['envio', String(v['iatalk.envio.token'] || '').trim()], ['jaade', String(v['iatalk.jaade.token'] || '').trim()]]
@@ -313,7 +355,7 @@ async function baixarMidia(empresaId, midiaId) {
     try {
       const r = await _chamar(token, `/midias/${encodeURIComponent(midiaId)}`, { timeoutMs: TIMEOUT_MIDIA_MS });
       if (!r?.dados_base64) throw _erro('Mídia indisponível no IA Talk.', { status: 404 });
-      return { id: r.id, nome: r.nome || 'anexo', mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
+      return { id: r.id, nome: nomeComExtensao(r.nome, r.mime), mime: r.mime || 'application/octet-stream', conteudo: Buffer.from(r.dados_base64, 'base64') };
     } catch (err) {
       ultimo = err;
       falhas.push(`token ${rotulo}: ${err?.message || err}`);
@@ -347,4 +389,4 @@ async function conferirLeituraMidia(empresaId) {
     aviso: algum ? null : 'Nenhum token consegue ler os arquivos recebidos pelo WhatsApp (GET /midias). Dê o escopo "mensagens:ler" à aplicação do IA Talk; sem ele o chamado abre sem o anexo.' };
 }
 
-module.exports = { conferirLeituraMidia, criarTransporteJaade, listarCanais, listarSetoresJaade, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia };
+module.exports = { conferirLeituraMidia, criarTransporteJaade, listarCanais, listarSetoresJaade, listarModelosNoticias, listarListasDestinatarios, enviarListaNoticias, enviarParaPessoas, enviarNoticiaModelo, situacaoDasMensagens, detalheMensagem, cancelarMensagem, mascarar, baixarMidia, nomeComExtensao, encerrarSessaoConsultor };

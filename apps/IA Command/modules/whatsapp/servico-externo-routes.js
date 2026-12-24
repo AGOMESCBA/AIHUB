@@ -445,7 +445,7 @@ function registrarRotaServicoExterno(app) {
     const numero = String(req.body?.numero || '').replace(/\D/g, '');
     if (!canal || !numero) return res.status(400).json({ error: 'canal e numero sao obrigatorios.' });
     try {
-      res.json({ ok: true, ...talkCompartilhado.encerrarPorNumero(canal, numero) });
+      res.json({ ok: true, ...talkCompartilhado.encerrarPorNumero(canal, numero, { menu: req.body?.menu === true }) });
     } catch (err) {
       res.status(500).json({ error: 'Falha ao encerrar o atendimento.' });
     }

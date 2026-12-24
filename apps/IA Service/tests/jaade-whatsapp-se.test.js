@@ -71,7 +71,7 @@ test('infere módulo Financeiro automaticamente pelo relato quando disponível n
   }
 });
 test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=>{
-  assert.match(await confirmar(),/a cada 10 min/);
+  assert.match(await confirmar(),/fila de abertura e em instantes você receberá o número do chamado/);
   resposta={sucesso:false,status:503};
   await ciclo();
   assert.equal(ler().aviso,'pendente');
@@ -583,4 +583,35 @@ test('botão Integrar SE abre com a chave da empresa desligada; o job, não',asy
   assert.equal(aberturas.length,1,'botão abre sem a chave');
   assert.equal(aberturas[0].manual,true,'motor recebe o modo manual');
   assert.equal(ler().idprocess,'000123');
+});
+
+// 24/12 (teste real 037579): o número do chamado encerra a conversa da Jaade no IA Talk.
+test('24/12: número do chamado entregue encerra a conversa no IA Talk; falha no encerramento não desfaz o aviso',async t=>{
+  await confirmar();
+  const p=await fila.previa(1,'f',1);
+  const encerramentos=[];
+  const transporte=t.mock.method(require('../backend/services/iatalk-envio-service'),'criarTransporteJaade',()=>({
+    enviarResposta:async x=>{avisos.push(x);return {sucesso:true,status:202};},
+    encerrarConversa:async x=>{encerramentos.push(x);return {sucesso:true,status:200};}}));
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(ler().aviso,'enfileirado');
+  assert.equal(avisos.length,1);
+  assert.match(avisos[0].texto,/O número é 000123/);
+  assert.match(avisos[0].texto,/Este atendimento foi encerrado/);
+  assert.equal(encerramentos.length,1);
+  assert.equal(encerramentos[0].idempotencyKey,'encerrar-f-1');
+  assert.equal(encerramentos[0].responsavel_versao,avisos[0].responsavel_versao);
+  assert.equal(encerramentos[0].conversa,avisos[0].conversa);
+  assert.match(encerramentos[0].motivo,/Chamado 000123 aberto no SoftExpert pela Jaade \(JA-00000001\)/);
+  assert.equal(transporte.mock.callCount()>=2,true);
+});
+test('24/12: encerramento recusado pelo IA Talk mantém o aviso entregue (conversa segue aberta)',async t=>{
+  await confirmar();
+  const p=await fila.previa(1,'f',1);
+  t.mock.method(require('../backend/services/iatalk-envio-service'),'criarTransporteJaade',()=>({
+    enviarResposta:async x=>{avisos.push(x);return {sucesso:true,status:202};},
+    encerrarConversa:async()=>{throw new Error('Talk fora');}}));
+  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
+  assert.equal(ler().aviso,'enfileirado');
+  assert.equal(avisos.length,1);
 });

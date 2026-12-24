@@ -42,6 +42,7 @@
     falhou: 'Falha no envio',
     recusada: 'Recusada',
     sem_telefone: 'Sem telefone no SE',
+    mesmo_consultor: 'Mesmo número do consultor',
   };
   function formatarRetornoWhatsapp(r) {
     if (!temChamadoSE(r)) return '—';

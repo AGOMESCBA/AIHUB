@@ -412,3 +412,29 @@ test('bateria real 23/12: "é no protheus" responde só o sistema e a Jaade pede
   assert.match(await b.enviar('1'), /Em qual \*sistema\*/);
   assert.match(await b.enviar('no protheus o relatório de vendas do IREPORT aborta quando clico em imprimir'), /gostaria de enviar um arquivo/);
 });
+
+test('teste real 24/12: "Corrigir" antes do relato não abre o menu nem repete com "voltar"; com relato o rodapé diz para onde volta', async t => {
+  const a = await ambiente(t, 'cv-corrigir-24');
+  await a.enviar('1');
+  assert.match(await a.enviar('1'), /me conte com suas palavras/, 'sistema escolhido');
+  // Sem relato ainda: não há resumo para corrigir; "voltar" troca o sistema.
+  const semRelato = await a.enviar('Corrigir');
+  assert.match(semRelato, /Ainda não há resumo para corrigir/);
+  assert.doesNotMatch(semRelato, /O que você quer corrigir\?/);
+  assert.match(semRelato, /me conte com suas palavras/);
+  assert.match(await a.enviar('voltar'), /Em qual \*sistema\*/);
+  assert.match(await a.enviar('corrigir'), /Ainda não há resumo para corrigir/, 'sem repetição Corrigir → Voltar → Sistema');
+  await a.enviar('1');
+  await a.enviar(RELATO);
+  // Na pergunta do anexo (ainda sem resumo): o menu abre e o rodapé promete o que o "voltar" faz.
+  const menu = await a.enviar('corrigir');
+  assert.match(menu, /O que você quer corrigir\?/);
+  assert.match(menu, /Para continuar de onde parou, digite \*voltar\*/);
+  assert.doesNotMatch(menu, /ver o resumo/);
+  assert.match(await a.enviar('voltar'), /gostaria de enviar um arquivo/);
+  // Do resumo: o rodapé de sempre ("ver o resumo de novo") e o "voltar" mostra o resumo.
+  assert.match(await a.enviar('1'), /Confira os dados/);
+  const doResumo = await a.enviar('3');
+  assert.match(doResumo, /Para ver o resumo de novo, digite \*voltar\*/);
+  assert.match(await a.enviar('voltar'), /Confira os dados/);
+});

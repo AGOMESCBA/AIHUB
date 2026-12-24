@@ -257,6 +257,32 @@ class Atendimento {
     return !!this._aplicacaoAutomacaoNoCanal(canalId, empresaId);
   }
 
+  // Jaade (24/12) — fim da abertura emergencial do consultor (chamado avisado ou cancelado): a sessão
+  // de chamado acaba e, no número compartilhado, o IA Command volta a responder com o menu "1/2/3"
+  // armado. Sem isso o consultor ficava preso ao fluxo (15 min aqui, até 4 h no IA Command).
+  // Só o canal autorizado para a aplicação e o consultor ativo da empresa dela; nada mais muda.
+  encerrarSessaoConsultor(app, { canal, consultor } = {}) {
+    exigirCampos({ canal, consultor }, {
+      canal: (v) => (typeof v === 'string' && v.trim() ? null : 'Informe o canal.'),
+      consultor: (v) => (typeof v === 'string' && v.trim() ? null : 'Informe o consultor.') });
+    if (!this.db.prepare('SELECT 1 FROM aplicacao_canais WHERE aplicacao_id = ? AND canal_id = ?').get(app.aplicacaoId, canal)) {
+      throw erro('canal_nao_autorizado', 'Este canal não está autorizado para a aplicação.');
+    }
+    const c = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id FROM canais WHERE id = ?').get(canal);
+    if (!c || c.atendimento_empresa_id !== app.empresaId) throw erro('nao_encontrado', 'Canal não encontrado.');
+    const pessoa = this.db.prepare(`SELECT u.id, u.telefone FROM usuarios u JOIN membros m ON m.usuario_id = u.id
+        WHERE u.id = ? AND m.empresa_id = ? AND u.situacao = 'ativo' AND m.situacao = 'ativo'`).get(consultor, app.empresaId);
+    if (!pessoa) throw erro('nao_encontrado', 'Consultor não encontrado.');
+    const chaveSessao = `${app.empresaId}:${canal}:${pessoa.id}`;
+    const tinha = !!this._sessoesConsultorChamado?.delete(chaveSessao);
+    let iaCommand = false;
+    if (c.uso === 'compartilhado' && c.numero && this.iaCommand && pessoa.telefone) {
+      iaCommand = true;
+      this.sincronizacao = this.iaCommand.encerrado(c.numero, pessoa.telefone, { menu: true }).catch(() => null);
+    }
+    return { sessao_encerrada: tinha, ia_command: iaCommand };
+  }
+
   _tentarComandoConsultor(canal, m, consultor) {
     const canalId = canal.id;
     const empresaId = canal.atendimento_empresa_id;
@@ -557,6 +583,47 @@ class Atendimento {
       automacao: { aplicacao_id: app.aplicacaoId, responsavel_versao: cv.responsavel_versao } });
     repo.atualizarConversa(this.db, cv.id, { nao_lidas: 0, atualizada_em: it.em });
     return { item: repo.paraItem(it), conversa: cv };
+  }
+
+  // Jaade (24/12) — a automação encerra a conversa que atende, depois de entregar o número do chamado:
+  // o que a pessoa escrever depois é um começo novo (nova conversa / menu do IA Command), nunca a
+  // continuação do chamado. Mesmas conferências da resposta (com ela, aberta, sem pessoa, versão atual).
+  // Marca de origem: encerrada sem pessoa responsável e com a automação como última dona = encerramento
+  // automático (repo.paraConversaResumo → encerramento: 'automatico'); o motivo traz o chamado.
+  // Já encerrada → devolve como está (repetição segura do mesmo pedido).
+  encerrarPelaAutomacao(app, id, { versao, motivo } = {}) {
+    const cv = repo.buscarConversa(this.db, app.empresaId, id);
+    if (!cv) throw erro('nao_encontrado', 'Conversa não encontrada.');
+    const comEla = cv.automacao_aplicacao_id === app.aplicacaoId;
+    if (!comEla && cv.automacao_ultima_aplicacao_id !== app.aplicacaoId && !this.db.prepare('SELECT 1 FROM conversa_referencias WHERE conversa_id = ? AND aplicacao_id = ?').get(cv.id, app.aplicacaoId)) {
+      throw erro('nao_encontrado', 'Conversa não encontrada.');
+    }
+    exigirCampos({ versao }, { versao: (v) => (Number.isInteger(v) && v >= 0 ? null : 'Informe responsavel_versao (número inteiro).') });
+    const m = String(motivo || '').trim();
+    if (m.length > 200) throw invalido({ motivo: 'Use no máximo 200 caracteres.' });
+    if (cv.situacao === 'encerrada' && !cv.responsavel_id && cv.automacao_ultima_aplicacao_id === app.aplicacaoId) {
+      return { conversa: cv, repetido: true };
+    }
+    if (!comEla || cv.situacao !== 'aberta' || cv.responsavel_id || cv.responsavel_versao !== versao) {
+      throw erro('conflito', 'A conversa não está mais com esta automação. Nada foi encerrado.',
+        { detalhe: { motivo: 'responsavel_alterado', responsavel_versao: cv.responsavel_versao, situacao: cv.situacao } });
+    }
+    const t = agora();
+    const nomeApp = app.nome || 'Automação';
+    const texto = m || `Encerramento automático (${nomeApp}).`;
+    this.db.transaction(() => {
+      repo.atualizarConversa(this.db, cv.id, { situacao: 'encerrada', motivo_encerramento: texto, nao_lidas: 0, encerrada_em: t, atualizada_em: t });
+      repo.registrarRetornos(this.db, { ...cv, situacao: 'encerrada' }, 'conversa.encerrada', {
+        motivo: texto, responsavel: { tipo: 'automacao', aplicacao_id: app.aplicacaoId, nome: nomeApp }, encerrada_em: t });
+      this._trocarResponsavel(cv.id, { automacao: null, motivo: 'encerrada' });
+    })();
+    this.webhooksDespachante?.acordar();
+    this._evento(cv, `${nomeApp} encerrou a conversa automaticamente: ${texto}`);
+    // Sem a mensagem fixa "O atendimento foi encerrado..." (a automação já se despediu com o menu).
+    this.sincronizacao = this._desmarcarNoIaCommand(cv, { avisar: false, menu: true });
+    const nova = this._recarregar(cv);
+    this._avisar(nova);
+    return { conversa: nova, repetido: false };
   }
 
   // F06.1 — consulta de consultores pela automação (GET /v1/consultores): só a empresa da aplicação,
@@ -1739,12 +1806,13 @@ class Atendimento {
   }
 
   // Encerrou: a pessoa autorizada volta para o assistente, e o Talk avisa por uma mensagem fixa.
-  _desmarcarNoIaCommand(cv, { avisar = true } = {}) {
+  _desmarcarNoIaCommand(cv, { avisar = true, menu = false } = {}) {
     const numeroCanal = this._compartilhado(cv);
     if (!numeroCanal) return Promise.resolve(null);
     return this._naFila(cv, async () => {
-      const r = await this._tentar(() => this.iaCommand.encerrado(numeroCanal, cv.contato_telefone), (x) => x?.canal_encontrado === true);
-      if (!r.ok) { if (avisar) this._falhaDeSincronizacao(cv, 'atendimento encerrado', r.r); return null; }
+      const r = await this._tentar(() => (menu ? this.iaCommand.encerrado(numeroCanal, cv.contato_telefone, { menu: true })
+        : this.iaCommand.encerrado(numeroCanal, cv.contato_telefone)), (x) => x?.canal_encontrado === true);
+      if (!r.ok) { if (avisar || menu) this._falhaDeSincronizacao(cv, 'atendimento encerrado', r.r); return null; }
       if (avisar && r.r.encerrados > 0 && !this.bloqueioDoCanal(cv)) {
         this._enviar(this._recarregar(cv), 'O atendimento foi encerrado. O IA Command voltou a responder por aqui.',
           { autor: SISTEMA, origem: 'automatica', marcar: false });

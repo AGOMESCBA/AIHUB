@@ -303,7 +303,8 @@
         const esperaMs = c.aguardando_desde ? Math.max(0, Date.now() - new Date(c.aguardando_desde).getTime()) : 0;
         const espera = c.aguardando_desde ? `Esperando ${relativo(c.aguardando_desde)}` : '';
         const esperaClasse = esperaMs > 15 * 60000 ? 'atd-espera--alta' : esperaMs > 5 * 60000 ? 'atd-espera--media' : 'atd-espera--baixa';
-        const dono = c.responsavel ? c.responsavel.nome : 'Na fila';
+        const encAuto = c.situacao === 'encerrada' && c.encerramento === 'automatico';
+        const dono = c.responsavel ? c.responsavel.nome : encAuto ? 'Encerramento automático' : 'Na fila';
         const etiquetas = (c.etiquetas || []).slice(0, 2).map((e) => `<span class="atd-tag-mini">${esc(e)}</span>`).join('');
         const temOferta = c.situacao === 'aberta' && !c.responsavel && !!c.oferta;
         const ofertaMinha = temOferta && c.oferta.para?.id === usuarioEfetivo.id;
@@ -328,7 +329,7 @@
               <div class="atd-conv-tags">
                 <span class="atd-tag-mini">${esc(c.setor?.nome || '—')}</span>
                 <span class="atd-tag-mini">${tipoNumero}</span>
-                <span class="atd-tag-mini ${c.na_fila ? 'atd-tag-mini--fila' : ''}">${esc(dono)}</span>
+                <span class="atd-tag-mini ${c.na_fila ? 'atd-tag-mini--fila' : ''}"${encAuto && c.motivo_encerramento ? ` title="${esc(c.motivo_encerramento)}"` : ''}>${esc(dono)}</span>
                 ${ofertaTag}
                 ${c.prioridade === 'alta' ? '<span class="atd-tag-mini atd-tag-mini--alta">Alta</span>' : ''}
                 ${espera ? `<span class="atd-tag-mini atd-espera ${esperaClasse}">${esc(espera)}</span>` : ''}
@@ -340,6 +341,19 @@
           </button>
         </li>`;
       }).join('');
+    }
+
+    // Encerradas (Histórico): só o período escolhido (padrão 7 dias), para a lista não pesar com o tempo.
+    function inicioPeriodoEncerradas() {
+      const sel = $('periodo-encerradas');
+      const dias = Math.max(1, Number(sel?.value) || 7);
+      const d = new Date();
+      d.setDate(d.getDate() - (dias - 1));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function mostrarPeriodoEncerradas() {
+      const sel = $('periodo-encerradas');
+      if (sel) sel.hidden = visaoAtual !== 'encerradas';
     }
 
     async function carregarConversas({ continuar = false, silencioso = false } = {}) {
@@ -355,6 +369,7 @@
           visao: visaoAtual,
           setor_id: setorAtualId || undefined,
           busca: buscaAtual || undefined,
+          de: visaoAtual === 'encerradas' ? inicioPeriodoEncerradas() : undefined,
           limite: 50,
           cursor: continuar ? proximoCursorConversas : undefined,
         });
@@ -1866,6 +1881,20 @@
       const btn = e.target.closest('[data-visao]');
       if (!btn) return;
       visaoAtual = btn.dataset.visao;
+      // 24/12: conversa encerrada aberta pelo Histórico não fica na tela ao ir para outra visão
+      // (Minhas, Fila, Abertas): ela não pertence a essas listas. Conversa em andamento segue aberta.
+      if (visaoAtual !== 'encerradas' && conversaAtual?.situacao === 'encerrada') {
+        conversaSeq += 1;
+        conversaAtual = null;
+        itensConversa = [];
+        proximoCursorItens = null;
+        historicoContato = [];
+        assinarConversaSocket(null);
+        fecharPopovers();
+        renderizarCabecalhoConversa();
+        renderizarPainelContato();
+      }
+      mostrarPeriodoEncerradas();
       renderizarContadores();
       carregarConversas();
       definirPassoMobile('lista');
@@ -1921,6 +1950,8 @@
     });
 
     $('btn-mais-conversas').addEventListener('click', () => carregarConversas({ continuar: true }));
+    $('periodo-encerradas')?.addEventListener('change', () => carregarConversas());
+    mostrarPeriodoEncerradas();
     $('btn-mobile-setores').addEventListener('click', () => aplicarResumoRecolhido(!$('painel-resumo-topo').classList.contains('recolhido'), { salvar: false }));
     $('btn-mobile-lista').addEventListener('click', () => definirPassoMobile('lista'));
 

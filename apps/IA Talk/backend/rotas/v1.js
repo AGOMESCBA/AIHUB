@@ -316,6 +316,25 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
       res.status(202).json({ ...respostaAceita(resultado.m), conversa: { id: req.params.id, responsavel_versao: versao }, item: it ? { id: it.id } : null });
     });
 
+    // Jaade (24/12) — a automação encerra a conversa que atende (depois do número do chamado).
+    // Corpo: { responsavel_versao, motivo? }. 200 com a conversa; já encerrada por ela → 200 +
+    // Idempotent-Replayed; conversa com outra pessoa/versão → 409 responsavel_alterado.
+    r.post('/conversas/:id/encerrar', exigirEscopo('mensagens:enviar'), (req, res) => {
+      const corpo = req.body || {};
+      const r2 = db.transaction(() => atendimento.encerrarPelaAutomacao(req.aplicacao, req.params.id,
+        { versao: corpo.responsavel_versao, motivo: corpo.motivo })).immediate();
+      if (r2.repetido) res.set('Idempotent-Replayed', 'true');
+      const cv = repoAtd.buscarConversa(db, req.aplicacao.empresaId, req.params.id);
+      res.json({ resultado: r2.repetido ? 'ja_encerrada' : 'encerrada', conversa: repoAtd.paraConversaV1(db, cv, req.aplicacao.aplicacaoId) });
+    });
+
+    // Jaade (24/12) — fim da abertura emergencial do consultor: encerra a sessão de chamado dele e, no
+    // número compartilhado, devolve o número ao IA Command com o menu. Corpo: { canal, consultor }.
+    r.post('/consultores/sessao/encerrar', exigirEscopo('mensagens:enviar'), (req, res) => {
+      const corpo = req.body || {};
+      res.json(atendimento.encerrarSessaoConsultor(req.aplicacao, { canal: corpo.canal, consultor: corpo.consultor }));
+    });
+
     // F06.1 (Jaade) — consultores da empresa da aplicação: telefone mascarado, disponibilidade
     // "desconhecida". Filtros: setor (código ou id) e nome (trecho). Até 50.
     r.get('/consultores', exigirEscopo('atendimento:transferir'), (req, res) => {

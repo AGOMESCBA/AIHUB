@@ -82,6 +82,27 @@ function relatoValidoV2(texto) {
   return !/^(oi|ola|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|tudo bem|beleza)\W*$/.test(normalizar(t));
 }
 
+// Cadastro do próprio consultor no SoftExpert pelo telefone (usuário ativo único com esse número).
+// Devolve null se não achar um só: aí a pergunta "para quem" não aparece e segue como sempre.
+async function cadastroDoConsultor(empresa, fonte, telefone) {
+  try {
+    if (!telefone) return null;
+    const rows = await require('./jaade-talk-contatos').localizarPorTelefone(empresa, fonte, telefone);
+    if (!Array.isArray(rows) || rows.length !== 1) return null;
+    const pessoas = await clientes.buscar(empresa, fonte, String(rows[0].CDUSER), true).catch(() => []);
+    const p = pessoas?.[0];
+    if (!p?.cduser || !p.cddepartment || !p.cliente) return null;
+    return { cliente: p.cliente, solicitante: { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment,
+      telefone: p.telefone || null, situacaoValidacao: 'validada' } };
+  } catch { return null; }
+}
+
+// Fim da abertura (cancelada): sessão encerrada no IA Talk e número devolvido ao IA Command com o menu.
+function liberarConsultor(empresa, canal, consultor) {
+  try { require('./iatalk-envio-service').encerrarSessaoConsultor(empresa, { canal, consultor: consultor?.id }).catch(() => null); }
+  catch { /* nunca atrapalha a resposta */ }
+}
+
 function fonteUnicaOuPadrao(empresa) {
   const lista = fontes.listarFontes(empresa, { ativo: true })
     .filter(f => String(f.sistemaOrigem || '').toLowerCase() === 'softexpert');
@@ -167,7 +188,9 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     antigo.resposta = resp;
     db.prepare("UPDATE jaade_solicitacoes SET evento=?, estado='cancelada', atualizado=?, conteudo=? WHERE id=? AND estado='rascunho'")
       .run(evento, agora, encryptSecret(JSON.stringify(antigo)), r.id);
-    return responderConsultor(empresa, consultor, evento, resp, envioFn);
+    const respondido = await responderConsultor(empresa, consultor, evento, resp, envioFn);
+    liberarConsultor(empresa, canal, consultor);
+    return respondido;
   }
 
   let salvo = r ? ler(r) : {
@@ -268,7 +291,21 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   }
 
   if (!resposta) {
-    if (salvo.etapa === 'escolher_pessoa' && Array.isArray(salvo.opcoesPessoa)) {
+    if (salvo.etapa === 'escolher_destino' && salvo.proprio) {
+      // 24/12: consultor escolhe abrir para o próprio cadastro (1) ou para outro cliente (2).
+      const n = normalizar(entrada);
+      if (n === '1' || (salvo.proprio.cliente && n === normalizar(salvo.proprio.cliente))) {
+        salvo.cliente = salvo.proprio.cliente;
+        salvo.solicitante = { ...salvo.proprio.solicitante };
+        salvo.etapa = 'sistema';
+        entrada = '';
+      } else if (n === '2' || /^outro( cliente)?$/.test(n)) {
+        salvo.etapa = 'identificar_pessoa';
+        resposta = 'Certo. Para qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe `Cliente | Usuário`)';
+      } else {
+        resposta = `Responda *1* para abrir para *${salvo.proprio.cliente}* (seu cadastro) ou *2* para outro cliente. Para desistir, digite \`cancelar\`.`;
+      }
+    } else if (salvo.etapa === 'escolher_pessoa' && Array.isArray(salvo.opcoesPessoa)) {
       const idx = Number(entrada) - 1;
       if (!Number.isInteger(idx) || idx < 0 || idx >= salvo.opcoesPessoa.length) {
         resposta = 'Opção inválida. Responda com o número da lista ou digite `cancelar`.';
@@ -283,7 +320,16 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       if (!entrada) {
         const primeiroNome = String(consultor?.nome || '').trim().split(/\s+/)[0];
         const saud = primeiroNome ? `Perfeito, ${primeiroNome}! ` : 'Perfeito! ';
-        resposta = `${saud}Identifiquei que você é consultor.\n\nPara qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe \`Cliente | Usuário\`)`;
+        // 24/12: com o cadastro do consultor no SoftExpert, pergunta antes para quem é o chamado.
+        const proprio = salvo.destinoPerguntado ? null : await cadastroDoConsultor(empresa, fonte, consultor?.telefone);
+        salvo.destinoPerguntado = true;
+        if (proprio) {
+          salvo.proprio = proprio;
+          salvo.etapa = 'escolher_destino';
+          resposta = `${saud}Identifiquei que você é consultor.\n\nPara quem é o chamado?\n1 - *${proprio.cliente}* (seu cadastro)\n2 - *Outro cliente*`;
+        } else {
+          resposta = `${saud}Identifiquei que você é consultor.\n\nPara qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe \`Cliente | Usuário\`)`;
+        }
       } else if (entrada.includes('|')) {
         const partes = entrada.split('|').map(p => p.trim()).filter(Boolean);
         if (partes.length < 2) {
@@ -446,7 +492,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     const prot = protocolo({ id: idRegistro, estado: 'confirmada' });
     resposta = `Solicitação emergencial registrada!\nProtocolo local: *${prot}*` +
       (intervalo
-        ? `\nEntrou na fila de abertura (ciclo a cada ${intervalo} min). Assim que o chamado for criado no SoftExpert, você e o cliente (${salvo.solicitante.nome}) receberão o número por aqui.`
+        ? `\nEntrou na fila de abertura. Em instantes o chamado é criado no SoftExpert e você e o cliente (${salvo.solicitante.nome}) receberão o número por aqui.`
         : '\nAbertura automática está desligada; o chamado pode ser integrado manualmente na tela Solicitações WhatsApp.');
     salvo.resposta = resposta;
     salvo.historico[salvo.historico.length - 1].resposta = resposta;
@@ -469,7 +515,9 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     }
   }
 
-  return responderConsultor(empresa, consultor, evento, resposta, envioFn);
+  const respondido = await responderConsultor(empresa, consultor, evento, resposta, envioFn);
+  if (novoEstado === 'cancelada') liberarConsultor(empresa, canal, consultor);
+  return respondido;
 }
 
 module.exports = { tratarEvento, CMD_RE };
