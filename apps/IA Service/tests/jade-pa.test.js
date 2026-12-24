@@ -136,7 +136,7 @@ stub('../backend/services/ai-provider-client', {
     const r = typeof respostasIA === 'function' ? respostasIA(JSON.stringify(args)) : respostasIA.length ? respostasIA.shift() : null;
     if (!r) throw new Error('IA sem resposta programada');
     if (typeof r === 'object') ultimaDecisao = r.decisao;
-    return { texto: typeof r === 'string' ? r : JSON.stringify(r), provider: 'teste', model: 'teste' };
+    return { texto: typeof r === 'string' ? r : JSON.stringify({ novoUsuario: null, ...r }), provider: 'teste', model: 'teste' };
   },
 });
 
@@ -463,6 +463,33 @@ test('contador do dia: toda leitura conta, a sem chamados também (mesmo sem lot
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
   assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).leiturasHoje, { total: 1, semChamados: 1 });
   assert.equal(jade.getConfig(EMPRESA, fonte.id).leiturasAcumuladas.total, 1);
+});
+
+test('limpar logs marcados: isola empresa e fonte, mantém lote compartilhado e contadores', async () => {
+  await ligar();
+  for (const n of ['037161', '037162', '037163']) chamadoNaOrigem(n);
+  respostasIA = [RESPOSTA_OK, RESPOSTA_OK, RESPOSTA_OK];
+  await jade.executarCiclo(EMPRESA, fonte.id);
+  const [a, b, c] = execs().map(e => e.id);
+  const outro = repo.registrarDetectado(EMPRESA, 'outra-fonte', '037164');
+  const outraEmpresa = repo.registrarDetectado(EMPRESA + 1, fonte.id, '037165');
+  const limpar = (execucaoIds, extra) => jade.limparLogs(EMPRESA, fonte.id, { execucaoIds, ...extra });
+  for (const ids of [null, [], [null], ['abc']]) assert.throws(() => limpar(ids), { status: 400 });
+  assert.throws(() => limpar([a], { tudo: true }), { status: 400 });
+  assert.throws(() => limpar([a], { de: '2026-12-01' }), { status: 400 });
+  for (const id of [outro, outraEmpresa]) assert.throws(() => limpar([a, id]), { status: 409 });
+  const antes = jade.getConfig(EMPRESA, fonte.id);
+  const r = limpar([a, b, b]);
+  assert.equal(r.chamadosLiberados, 2);
+  assert.ok(r.registrosRemovidos > 0);
+  assert.equal(r.lotesRemovidos, 0);
+  assert.deepEqual(repo.listarLotes(EMPRESA, fonte.id)[0].chamados.map(x => x.execucaoId), [c]);
+  assert.deepEqual(jade.getConfig(EMPRESA, fonte.id).ultimoCicloResumo, antes.ultimoCicloResumo);
+  assert.equal(repo.listarEventos(EMPRESA, a).length, 0);
+  assert.ok(repo.getExecucao(outro) && repo.getExecucao(outraEmpresa));
+  assert.throws(() => limpar([a, c]), { status: 409 });
+  assert.equal(limpar([c]).lotesRemovidos, 1);
+  assert.equal(envios.length, 0);
 });
 
 test('limpar logs: período apaga lotes, auditoria e libera o chamado sem retorno no SoftExpert; nada é enviado ao SoftExpert', async () => {
@@ -2031,9 +2058,37 @@ test('aviso pelo IA Talk: uma pessoa recusada não impede as outras; IA Talk for
 });
 
 // ── Serviços direto como IA-RESPONDIDO (DYNSERVICOS.SERVICO, 2026-12-07) ──
+test('novo usuário de rede ou sistema: cinco itens bastam, só pede o que falta', async () => {
+  const dados = { chamado: { numero: '037590', titulo: 'Criação de usuário' }, anexos: [], analise: { conteudo: 'Conferir permissões.' } };
+  const completo = { nomeSobrenome: true, email: true, telefone: true, cpf: true, empresaOuFilial: true };
+  const gerar = (itens, semPedido = false) => {
+    respostasIA = [{ ...DEVOLVER, texto: 'Envie autorização do gestor, login e perfil.', novoUsuario: { ...completo, ...itens } }];
+    return jade.gerarTextoCliente(EMPRESA, dados, { semPedido });
+  };
+  const ok = await gerar({});
+  assert.equal(ok.decisao, 'responder');
+  assert.match(ok.texto, /Nível 1/);
+  assert.doesNotMatch(ok.texto, /gestor|login|perfil/);
+  assert.match(chamadasIA[0][2], /nome e um sobrenome/);
+  assert.match(jade._test.textoAnalise(dados.chamado), /empresa OU filial/);
+  const cpf = await gerar({ cpf: false });
+  assert.equal(cpf.decisao, 'devolver');
+  assert.match(cpf.texto, /apenas CPF/);
+  assert.doesNotMatch(cpf.texto, /gestor|perfil|login|filial|telefone/);
+  const local = await gerar({ empresaOuFilial: false });
+  assert.match(local.texto, /apenas empresa ou filial/);
+  const { cliente } = require('../backend/repositories/cliente-repository').upsertCliente(EMPRESA, { cnpj: '77777777000177', nome: 'Empresa do cadastro' });
+  dados.chamado.clienteId = cliente.id;
+  const exemplo = await gerar({ empresaOuFilial: false, cpf: false });
+  assert.match(exemplo.texto, /apenas CPF por um canal seguro/);
+  assert.doesNotMatch(exemplo.texto, /empresa|filial|gestor|perfil|login/i);
+  assert.equal((await gerar({ empresaOuFilial: false })).decisao, 'responder');
+  assert.equal((await gerar({ cpf: false }, true)).decisao, 'responder');
+});
+
 test('serviço marcado: análise e texto sem pedido, pedido da IA recusado e sai IA-RESPONDIDO', async () => {
   const original = chamadoRepo.getChamadoPorNumero;
-  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'DUVIDAS  sistemicas' });
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), produto: ' Protheus ', servico: 'DUVIDAS  sistemicas' });
   try {
     await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: ['Dúvidas Sistêmicas'] });
     chamadoNaOrigem('037610');
@@ -2124,7 +2179,7 @@ test('lista de serviços: só ativos do DYNSERVICOS + marcados; nome só de cham
 // ── Serviços direto como IA-RESPONDIDO por produto (2026-12-18) ──
 test('serviço marcado na lista do SoftExpert também segue direto como IA-RESPONDIDO', async () => {
   const original = chamadoRepo.getChamadoPorNumero;
-  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'Erro Crítico ' });
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), produto: 'softexpert', servico: 'Erro Crítico ' });
   try {
     await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: [], servicosResponderSe: ['Erro Crítico'] });
     chamadoNaOrigem('037611');
@@ -2140,6 +2195,42 @@ test('serviço marcado na lista do SoftExpert também segue direto como IA-RESPO
   }
 });
 
+for (const [produto, lista] of [['SoftExpert', 'servicosResponder'], ['Protheus', 'servicosResponderSe'], [null, 'servicosResponder'], ['Outro', 'servicosResponderSe']]) {
+  test('PA não aplica exceção de outro produto a ' + produto, async () => {
+    const original = chamadoRepo.getChamadoPorNumero;
+    chamadoRepo.getChamadoPorNumero = (...args) => ({ ...original(...args), produto, servico: 'Acessos' });
+    try {
+      await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, [lista]: ['Acessos'] });
+      chamadoNaOrigem('037612');
+      respostasIA = [DEVOLVER];
+      await jade.executarCiclo(EMPRESA, fonte.id);
+      assert.equal(execs()[0].decisao, 'devolver');
+      assert.ok(envios.at(-1).xml.includes('<urn:ActionSequence>2<'));
+    } finally { chamadoRepo.getChamadoPorNumero = original; }
+  });
+}
+
+test('serviços homônimos mantêm marcação e contagem independentes', async () => {
+  const contar = repo.contarChamadosPorServico;
+  try {
+    origem.servicos = [{ produto: 'Protheus', nome: 'Acessos' }, { produto: 'SoftExpert', nome: 'ACESSOS' }];
+    repo.contarChamadosPorServico = (_e, _f, _desde, produto) => [{ servico: 'Acessos', total: { Protheus: 7, SoftExpert: 13 }[produto] }];
+    await ligar({ servicosResponder: ['Acessos'], servicosResponderSe: [] });
+    const p = await jade.listarServicos(EMPRESA, fonte.id, 'Protheus');
+    const se = await jade.listarServicos(EMPRESA, fonte.id, 'SoftExpert');
+    assert.deepEqual(p.marcados, ['Acessos']);
+    assert.deepEqual(se.marcados, []);
+    assert.equal(se.marcacoesAntigas, 0);
+    assert.equal(p.servicos[0].chamadosBase, 7);
+    assert.equal(se.servicos[0].chamadosBase, 13);
+    const ambos = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'SoftExpert', listados: ['ACESSOS'], marcados: ['ACESSOS'] });
+    assert.deepEqual(ambos.servicosResponder, ['Acessos']);
+    const final = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'Protheus', listados: ['Acessos'], marcados: [] });
+    assert.deepEqual(final.servicosResponder, []);
+    assert.deepEqual(final.servicosResponderSe, ['ACESSOS']);
+  } finally { repo.contarChamadosPorServico = contar; delete origem.servicos; }
+});
+
 test('lista por produto: cadastro filtrado pelo PRODUTO, marcação antiga aparece no produto certo e salvar separa', async () => {
   try {
     origem.servicos = [{ nome: 'Apoio nas Rotinas Padrões', produto: 'Protheus' }, { nome: 'Dúvidas Sistêmicas', produto: 'Protheus' },
@@ -2152,6 +2243,7 @@ test('lista por produto: cadastro filtrado pelo PRODUTO, marcação antiga apare
     const se = await jade.listarServicos(EMPRESA, fonte.id, 'SoftExpert');
     assert.deepEqual(se.servicos.map(s => s.nome), ['Erro Crítico', 'Melhoria SE']);
     assert.deepEqual(se.marcados, ['Erro Crítico']);
+    assert.equal(se.marcacoesAntigas, 1);
     await assert.rejects(jade.listarServicos(EMPRESA, fonte.id, 'Outro'), /Produto inválido/);
     // Desmarcar no SoftExpert tira também da lista antiga; o Protheus fica como estava.
     let c = await jade.salvarServicos(EMPRESA, fonte.id, { produto: 'SoftExpert', marcados: ['Melhoria SE'], listados: se.servicos.map(s => s.nome) });
@@ -2311,7 +2403,7 @@ test('isolamento (5): Executar agora e leitura agendada do PA não disparam cole
 
 test('isolamento (3): manual, IA-EMAIL e IA-WHATSAPP na mesma fila com complemento, N1 e serviço direto; inelegíveis ficam fora', async () => {
   const original = chamadoRepo.getChamadoPorNumero;
-  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), ...(n === '038003' ? { servico: 'Dúvidas Sistêmicas' } : {}) });
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), ...(n === '038003' ? { produto: 'Protheus', servico: 'Dúvidas Sistêmicas' } : {}) });
   try {
     await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, processamentosSimultaneos: 1, servicosResponder: ['Dúvidas Sistêmicas'] });
     chamadoNaOrigem('038001', { canal: null });

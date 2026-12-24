@@ -442,6 +442,28 @@ function limparLogs(empresaId, fonteId, { deIso = null, ateIso = null } = {}) {
   })();
 }
 
+// Exclui a execução em todos os lotes. A seleção precisa continuar íntegra
+// dentro da mesma transação que protege a leitura do job e a exclusão.
+function limparMarcados(empresaId, fonteId, ids) {
+  const db = getDB();
+  return db.transaction(() => {
+    if (loteEmAndamento(empresaId, fonteId)) return null;
+    const p = { emp: Number(empresaId), fonte: fonteId, ids: JSON.stringify(ids) };
+    const alvo = `empresa_id = @emp AND fonte_id = @fonte AND id IN (SELECT value FROM json_each(@ids))`;
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM jade_pa_execucoes WHERE ${alvo}`).get(p).n;
+    if (!total || total !== ids.length) return null;
+    const eventos = `execucao_id IN (SELECT id FROM jade_pa_execucoes WHERE ${alvo})`;
+    const lotes = db.prepare(`SELECT DISTINCT lote_id FROM jade_pa_eventos WHERE lote_id IS NOT NULL AND ${eventos}`).all(p);
+    const registrosRemovidos = db.prepare(`DELETE FROM jade_pa_eventos WHERE ${eventos}`).run(p).changes;
+    const chamadosLiberados = db.prepare(`DELETE FROM jade_pa_execucoes WHERE ${alvo}`).run(p).changes;
+    const lotesRemovidos = db.prepare(`DELETE FROM jade_pa_lotes WHERE empresa_id = @emp AND fonte_id = @fonte
+      AND id IN (SELECT value FROM json_each(@lotes))
+      AND NOT EXISTS (SELECT 1 FROM jade_pa_eventos WHERE lote_id = jade_pa_lotes.id)`)
+      .run({ emp: p.emp, fonte: fonteId, lotes: JSON.stringify(lotes.map(l => l.lote_id)) }).changes;
+    return { lotesRemovidos, registrosRemovidos, chamadosLiberados };
+  }).immediate();
+}
+
 /** Chamados tratados antes dos lotes existirem (nenhum registro com lote). */
 function listarExecucoesSemLote(empresaId, fonteId, { limite = 100 } = {}) {
   return getDB().prepare(`SELECT x.* FROM jade_pa_execucoes x WHERE x.empresa_id = ? AND x.fonte_id = ?
@@ -607,7 +629,7 @@ function listarExecucoes(empresaId, { limite = 100 } = {}) {
 }
 
 module.exports = {
-  PADRAO, getConfig, salvarConfig, contarChamadosPorServico, listarConfigsAtivas, tentarTravarCiclo, cicloDevido, liberarCicloInterrompido, renovarTrava, liberarCiclo, criarLote, finalizarLote, listarLotes, loteEmAndamento, listarExecucoesSemLote, limparLogs,
+  PADRAO, getConfig, salvarConfig, contarChamadosPorServico, listarConfigsAtivas, tentarTravarCiclo, cicloDevido, liberarCicloInterrompido, renovarTrava, liberarCiclo, criarLote, finalizarLote, listarLotes, loteEmAndamento, listarExecucoesSemLote, limparLogs, limparMarcados,
   registrarDetectado, registrarEvento, listarEventos, contarDetectadosDesde, listarParaGerar, marcarGerando, listarParaEnviar, contarTentativa, confirmarAuxiliar, reservarMovimentoPa, devolverTentativaGeracao,
   atualizar, getExecucao, listarExecucoes, listarParaAvisar, reservarAviso, liberarAviso, anexarAvisosAoResumo,
 };

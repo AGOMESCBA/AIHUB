@@ -138,6 +138,11 @@ const INSTRUCAO_SEM_PEDIDO = '\nATENÇÃO, regra deste chamado, acima de qualque
 // certificado com pasta, senha, ambiente e empresa/filial informados, e a análise
 // listou como "faltante" o que o consultor confere no servidor (nome do arquivo,
 // CNPJ, onde está configurado). Quem decide o pedido ao cliente é esta análise.
+const CAMPOS_NOVO_USUARIO = {
+  nomeSobrenome: 'nome e sobrenome', email: 'e-mail', telefone: 'telefone', cpf: 'CPF', empresaOuFilial: 'empresa ou filial',
+};
+const REGRA_NOVO_USUARIO = `Para criação ou habilitação de um novo usuário de rede ou de sistema, só existem cinco itens para a triagem: nome e um sobrenome (não exija todos os sobrenomes ou nomes intermediários), e-mail, telefone, CPF e empresa OU filial. Qualquer uma das duas basta, inclusive a empresa identificada no cadastro do chamado. Confira o relato e os anexos lidos. Os dados pessoais devem ser da pessoa que receberá o acesso, sem presumir que seja o solicitante. Não transcreva dados pessoais. Se faltar algo, identifique só os itens ausentes. Com os cinco, encaminhe ao Nível 1. Autorização, perfil, permissões, usuário-modelo, login, ambiente e demais verificações ficam com o analista. Nunca peça essas informações ao cliente nem prometa a liberação do acesso. Se o serviço estiver marcado para ir direto ao consultor, essa prioridade prevalece mesmo com dados ausentes. Esta regra também vale para habilitação quando não se sabe se a conta existe. Não se aplica a problemas de acesso, alterações de permissões ou reativação de conta existente.`;
+
 const TEXTO_ANALISE_PA = `Este chamado acabou de ser aberto pelo cliente e está no Primeiro Atendimento (triagem), sem nenhum posicionamento ainda. Faça uma pré-análise inicial com base no texto do chamado e nos anexos sincronizados, quando existirem.
 
 Antes de tudo, classifique o chamado e escreva a classificação na primeira linha da análise:
@@ -162,7 +167,7 @@ const ASSINATURA = 'Jaade, atendente de IA';
 const SYSTEM_PROMPT_CLIENTE = `Você é a Jaade, atendente de IA do suporte. Você escreve o PRIMEIRO retorno ao CLIENTE que abriu o chamado, como um analista experiente orientando o cliente a RESOLVER o problema: resposta simples, com conteúdo técnico. O texto vai para o portal do cliente: fale COM ele ("você", "sua equipe", "nos envie", "verifique"), nunca SOBRE ele ("peça ao cliente", "o cliente informou", "do lado do cliente").
 
 Responda SOMENTE com um JSON válido, sem nada antes ou depois:
-{"decisao": "responder" | "devolver", "motivo": "frase curta, uso interno, explicando a decisão", "texto": "texto ao cliente"}
+{"decisao": "responder" | "devolver", "motivo": "frase curta, uso interno, explicando a decisão", "texto": "texto ao cliente", "novoUsuario": null}
 
 Como decidir — a decisão é o tipo de conteúdo do texto e vai ao SoftExpert como status:
 - "responder": o texto é uma ORIENTAÇÃO PRELIMINAR (há evidência suficiente para indicar solução ou verificação concreta). Não peça informações, documentos ou retorno ao cliente; o consultor dará sequência.
@@ -170,7 +175,8 @@ Como decidir — a decisão é o tipo de conteúdo do texto e vai ao SoftExpert 
 Seja coerente: decisão e conteúdo nunca divergem.
 Na dúvida entre os dois, escolha "responder": é preferível encaminhar ao consultor a pedir ao cliente algo que ele já informou ou que o consultor verifica sozinho no sistema dele. Use "devolver" só quando faltar algo que somente o cliente tem e sem o qual o consultor não consegue começar.
 
-Regra prioritária para cadastro de usuário: quando o chamado pedir criação, habilitação, inclusão, cadastramento ou liberação de um NOVO usuário no SoftExpert, Protheus ou outro sistema, confira os dados da pessoa que receberá o acesso no chamado e nos anexos disponíveis: nome completo, e-mail, telefone e CPF. Um pedido de habilitação de uma pessoa para acessar o sistema também segue esta regra quando não estiver claro se a conta já existe. Não suponha que os dados do solicitante sejam os do novo usuário. Se qualquer um desses quatro dados não estiver informado de forma identificável, escolha "devolver" e peça ao cliente todos os dados que faltam, sem repetir os já informados. Não substitua esse pedido por uma orientação técnica, mesmo que haja uma verificação possível. Se os quatro dados estiverem presentes, siga a decisão normal. Esta regra não se aplica simplesmente a problemas de acesso, alteração de permissão ou reativação de usuário comprovadamente existente, salvo se o pedido também for de um novo usuário. Não reproduza CPF, telefone ou e-mail já informados na resposta. Não exija administrador, teste de acesso ou identificação do portal quando não forem necessários para encaminhar o pedido.
+Regra prioritária para cadastro de usuário: ${REGRA_NOVO_USUARIO}
+O campo novoUsuario é obrigatório. Para outros assuntos use null. Para novo usuário, preencha exatamente cinco indicadores booleanos, sem valores pessoais. Exemplo com apenas CPF ausente: {"nomeSobrenome":true,"email":true,"telefone":true,"cpf":false,"empresaOuFilial":true}. Use true para itens informados e false para ausentes. Se todos forem true escolha "responder", caso contrário "devolver", salvo serviço direto. Não inclua exigências adicionais.
 
 Escolha pela análise um dos dois tipos de conteúdo:
 - ORIENTAÇÃO PRELIMINAR: se existem evidências suficientes para orientar, apresente a possível solução ou verificação, as condições relevantes e como conferir o resultado. Se ainda houver dúvida, apresente-a como hipótese; não prometa que resolverá. Não solicite informações, evidências ou retorno, mesmo se os passos não resolverem.
@@ -347,6 +353,7 @@ function linhaCadastro(chamado) {
 function _textoAnalise(chamado, referencias, { semPedido = false } = {}) {
   const cadastro = linhaCadastro(chamado);
   let texto = cadastro ? `${TEXTO_ANALISE_PA}\n\nCadastro do chamado, escolhido pelo cliente na abertura (dado confirmado): ${cadastro}.` : TEXTO_ANALISE_PA;
+  texto += '\n\n' + REGRA_NOVO_USUARIO;
   // Serviço marcado para ir direto ao consultor: o que falta vira verificação do consultor, não pedido ao cliente.
   if (semPedido) texto += `\n\n${TEXTO_ANALISE_SEM_PEDIDO}`;
   if (referencias?.length) texto += `\n\nO cliente informou chamado(s) sobre o mesmo assunto. Use o histórico abaixo: o que já foi tentado, o que funcionou ou não e o que ficou pendente (por exemplo, chamado aberto com o fabricante). Avance a partir desse ponto e não repita pedidos já atendidos lá.\n\n${_blocoReferencias(referencias)}`;
@@ -699,6 +706,32 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
     const resultado = await aiProviderClient.chamarIA(keys, cfg, SYSTEM_PROMPT_CLIENTE + instrucaoSelecao + instrucaoReferencia + (semPedido ? INSTRUCAO_SEM_PEDIDO : ''), entrada, [], { maxTokens: 2000, timeoutMs: 90000 });
     const json = resultado.truncado ? null : _extrairJson(resultado.texto);
+    if (json && json.novoUsuario !== null) {
+      const itens = json.novoUsuario;
+      const campos = Object.keys(CAMPOS_NOVO_USUARIO);
+      if (!itens || campos.some(c => typeof itens[c] !== 'boolean')) {
+        ultimoProblema = 'campo novoUsuario ausente ou incompleto';
+        recusas.push(`Versão ${tentativa}: ${ultimoProblema}`);
+        entrada += '\nInforme novoUsuario como null para outros assuntos ou com os cinco indicadores booleanos para novo usuário.';
+        continue;
+      }
+      // A IA identifica os dados disponíveis. O servidor limita o pedido aos cinco itens.
+      const cliente = !itens.empresaOuFilial && dados.chamado.clienteId
+        ? clienteRepo.getClientePorId(empresaId, dados.chamado.clienteId) : null;
+      const empresaIdentificada = !!(cliente?.nomeFantasia || cliente?.nome || '').trim();
+      const faltam = campos.filter(c => !itens[c] && !(c === 'empresaOuFilial' && empresaIdentificada));
+      const pedir = !semPedido && faltam.length > 0;
+      const nomes = faltam.map(c => CAMPOS_NOVO_USUARIO[c]);
+      json.decisao = pedir ? 'devolver' : 'responder';
+      json.motivo = pedir ? 'Cadastro de usuário pendente de ' + nomes.join(', ')
+        : semPedido ? 'Serviço direto para Nível 1.' : 'Cinco itens informados para cadastro de usuário.';
+      const lista = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes.at(-1) : nomes[0];
+      json.texto = pedir
+        ? 'Para dar andamento à criação do usuário, informe apenas ' + lista +
+          (faltam.includes('cpf') ? ' por um canal seguro.' : '.')
+        : 'Recebemos a solicitação de criação de usuário. O analista de Nível 1 vai conferir o cadastro e as permissões antes de liberar o acesso.';
+      json.historicoReferencia = '';
+    }
     const textoIa = normalizarTextoSoftExpert(json?.texto);
     if (!json || !['responder', 'devolver'].includes(json.decisao) || !textoIa) {
       ultimoProblema = resultado.truncado ? 'resposta da IA cortada' : 'resposta da IA sem o formato esperado';
@@ -745,7 +778,7 @@ async function gerarTextoCliente(empresaId, dados, { simularReferencias = false,
       else if (comResumo.length > MAX_TEXTO_CLIENTE) recusas.push(`Versão ${tentativa}: resumo do chamado informado descartado (texto longo demais)`);
       else { textoFinal = comResumo; referenciasCitadas = refsCliente.map(r => r.numero); }
     }
-    return { decisao: json.decisao, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, referenciasCitadas, provider: resultado.provider, model: resultado.model, recusas, avisosNumeros };
+    return { decisao: json.decisao, novoUsuario: !!json.novoUsuario, motivo: _limitar(json.motivo, 500), texto: textoFinal, referenciasSelecionadas, referenciasCitadas, provider: resultado.provider, model: resultado.model, recusas, avisosNumeros };
   }
   throw Object.assign(new Error(`Texto ao cliente recusado: ${ultimoProblema}.`), { recusas });
 }
@@ -755,6 +788,8 @@ const SYSTEM_PROMPT_STATUS = `Você confere o tipo de um texto de suporte que se
 
 - "orientacao": o texto indica ao cliente uma solução, um contorno ou uma verificação técnica concreta para resolver ou diagnosticar o problema (rotina, parâmetro, cadastro, configuração, permissão ou passo específico a conferir ou ajustar), mesmo que também peça alguma informação adicional.
 - "pedido_evidencias": o texto não traz solução, contorno nem verificação técnica concreta; seu objetivo principal é pedir ao cliente informações, evidências, mensagem de erro, prints, logs, exemplos ou detalhes para o atendimento poder avançar.
+
+O encaminhamento de criação de usuário ao analista para conferir o cadastro e as permissões, sem pedir nada ao cliente, é "orientacao".
 
 Marque solicita_retorno como true se houver pedido ao cliente de informações, documentos, evidências ou resposta, inclusive condicional, ou indicação de que se aguarda seu retorno. Verificação técnica sem pedido de envio não é pedido de retorno.
 
@@ -844,10 +879,10 @@ async function processarExecucao(cfg, fonte, exec) {
       descricao: _limitar(chamado.descricao, 4000),
     });
     // Checagem antes da análise: serviço marcado na tela segue direto como IA-RESPONDIDO.
-    // Protheus e SoftExpert: o chamado grava só o nome do serviço e nenhum nome se repete entre os produtos.
-    const servicoDireto = servicosResponder.servicoMarcado(chamado.servico, [...cfg.servicosResponder, ...cfg.servicosResponderSe]);
+    const produto = _produtoServico(chamado.produto);
+    const servicoDireto = produto && servicosResponder.servicoMarcado(chamado.servico, cfg[PRODUTOS_SERVICO[produto]]);
     if (servicoDireto) {
-      _evento(exec, 'importacao', 'info', `Serviço "${chamado.servico}" marcado para ir direto como IA-RESPONDIDO: sem pedido de informação ao cliente.`);
+      _evento(exec, 'importacao', 'info', `${produto} — Serviço "${chamado.servico}" marcado para ir direto como IA-RESPONDIDO: sem pedido de informação ao cliente.`);
     }
     etapa = 'anexos';
     let falhaAnexos = null;
@@ -922,7 +957,8 @@ async function processarExecucao(cfg, fonte, exec) {
     const devolver = gerado.decisao === 'devolver' && cfg.devolucaoAtiva;
     const motivo = gerado.motivo;
     // Depois da conferência de status: o aviso de arquivos não muda a decisão.
-    const secaoArquivos = secaoArquivosNaoLidos(arquivosNaoLidos);
+    // No cadastro de usuário, a conferência dos arquivos fica com o analista.
+    const secaoArquivos = gerado.novoUsuario ? '' : secaoArquivosNaoLidos(arquivosNaoLidos);
     const comArquivos = secaoArquivos ? _inserirAntesDaAssinatura(gerado.texto, [secaoArquivos]) : gerado.texto;
     const textoFinal = comArquivos.length <= MAX_TEXTO_CLIENTE ? comArquivos : gerado.texto;
     if (textoFinal !== comArquivos) recusas.push('Aviso de arquivos não lidos descartado (texto longo demais)');
@@ -1532,13 +1568,37 @@ function getConfig(empresaId, fonteId) {
 
 // Serviços direto como IA-RESPONDIDO por produto (decisão do usuário, 18/12/2026):
 // a lista gravada em servicosResponder é a do Protheus e servicosResponderSe a do SoftExpert.
-// A regra do PA olha as duas (o chamado só grava o nome e nenhum nome se repete entre
-// os produtos no cadastro), então separar não muda o que já está marcado.
 const PRODUTOS_SERVICO = { Protheus: 'servicosResponder', SoftExpert: 'servicosResponderSe' };
+function _produtoServico(valor) {
+  const nome = String(valor ?? '').trim().toUpperCase();
+  return Object.keys(PRODUTOS_SERVICO).find(p => p.toUpperCase() === nome);
+}
 function _campoServicos(produto) {
-  const campo = PRODUTOS_SERVICO[produto];
+  const campo = Object.hasOwn(PRODUTOS_SERVICO, produto) && PRODUTOS_SERVICO[produto];
   if (!campo) throw _erro(400, 'Produto inválido: use Protheus ou SoftExpert.');
   return campo;
+}
+
+// Só a lista original (hoje Protheus) pode conter marcações legadas do SE.
+// Um nome comum aos dois produtos nunca é transferido.
+async function _catalogoServicos(empresaId, fonteId) {
+  const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
+    // O Agente Local injeta TOP após SELECT, por isso usamos GROUP BY.
+    sql: 'SELECT SERVICO, PRODUTO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL AND FGENABLED = 1 GROUP BY SERVICO, PRODUTO', params: {}, limit: 2000,
+  });
+  const catalogo = { Protheus: new Map(), SoftExpert: new Map() };
+  for (const r of rows || []) {
+    const produto = _produtoServico(r.PRODUTO ?? r.produto);
+    const nome = r.SERVICO ?? r.servico;
+    const chave = servicosResponder.chaveServico(nome);
+    if (produto && chave) catalogo[produto].set(chave, nome);
+  }
+  return catalogo;
+}
+
+function _legadoSe(catalogo, nome) {
+  const chave = servicosResponder.chaveServico(nome);
+  return !!catalogo && catalogo.SoftExpert.has(chave) && !catalogo.Protheus.has(chave);
 }
 
 /**
@@ -1560,59 +1620,52 @@ async function listarServicos(empresaId, fonteId, produto = 'Protheus') {
     return porChave.get(chave);
   };
   let erroSoftExpert = null;
-  const doOutroProduto = new Set();
+  let catalogo;
   try {
-    const rows = await agenteLocalService.executarSelectNaFonte(empresaId, fonteId, {
-      // GROUP BY, não DISTINCT: o Agente Local injeta "TOP n" logo após o SELECT
-      // (erp_executor.py) e "SELECT TOP n DISTINCT" é erro de sintaxe no SQL Server.
-      // Só serviços ativos (FGENABLED = 1), com o produto de cada um.
-      sql: 'SELECT SERVICO, PRODUTO FROM DYNSERVICOS WHERE SERVICO IS NOT NULL AND FGENABLED = 1 GROUP BY SERVICO, PRODUTO', params: {}, limit: 2000,
-    });
-    for (const r of rows || []) {
-      const nome = r.SERVICO ?? r.servico;
-      if (String(r.PRODUTO ?? r.produto ?? '').trim().toUpperCase() === produto.toUpperCase()) { const i = item(nome); if (i) i.noSoftExpert = true; }
-      else { const c = chaveServico(nome); if (c) doOutroProduto.add(c); }
-    }
+    catalogo = await _catalogoServicos(empresaId, fonteId);
+    for (const nome of catalogo[produto].values()) item(nome).noSoftExpert = true;
   } catch (err) {
     erroSoftExpert = err.message;
   }
-  // A ligação com o chamado é pelo nome: DYNITSM.SERVICOS grava o texto (não há
-  // coluna de ID do serviço — conferido no INFORMATION_SCHEMA em 2026-12-07).
-  // Com o cadastro lido, a lista é o cadastro ativo do produto + os marcados desta lista
-  // (para poder desmarcar o que saiu). Marcado antes da separação, na lista do outro
-  // produto, mas que é deste produto no cadastro, aparece marcado aqui.
-  const comCadastro = !erroSoftExpert;
-  const outroCampo = campo === 'servicosResponder' ? 'servicosResponderSe' : 'servicosResponder';
-  const marcados = [...cfg[campo].filter(n => !doOutroProduto.has(chaveServico(n))),
-    ...cfg[outroCampo].filter(n => comCadastro && porChave.has(chaveServico(n)))];
+  const comCadastro = !!catalogo;
+  const antigos = cfg.servicosResponder.filter(n => _legadoSe(catalogo, n));
+  const marcados = produto === 'Protheus'
+    ? cfg[campo].filter(n => !antigos.includes(n))
+    : [...cfg[campo], ...antigos];
   for (const nome of marcados) { const i = item(nome); if (i) { i.marcado = true; i.nome = i.noSoftExpert ? i.nome : nome; } }
-  for (const r of repo.contarChamadosPorServico(empresaId, fonteId, SERVICOS_DESDE, comCadastro ? null : produto)) {
+  for (const r of repo.contarChamadosPorServico(empresaId, fonteId, SERVICOS_DESDE, produto)) {
     if (comCadastro && !porChave.has(chaveServico(r.servico))) continue;
     const i = item(r.servico); if (i) i.chamadosBase += r.total;
   }
   const servicos = [...porChave.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
-  return { produto, servicos, marcados: servicos.filter(s => s.marcado).map(s => s.nome), erroSoftExpert, chamadosDesde: SERVICOS_DESDE, consultadoEm: new Date().toISOString() };
+  return { produto, servicos, marcacoesAntigas: antigos.length, marcados: servicos.filter(s => s.marcado).map(s => s.nome), erroSoftExpert, chamadosDesde: SERVICOS_DESDE, consultadoEm: new Date().toISOString() };
 }
 
-/**
- * Salva a marcação de um produto. listados = todos os nomes que a janela mostrou: o que
- * for deste produto sai da lista do outro (marcação antiga, de antes da separação),
- * para desmarcar aqui valer de fato.
- */
+// Preserva a lista do outro sistema, inclusive homônimos e nomes desativados.
 async function salvarServicos(empresaId, fonteId, { produto, marcados, listados } = {}) {
   _fonteSoftExpert(empresaId, fonteId);
   const campo = _campoServicos(produto);
-  const outroCampo = campo === 'servicosResponder' ? 'servicosResponderSe' : 'servicosResponder';
-  const nomes = servicosResponder.validarServicos(Array.isArray(marcados) ? marcados : []);
-  const daJanela = new Set(servicosResponder.validarServicos(Array.isArray(listados) ? listados : []).map(servicosResponder.chaveServico));
+  const { validarServicos, chaveServico } = servicosResponder;
+  if (!Array.isArray(marcados) || !Array.isArray(listados)) throw _erro(400, 'Informe a lista de serviços e as marcações.');
+  const nomes = validarServicos(marcados);
+  const exibidos = new Set(validarServicos(listados).map(chaveServico));
+  if (nomes.some(n => !exibidos.has(chaveServico(n)))) throw _erro(400, 'Serviço fora da lista exibida.');
+  // Uma marcação legada está ausente da janela do Protheus ou presente na do SE.
+  const candidato = n => produto === 'Protheus' ? !exibidos.has(chaveServico(n)) : exibidos.has(chaveServico(n));
+  let catalogo;
+  if (repo.getConfig(empresaId, fonteId).servicosResponder.some(candidato)) {
+    try { catalogo = await _catalogoServicos(empresaId, fonteId); }
+    catch { throw _erro(409, 'Não foi possível conferir as marcações antigas. Atualize a lista e tente novamente.'); }
+  }
   const atual = repo.getConfig(empresaId, fonteId);
-  // O que estava gravado nesta lista e a janela não mostrou é do outro produto no cadastro
-  // (marcação de antes da separação): vai para a lista dele, nunca se perde.
-  const doOutro = atual[campo].filter(n => !daJanela.has(servicosResponder.chaveServico(n)));
-  return repo.salvarConfig(empresaId, fonteId, {
-    [campo]: nomes,
-    [outroCampo]: [...atual[outroCampo].filter(n => !daJanela.has(servicosResponder.chaveServico(n))), ...doOutro],
-  });
+  const antigos = atual.servicosResponder.filter(n => candidato(n) && _legadoSe(catalogo, n));
+  const preservar = atual[campo].filter(n => !exibidos.has(chaveServico(n)) && !antigos.includes(n));
+  const dados = { [campo]: validarServicos([...nomes, ...preservar]) };
+  if (antigos.length) {
+    if (produto === 'Protheus') dados.servicosResponderSe = validarServicos([...atual.servicosResponderSe, ...antigos]);
+    else dados.servicosResponder = atual.servicosResponder.filter(n => !antigos.includes(n));
+  }
+  return repo.salvarConfig(empresaId, fonteId, dados);
 }
 const SERVICOS_DESDE = '2025-01-01';
 
@@ -1730,14 +1783,19 @@ function getPainel(empresaId, fonteId) {
   };
 }
 
-/**
- * Botão "Limpar logs": apaga lotes e auditoria do IA Service (período ou tudo).
- * Nunca toca no SoftExpert e nunca apaga o registro que impede a Jaade de agir
- * de novo no mesmo chamado. Bloqueado durante uma leitura.
- */
-function limparLogs(empresaId, fonteId, { de = null, ate = null, tudo = false } = {}) {
+// Somente histórico local. Chamados ainda elegíveis podem voltar à fila.
+function limparLogs(empresaId, fonteId, { de = null, ate = null, tudo = false, execucaoIds } = {}) {
   _fonteSoftExpert(empresaId, fonteId);
   if (repo.loteEmAndamento(empresaId, fonteId)) throw _erro(409, 'Há uma leitura da Jaade em execução. Aguarde terminar para limpar os logs.');
+  if (execucaoIds !== undefined) {
+    if (tudo || de !== null || ate !== null || !Array.isArray(execucaoIds) || !execucaoIds.length ||
+        execucaoIds.some(id => typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))) {
+      throw _erro(400, 'Informe apenas as execuções marcadas para exclusão.');
+    }
+    const resultado = repo.limparMarcados(empresaId, fonteId, [...new Set(execucaoIds)]);
+    if (!resultado) throw _erro(409, 'A seleção mudou ou há uma leitura em andamento. Atualize a grade antes de excluir.');
+    return resultado;
+  }
   if (tudo) return repo.limparLogs(empresaId, fonteId);
   const deMs = Date.parse(de);
   const ateMs = Date.parse(ate);

@@ -280,6 +280,8 @@
     .jade-btn-job.parar { background:transparent; border-color:var(--border-hi); color:var(--text-hi); }
     .jade-btn-job.parar:hover { border-color:var(--error); color:var(--error-text); }
     .jade-btn-limpar { background:transparent; border:1px solid rgba(220,38,38,.45); color:#dc2626; }
+    #jade-tabulator .jade-marcar input { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; margin:0; }
+    #btn-jade-excluir:disabled { color:var(--text-lo); border-color:var(--border); cursor:not-allowed; }
     .jade-btn-limpar:hover { background:rgba(220,38,38,.08); }
     .jade-btn-perigo { background:#dc2626; border:1px solid #dc2626; color:#fff; }
     .jade-btn-perigo:hover { background:#b91c1c; }
@@ -405,6 +407,7 @@
     .jade-serv-filtro button { border:none; background:var(--bg-card); color:var(--text-md); font:inherit; font-size:12.5px; font-weight:700; padding:6px 12px; cursor:pointer; }
     .jade-serv-filtro button + button { border-left:1px solid var(--border); }
     .jade-serv-filtro button.ativo { background:var(--accent); color:#fff; }
+    .jade-serv-aviso[hidden] { display:none; }
     .jade-serv-aviso { margin:8px 20px 0; font-size:12px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--warning-text); background:color-mix(in srgb, var(--warning) 10%, transparent); border:1px solid color-mix(in srgb, var(--warning) 40%, var(--border)); border-radius:6px; padding:9px 11px; }
     .jade-serv-lista { flex:1; overflow-y:auto; }
     .jade-serv-tab { width:100%; border-collapse:collapse; font-size:13px; }
@@ -781,6 +784,7 @@
               <span id="jade-job-rotulo">Iniciar job</span>
             </button>
             <button class="btn btn-icon jade-btn-limpar" type="button" onclick="abrirLimparJade()" title="Apaga lotes e auditoria da Jaade no IA Service (o SoftExpert não é alterado)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Limpar logs</button>
+            <button class="btn btn-icon jade-btn-limpar" type="button" id="btn-jade-excluir" disabled onclick="excluirMarcadosJade()" title="Excluir o histórico local dos chamados marcados"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> <span>Excluir marcados</span></button>
           </div>
           <div id="jw-previa-modal" class="jw-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="jw-previa-titulo">
             <div class="jw-modal">
@@ -1153,10 +1157,10 @@
             <div class="jade-modal-topo jade-serv-topo">
               <div>
                 <div class="jade-modal-titulo" id="jade-serv-titulo">Serviços direto como IA-RESPONDIDO</div>
-                <div class="jade-serv-sub" title="Marque os serviços do SoftExpert em que a Jaade não pede informação ao cliente: ela escreve a orientação e o chamado segue como IA-RESPONDIDO para o consultor. Serviço novo no SoftExpert entra desmarcado.">Sem pedido de informação ao cliente: a Jaade orienta e o chamado segue ao consultor. Serviço novo entra desmarcado.</div>
+                <div class="jade-serv-sub" title="Marque os serviços deste sistema que devem seguir diretamente para o consultor de Nível 1. Serviços novos entram desmarcados.">Sem pedido de informação ao cliente: a Jaade orienta e o chamado segue ao consultor. Serviço novo entra desmarcado.</div>
               </div>
               <div class="jade-serv-stats">
-                <div class="jade-serv-stat"><strong id="jade-serv-st-total">—</strong><span>ativos no SoftExpert</span><em id="jade-serv-st-total-sub"></em></div>
+                <div class="jade-serv-stat"><strong id="jade-serv-st-total">—</strong><span id="jade-serv-st-produto">serviços ativos</span><em id="jade-serv-st-total-sub"></em></div>
                 <div class="jade-serv-stat destaque"><strong id="jade-serv-st-marc">—</strong><span>marcados</span></div>
                 <div class="jade-serv-stat"><strong id="jade-serv-st-cham">—</strong><span>chamados desde 2025</span><em id="jade-serv-st-cham-sub"></em></div>
               </div>
@@ -1181,7 +1185,7 @@
             <div class="jade-serv-lista">
               <table class="jade-serv-tab">
                 <thead><tr><th class="jade-serv-col-ck"><input type="checkbox" id="jade-serv-ck-todos" aria-label="Marcar ou desmarcar os listados" onclick="event.stopPropagation(); marcarVisiveisJade(this.checked)"></th><th>Serviço</th><th class="jade-serv-qtd-base" title="Chamados abertos desde 01/01/2025 na base histórica">Chamados desde 2025</th><th class="jade-serv-sit">Situação</th></tr></thead>
-                <tbody id="jade-serv-tbody"><tr><td colspan="4" class="jade-serv-vazio">Carregando serviços do SoftExpert…</td></tr></tbody>
+                <tbody id="jade-serv-tbody"><tr><td colspan="4" class="jade-serv-vazio">Carregando serviços…</td></tr></tbody>
               </table>
             </div>
             <div class="jade-serv-rodape">
@@ -2033,7 +2037,11 @@
     const seq = ++consultaJaade;
     const empresa = empresaIdAtual();
     const fonteId = document.getElementById('jade-fonte').value;
-    if (timersJaade.contexto(empresa, fonteId)) jadePainel = null;
+    if (timersJaade.contexto(empresa, fonteId)) {
+      jadePainel = null;
+      jadeMarcados.clear();
+      atualizarMarcadosJade([]);
+    }
     if (!fonteId) {
       if (jadeTabulator) { try { jadeTabulator.setData([]); } catch (_) {} }
       else { const el = document.getElementById('jade-tabulator'); if (el) el.innerHTML = '<div class="empty-state">Cadastre uma fonte do SoftExpert.</div>'; }
@@ -2357,6 +2365,77 @@
     return linhas;
   }
 
+  const jadeMarcados = new Set();
+  let jadeTodos, excluindoJade = false;
+  function atualizarMarcadosJade(linhas = jadeTabulator.getData('active')) {
+    const ids = new Set(linhas.filter(d => !d._vazioLote && d.id).map(d => d.id));
+    for (const id of jadeMarcados) if (!ids.has(id)) jadeMarcados.delete(id);
+    const n = jadeMarcados.size;
+    const btn = document.getElementById('btn-jade-excluir');
+    btn.disabled = !n || excluindoJade || !jadePainel || !!jadePainel.loteEmAndamento;
+    btn.querySelector('span').textContent = n ? 'Excluir marcados (' + n + ')' : 'Excluir marcados';
+    if (jadeTodos) {
+      jadeTodos.disabled = !ids.size;
+      jadeTodos.checked = n > 0 && n === ids.size;
+      jadeTodos.indeterminate = n > 0 && n < ids.size;
+    }
+    for (const caixa of document.querySelectorAll('#jade-tabulator input[data-jade-id]')) {
+      caixa.checked = jadeMarcados.has(caixa.dataset.jadeId);
+    }
+  }
+
+  function caixaJade(d) {
+    if (d?._vazioLote) return '';
+    const caixa = document.createElement('input');
+    caixa.type = 'checkbox';
+    caixa.title = d ? 'Marcar chamado ' + d.numeroChamado : 'Marcar todos os chamados filtrados';
+    caixa.setAttribute('aria-label', caixa.title);
+    if (d) {
+      caixa.dataset.jadeId = d.id;
+      caixa.checked = jadeMarcados.has(d.id);
+    } else jadeTodos = caixa;
+    caixa.onclick = e => e.stopPropagation();
+    caixa.onchange = () => {
+      const linhas = jadeTabulator.getData('active');
+      for (const ex of d ? [d] : linhas) {
+        if (ex._vazioLote || !ex.id) continue;
+        if (caixa.checked) jadeMarcados.add(ex.id);
+        else jadeMarcados.delete(ex.id);
+      }
+      atualizarMarcadosJade(linhas);
+    };
+    return caixa;
+  }
+
+  async function excluirMarcadosJade() {
+    const fonteId = document.getElementById('jade-fonte').value;
+    const empresa = empresaIdAtual();
+    if (!fonteId || !jadePainel || jadePainel.loteEmAndamento || excluindoJade) return;
+    atualizarMarcadosJade();
+    const execucaoIds = [...jadeMarcados];
+    if (!execucaoIds.length) return;
+    const numeros = [...new Set(jadeTabulator.getData('active').filter(d => jadeMarcados.has(d.id)).map(d => d.numeroChamado))];
+    const lista = numeros.slice(0, 10).join(', ') + (numeros.length > 10 ? '…' : '');
+    if (!confirm(`Excluir o histórico local de ${execucaoIds.length} chamado(s) em todos os lotes?\n${lista}\n\nO SoftExpert não será alterado. Chamados ainda elegíveis poderão ser analisados novamente. Esta ação não pode ser desfeita.`)) return;
+    excluindoJade = true;
+    atualizarMarcadosJade();
+    try {
+      const r = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/logs?empresa_id=${empresa}`, {
+        method: 'DELETE', body: JSON.stringify({ execucaoIds }),
+      });
+      if (empresa !== empresaIdAtual() || fonteId !== document.getElementById('jade-fonte').value) return;
+      for (const id of execucaoIds) jadeMarcados.delete(id);
+      showInfo(`Histórico local excluído para ${r.chamadosLiberados} chamado(s).`);
+      setTimeout(hideInfo, 8000);
+      await carregarJadePa({ manterFormulario: true });
+    } catch (err) {
+      alert('Não foi possível excluir os registros marcados. ' + err.message);
+    } finally {
+      excluindoJade = false;
+      atualizarMarcadosJade();
+    }
+  }
+
   function _iniciarTabulatorJade(linhas, primeiroGrupoValor) {
     if (jadeTabulator) return jadeTabulator;
     jadeTabulator = new Tabulator('#jade-tabulator', {
@@ -2388,6 +2467,11 @@
         return `${escapeHtml(value || '—')} <span class="group-resumo">${escapeHtml(resumo.join(' · '))}</span>`;
       },
       columns: [
+        {
+          title: '', field: '_marcar', width: 46, minWidth: 46, frozen: true, headerSort: false, resizable: false,
+          hozAlign: 'center', headerHozAlign: 'center', cssClass: 'jade-marcar',
+          titleFormatter: () => caixaJade(), formatter: cell => caixaJade(cell.getRow().getData()),
+        },
         {
           title: 'Chamado', field: 'chamadoBusca', width: 165, headerFilter: 'input', headerFilterPlaceholder: 'Chamado…',
           formatter: (cell) => {
@@ -2446,7 +2530,10 @@
         if (camposJade.has(campo)) window.IaServiceGrade.campoArrastavel(coluna.getElement().querySelector('.tabulator-col-title'), campo);
       }
     });
+    jadeTabulator.on('dataFiltered', (_filters, rows) => atualizarMarcadosJade(rows.map(row => row.getData())));
+    jadeTabulator.on('dataProcessed', () => atualizarMarcadosJade());
     jadeTabulator.on('rowClick', (_e, row) => {
+      if (_e.target.closest('.jade-marcar')) return;
       const d = row.getData();
       if (d && !d._vazioLote && d.id) abrirAuditoriaJade(d.id);
     });
@@ -2809,7 +2896,6 @@
 
   // ── Serviços direto como IA-RESPONDIDO (DYNSERVICOS.SERVICO) ─────────────
   // A janela grava só a marcação (PUT parcial); o Salvar da página não a envia.
-  var jadeServicosMarcados = []; // var: lida por resumirGruposJade, declarada antes no script
   const jadeServ = { aberta: false, lista: [], marcados: new Set(), original: new Set(), filtro: 'todos' };
   // Mesma chave do servidor (jade-pa-servicos.js): sem acento, maiúsculas e pontuação.
   function _chaveServicoJade(nome) {
@@ -2821,7 +2907,6 @@
   function _resumoServicosJade(lista, produto = 'Protheus') {
     const marcados = Array.isArray(lista) ? lista : [];
     jadeServicosPorProduto[produto] = marcados;
-    jadeServicosMarcados = [...jadeServicosPorProduto.Protheus, ...jadeServicosPorProduto.SoftExpert];
     const sufixo = produto === 'SoftExpert' ? '-se' : '';
     const n = marcados.length;
     document.getElementById('jade-serv-qtd' + sufixo).textContent = n;
@@ -2839,27 +2924,32 @@
     if (modal.parentElement !== document.body) document.body.appendChild(modal);
     Object.assign(jadeServ, { aberta: true, produto, lista: [], filtro: 'todos', marcados: new Set(jadeServicosPorProduto[produto].map(_chaveServicoJade)) });
     document.getElementById('jade-serv-titulo').textContent = `Serviços direto como IA-RESPONDIDO — ${produto}`;
+    document.getElementById('jade-serv-st-produto').textContent = 'serviços ativos no ' + produto;
     jadeServ.original = new Set(jadeServ.marcados);
+    _estatisticasServicosJade();
     document.getElementById('jade-serv-busca').value = '';
     document.querySelectorAll('.jade-serv-filtro button').forEach(b => b.classList.toggle('ativo', b.dataset.filtro === 'todos'));
     document.getElementById('jade-serv-aviso').hidden = true;
     document.getElementById('jade-serv-aviso').title = '';
     document.getElementById('jade-serv-erro').hidden = true;
-    document.getElementById('jade-serv-tbody').innerHTML = '<tr><td colspan="4" class="jade-serv-vazio">Carregando serviços do SoftExpert…</td></tr>';
+    document.getElementById('jade-serv-tbody').innerHTML = '<tr><td colspan="4" class="jade-serv-vazio">Carregando serviços…</td></tr>';
     document.getElementById('btn-jade-serv-salvar').disabled = true;
     modal.classList.add('aberto');
     document.body.style.overflow = 'hidden';
     try {
       const r = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/servicos?produto=${encodeURIComponent(produto)}&empresa_id=${empresaIdAtual()}`);
-      if (!jadeServ.aberta) return;
+      if (!jadeServ.aberta || jadeServ.produto !== produto || fonteId !== document.getElementById('jade-fonte').value) return;
       jadeServ.lista = (r.servicos || []).map(s => ({ ...s, chave: _chaveServicoJade(s.nome) }));
       jadeServ.marcados = new Set(jadeServ.lista.filter(s => s.marcado).map(s => s.chave));
       jadeServ.original = new Set(jadeServ.marcados);
       jadeServ.erroSoftExpert = r.erroSoftExpert || null;
       const aviso = document.getElementById('jade-serv-aviso');
       if (r.erroSoftExpert) {
-        aviso.textContent = `Não foi possível ler o cadastro de serviços do SoftExpert (${r.erroSoftExpert}). Lista de reserva: serviços que apareceram nos chamados do produto ${jadeServ.produto} abertos desde 2025 (pode conter nomes antigos).`;
+        aviso.textContent = `Não foi possível ler o cadastro de serviços de ${jadeServ.produto} (${r.erroSoftExpert}). Lista de reserva: serviços que apareceram nos chamados do produto ${jadeServ.produto} abertos desde 2025 (pode conter nomes antigos).`;
         aviso.title = aviso.textContent;
+        aviso.hidden = false;
+      } else if (r.marcacoesAntigas) {
+        aviso.textContent = 'Há marcações da lista antiga em outro sistema. Salve para vinculá-las ao sistema correto e aplicá-las nas próximas leituras.';
         aviso.hidden = false;
       }
       document.getElementById('btn-jade-serv-salvar').disabled = false;
@@ -2887,7 +2977,7 @@
       const marcado = jadeServ.marcados.has(s.chave);
       // Com o cadastro lido, só aparecem ativos + marcados; "base" só existe na
       // lista de reserva (SoftExpert fora do ar).
-      const sit = s.noSoftExpert ? '<span class="jade-serv-tag se">Ativo no SoftExpert</span>'
+      const sit = s.noSoftExpert ? '<span class="jade-serv-tag se">Ativo</span>'
         : s.marcado && !jadeServ.erroSoftExpert ? '<span class="jade-serv-tag sumiu" title="Marcado antes, mas não está ativo no cadastro DYNSERVICOS (renomeado ou desativado). Desmarque e marque o nome atual.">Desativado ou renomeado</span>'
         : '<span class="jade-serv-tag base" title="Cadastro DYNSERVICOS não lido: nome tirado dos chamados abertos desde 2025">Dos chamados (cadastro não lido)</span>';
       const qtd = s.chamadosBase || 0;
@@ -2955,7 +3045,7 @@
     btn.textContent = 'Salvando…';
     try {
       const nomes = jadeServ.lista.filter(s => jadeServ.marcados.has(s.chave)).map(s => s.nome);
-      // listados: o que a janela mostrou deste produto sai da lista do outro (marcação de antes da separação).
+      // Envia todos os serviços da janela, inclusive os ocultos pelo filtro.
       const config = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/servicos?empresa_id=${empresaIdAtual()}`, {
         method: 'PUT', body: JSON.stringify({ produto: jadeServ.produto, marcados: nomes, listados: jadeServ.lista.map(s => s.nome) }),
       });
