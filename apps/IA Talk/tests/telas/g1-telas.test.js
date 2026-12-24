@@ -110,6 +110,8 @@ test('G1 usuarios.html: lista mascarada, filtro, detalhe com papéis e cadastro'
     await page.fill('#c-email', 'novo@exemplo.com.br');
     await page.click('#btn-salvar');
     await page.waitForSelector('#vista-lista:not([hidden])');
+    // A lista volta antes de a tabela terminar de recarregar: espera a linha nova (sem corrida).
+    await page.waitForFunction(() => (document.querySelector('#tabela')?.textContent || '').includes('Teste Novo Usuário'), null, { timeout: 10000 });
     assert.match(await page.textContent('#tabela'), /Teste Novo Usuário/);
 
     assert.deepEqual(erros, []);
