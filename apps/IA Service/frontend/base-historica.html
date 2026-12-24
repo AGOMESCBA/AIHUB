@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/app/ia-service/css/jaade-solicitacoes.css?v=20261217-2">
   <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
   <script src="/vendor/tabulator/tabulator.min.js"></script>
+  <link rel="stylesheet" href="/app/ia-service/css/jaade-agendas.css">
   <style>
     :root { --accent:#1d4ed8; --accent-light:#3b82f6; --accent-glow:rgba(29,78,216,.1); }
     .sidebar-logo .logo-icon { background:var(--accent) !important; }
@@ -150,25 +151,7 @@
     .jade-grade-dica { font-size:12px; color:var(--text-lo); }
     .jade-grade-dica #jade-atualizado { margin-right:8px; transition:color .3s; }
     .jade-grade-dica #jade-atualizado.flash { color:var(--accent); font-weight:700; }
-    .jade-relogio { display:flex; align-items:center; gap:14px; padding:10px 18px 10px 12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); box-shadow:var(--shadow-sm); min-width:300px; }
-    .jade-relogio[hidden] { display:none; }
     .modo-jaade .ajuda-so-base, body:not(.modo-jaade) .ajuda-so-jaade { display:none; }
-    .jr-anel { width:64px; height:64px; flex-shrink:0; transform:rotate(-90deg); }
-    .jr-trilho { fill:none; stroke:var(--border); stroke-width:6; }
-    .jr-arco { fill:none; stroke:var(--accent); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset .9s linear, stroke .3s; }
-    .jr-ponteiro { transform-origin:32px 32px; transform:rotate(90deg); stroke:var(--text-md); stroke-width:2.5; stroke-linecap:round; fill:var(--text-md); }
-    .jr-rotulo { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--text-lo); }
-    .jr-tempo { font-size:34px; font-weight:800; line-height:1.05; color:var(--text-hi); font-variant-numeric:tabular-nums; letter-spacing:.02em; }
-    .jr-sub { font-size:12px; color:var(--text-lo); margin-top:2px; }
-    .jade-relogio.rodando { border-color:var(--accent); background:var(--accent-glow); }
-    .jade-relogio.rodando .jr-tempo, .jade-relogio.rodando .jr-rotulo { color:var(--accent); }
-    .jade-relogio.rodando .jr-anel { animation:jadeGiro 1.6s linear infinite; }
-    .jade-relogio.rodando .jr-arco { stroke-dasharray:22 9; stroke-dashoffset:0; transition:none; }
-    .jade-relogio.iniciando .jr-tempo { color:var(--accent); }
-    .jade-relogio.parado .jr-tempo { color:var(--text-lo); }
-    .jade-relogio.parado .jr-arco { stroke:transparent; }
-    .jade-relogio.urgente .jr-arco { stroke:var(--warning); }
-    @media (max-width:640px) { .jade-relogio { min-width:0; width:100%; } .jr-tempo { font-size:28px; } }
     #btn-jade-aud-atualizar.carregando .jade-giro, #btn-jade-atualizar.carregando .jade-giro { animation:jadeGiro .8s linear infinite; }
     @keyframes jadeGiro { to { transform:rotate(360deg); } }
     #jade-tbody tr.jade-lote td { background:var(--bg-base); color:var(--text-hi); font-weight:800; font-size:12px; padding:7px 10px; cursor:pointer; }
@@ -504,25 +487,16 @@
             </div>
             <div class="ajuda-so-jaade">
               <h3>Como funciona</h3>
-              <p>A Jaade lê os chamados que entram em "Aguardar Retorno JAADE", analisa cada um e prepara o primeiro retorno. O relógio no topo mostra quanto falta para a próxima leitura, pelo horário do servidor.</p>
+              <p>A Jaade lê os chamados que entram em "Aguardar Retorno JAADE" e prepara o primeiro retorno. Selecione um relógio para consultar o histórico e operar o processo. Em Agendamento → Timers, defina o intervalo de cada rotina.</p>
+              <p>Executar agora pede uma execução sem deslocar a agenda. Reiniciar contador começa um intervalo inteiro sem executar. Pausar agenda congela as contagens da fonte e preserva as pausas individuais. Se a abertura por e-mail verificar a fila antes de terminar a coleta, os e-mails novos entram no próximo ciclo de abertura.</p>
               <h3>Leituras, lotes e auditoria</h3>
               <p>Cada leitura é registrada com os chamados que entraram no lote e o que a Jaade fez com cada um. Use a auditoria para conferir uma decisão antes de ajustar regras ou parâmetros.</p>
             </div>
           </div></details></div>
+          <div id="jt-paginas" hidden><button type="button" aria-label="Relógios anteriores">‹</button><strong></strong><button type="button" aria-label="Próximos relógios">›</button></div>
         </div>
-        <div class="head-actions listagem-acoes">
-        <div class="jade-relogio parado" id="jade-relogio" hidden title="Contagem até a próxima leitura da Jaade (horário do servidor)">
-          <svg class="jr-anel" viewBox="0 0 64 64" aria-hidden="true">
-            <circle class="jr-trilho" cx="32" cy="32" r="28"></circle>
-            <circle class="jr-arco" id="jade-relogio-arco" cx="32" cy="32" r="28" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"></circle>
-            <g class="jr-ponteiro"><line x1="32" y1="32" x2="32" y2="17"></line><line x1="32" y1="32" x2="41" y2="32"></line><circle cx="32" cy="32" r="2.5"></circle></g>
-          </svg>
-          <div class="jr-texto">
-            <div class="jr-rotulo" id="jade-relogio-rotulo">Jaade · próxima leitura</div>
-            <div class="jr-tempo" id="jade-relogio-tempo">--:--</div>
-            <div class="jr-sub" id="jade-relogio-sub"></div>
-          </div>
-        </div>
+        <div class="head-actions listagem-acoes" id="jt-topo">
+        <div id="jt-relogios" hidden></div>
         </div>
       </div>
 
@@ -833,6 +807,18 @@
         </section>
 
         <section class="jade-parametros" id="jade-parametros" aria-label="Configurações da Jaade">
+          <div id="jt-abas" role="group" aria-label="Agendamento da Jaade">
+            <button type="button" aria-pressed="true" aria-controls="jt-config">Configurações</button>
+            <button type="button" aria-pressed="false" aria-controls="jt-painel">Timers <span id="jt-qtd"></span></button>
+          </div>
+          <div id="jt-painel" hidden>
+            <div class="jt-barra"><strong id="jt-fonte"></strong>
+              <button type="button" class="btn btn-ghost" id="jt-geral"></button>
+              <button type="button" class="btn btn-primary" id="jt-novo">＋ Novo agendamento</button>
+            </div>
+            <div id="jt-lista"></div>
+          </div>
+          <div id="jt-config">
           <p class="jade-intro">A Jaade analisa, uma única vez, cada chamado que entra em "Aguardar Retorno JAADE" (antes do Primeiro Atendimento) sem responsável e sem posicionamento, e escreve o primeiro retorno ao cliente.</p>
 
           <div class="jade-modo-linha">
@@ -870,7 +856,7 @@
               <div class="jade-sub">Ambiente</div>
               <div class="jade-linha">
                 <div><label class="jade-rot" for="jade-fonte">Fonte SoftExpert</label><div class="jade-desc">Ambiente onde a Jaade lê e grava os chamados.</div></div>
-                <div class="jade-ctl"><select id="jade-fonte" class="form-control" onchange="carregarJadePa()"></select></div>
+                <div class="jade-ctl"><select id="jade-fonte" class="form-control" onchange="trocarFonteJade(this)"></select></div>
               </div>
               <div class="jade-linha">
                 <div><label class="jade-rot" for="jade-usuario">Usuário da Jaade no SoftExpert (CDUSER)</label><div class="jade-desc">Usuário que aparece como autor dos retornos.</div></div>
@@ -892,15 +878,11 @@
           <section class="jade-grupo recolhido" data-grupo="ciclo">
             <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('ciclo')" aria-expanded="false" title="Abre ou fecha este grupo">
               <span class="jade-grupo-ico" aria-hidden="true">⟳</span>
-              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Ciclo de leitura</span><span class="jade-grupo-resumo" id="jade-resumo-ciclo"></span><span class="jade-grupo-desc">De quanto em quanto tempo a Jaade procura chamados e quantos ela trata.</span></span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Limites e processamento</span><span class="jade-grupo-resumo" id="jade-resumo-ciclo"></span><span class="jade-grupo-desc">Defina os limites do PA. Os intervalos ficam em Timers.</span></span>
               <span class="jade-selo" id="jade-selo-ciclo"></span>
               <span class="jade-grupo-seta" aria-hidden="true">›</span>
             </button>
             <div class="jade-grupo-corpo">
-              <div class="jade-linha">
-                <div><label class="jade-rot" for="jade-intervalo">Intervalo entre leituras</label><div class="jade-desc">De quanto em quanto tempo a Jaade procura chamados novos.</div></div>
-                <div class="jade-ctl"><input type="number" id="jade-intervalo" class="form-control jade-num" min="1" max="60" step="1"><span class="jade-un">minutos</span></div>
-              </div>
               <div class="jade-linha">
                 <div><label class="jade-rot" for="jade-limite">Limite de chamados por dia</label><div class="jade-desc">Máximo de chamados novos analisados no dia (zera à meia-noite); 0 = sem limite. Os excedentes ficam para a triagem.</div></div>
                 <div class="jade-ctl"><input type="number" id="jade-limite" class="form-control jade-num" min="0" max="1000000" step="1"><span class="jade-un">por dia</span></div>
@@ -1134,6 +1116,7 @@
           </section>
         </div>
 
+          </div>
           <div class="jade-rodape-salvar" id="jade-rodape-salvar" hidden>
             <span class="jade-rodape-msg">● Alterações não salvas</span>
             <button type="button" class="btn btn-ghost" onclick="descartarJadePa()" title="Desfaz o que não foi salvo e volta aos valores gravados">Descartar</button>
@@ -1343,7 +1326,12 @@
   </div>
 </div>
 
+<dialog id="jt-dialogo" aria-labelledby="jt-titulo">
+  <div class="jt-barra"><h2 id="jt-titulo"></h2><button type="button" class="btn btn-ghost" aria-label="Fechar" id="jt-fechar">✕</button></div>
+  <div id="jt-corpo"></div><p role="alert" id="jt-erro"></p>
+</dialog>
 <script src="/js/auth.js"></script>
+<script src="/app/ia-service/js/jaade-agendas.js"></script>
 <script src="/iaservice/assets/grade-agrupamento.js"></script>
 <script src="/app/ia-service/js/sidebar.js"></script>
 <script src="/app/ia-service/js/mobile-viewport.js"></script>
@@ -1388,7 +1376,7 @@
 <script src="/app/ia-service/js/radar-visualizador.js?v=20261219-1"></script>
 <script src="/app/ia-service/js/radar-clientes.js?v=20261223-2"></script>
 <script src="/app/ia-service/js/radar-email.js?v=20261223-1"></script>
-<script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261223-1"></script>
+<script src="/app/ia-service/js/jaade-solicitacoes.js?v=20261223-2"></script>
 <script>
   const impState = { rows: [], sortField: 'criadoEm', sortDir: 'desc', destaqueId: null, operacaoLocal: false };
 
@@ -1644,7 +1632,6 @@
 
   function activateTab(id) {
     document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === id));
-    document.getElementById('jade-relogio').hidden = id !== 'tab-jade-pa';
     if (id === 'tab-jade-pa') atualizarTimerJade();
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === id));
   }
@@ -1815,7 +1802,6 @@
     document.getElementById('jade-devolucao').value = config.devolucaoAtiva ? '1' : '0';
     document.getElementById('jade-referencia').value = config.referenciaAtiva ? '1' : '0';
     document.getElementById('jade-aviso-arquivos').value = config.avisoArquivosAtivo ? '1' : '0';
-    document.getElementById('jade-intervalo').value = config.intervaloMinutos;
     document.getElementById('jade-coletar-logs').value = config.coletarLogs ? '1' : '0';
     document.getElementById('jade-abertura-email').value = config.aberturaEmail ? '1' : '0';
     document.getElementById('jade-abertura-email-ciclo').value = config.aberturaEmailPorCiclo ?? 20;
@@ -2002,38 +1988,8 @@
     resumirGruposJade();
   }
 
-  // Relógio do cabeçalho: em execução (tempo do lote) ou contagem até a próxima leitura.
   function atualizarTimerJade() {
-    const caixa = document.getElementById('jade-relogio');
-    const rotulo = document.getElementById('jade-relogio-rotulo');
-    const tempo = document.getElementById('jade-relogio-tempo');
-    const sub = document.getElementById('jade-relogio-sub');
-    const arco = document.getElementById('jade-relogio-arco');
-    const estado = (classe, r, t, sb, progresso) => {
-      caixa.className = `jade-relogio ${classe}`;
-      rotulo.textContent = r;
-      tempo.textContent = t;
-      sub.textContent = sb;
-      arco.setAttribute('stroke-dashoffset', String(100 - Math.max(0, Math.min(100, progresso))));
-    };
-    if (!jadePainel) return estado('parado', 'Jaade · próxima leitura', '--:--', 'carregando…', 0);
-    const { config, loteEmAndamento } = jadePainel;
-    const modo = config.modo === 'publicar' ? 'Produção' : 'Simulação';
-    const agora = Date.now() + jadeDifRelogio;
-    if (loteEmAndamento) {
-      const desde = loteEmAndamento.inicio ? agora - Date.parse(loteEmAndamento.inicio) : 0;
-      return estado('rodando', `Em execução${loteEmAndamento.id ? ` · Lote #${loteEmAndamento.id}` : ''}`, _mmss(desde),
-        loteEmAndamento.origem === 'manual' ? 'disparada pelo Executar agora' : `leitura agendada · ${modo}`, 100);
-    }
-    if (!config.ativo) return estado('parado', 'Job parado', '--:--', 'clique em Iniciar job para agendar', 0);
-    const intervaloMs = config.intervaloMinutos * 60000;
-    const proximo = config.proximoCicloEm ? Date.parse(config.proximoCicloEm)
-      : config.ultimoCicloEm ? Date.parse(config.ultimoCicloEm) + intervaloMs : agora;
-    const falta = proximo - agora;
-    if (falta <= 0) return estado('iniciando', 'Jaade · próxima leitura', '00:00', 'iniciando a leitura…', 100);
-    // O anel enche conforme o intervalo passa.
-    return estado(falta <= 30000 ? 'urgente' : '', 'Jaade · próxima leitura', _mmss(falta),
-      `a cada ${config.intervaloMinutos} min · ${modo}`, ((intervaloMs - falta) / intervaloMs) * 100);
+    timersJaade.atualizar(jadePainel, jadeDifRelogio);
   }
 
   // Enquanto a aba está aberta: segundo a segundo no contador; consulta o
@@ -2044,10 +2000,13 @@
     const aba = document.getElementById('tab-jade-pa');
     if (!aba.classList.contains('active') || document.hidden) return;
     atualizarTimerJade();
-    if (!jadePainel) return;
+    if (!jadePainel) {
+      if (timersJaade.urgente() && Date.now() - jadeUltimaConsulta >= 10000) carregarJadePa();
+      return;
+    }
     const { config, loteEmAndamento } = jadePainel;
     const proximo = config.proximoCicloEm ? Date.parse(config.proximoCicloEm) : 0;
-    const urgente = loteEmAndamento || (config.ativo && proximo && proximo - (Date.now() + jadeDifRelogio) <= 0);
+    const urgente = loteEmAndamento || timersJaade.urgente() || (config.ativo && !config.paPausado && !config.agendaPausada && proximo && proximo - (Date.now() + jadeDifRelogio) <= 0);
     if (Date.now() - jadeUltimaConsulta >= (urgente ? 10000 : 60000)) carregarJadePa({ manterFormulario: true });
   }, 1000);
 
@@ -2059,7 +2018,7 @@
     rotulo.textContent = 'Atualizando…';
     const inicio = Date.now();
     try {
-      await carregarJadePa({ manterFormulario: document.getElementById('tab-jade-pa').dataset.vista === 'pa' });
+      await carregarJadePa({ manterFormulario: jadeAlterado || document.getElementById('tab-jade-pa').dataset.vista === 'pa' });
     } finally {
       // Tempo mínimo para o retorno ser visível mesmo quando a resposta é instantânea.
       await new Promise(r => setTimeout(r, Math.max(0, 450 - (Date.now() - inicio))));
@@ -2069,8 +2028,12 @@
     }
   }
 
+  let consultaJaade = 0;
   async function carregarJadePa({ manterFormulario = false } = {}) {
+    const seq = ++consultaJaade;
+    const empresa = empresaIdAtual();
     const fonteId = document.getElementById('jade-fonte').value;
+    if (timersJaade.contexto(empresa, fonteId)) jadePainel = null;
     if (!fonteId) {
       if (jadeTabulator) { try { jadeTabulator.setData([]); } catch (_) {} }
       else { const el = document.getElementById('jade-tabulator'); if (el) el.innerHTML = '<div class="empty-state">Cadastre uma fonte do SoftExpert.</div>'; }
@@ -2079,6 +2042,7 @@
     jadeUltimaConsulta = Date.now();
     try {
       const painel = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa?empresa_id=${empresaIdAtual()}`);
+      if (seq !== consultaJaade || empresa !== empresaIdAtual()) return;
       if (fonteId !== document.getElementById('jade-fonte').value) return;
       if (!painel?.config || typeof painel.config !== 'object' || !Number.isFinite(Date.parse(painel.agora)))
         throw new Error('Não foi possível consultar a configuração do Primeiro Atendimento.');
@@ -2096,7 +2060,7 @@
       pillAtivo.textContent = config.ativo ? 'Job iniciado' : 'Job parado';
       const btnJob = document.getElementById('btn-jade-job');
       btnJob.classList.toggle('parar', !!config.ativo);
-      btnJob.title = config.ativo ? 'Para o agendamento (a leitura em andamento termina)' : 'Começa a contagem do intervalo e lê quando chegar a zero, repetindo a cada intervalo';
+      btnJob.title = config.ativo ? 'Desliga o agendamento geral da fonte. Para congelar o tempo restante, use Pausar agenda em Timers.' : 'Liga o agendamento da fonte e mantém as pausas definidas em Timers.';
       document.getElementById('jade-job-rotulo').textContent = config.ativo ? 'Parar job' : 'Iniciar job';
       document.getElementById('jade-job-icone').innerHTML = config.ativo
         ? '<rect x="6" y="6" width="12" height="12" rx="1.5"/>'
@@ -2137,7 +2101,8 @@
       marca.classList.add('flash');
       setTimeout(() => marca.classList.remove('flash'), 900);
     } catch (err) {
-      if (fonteId !== document.getElementById('jade-fonte').value) return;
+      if (seq !== consultaJaade || empresa !== empresaIdAtual() || fonteId !== document.getElementById('jade-fonte').value) return;
+      timersJaade.falha();
       const marca = document.getElementById('jade-atualizado');
       marca.textContent = 'Falha ao atualizar o Primeiro Atendimento. Confira a conexão e tente novamente.';
     }
@@ -2557,7 +2522,16 @@
     jadeAlterado = alterado;
     document.getElementById('jade-rodape-salvar').hidden = !alterado;
   }
-  document.getElementById('jade-parametros').addEventListener('input', () => _marcarAlteradoJade(true));
+  function trocarFonteJade(campo) {
+    if (jadeAlterado && jadePainel?.config?.fonteId && !confirm('Descartar as alterações não salvas e mudar de fonte?')) {
+      campo.value = jadePainel.config.fonteId;
+      return;
+    }
+    carregarJadePa();
+  }
+  document.getElementById('jade-parametros').addEventListener('input', ev => {
+    if (ev.target.id !== 'jade-fonte') _marcarAlteradoJade(true);
+  });
   document.getElementById('jade-parametros').addEventListener('change', (ev) => { if (ev.target.id !== 'jade-fonte') _marcarAlteradoJade(true); });
   async function descartarJadePa() {
     await carregarJadePa();
@@ -2643,7 +2617,7 @@
     const faltaModulo = admin && ((abreAlgo && !val('jade-abertura-modulo').value) || (liga('jade-abertura-whatsapp') && !val('jade-abertura-modulo-se').value));
     const resumos = {
       conexao: [texto('jade-fonte'), `usuário ${val('jade-usuario').value || '—'}`, somente ? `só ${somente}` : 'todos os chamados'],
-      ciclo: [`A cada ${val('jade-intervalo').value || '—'} min`, limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
+      ciclo: ['Intervalos em Timers', limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
       retorno: [liga('jade-devolucao') ? 'Pede informação (IA-INFORMACAO)' : 'Não publica pedidos de informação',
         liga('jade-referencia') ? 'usa chamado de referência' : 'sem chamado de referência',
         liga('jade-aviso-arquivos') ? 'avisa arquivos não lidos' : 'não avisa arquivos não lidos',
@@ -3377,7 +3351,6 @@
             aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,
             aberturaSoftexpert: document.getElementById('jade-abertura-chave').checked,
           }),
-          intervaloMinutos: Number(document.getElementById('jade-intervalo').value),
           limiteDiario: Number(document.getElementById('jade-limite').value),
           processamentosSimultaneos: Number(document.getElementById('jade-paralelo').value),
           usuarioSoftexpert: document.getElementById('jade-usuario').value.trim(),
@@ -3427,7 +3400,7 @@
         method: 'PUT', body: JSON.stringify({ ativo: iniciar }),
       });
       showInfo(iniciar
-        ? `Job iniciado: a primeira leitura acontece quando o relógio chegar a zero (a cada ${jadePainel.config.intervaloMinutos} min).`
+        ? 'Job iniciado. Confira as próximas execuções em Timers.'
         : 'Job parado. Nenhuma leitura agendada; o Executar agora continua disponível.');
       setTimeout(hideInfo, 6000);
       await carregarJadePa({ manterFormulario: true });
@@ -3996,6 +3969,8 @@
     } catch (err) { showError('Falha ao carregar a página: ' + err.message); }
   }
 
+  const timersJaade = criarTimersJaade({ api, empresaIdAtual, escapeHtml, formatarDataHora, _mmss,
+    recarregar: () => carregarJadePa({ manterFormulario: true }), showInfo, showError });
   aplicarModoDaTela();
   window._iahubAuthReady?.then(carregarTudo) ?? carregarTudo();
   // Na tela da Jaade as importações não aparecem: não consulta a cada 10 s.

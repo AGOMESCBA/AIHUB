@@ -1,0 +1,148 @@
+'use strict';
+// HTML e componentes locais. Todo tráfego do navegador é interceptado.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+const front = path.resolve(__dirname,'../frontend');
+const banco = require('../backend/database');
+banco.inicializarDB(':memory:');
+require('../../../modules/jobs/database').inicializarDB(':memory:');
+const repo = require('../backend/repositories/jade-pa-repository');
+const fonte = require('../backend/repositories/agente-local-repository').criarFonte(1,{
+  connectionKey:'teste', nome:'SE ITSM', sistemaOrigem:'softexpert', adapter:'softexpert-sqlserver', ativo:true,
+});
+const agendas = require('../backend/services/jaade-agendas');
+const base = '/app/ia-service/';
+const html = base+'jaade-primeiro-atendimento.html';
+const recursos = {
+  [html]:path.join(front,'base-historica.html'),
+  '/css/iahub.css':path.resolve(__dirname,'../../../packages/ui/frontend/css/iahub.css'),
+  '/iaservice/assets/grade-agrupamento.js':path.join(front,'j2a/assets/grade-agrupamento.js'),
+  '/iaservice/assets/jaade-whats.png':path.join(front,'j2a/assets/jaade-whats.png'),
+};
+for (const ext of ['css','js']) recursos['/vendor/tabulator/tabulator.min.'+ext]=path.resolve(__dirname,'../../IA Talk/frontend/vendor/tabulator/tabulator.min.'+ext);
+
+test('tela real: configurações, cadastro, relógios, atalhos, paginação e falha de rede', async t=>{
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const p=await browser.newPage({viewport:{width:1787,height:940}});
+  const erros=[];
+  p.on('pageerror',err=>{erros.push(err.message); console.error(err.stack);});
+  p.setDefaultTimeout(4000);
+  let quantidade=0, falhar=false, admin=true;
+  await p.addInitScript(()=>{window._iahubEmpresa={id:1,nome:'Teste'};window._iahubUser={role:'admin'};});
+  await p.route('**/*',async route=>{
+    const u=new URL(route.request().url()),s=u.pathname;
+    if(s==='/api/ia-service/base-historica/fontes') return route.fulfill({json:[fonte]});
+    if(s.endsWith('/jade-pa')){
+      if(falhar)return route.fulfill({status:503,json:{error:'Indisponível'}});
+      const a=agendas.painel(1,fonte.id);
+      a.admin=admin;
+      while(a.itens.length<quantidade)a.itens.push({...a.itens[0],id:'teste'+a.itens.length,nome:'Rotina '+(a.itens.length+1)});
+      return route.fulfill({json:{config:repo.getConfig(1,fonte.id),agendas:a,agora:new Date().toISOString(),lotes:[],semLote:[],servicoJobs:{modo:'site'}}});
+    }
+    if(s.endsWith('/agendas')){
+      const dados=route.request().postDataJSON();
+      agendas.comando(1,fonte.id,dados,'teste');
+      return route.fulfill({json:{ok:true}});
+    }
+    if(s.startsWith('/api/'))return route.fulfill({json:[]});
+    let arquivo=recursos[s];
+    if(s.startsWith(base+'css/') || ['js/jaade-agendas.js','js/sidebar.js','js/mobile-viewport.js'].includes(s.slice(base.length))) arquivo=path.join(front,s.slice(base.length));
+    if(arquivo && fs.existsSync(arquivo))return route.fulfill({path:arquivo});
+    return route.fulfill({body:'',contentType:'application/javascript'});
+  });
+  await p.goto('http://jaade.test'+html);
+  await p.click('button[data-vista=agenda]');
+  await p.click('#jt-abas button:last-child');
+  await p.waitForSelector('#jt-lista:text("Salve primeiro")');
+  repo.salvarConfig(1,fonte.id,{ativo:true,intervaloMinutos:15});
+  const atualizar=()=>p.evaluate(()=>carregarJadePa({manterFormulario:true}));
+  await p.evaluate(async ()=>{
+    Object.defineProperty(document,'activeElement',{configurable:true,get:()=>null});
+    try { await carregarJadePa({manterFormulario:true}); }
+    finally { delete document.activeElement; }
+  });
+  assert.equal(await p.locator('.jt-cartao').count(),1);
+  await p.click('#jt-novo');
+  if(process.env.JAADE_PREVIAS)await p.screenshot({path:path.join(process.env.JAADE_PREVIAS,'jaade-real-cadastro.png')});
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.jt-cartao').count(),1);
+  await p.click('#jt-novo');
+  await p.click('[data-min="60"]');
+  await p.click('#jt-form button.btn-primary');
+  await p.waitForSelector('.jt-cartao:nth-child(2)');
+  await p.click('#jt-abas button:first-child');
+  await p.evaluate(()=>{const campo=document.getElementById('jade-limite');campo.value='123';campo.dispatchEvent(new Event('input',{bubbles:true}));});
+  await p.click('.jt-cartao:first-child');
+  await p.click('#jt-corpo [data-acao=editar]');
+  const jobs=require('../../../modules/jobs/repositorio');
+  jobs.salvarControle('ia-service.jade-pa','1:'+fonte.id,{pausado:true});
+  await atualizar();
+  assert.match(await p.innerText('#jt-previa'),/Pausado em Jobs/);
+  await p.fill('#jt-min','12');
+  assert.doesNotMatch(await p.innerText('#jt-previa'),/\d\d:\d\d/);
+  jobs.salvarControle('ia-service.jade-pa','1:'+fonte.id,{pausado:false});
+  await atualizar();
+  assert.match(await p.innerText('#jt-previa'),/Próximas execuções/);
+  await p.click('#jt-form button.btn-primary');
+  await p.waitForSelector('#jt-dialogo',{state:'hidden'});
+  assert.equal(repo.getConfig(1,fonte.id).intervaloMinutos,12);
+  assert.equal(await p.inputValue('#jade-limite'),'123');
+  await p.evaluate(()=>{
+    const campo=document.getElementById('jade-fonte');
+    campo.add(new Option('Outra fonte','outra'));
+  });
+  await p.click('[data-grupo=conexao] .jade-grupo-cab');
+  p.once('dialog',d=>d.dismiss());
+  await p.selectOption('#jade-fonte','outra');
+  assert.equal(await p.inputValue('#jade-fonte'),String(fonte.id));
+  assert.equal(await p.inputValue('#jade-limite'),'123');
+  await p.click('#jt-abas button:last-child');
+  await p.click('#jt-lista [data-acao=pausar][data-i="0"]');
+  await p.waitForSelector('#jt-lista [data-acao=retomar][data-i="0"]');
+  await p.click('#jt-geral');
+  await p.waitForSelector('#jt-geral:text("Retomar")');
+  await p.click('#jt-geral');
+  await p.waitForSelector('#jt-geral:text("Pausar")');
+  assert.equal(repo.getConfig(1,fonte.id).paPausado,true);
+  await p.click('#jt-lista [data-acao=retomar][data-i="0"]');
+  await p.waitForSelector('#jt-lista [data-acao=pausar][data-i="0"]');
+  repo.salvarConfig(1,fonte.id,{modo:'publicar',usuarioSoftexpert:'1',coletarLogs:true,aberturaEmail:true,aberturaWhatsapp:true,
+    aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},aberturaModuloPadraoSe:{nome:'Processos',familia:'P'}});
+  for (const t of agendas.painel(1,fonte.id).itens) {
+    agendas.comando(1,fonte.id,{acao:'salvar',id:t.id,versao:repo.getConfig(1,fonte.id).agendaVersao,
+      minutos:t.id.includes('whatsapp')?5:t.id.endsWith('jade-pa')?15:60,pausada:false},'teste');
+  }
+  for(const width of [1787,1366,390]){
+    await p.setViewportSize({width,height:930});
+    await p.mouse.move(width-20,100);
+    await p.waitForTimeout(350);
+    for(quantidade of [4,5,6,7,8,9,10]){
+      await atualizar();
+      await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const info=await p.evaluate(()=>{const c=document.getElementById('jt-relogios');return [c.clientWidth,c.scrollWidth,c.children.length, ...[...c.children].filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.innerText)];});
+      assert.ok(info[1]<=info[0]+1 && info.length===3,JSON.stringify({width,quantidade,info}));
+      if(width===1787)assert.equal(info[2],quantidade);
+      if(width===1366 && quantidade===10){
+        assert.equal(info[2],8);
+        await p.click('#jt-paginas button:last-child');
+        assert.equal(await p.innerText('#jt-paginas strong'),'9 de 10');
+        await p.click('#jt-paginas button:first-child');
+      }
+      if(process.env.JAADE_PREVIAS && [4,10].includes(quantidade))await p.screenshot({path:path.join(process.env.JAADE_PREVIAS,'jaade-real-'+width+'-'+quantidade+'.png')});
+    }
+  }
+  quantidade=0;admin=false;
+  await p.evaluate(()=>document.documentElement.dataset.theme='dark');
+  await atualizar();
+  assert.ok(await p.isHidden('#jt-novo'));
+  assert.equal(await p.locator('#jt-lista [data-i="1"]').count(),0);
+  falhar=true;
+  await atualizar();
+  assert.ok(await p.isVisible('#jt-lista:text("Sem comunicação")'));
+  assert.equal(await p.locator('.jt-cartao').count(),0);
+  assert.deepEqual(erros,[]);
+});

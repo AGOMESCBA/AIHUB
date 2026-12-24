@@ -74,6 +74,9 @@ function definicao(id) {
       const jobsRepo = require('../../../../modules/jobs/repositorio');
       const continuar = aux.criarContinuar(t, empresaId, fonteId, { posse: () => jobsRepo.concessaoVigente(execId), origem });
       if (!continuar()) return { resultado: 'vazio', resumo: { motivo: 'Tarefa desligada, pausada ou sem posse.' } };
+      if (origem === 'agendado' && !require('../services/jaade-agendas').iniciarAuxiliar(empresaId, fonteId, id, Date.now(), execId)) {
+        return { resultado: 'vazio', resumo: { motivo: 'Agenda alterada antes da execução.' } };
+      }
       try {
         return await aux.executarTarefa(t, empresaId, fonteId, { continuar });
       } catch (err) {

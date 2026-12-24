@@ -141,20 +141,18 @@ test('D2: download falha (404/403) → chamado abre sem o arquivo, cliente receb
     assert.equal(r.anexo_status, 'pendente');
     assert.match(r.anexo_erro, new RegExp('IA Talk.*' + msg.slice(0, 10)));
     assert.equal(r.anexo_tentativas, 1);
-    assert.ok(r.anexo_proxima_em > Date.now() + 60000, 'espera antes da próxima tentativa');
+    assert.ok(r.anexo_proxima_em <= Date.now(), 'sem espera (23/12): já elegível na próxima execução');
     assert.equal(avisos.length, 1, 'o número chega ao cliente');
   }
 });
 
-test('nova tentativa só depois da espera; confere a origem, baixa, anexa e confirma no chamado', async () => {
+test('sem espera (23/12): a próxima execução já tenta; confere a origem, baixa, anexa e confirma no chamado', async () => {
   baixar = async () => { throw Object.assign(new Error('IA Talk fora do ar'), { indisponivel: true }); };
   await confirmar();
   await ciclo();
   assert.equal(ler().anexo_status, 'pendente');
-  assert.equal(fila.haAnexosPendentes(1, 'f'), false, 'ainda dentro da espera');
-  assert.equal((await fila.processarAnexosPendentes(1, 'f')).processadas, 0);
+  assert.equal(fila.haAnexosPendentes(1, 'f'), true, 'sem espera: já elegível');
   baixar = async id => ({ id, nome: 'foto.JPG', mime: 'image/jpeg', conteudo: BYTES });
-  vencerEspera();
   assert.equal(fila.haAnexosPendentes(1, 'f'), true);
   const res = await fila.processarAnexosPendentes(1, 'f');
   assert.deepEqual(res, { processadas: 1, enviados: 1, falharam: 0 });
@@ -191,61 +189,57 @@ test('SOAP confirma, mas o anexo não aparece no chamado: continua pendente (nã
   assert.match(r.anexo_erro, /ainda não aparece/);
 });
 
-test('5 tentativas sem sucesso → "falhou", aviso ao cliente e à equipe uma vez só; espera cresce a cada tentativa', async () => {
+test('nunca desiste (23/12): segue pendente a cada execução; na 5ª tentativa avisa cliente e equipe uma vez só', async () => {
   baixar = async () => { throw new Error('IA Talk fora do ar'); };
   await confirmar();
   await ciclo();
   avisos.length = 0; equipe.length = 0;
-  const esperas = [];
-  for (let i = 2; i <= 5; i++) {
-    const antes = Date.now();
-    vencerEspera();
+  for (let i = 2; i <= 7; i++) {
     await fila.processarAnexosPendentes(1, 'f');
     const r = ler();
-    assert.equal(r.anexo_tentativas, i);
-    if (i < 5) { assert.equal(r.anexo_status, 'pendente'); esperas.push(r.anexo_proxima_em - antes); }
+    assert.equal(r.anexo_tentativas, i, 'tenta de novo em toda execução, sem espera');
+    assert.equal(r.anexo_status, 'pendente', 'nunca vira "falhou"');
+    assert.ok(r.anexo_proxima_em <= Date.now());
   }
-  for (let i = 1; i < esperas.length; i++) assert.ok(esperas[i] > esperas[i - 1], 'espera crescente');
   const r = ler();
-  assert.equal(r.anexo_status, 'falhou');
-  assert.equal(r.anexo_proxima_em, null);
   assert.match(r.anexo_erro, /IA Talk fora do ar/);
-  assert.match(r.anexo_erro, /aviso ao cliente: enviado/);
-  assert.equal(avisos.length, 1);
+  assert.match(r.anexo_erro, /cliente e equipe avisados/);
+  assert.equal(avisos.length, 1, 'cliente avisado uma vez só');
   assert.match(avisos[0].texto, /chamado 000123 foi aberto, mas não consegui incluir o arquivo/);
   assert.equal(avisos[0].idempotencyKey, 'anexo-falhou-f-1');
   const eq = equipe.filter(x => /anexo enviado pelo WhatsApp não entrou/.test(x.texto));
-  assert.equal(eq.length, 1);
+  assert.equal(eq.length, 1, 'equipe avisada uma vez só');
   assert.match(eq[0].texto, /000123/);
-  // Depois de "falhou", o job não tenta mais.
-  vencerEspera();
-  assert.equal(fila.haAnexosPendentes(1, 'f'), false);
-  await fila.processarAnexosPendentes(1, 'f');
-  assert.equal(ler().anexo_tentativas, 5);
+  assert.equal(fila.haAnexosPendentes(1, 'f'), true, 'continua na fila');
 });
 
-test('recusa definitiva (tipo/tamanho) → "falhou" na hora, sem repetir', async () => {
+test('recusa definitiva (tipo/tamanho): avisa uma vez e continua sendo tentada (23/12)', async () => {
   baixar = async () => { throw new Error('timeout'); };
   await confirmar();
   await ciclo();
+  avisos.length = 0; equipe.length = 0;
   baixar = async id => ({ id, nome: 'programa.exe', mime: 'application/x-msdownload', conteudo: BYTES });
   anexar = async () => ({ ok: false, definitivo: true, motivo: 'Tipo de arquivo não aceito pelo SoftExpert (programa.exe).' });
-  vencerEspera();
   const res = await fila.processarAnexosPendentes(1, 'f');
   assert.equal(res.falharam, 1);
-  assert.equal(ler().anexo_status, 'falhou');
+  assert.equal(ler().anexo_status, 'pendente');
   assert.equal(ler().anexo_tentativas, 2);
   assert.match(ler().anexo_erro, /Tipo de arquivo não aceito/);
+  assert.equal(avisos.length, 1);
+  await fila.processarAnexosPendentes(1, 'f');
+  assert.equal(ler().anexo_tentativas, 3, 'tentada de novo na execução seguinte');
+  assert.equal(avisos.length, 1, 'sem novo aviso');
 });
 
-test('mídia 404 no IA Talk na nova tentativa é definitiva', async () => {
+test('mídia 404 no IA Talk: continua pendente e é tentada de novo (23/12)', async () => {
   baixar = async () => { throw new Error('timeout'); };
   await confirmar();
   await ciclo();
   baixar = async () => { throw Object.assign(new Error('Mídia não encontrada.'), { status: 404 }); };
-  vencerEspera();
   await fila.processarAnexosPendentes(1, 'f');
-  assert.equal(ler().anexo_status, 'falhou');
+  assert.equal(ler().anexo_status, 'pendente');
+  await fila.processarAnexosPendentes(1, 'f');
+  assert.equal(ler().anexo_tentativas, 3);
 });
 
 test('origem fora na conferência: conta a tentativa e segue pendente', async () => {
@@ -260,18 +254,18 @@ test('origem fora na conferência: conta a tentativa e segue pendente', async ()
   assert.equal(extras.length, 0);
 });
 
-test('"Reenviar anexo" manual: vale para "falhou", não espera o prazo e não avisa o cliente de novo', async () => {
+test('"Reenviar anexo" manual: vale para "falhou" antigo, não espera e não avisa o cliente de novo', async () => {
   baixar = async () => { throw new Error('timeout'); };
   await confirmar();
   await ciclo();
   db.prepare("UPDATE jaade_solicitacoes SET anexo_status='falhou',anexo_tentativas=5,anexo_proxima_em=NULL").run();
   avisos.length = 0; equipe.length = 0;
-  // Falha de novo: continua "falhou", sem novo aviso.
+  // Falha de novo: volta a pendente (job tenta sempre), sem novo aviso.
   let r = await fila.reenviarAnexo(1, 'f', 1, { manual: true });
-  assert.equal(r.status, 'falhou');
+  assert.equal(r.status, 'pendente');
   assert.equal(avisos.length, 0);
   assert.equal(equipe.length, 0);
-  assert.match(ler().anexo_erro, /nova tentativa manual/);
+  assert.match(ler().anexo_erro, /cliente e equipe avisados/);
   // Arquivo disponível: entra.
   baixar = async id => ({ id, nome: 'foto.JPG', mime: 'image/jpeg', conteudo: BYTES });
   r = await fila.reenviarAnexo(1, 'f', 1, { manual: true });
@@ -279,6 +273,33 @@ test('"Reenviar anexo" manual: vale para "falhou", não espera o prazo e não av
   assert.equal(ler().anexo_status, 'enviado');
   // Já enviado: o botão recusa.
   await assert.rejects(fila.reenviarAnexo(1, 'f', 1, { manual: true }), /já foi enviado/);
+});
+
+test('registro antigo "falhou" volta sozinho pelo job, sem novo aviso ao cliente nem à equipe (23/12)', async () => {
+  baixar = async () => { throw new Error('timeout'); };
+  await confirmar();
+  await ciclo();
+  db.prepare("UPDATE jaade_solicitacoes SET anexo_status='falhou',anexo_tentativas=5,anexo_proxima_em=NULL,anexo_erro='Falha antiga (aviso ao cliente: enviado; equipe: avisada)'").run();
+  avisos.length = 0; equipe.length = 0;
+  assert.equal(fila.haAnexosPendentes(1, 'f'), true, 'o job volta a pegar o "falhou"');
+  await fila.processarAnexosPendentes(1, 'f');
+  assert.equal(ler().anexo_status, 'pendente');
+  assert.equal(ler().anexo_tentativas, 6);
+  assert.equal(avisos.length, 0);
+  assert.equal(equipe.length, 0);
+  baixar = async id => ({ id, nome: 'foto.JPG', mime: 'image/jpeg', conteudo: BYTES });
+  await fila.processarAnexosPendentes(1, 'f');
+  assert.equal(ler().anexo_status, 'enviado');
+});
+
+test('erro antes da posse do anexo anda a vez (23/12)', async () => {
+  baixar = async () => { throw new Error('timeout'); };
+  await confirmar();
+  await ciclo();
+  db.prepare("UPDATE jaade_solicitacoes SET anexo_proxima_em=1").run();
+  db.prepare("UPDATE jaade_solicitacoes SET conteudo='corrompido'").run();
+  await fila.processarAnexosPendentes(1, 'f');
+  assert.ok(Number(ler().anexo_proxima_em) > 1, 'não fica sempre entre os primeiros');
 });
 
 test('botão e job ao mesmo tempo: um único envio do anexo; posse vencida (processo caiu) é retomada', async () => {

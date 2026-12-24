@@ -123,8 +123,26 @@ function _execucao(r, { comLog = false } = {}) {
   };
 }
 
+// Uma execução manual posterior não substitui a referência da agenda automática.
+function retentativaAgendada(jobId, instancia, execId) {
+  const r = getDB().prepare(`SELECT e.fim, e.resultado, e.resumo, c.aguardar_ate
+    FROM jobs_execucoes e LEFT JOIN jobs_concessoes c
+      ON c.job_id=e.job_id AND c.instancia=e.instancia
+    WHERE e.id=? AND e.job_id=? AND e.instancia=? AND e.origem='agendado'
+      AND e.fim IS NOT NULL AND e.resultado IN ('erro','timeout','interrompido')`)
+    .get(execId, jobId, instancia);
+  if (!r || (r.resultado === 'interrompido' && _json(r.resumo)?.motivoEncerramento !== 'cedeu_vaga')) return null;
+  return r.aguardar_ate > r.fim ? r.aguardar_ate : r.fim;
+}
+
 function ultimaExecucao(jobId, instancia) {
   return _execucao(getDB().prepare('SELECT * FROM jobs_execucoes WHERE job_id = ? AND instancia = ? ORDER BY id DESC LIMIT 1').get(jobId, instancia));
+}
+
+// A execução avulsa não é a referência de tempo do ciclo automático.
+function ultimoInicioAgendado(jobId, instancia) {
+  return getDB().prepare("SELECT inicio FROM jobs_execucoes WHERE job_id = ? AND instancia = ? AND origem = 'agendado' ORDER BY id DESC LIMIT 1")
+    .get(jobId, instancia)?.inicio ?? null;
 }
 
 /** Última que terminou (a tela mostra a anterior enquanto uma nova roda). */
@@ -387,7 +405,8 @@ module.exports = {
   TODAS,
   tomarConcessao, renovarConcessao, devolverConcessao, concessaoVigente, falhasSeguidas, listarConcessoes,
   abrirExecucao, salvarLogExecucao, fecharExecucao, listarExecucoesOrfas, ultimaExecucao, ultimaExecucaoConcluida, getExecucao, listarExecucoesAbertas,
-  listarExecucoes, resumoExecucoes, podarHistorico,
+  retentativaAgendada,
+  listarExecucoes, resumoExecucoes, podarHistorico, ultimoInicioAgendado,
   criarPedido, pedidoAberto, listarPedidosAbertos, atenderPedido,
   getConfigJobs, salvarConfigJobs, listarControles, salvarControle, pausa,
   registrarEvento, listarEventos,

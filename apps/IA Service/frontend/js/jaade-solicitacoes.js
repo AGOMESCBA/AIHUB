@@ -475,7 +475,8 @@
       ['Aviso no WhatsApp', ({pendente:'Envio pendente',enfileirado:'Aceito pelo IA Talk',revisar:'Revisar atendimento'})[r.aviso] || '—'],
       ['Anexo', rotuloAnexo(r) ? `${rotuloAnexo(r)}${r.anexoTentativas ? ` (${r.anexoTentativas} tentativa${r.anexoTentativas > 1 ? 's' : ''})` : ''}` : null],
       ['Motivo do anexo', ['pendente', 'falhou'].includes(r.anexoStatus) ? r.anexoErro : null],
-      ['Próxima tentativa do anexo', r.anexoStatus === 'pendente' && r.anexoProximaEm ? formatarData(r.anexoProximaEm) : null],
+      // Sem espera (23/12): o job tenta o anexo em toda execução; o campo guarda a última tentativa.
+      ['Última tentativa do anexo', ['pendente', 'falhou'].includes(r.anexoStatus) && r.anexoProximaEm ? formatarData(r.anexoProximaEm) : null],
       ['Motivo da revisão', !seNumero && r.integracao === 'revisar' ? r.erro : null],
       ['Início', formatarData(r.criado)],
       ['Última atualização', formatarData(r.atualizado)],

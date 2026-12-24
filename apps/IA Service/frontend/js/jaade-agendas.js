@@ -1,0 +1,289 @@
+'use strict';
+
+// Um só relógio visual, acionado pelo ciclo de atualização do painel da Jaade.
+// As datas, permissões e decisões de execução vêm do servidor.
+function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHora, _mmss, recarregar, showInfo, showError }) {
+  const el = id => document.getElementById('jt-' + id);
+  const fonte = document.getElementById('jade-fonte');
+  const relogios = el('relogios'), paginas = el('paginas'), lista = el('lista');
+  const dialogo = el('dialogo'), corpo = el('corpo');
+  const abas = [...el('abas').children];
+  const pa = 'ia-service.jade-pa';
+  const nomes = {
+    'ia-service.jaade-radar-coleta': 'Coleta de e-mail',
+    'ia-service.jaade-radar-abertura': 'Abertura por e-mail',
+    'ia-service.jaade-whatsapp-abertura': 'WhatsApp',
+  };
+  const titulo = t => nomes[t.id] || t.nome;
+  const tempo = () => Date.now() + diferenca;
+  const hora = iso => iso ? new Date(iso).toLocaleTimeString('pt-BR') : '—';
+  const formato = min => min === 60 ? '1 hora' : min + ' min';
+  const permite = t => painel.agendas.admin || t.id === pa;
+  let empresa, fonteId, painel, diferenca = 0, pagina = 0, tamanho = 0;
+  let indisponivel = false, enviando = false, foco = null, aviso, versaoDetalhes;
+  const endpoint = () => '/api/ia-service/base-historica/fontes/' + encodeURIComponent(fonteId) + '/jade-pa/agendas';
+  const consulta = () => '?empresa_id=' + encodeURIComponent(empresa);
+  const mesmoContexto = () => empresa === empresaIdAtual() && fonteId === fonte.value;
+
+  function contexto(e, f) {
+    if (e === empresa && f === fonteId) return false;
+    empresa = e;
+    fonteId = f;
+    pagina = 0;
+    painel = null;
+    indisponivel = false;
+    if (dialogo.open) dialogo.close();
+    limpar(f ? 'Consultando agendas…' : 'Selecione uma fonte SoftExpert.');
+    return true;
+  }
+
+  function limpar(texto) {
+    paginas.hidden = relogios.hidden = el('novo').hidden = el('geral').hidden = true;
+    el('qtd').textContent = el('fonte').textContent = '';
+    lista.textContent = texto;
+    relogios.replaceChildren();
+  }
+
+  abas.forEach((botao,i) => botao.onclick = () => {
+    abas.forEach(b => b.setAttribute('aria-pressed',String(b === botao)));
+    el('config').hidden = i === 1;
+    el('painel').hidden = i === 0;
+  });
+  paginas.firstElementChild.onclick = () => { pagina--; montarRelogios(); };
+  paginas.lastElementChild.onclick = () => { pagina++; montarRelogios(); };
+
+  function montarRelogios() {
+    if (!painel?.agendas || indisponivel) return;
+    const itens = painel.agendas.itens;
+    const largura = relogios.clientWidth;
+    const colunas = Math.min(5, Math.max(1, Math.floor((largura + 8) / 218)));
+    const compacto = itens.length > colunas;
+    tamanho = colunas * 2;
+    pagina = Math.max(0, Math.min(pagina, Math.ceil(itens.length / tamanho) - 1));
+    const inicio = pagina * tamanho;
+    paginas.hidden = itens.length <= tamanho;
+    paginas.children[1].textContent = (inicio + 1) + ' de ' + itens.length;
+    paginas.firstElementChild.disabled = !pagina;
+    paginas.lastElementChild.disabled = inicio + tamanho >= itens.length;
+    relogios.classList.toggle('jt-compacto', compacto);
+    const n = compacto ? Math.min(colunas,Math.ceil(itens.length / 2)) : itens.length;
+    relogios.style.setProperty('--jt-colunas',Math.max(1,n));
+    relogios.innerHTML = itens.slice(inicio,inicio+tamanho).map((t,i) =>
+      '<button type="button" class="jt-cartao" data-acao="detalhes" data-i="'+(inicio+i)+'">' +
+      '<span class="jt-anel" aria-hidden="true"></span><span class="jt-nome">'+esc(titulo(t))+'</span>' +
+      '<strong>--:--</strong><small>A cada '+formato(t.minutos)+'</small><span class="jt-estado"></span></button>').join('');
+    desenhar();
+  }
+  let larguraAnterior = 0;
+  new ResizeObserver(([entrada]) => {
+    const largura = Math.round(entrada.contentRect.width);
+    if (largura && largura !== larguraAnterior) { larguraAnterior = largura; montarRelogios(); }
+  }).observe(el('topo'));
+
+  function situacao(t) {
+    if (t.ocupada) return 'Em execução';
+    if (t.pendente) return 'Pedido enviado';
+    if (t.bloqueio) return t.bloqueio;
+    if (!t.proxima || Date.parse(t.proxima) <= tempo()) return 'Aguardando início';
+    return 'Às ' + hora(t.proxima);
+  }
+
+  function desenhar() {
+    if (!painel?.agendas || indisponivel) return;
+    const itens = painel.agendas.itens;
+    const proxima = Math.min(...itens.filter(t => !t.ocupada && !t.pendente && t.proxima).map(t => Date.parse(t.proxima)));
+    for (const btn of relogios.children) {
+      const t = itens[btn.dataset.i];
+      const falta = t.proxima ? Date.parse(t.proxima) - tempo() : 0;
+      const valor = t.ocupada ? (t.inicio ? '↑ ' + _mmss(tempo()-Date.parse(t.inicio)) : '—') :
+        t.bloqueio || t.pendente ? '--:--' : _mmss(falta);
+      const falhou = ['erro','timeout','interrompido'].includes(t.resultado);
+      const destaque = !t.ocupada && !t.pendente && Date.parse(t.proxima) === proxima;
+      btn.classList.toggle('jt-proximo', destaque);
+      btn.dataset.estado = t.ocupada ? 'ativo' : t.bloqueio ? 'parado' : falhou ? 'erro' : falta <= 30000 ? 'perto' : '';
+      btn.style.setProperty('--jt-progresso', (t.ocupada ? 100 : t.bloqueio ? 0 : Math.max(0, Math.min(100, 100 - falta / (t.minutos * 600)))) + '%');
+      btn.querySelector('strong').textContent = valor;
+      btn.querySelector('.jt-estado').textContent = (falhou ? 'Falha · ' : '') + situacao(t);
+      btn.title = t.nome + ' · A cada ' + formato(t.minutos) + ' · Abrir opções';
+      if (dialogo.open && el('ao-vivo')?.dataset.id === t.id) el('ao-vivo').textContent = valor + ' · ' + situacao(t);
+    }
+  }
+
+  function botao(acao, texto, i, ativo = true) {
+    return '<button type="button" class="btn btn-ghost" data-acao="'+acao+'" data-i="'+i+'"'+(ativo ? '' : ' disabled')+'>'+texto+'</button>';
+  }
+  function acoes(t,i) {
+    if (!permite(t)) return '<small>Controle administrativo</small>';
+    return botao('executar','Executar agora',i,t.podeExecutar) +
+      botao('reiniciar','Reiniciar contador',i,t.podeReiniciar) +
+      botao(t.pausada?'retomar':'pausar',t.pausada?'Retomar':'Pausar',i) +
+      botao('editar','Editar',i) + botao('historico','Histórico',i);
+  }
+  function preencher() {
+    const { itens, disponiveis, pausada, admin } = painel.agendas;
+    el('qtd').textContent = itens.length;
+    el('fonte').textContent = 'Agendamentos · ' + (fonte.selectedOptions[0]?.textContent || fonteId);
+    el('geral').hidden = !admin || !itens.length;
+    el('geral').textContent = pausada ? 'Retomar agenda' : 'Pausar agenda';
+    el('novo').hidden = !admin;
+    el('novo').disabled = !disponiveis.length;
+    el('novo').title = disponiveis.length ? 'Configurar outro processo' : 'Não há processos disponíveis sem agenda nesta fonte.';
+    if (!itens.length) {
+      lista.textContent = 'Salve primeiro as configurações da Jaade nesta fonte.';
+      return;
+    }
+    lista.innerHTML = itens.map((t,i) =>
+      '<div class="jt-linha"><div><b>'+esc(t.nome)+'</b><small>A cada '+formato(t.minutos)+'</small></div>' +
+      '<div>Último início<small>'+(t.ultimoInicio ? esc(formatarDataHora(t.ultimoInicio)) : '—')+'</small></div>' +
+      '<div>Próximo início<small>'+ (t.proxima ? esc(formatarDataHora(t.proxima)) : '—')+'</small></div>' +
+      '<div><b>'+esc(t.bloqueio || t.pendente || t.ocupada || !t.proxima ? situacao(t) : 'Aguardando')+'</b><small>'+esc(t.resultado || '')+'</small></div>' +
+      '<div class="jt-acoes">'+acoes(t,i)+'</div></div>').join('');
+  }
+
+  function atualizar(novo, deslocamento) {
+    if (!novo) return;
+    if (!mesmoContexto()) {
+      // Só o carregamento da nova fonte pode aceitar um painel nesse contexto.
+      if (dialogo.open) dialogo.close();
+      limpar('A fonte mudou. Atualize os agendamentos.');
+      return;
+    }
+    if (painel !== novo) {
+      const ativo = document.activeElement;
+      const restaurar = ativo?.closest('#jt-relogios,#jt-lista') ? [ativo.dataset.acao,ativo.dataset.i] : null;
+      painel = novo;
+      diferenca = deslocamento;
+      indisponivel = !novo.agendas;
+      if (indisponivel) {
+        if (dialogo.open) dialogo.close();
+        limpar('Agendas indisponíveis. Atualize para tentar novamente.');
+      }
+      else {
+        relogios.hidden = !novo.agendas.itens.length;
+        preencher();
+        montarRelogios();
+        if (dialogo.open) el('form')?.oninput?.();
+        if (restaurar) document.querySelector('[data-acao="'+restaurar[0]+'"][data-i="'+restaurar[1]+'"]')?.focus({preventScroll:true});
+      }
+    }
+    desenhar();
+  }
+
+  function abrir(titulo, html) {
+    if (!dialogo.open) foco = document.activeElement;
+    el('titulo').textContent = titulo;
+    el('erro').textContent = '';
+    corpo.innerHTML = html;
+    if (!dialogo.open) dialogo.showModal();
+    dialogo.scrollTop = 0;
+    el('fechar').focus();
+  }
+  el('fechar').onclick = () => dialogo.close();
+  dialogo.addEventListener('close', () => {
+    if (foco?.isConnected) foco.focus({ preventScroll:true });
+    else el('abas').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+  });
+
+  async function enviar(dados) {
+    if (enviando || !mesmoContexto() || indisponivel || !painel?.agendas) return;
+    const chave = endpoint()+consulta();
+    enviando = true;
+    try {
+      await api(chave, { method:'POST', body:JSON.stringify({ versao:painel.agendas.versao, ...dados }) });
+      if (chave !== endpoint()+consulta() || !mesmoContexto()) return;
+      dialogo.close();
+      showInfo(dados.acao === 'executar' ? 'Pedido registrado. Acompanhe o início pelo relógio.' : 'Agenda atualizada.');
+      clearTimeout(aviso);
+      aviso = setTimeout(() => {
+        const banner = document.getElementById('info-banner');
+        if (banner.textContent === 'Agenda atualizada.' || banner.textContent.startsWith('Pedido registrado.')) banner.style.display = 'none';
+      }, 5000);
+      await recarregar();
+    } catch (err) {
+      if (chave !== endpoint()+consulta()) return;
+      if (dialogo.open) el('erro').textContent = err.message;
+      else showError(err.message);
+      await recarregar();
+    } finally { enviando = false; }
+  }
+
+  function editar(t) {
+    const opcoes = t ? [t] : painel.agendas.disponiveis;
+    if (!opcoes.length) return;
+    const versao = painel.agendas.versao;
+    abrir(t?'Editar agendamento':'Novo agendamento',
+      '<form id="jt-form"><p>'+esc(window._iahubEmpresa?.nome || 'Empresa '+empresa)+' · '+esc(fonte.selectedOptions[0]?.textContent)+'</p>'+
+      '<label>Processo<select class="form-control" id="jt-processo" '+(t?'disabled':'')+'>'+
+      opcoes.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.nome)+'</option>').join('')+'</select></label>'+
+      '<small>A agenda respeita as habilitações da fonte e de cada canal.</small>'+
+      '<label>Executar a cada (minutos)<input class="form-control" type="number" min="1" max="60" step="1" required id="jt-min" value="'+(t?.minutos ?? 15)+'"></label>'+
+      '<div class="jt-acoes">'+[5,10,15,30,60].map(m=>'<button type="button" class="btn btn-ghost" data-min="'+m+'">'+formato(m)+'</button>').join('')+'</div>'+
+      '<label>Estado após salvar<select class="form-control" id="jt-modo"><option value="ativa">Ativo</option><option value="pausa">Pausado</option></select></label>'+
+      '<div id="jt-previa"></div><button class="btn btn-primary">Salvar agendamento</button></form>');
+    el('modo').value = t?.pausada ? 'pausa' : 'ativa';
+    const previa = () => {
+      const passo = el('min').valueAsNumber * 60000;
+      const alvo = el('previa');
+      if (!el('min').validity.valid) alvo.textContent = 'Informe entre 1 e 60 minutos inteiros.';
+      else if (painel.agendas.itens.find(item => item.id === el('processo').value)?.bloqueio === 'Pausado em Jobs')
+        alvo.textContent = 'Pausado em Jobs. A contagem depende da retomada no painel Jobs.';
+      else if (el('modo').value === 'pausa' || painel.agendas.pausada || !painel.config.ativo)
+        alvo.textContent = 'A contagem ficará parada até a retomada.';
+      else {
+        const manter = t && t.minutos === passo/60000;
+        const inicio = manter ? (t.proxima ? Date.parse(t.proxima) : tempo() + (t.saldo ?? 0)) : tempo()+passo;
+        alvo.innerHTML = 'Próximas execuções com a rotina habilitada<br><strong>'+[0,1,2].map(i=>esc(hora(inicio+i*passo))).join(' · ')+'</strong>';
+      }
+    };
+    corpo.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>{el('min').value=b.dataset.min;previa();});
+    el('form').oninput = previa;
+    previa();
+    el('form').onsubmit = ev => {
+      ev.preventDefault();
+      enviar({acao:t?'salvar':'criar', id:el('processo').value, minutos:el('min').valueAsNumber, pausada:el('modo').value==='pausa',versao});
+    };
+  }
+
+  el('novo').onclick = () => editar(null);
+  el('geral').onclick = () => enviar({acao:painel.agendas.pausada?'retomarAgenda':'pausarAgenda'});
+  async function agir(ev) {
+    const b = ev.target.closest('[data-acao]');
+    if (!b || b.disabled || !painel?.agendas || indisponivel || !mesmoContexto()) return;
+    const { acao, i } = b.dataset;
+    const t = painel.agendas.itens[i];
+    if (!t || (dialogo.open && el('ao-vivo')?.dataset.id !== t.id)) return;
+    if (acao === 'detalhes') {
+      versaoDetalhes = painel.agendas.versao;
+      abrir(t.nome, '<p id="jt-ao-vivo" data-id="'+esc(t.id)+'"></p><p>A cada '+formato(t.minutos)+
+        ' · Último início '+(t.ultimoInicio ? esc(formatarDataHora(t.ultimoInicio)) : '—')+'</p><p>Executar agora mantém o horário automático. Reiniciar contador começa um intervalo completo sem executar.</p><div class="jt-acoes">'+acoes(t,i)+'</div>');
+      desenhar();
+    } else if (acao === 'editar') editar(t);
+    else if (acao === 'historico') {
+      const chave = endpoint() + '/historico' + consulta() + '&job=' + encodeURIComponent(t.id);
+      abrir('Histórico · '+titulo(t),'<p id="jt-carregando">Consultando…</p>');
+      const espera = el('carregando');
+      try {
+        const linhas = await api(chave);
+        if (!dialogo.open || !espera.isConnected || !mesmoContexto()) return;
+        corpo.innerHTML = linhas.map(l => '<p><b>'+esc(formatarDataHora(l.inicio))+' · '+esc(l.origem)+'</b><br>'+
+          esc(l.resultado || 'Em execução')+(l.fim?' · Fim '+esc(formatarDataHora(l.fim)):'')+
+          (l.duracaoMs!=null?' · '+_mmss(l.duracaoMs):'')+'</p>').join('') || 'Nenhuma execução registrada.';
+      } catch { espera.textContent = 'Não foi possível consultar o histórico.'; }
+    } else enviar({acao,id:t.id,versao:dialogo.open ? versaoDetalhes : painel.agendas.versao});
+  }
+  for (const root of [relogios, lista, corpo]) root.addEventListener('click', agir);
+  const retomar = () => { if (fonteId && !document.hidden && mesmoContexto()) recarregar(); };
+  document.addEventListener('visibilitychange',retomar);
+  window.addEventListener('online',retomar);
+  return {
+    contexto, atualizar,
+    urgente: () => indisponivel || painel?.agendas?.itens.some(t=>t.ocupada || t.pendente || (!t.bloqueio && (!t.proxima || Date.parse(t.proxima)<=tempo()))),
+    falha() {
+      indisponivel = true;
+      if (dialogo.open) dialogo.close();
+      limpar('Sem comunicação com o servidor. Atualize a tela.');
+      relogios.hidden = false;
+      relogios.textContent = 'Relógios indisponíveis';
+    },
+  };
+}

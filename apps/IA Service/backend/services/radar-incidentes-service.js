@@ -5,7 +5,6 @@ const { getDB } = require('../database');
 const clientes = require('./radar-clientes-service');
 const softexpertClassificacao = require('./softexpert-classificacao');
 const JANELA_MS = 24 * 60 * 60 * 1000;
-const MAX_ARQUIVO = 5 * 1024 * 1024;
 
 // As ocorrências originais continuam individuais. Recalcular pelo vínculo vigente
 // permite que um remetente cadastrado depois da coleta também tenha histórico.
@@ -81,8 +80,11 @@ const limpar = (v, max) => String(v ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\
 const nomeArquivo = cliente => 'ERROR_' + (String(cliente || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
   .replace(/[^A-Z0-9]+/g,'_').slice(0,80).replace(/^_|_$/g,'') || 'CLIENTE_PENDENTE') + '.LOG';
 
-// Os mesmos bytes do download. Só segue para o SoftExpert se o arquivo inteiro for
-// do cliente do incidente, estiver completo e não trouxer credenciais.
+// Os mesmos bytes do download, enviados ao SoftExpert do jeito que chegaram.
+// Decisão do usuário (23/12/2026), ciente do risco: o arquivo original segue SEM tratamento —
+// sem barrar por senha/credencial, por erros de outro cliente ou ambiente sem vínculo, por
+// tamanho ou por leitura incompleta. Só não há o que enviar quando o arquivo não existe.
+// Recusa do próprio SoftExpert (ex.: tamanho) não trava o chamado: o anexo fica pendente.
 function arquivoDaOcorrencia(empresa, fonte, id, vinculo, cliente) {
   const a = getDB().prepare(`SELECT a.id, a.nome, a.parte, a.original, m.remetente FROM radar_log_ocorrencias o
     JOIN radar_log_anexos a ON a.id=o.anexo_id JOIN radar_log_emails m ON m.id=a.email_id
@@ -90,21 +92,6 @@ function arquivoDaOcorrencia(empresa, fonte, id, vinculo, cliente) {
   const bloqueios = [];
   if (!a?.original?.length) return { bloqueios:['Arquivo da ocorrência indisponível. Reprocesse o e-mail.'] };
   const conteudo = Buffer.from(a.original);
-  if (conteudo.length > MAX_ARQUIVO) bloqueios.push('Arquivo acima de 5 MB. Anexe manualmente no SoftExpert um recorte do log.');
-  let blocos = [];
-  try { blocos = require('./radar-log-service').extrair(conteudo, a.parte.startsWith('corpo:') ? 'corpo-email.log.txt' : a.nome); } catch { /* tratado abaixo */ }
-  if (!blocos.length) bloqueios.push('O arquivo não pôde ser lido por inteiro. Confira o e-mail e reprocesse.');
-  else {
-    const [parte] = clientes.associar(empresa,fonte,[{ remetente:a.remetente, ambientes_json:JSON.stringify(blocos.map(b=>b.ambiente)) }]);
-    if (!parte.cddepartment || parte.cddepartment !== vinculo.cddepartment) {
-      bloqueios.push('O arquivo tem erros de outro cliente ou de ambiente sem vínculo. Cadastre o ambiente em Clientes e remetentes ou anexe manualmente só o trecho do cliente.');
-    }
-  }
-  const textoBruto = conteudo.toString('latin1');
-  const marcas = t => (t.match(/\[REDACTED\]/g) || []).length;
-  if (marcas(require('./redaction-service').redigirTexto(textoBruto)) > marcas(textoBruto)) {
-    bloqueios.push('O arquivo contém senha, token ou credencial. Não envie: anexe manualmente uma cópia sem esses dados.');
-  }
   return { nome:nomeArquivo(cliente), conteudo, bytes:conteudo.length,
     sha256:createHash('sha256').update(conteudo).digest('hex'), bloqueios };
 }
@@ -465,7 +452,7 @@ async function _ligarRepeticao(empresa, fonte, p, { manual = false } = {}) {
       WHERE empresa_id=? AND fonte_id=? AND id=?`).run(String(protocolo), new Date().toISOString(), aberturaId, empresa, fonte, p.email);
   }).immediate();
   const arq = p._interno.arquivo;
-  // Arquivo com credencial, de outro cliente ou incompleto não vai para o SoftExpert.
+  // Arquivo original sem tratamento (23/12); só não anexa quando o arquivo da ocorrência não existe.
   let anexo = { anexado:false, motivo:arq.bloqueios?.[0] || null };
   if (!arq.bloqueios?.length) {
     try {
@@ -496,7 +483,6 @@ async function retomarEmail(empresa, fonte, emailId) {
 }
 
 const JOB_POR_CICLO = 5;
-const JOB_REPETIR_PENDENCIA_MS = 6 * 60 * 60 * 1000;
 
 /**
  * Job da Jaade: ligada a opção, varre todos os e-mails sem chamado e com ocorrência, inclusive os
@@ -505,7 +491,7 @@ const JOB_REPETIR_PENDENCIA_MS = 6 * 60 * 60 * 1000;
  * da configuração (decisão do usuário, 18/12). Outro bloqueio fica como pendência na grade,
  * para o botão. Quantidade por ciclo configurável (aberturaEmailPorCiclo, 1 a 1000); o ciclo para de pegar
  * e-mail novo ao passar de prazoMs (folga antes do tempo-limite de 15 min da tarefa): o resto fica para o
- * próximo ciclo, nunca um chamado cortado no meio. Pendência é reavaliada a cada 6 h.
+ * próximo ciclo, nunca um chamado cortado no meio. Pendência é reavaliada em toda execução (sem espera).
  * Paralelo (aberturaEmailSimultaneos, 1 a 10): e-mails de problemas diferentes abrem ao mesmo tempo;
  * e-mails que compartilham assinatura de erro ficam no mesmo grupo, em fila (o 2º vira repetição do 1º,
  * nunca chamado duplicado). A reserva atômica por problema (softexpert-abertura) é a 2ª proteção.
@@ -517,15 +503,19 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
   const cfg = require('../repositories/jade-pa-repository').getConfig(empresa, fonte);
   if (!cfg.aberturaEmail || !abertura.habilitada(empresa)) return null;
   const padrao = cfg.aberturaModuloPadrao;
-  const limite = new Date(Date.now() - JOB_REPETIR_PENDENCIA_MS).toISOString();
   const db = getDB();
-  const emails = db.prepare(`SELECT m.id FROM radar_log_emails m WHERE m.empresa_id=? AND m.fonte_id=?
-    AND m.chamado_softexpert IS NULL AND (m.chamado_tentativa_em IS NULL OR m.chamado_tentativa_em<?)
-    AND (m.chamado_pendencia IS NULL OR m.chamado_pendencia NOT LIKE 'Simulação:%')
-    AND EXISTS (SELECT 1 FROM radar_log_anexos a JOIN radar_log_ocorrencias o ON o.anexo_id=a.id WHERE a.email_id=m.id)
-    ORDER BY m.id LIMIT ?`).all(empresa, fonte, limite, cfg.aberturaEmailPorCiclo || JOB_POR_CICLO).map(r => r.id);
   // Abertura pelo job segue o modo da Jaade (decisão do usuário, 18/12): só Publicar grava no SoftExpert.
   const simulacao = cfg.modo !== 'publicar';
+  // Sem espera (decisão do usuário, 23/12): toda execução pega TODO e-mail ainda sem chamado,
+  // não importa quantas vezes já foi tentado. Vez: nunca tentados primeiro, depois os tentados há
+  // mais tempo — assim um e-mail travado nunca ocupa sempre as vagas do ciclo. Em Simulação, o que
+  // já foi simulado não é simulado de novo; em Publicar, o simulado antes também é aberto.
+  const emails = db.prepare(`SELECT m.id FROM radar_log_emails m WHERE m.empresa_id=? AND m.fonte_id=?
+    AND m.chamado_softexpert IS NULL
+    AND (?=0 OR m.chamado_pendencia IS NULL OR m.chamado_pendencia NOT LIKE 'Simulação:%')
+    AND EXISTS (SELECT 1 FROM radar_log_anexos a JOIN radar_log_ocorrencias o ON o.anexo_id=a.id WHERE a.email_id=m.id)
+    ORDER BY m.chamado_tentativa_em IS NOT NULL, m.chamado_tentativa_em, m.id LIMIT ?`)
+    .all(empresa, fonte, simulacao ? 1 : 0, cfg.aberturaEmailPorCiclo || JOB_POR_CICLO).map(r => r.id);
   const resumo = { modo:simulacao ? 'simulacao' : 'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 };
   const marcar = (id, pendencia) => db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=?, chamado_pendencia=? WHERE id=?')
     .run(new Date().toISOString(), pendencia ? String(pendencia).slice(0, 500) : null, id);

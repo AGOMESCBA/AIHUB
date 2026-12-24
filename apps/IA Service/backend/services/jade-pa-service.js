@@ -1675,6 +1675,10 @@ function getPainel(empresaId, fonteId) {
     servicoJobs,
     // Coleta e aberturas da Jaade rodam em jobs próprios: a tela mostra a última execução de cada uma.
     auxiliares: (() => { try { return require('./jaade-auxiliares').situacao(empresaId, fonteId); } catch { return null; } })(),
+    agendas: (() => { try { return require('./jaade-agendas').painel(empresaId, fonteId); } catch (err) {
+      console.error('[IA Service] Falha ao consultar agendas da Jaade:', err.message);
+      return null;
+    } })(),
     loteEmAndamento: repo.loteEmAndamento(empresaId, fonteId) || aguardando,
     lotes: repo.listarLotes(empresaId, fonteId).map(l => ({ ...l, chamados: l.chamados.map(c => ({ ...c, execucao: comCadastro(c.execucao) })) })),
     semLote: repo.listarExecucoesSemLote(empresaId, fonteId).map(comCadastro),
@@ -1743,6 +1747,7 @@ function _tick() {
   }
   const disparados = [];
   for (const cfg of configs) {
+    if (cfg.paPausado || cfg.agendaPausada) continue;
     const chave = `${cfg.empresaId}:${cfg.fonteId}`;
     if (_ciclosEmAndamento.has(chave)) continue;
     if (_pausaJobs(cfg.empresaId, cfg.fonteId)) continue;
@@ -1756,6 +1761,7 @@ function _tick() {
 }
 
 function iniciarAgendamento() {
+  if (String(process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS || '').trim() === '1') return;
   setTimeout(() => {
     _tick();
     setInterval(_tick, TICK_MS).unref?.();

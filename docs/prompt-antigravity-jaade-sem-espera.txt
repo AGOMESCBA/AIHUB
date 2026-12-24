@@ -1,0 +1,59 @@
+AUDITORIA — Jaade: jobs de abertura "sem espera" (e-mail do Radar e WhatsApp) — 23/12/2026
+
+Você é um auditor sênior de código Node.js. Audite a alteração descrita abaixo no IAHub (repositório C:\Apps\iahub, branch feature/ia-talk). Responda em português do Brasil.
+
+REGRAS DA AUDITORIA (obrigatórias)
+- Somente leitura. NÃO altere arquivos, NÃO faça commit, push, stash, checkout ou restore, NÃO gere pacote.
+- NÃO acesse produção, NÃO chame SoftExpert, IA Talk, OpenAI ou TDN reais. Testes só com os simulados que já existem.
+- Mantenha IA_SERVICE_BLOQUEAR_TDN=1 e IAHUB_JOBS_DESABILITAR_AGENDAMENTOS=1 no .env local.
+- Não presuma funções, tabelas ou rotas: confira no código antes de afirmar. Cite arquivo:linha em cada apontamento.
+- A pasta tmp/ tem logs reais com dados de clientes: não abra.
+
+CONTEXTO
+O IA Service (Jaade IA) abre chamados no SoftExpert (ITSM-02) por dois canais: e-mail do Radar de Erros (IA-EMAIL) e WhatsApp (IA-WHATSAPP). Os jobs rodavam com esperas e bloqueios que deixavam e-mails, solicitações e anexos parados mesmo quando o botão manual resolveria na hora. Caso real: e-mail 25 (PLANTIVO) ficou "Pendente" depois de uma tentativa do job às 16:50 e só seria reavaliado 6 h depois; o botão manual, às 20:44, ligou corretamente ao chamado 037522 (mesmo problema em andamento).
+
+DECISÕES DO USUÁRIO (dono do produto) — NÃO são defeitos; audite se foram implementadas FIELMENTE
+D1. "O job rodou tem que pegar tudo que não foi ainda, não interessa se tentou uma, duas ou três." Vale para e-mail e WhatsApp.
+D2. Sem a espera de 10 minutos da criação sem confirmação. O usuário aceitou explicitamente o risco de chamado duplicado ("prefiro correr o risco"). Deve continuar existindo a conferência na origem pela referência ANTES de liberar nova abertura, só que sem esperar.
+D3. "Envio o arquivo original sem tratamento": o arquivo do Radar vai ao SoftExpert como chegou, sem barrar por senha/credencial, erros de outro cliente ou ambiente sem vínculo, tamanho (> 5 MB) ou leitura incompleta. O usuário foi alertado do risco de vazamento entre clientes/LGPD e recusou a alternativa de mascarar/recortar. Registre o risco no relatório como "aceito pelo usuário", não como defeito.
+D4. Anexos do WhatsApp: sem espera entre tentativas e sem desistir depois de 5 tentativas; tentar em toda execução.
+D5. Corte "abertura_email_desde_id" já foi removido antes (commit 1a533545); não deve voltar.
+
+O QUE FOI ALTERADO (não commitado; está na worktree)
+1) apps/IA Service/backend/services/radar-incidentes-service.js
+   - abrirPendentesDoJob: removido JOB_REPETIR_PENDENCIA_MS (6 h) e o filtro por chamado_tentativa_em. Ordem: nunca tentados primeiro, depois tentativa mais antiga, depois id (ORDER BY chamado_tentativa_em IS NOT NULL, chamado_tentativa_em, id), com o limite aberturaEmailPorCiclo.
+   - Simulação: em modo Simulação o e-mail já simulado não é simulado de novo; em modo Publicar o e-mail simulado antes também entra.
+   - arquivoDaOcorrencia: removidos os bloqueios de tamanho, leitura incompleta, outro cliente/ambiente sem vínculo e credencial. Só resta "Arquivo da ocorrência indisponível" (não há o que enviar). Removida a constante MAX_ARQUIVO.
+2) apps/IA Service/backend/services/softexpert-abertura-service.js
+   - Removido ESPERA_RECONCILIAR_MS e a função _ultimoEnvio. Nos três pontos: (a) _prosseguir, estado 'indeterminada' sem chamado achado na origem vira 'recusada' na hora; (b) retomar, estado 'enviando' vira 'indeterminada' na hora; (c) reconciliarPendentes não filtra mais por tempo.
+3) apps/IA Service/backend/services/jaade-whatsapp-se.js
+   - Anexos: SQL_ANEXO_A_TENTAR passa a incluir 'falhou' (registros antigos de produção voltam à fila). falhar() nunca desiste: grava 'pendente' com anexo_proxima_em = agora (usado como "última tentativa" para a vez rodar). Aviso ao cliente e à equipe uma única vez (recusa definitiva ou 5ª tentativa), controlado pela marca MARCA_AVISADO no anexo_erro ou por status 'falhou' antigo. ESPERAS_ANEXO_MS = [0].
+   - Ciclo: integracao 'revisar' volta à fila (lote e executar). Erro antes do envio grava tentativa_em = agora para a solicitação não ficar sempre na frente.
+   ATENÇÃO: este arquivo também tem alterações do Codex (função intervalo com agenda/pausa — "Timers independentes da Jaade", já auditadas à parte em docs/PROMPT-AUDITORIA-JAADE-TIMERS.md). Foque nas alterações acima, mas aponte se as duas se contradizem.
+4) Testes ajustados às regras novas: tests/softexpert-abertura.test.js, tests/jaade-whatsapp-se.test.js, tests/jaade-fase1-anexo.test.js (todos em apps/IA Service). Teste novo: "sem espera (23/12): e-mail tentado agora entra de novo na execução seguinte...".
+
+Use "git diff" desses arquivos para ver exatamente o que mudou.
+
+O QUE VERIFICAR
+A. Fidelidade às decisões D1–D5: sobrou alguma espera, limite de tentativas, filtro de tempo ou bloqueio de arquivo que ainda deixe e-mail, solicitação ou anexo parado? Procure também em outros arquivos do IA Service (ex.: jade-pa-service.js, jaade-auxiliares.js, radar-aviso-service.js, jaade-solicitacoes.js) qualquer outra espera equivalente no caminho da abertura/anexo e liste-a (não altere).
+B. Inanição: com o limite por execução, um item que falha sempre consegue impedir os outros de serem processados? Confira a ordenação nos três lugares (e-mail, anexos do WhatsApp, lote do ciclo do WhatsApp) e se o campo usado para a vez é sempre atualizado em toda tentativa, inclusive quando a tentativa lança erro antes de gravar.
+C. Duplicidade dentro do que o usuário NÃO aceitou: o risco aceito é só o da resposta perdida do SoftExpert (D2). Confira que continuam valendo: reserva atômica por chave e por problema (reservar), "mesmo problema em andamento" vira repetição (liga e anexa), posse 'abrindo'/'enviando' entre botão e job, concessão do Jobs. Algum caminho novo permite duas criações mesmo com a resposta do SoftExpert chegando normalmente?
+D. Avisos: cliente e equipe recebem o aviso de falha de anexo no máximo uma vez, mesmo com tentativas infinitas, em registro novo e em registro antigo 'falhou'? O aviso à equipe do Radar (radar-aviso-service) não dispara a cada execução para o mesmo e-mail pendente agora que ele é reavaliado sempre?
+E. Custo por execução: sem espera, e-mails/anexos travados são consultados no SoftExpert e no Agente Local em toda execução. Estime o impacto com o limite padrão (aberturaEmailPorCiclo = 20, aberturaEmailSimultaneos = 3, 3 anexos e 5 solicitações por execução) e com a agenda do Codex. Aponte se pode estourar o prazo de 12 min (JOB_PRAZO_MS) ou o tempo-limite de 15 min da tarefa.
+F. Simulação → Publicar: e-mails marcados "Simulação: ..." passam a ser abertos ao trocar para Publicar. Confirme e aponte efeitos colaterais (ex.: volume de chamados abertos de uma vez em produção na primeira execução após a troca).
+G. Registros já existentes em produção (sem migração nesta alteração): anexo_status 'falhou', integracao 'revisar', chamado_pendencia preenchida, aberturas 'indeterminada'/'enviando'. O comportamento na primeira execução após publicar é seguro e previsível? Liste o que vai acontecer com cada um.
+H. Qualidade: código morto, comentários desatualizados, nomes enganosos (ex.: anexo_proxima_em agora guarda a última tentativa; ESPERAS_ANEXO_MS = [0] ainda exportado), mensagens de tela que ainda falem de espera de 6 h, 10 minutos, "5 tentativas" ou "falhou".
+I. Testes: os testes ajustados ainda provam algo útil ou foram enfraquecidos? Faltou teste para algum caminho novo (ex.: 'revisar' que falha antes do envio e anda a vez; registro 'falhou' antigo voltando pelo job; arquivo > 5 MB recusado pelo SoftExpert sem travar o chamado)?
+
+COMO RODAR OS TESTES (opcional, só leitura de resultado)
+- cd "C:\Apps\iahub\apps\IA Service"
+- node --test --test-concurrency=3 tests/softexpert-abertura.test.js tests/jaade-whatsapp-se.test.js tests/jaade-fase1-anexo.test.js
+- Testes de tela (Playwright) rodam em série (--test-concurrency=1).
+
+FORMATO DA RESPOSTA
+1. Veredito em uma linha: Aprovado / Aprovado com ressalvas / Reprovado.
+2. Tabela de apontamentos, do mais grave ao menos grave: Gravidade (Crítico / Alto / Médio / Baixo), Arquivo:linha, O que acontece (cenário concreto: entrada → resultado errado), Sugestão de correção.
+3. Lista separada "Riscos aceitos pelo usuário" (D2 e D3), confirmando se estão implementados como decidido.
+4. Esperas ou bloqueios equivalentes encontrados fora do escopo (item A), sem corrigir.
+5. Testes que faltam (item I).
+Não reporte como defeito o que está nas decisões D1–D5. Se não tiver certeza de um apontamento, marque como "a confirmar" e diga o que conferir.

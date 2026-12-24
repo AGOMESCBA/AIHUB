@@ -55,7 +55,9 @@ module.exports = {
   },
 
   instancias(agora) {
-    return repo.listarConfigsAtivas().map(cfg => {
+    // O supervisor reserva uma vaga por instância listada. Uma agenda
+    // congelada na Jaade não deve ocupar a última vaga das auxiliares.
+    return repo.listarConfigsAtivas().filter(cfg => !cfg.paPausado && !cfg.agendaPausada).map(cfg => {
       const proximaEm = cfg.proximoCicloEm
         || (cfg.ultimoCicloEm ? new Date(Date.parse(cfg.ultimoCicloEm) + cfg.intervaloMinutos * 60000).toISOString() : null);
       return {

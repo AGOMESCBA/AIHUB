@@ -17,7 +17,9 @@ const CANAIS = ['IA-EMAIL', 'IA-WHATSAPP'];
 const PRODUTOS = ['Protheus', 'SoftExpert'];
 const AREAS = { 52: 'SISTEMA S', 53: 'SETOR PRIVADO' };
 const MAX_EVENTOS = 50;
-const ESPERA_RECONCILIAR_MS = 10 * 60 * 1000;
+// Sem espera para reconciliar (decisão do usuário, 23/12/2026, ciente do risco de chamado
+// duplicado): criação sem confirmação é conferida na origem pela referência na hora; não achou,
+// a nova abertura é liberada no mesmo momento.
 const FINAIS = ['concluida'];
 
 const erro = (mensagem, extra = {}) => { throw Object.assign(new Error(mensagem), { radar: true, ...extra }); };
@@ -425,11 +427,6 @@ function sanearConcluidasSemProva(empresaId, fonteId, canal = null, opcoes = {})
   return sanearConcluidas(empresaId, fonteId, canal, opcoes).rebaixadas;
 }
 
-function _ultimoEnvio(r) {
-  const envios = _eventosSeguros(r).filter(e => e.etapa === 'criacao' && e.resultado === 'enviando');
-  return Date.parse(envios.at(-1)?.em || r.atualizado_em);
-}
-
 function _resumoResposta(r) { return { status: r?.Status || null, code: r?.Code ?? null, detalhe: texto(r?.Detail).slice(0, 300) || null }; }
 
 async function _enviar(transporte, xml, operacao) {
@@ -513,9 +510,6 @@ async function _prosseguir({ empresaId, fonteId, registro, arquivo, anexoPendent
     if (achado) {
       r = _atualizar(r.id, r.versao, { estado: 'criada', protocolo: achado, ultimo_erro: null }, { etapa: 'criacao', resultado: 'conferido', detalhe: 'Chamado ' + achado + ' encontrado na origem pela referência.' });
     } else if (r.estado === 'indeterminada') {
-      if (Date.now() - _ultimoEnvio(r) < ESPERA_RECONCILIAR_MS) {
-        erro('A criação anterior ficou sem confirmação. Aguarde 10 minutos para conferir a origem antes de qualquer nova tentativa.', { conflito: true });
-      }
       r = _atualizar(r.id, r.versao, { estado: 'recusada', ultimo_erro: 'Nenhum chamado encontrado na origem após a falta de confirmação.' },
         { etapa: 'criacao', resultado: 'conferido', detalhe: 'Sem chamado na origem com a referência. Nova abertura liberada.' });
       return _linha(r);
@@ -699,8 +693,7 @@ async function retomar({ empresaId, fonteId, canal, chave, arquivo, anexoPendent
   if (r.estado === 'recusada') erro('A última tentativa foi recusada. Revise a prévia e confirme uma nova abertura.');
   let registro = r;
   if (r.estado === 'enviando') {
-    // Processo interrompido durante o envio: vira dúvida e passa pela conferência na origem.
-    if (Date.now() - _ultimoEnvio(r) < ESPERA_RECONCILIAR_MS) erro('Envio em andamento. Aguarde e atualize.', { conflito: true });
+    // Processo interrompido durante o envio: vira dúvida e passa pela conferência na origem (sem espera).
     registro = _atualizar(r.id, r.versao, { estado: 'indeterminada', ultimo_erro: 'Envio interrompido sem resposta.' }, { etapa: 'criacao', resultado: 'sem_confirmacao' });
   }
   const sha256 = arquivo?.conteudo ? crypto.createHash('sha256').update(arquivo.conteudo).digest('hex') : r.arquivo_sha256;
@@ -746,7 +739,7 @@ function _marcarConferencia(r, agora) {
 }
 
 /**
- * Reconciliação das aberturas paradas há pelo menos 10 minutos desde o último envio:
+ * Reconciliação das aberturas pendentes, em toda execução e sem espera (decisão de 23/12):
  * sem número, procura o chamado na origem pela referência; com número, confere a
  * origem e só marca concluída com IDPROCESS, anexo, canal, PA e "Abrir Chamado"
  * confirmados. Não envia nada ao SoftExpert (nunca repete a criação).
@@ -768,7 +761,7 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
     if (_historicoLegivel(r)) { legiveis.push(r); continue; }
     try { _repararHistorico(r, r.estado); resumo.historicosIlegiveis = (resumo.historicosIlegiveis || 0) + 1; } catch { resumo.falhasSaneamento = (resumo.falhasSaneamento || 0) + 1; }
   }
-  const paradas = legiveis.filter(r => agora - _ultimoEnvio(r) >= ESPERA_RECONCILIAR_MS);
+  const paradas = legiveis;
   resumo.pendentes = paradas.length;
   paradas.sort((a, b) => _ultimaConferencia(a) - _ultimaConferencia(b) || a.id - b.id);
   for (const r of paradas.slice(0, limite)) {
@@ -782,6 +775,14 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
           _atualizar(r.id, r.versao, { estado: 'criada', protocolo: achado, ultimo_erro: null },
             { etapa: 'criacao', resultado: 'conferido', detalhe: 'Reconciliação: chamado ' + achado + ' encontrado na origem pela referência.' });
           resumo.correlacionadas++;
+        } else {
+          // Sem espera (23/12): não achou na origem, libera a nova abertura na hora (como _prosseguir).
+          // Sem isto, a abertura sem número segurava o e-mail do Radar para sempre: a prévia do job
+          // barra o e-mail enquanto houver abertura sem número, e o job do e-mail não chama retomar.
+          // Risco de chamado duplicado na resposta perdida aceito pelo usuário.
+          _atualizar(r.id, r.versao, { estado: 'recusada', ultimo_erro: 'Nenhum chamado encontrado na origem após a falta de confirmação.' },
+            { etapa: 'criacao', resultado: 'conferido', detalhe: 'Reconciliação: sem chamado na origem com a referência. Nova abertura liberada.' });
+          resumo.liberadas = (resumo.liberadas || 0) + 1;
         }
         continue;
       }
@@ -809,7 +810,7 @@ async function anexarExtra({ empresaId, fonteId, protocolo, arquivo }) {
   return _anexarWhatsapp(transporte, protocolo, arquivo, 'Anexo enviado pelo WhatsApp (IA Service)');
 }
 
-module.exports = { pendentes, haPendentes, reconciliarPendentes, ESPERA_RECONCILIAR_MS,
+module.exports = { pendentes, haPendentes, reconciliarPendentes,
   divergenciasIdentidade, divergenciasConclusao, conclusaoComprovada, registrarDivergencia,
   provaParaAviso, concluidasSemProva, haConcluidasParaSanear, sanearConcluidasSemProva, sanearConcluidas,
   habilitada, coordenador, montarCampos, reservar, consultar, itensEmAbertura, conferir, abrir, retomar, ultimaDoProblema, situacaoChamado, anexarRepeticao, anexarExtra, dataLocal, AREAS, FINAIS };

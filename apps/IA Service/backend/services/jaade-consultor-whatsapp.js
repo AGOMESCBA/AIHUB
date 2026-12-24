@@ -86,7 +86,8 @@ function fonteUnicaOuPadrao(empresa) {
   const lista = fontes.listarFontes(empresa, { ativo: true })
     .filter(f => String(f.sistemaOrigem || '').toLowerCase() === 'softexpert');
   if (!lista.length) return { erro: 'Nenhuma fonte SoftExpert ativa configurada para esta empresa.' };
-  const comWhatsapp = lista.filter(f => require('./jaade-whatsapp-se').intervalo(empresa, f.id));
+  // Pausar o timer não pode redirecionar um consultor para outra fonte.
+  const comWhatsapp = lista.filter(f => require('./jaade-whatsapp-se').intervalo(empresa, f.id, { ignorarPausa: true }));
   if (comWhatsapp.length === 1) return { fonte: comWhatsapp[0].id };
   if (lista.length === 1) return { fonte: lista[0].id };
   return { fonte: lista[0].id };

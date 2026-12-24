@@ -16,10 +16,12 @@ const canal='IA-WHATSAPP';
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const erro=message=>{throw Object.assign(new Error(message),{radar:true});};
 const filtro="empresa=? AND fonte=? AND id=? AND estado='confirmada'";
-function intervalo(e,f) {
+function intervalo(e,f,{ ignorarPausa = false } = {}) {
   const c=repo.getConfig(e,f);
-  return c.ativo && c.modo==='publicar' && c.aberturaWhatsapp && se.habilitada(e) &&
-    fontes.getFonte(e,f)?.ativo && c.intervaloMinutos>0 ? c.intervaloMinutos : null;
+  if (!(c.ativo && c.modo==='publicar' && c.aberturaWhatsapp && se.habilitada(e) && fontes.getFonte(e,f)?.ativo)) return null;
+  const agenda = require('./jaade-agendas').ler(e,f,'ia-service.jaade-whatsapp-abertura');
+  if (!ignorarPausa && (c.agendaPausada || agenda?.pausada)) return null;
+  return agenda?.minutos ?? c.intervaloAuxOriginal ?? c.intervaloMinutos;
 }
 const ehConsultor = d => d?.rota?.tipo === 'consultor';
 // D-5: no máximo 1 anexo por chamado (o mais recente; o registro local já troca o anterior).
@@ -360,7 +362,7 @@ async function executar(e,f,id,op={}) {
   if (ler(e,f,id).r.idprocess) return avisar(e,f,id);
   const {previa,chave,arquivo,campos,p,d,r}=await preparar(e,f,id,{manual:!op.job});
   if (op.job) {
-    if (!op.continuar() || !intervalo(e,f) || !['fila','manual','abrindo'].includes(r.integracao)) return;
+    if (!op.continuar() || !intervalo(e,f) || !['fila','manual','abrindo','revisar'].includes(r.integracao)) return;
   } else if (op.confirmar!==true || op.assinatura!==previa.assinatura) erro('Confira a prévia atualizada antes de confirmar.');
   if (!ehConsultor(d) && !contatos.vigente(e,f,d.rota.ref,p)) erro('Vínculo indisponível.');
   const agora=Date.now();
@@ -400,7 +402,7 @@ async function executar(e,f,id,op={}) {
     if (ligou && anexo) {
       const ultimoAnexo=(a.eventos||[]).filter(x=>x?.etapa==='anexo').at(-1);
       if (Number(origem.anexos)>0) _gravarAnexo(e,f,id,{status:'enviado',erro:null,tentativas:1,proxima:null});
-      else _gravarAnexo(e,f,id,{status:'pendente',tentativas:1,proxima:Date.now()+ESPERAS_ANEXO_MS[0],
+      else _gravarAnexo(e,f,id,{status:'pendente',tentativas:1,proxima:Date.now(),
         erro:falhaDownload || (ultimoAnexo?.resultado==='anexado' ? 'SoftExpert confirmou o envio, mas o anexo ainda não aparece no chamado.' : textoCurto(ultimoAnexo?.detalhe || 'Anexo não confirmado no SoftExpert.'))});
     }
   } catch (err) {
@@ -480,17 +482,19 @@ async function atualizarStatusAvisos(e, f) {
   return atualizadas;
 }
 // ── Anexo pendente do WhatsApp (D-3, 23/12/2026) ──
-// O chamado já tem número; o arquivo tenta de novo com espera crescente, até 5 tentativas
-// (a da abertura conta como a 1ª). Antes de cada envio confere a origem: anexo que já entrou
-// (resposta perdida, confirmação atrasada) vira "enviado" sem reenviar. Depois da 5ª falha (ou
-// de uma recusa definitiva: tipo, tamanho, arquivo vazio) fica "falhou", com aviso à equipe e
-// ao cliente. Nunca segura a fila das aberturas: no máximo 3 por ciclo, cada uma isolada.
+// O chamado já tem número; o arquivo é tentado de novo em toda execução. Antes de cada envio
+// confere a origem: anexo que já entrou (resposta perdida, confirmação atrasada) vira "enviado"
+// sem reenviar. Nunca segura a fila das aberturas: no máximo 3 por execução, cada uma isolada.
+// Sem espera e sem desistir (decisão do usuário, 23/12/2026): toda execução tenta de novo todo anexo
+// pendente, inclusive os que antes viravam "falhou". MAX_TENTATIVAS_ANEXO agora só marca quando
+// cliente e equipe são avisados (uma vez). anexo_proxima_em guarda a última tentativa: a vez vai
+// para a tentada há mais tempo, então um anexo que nunca passa não segura os outros.
 const MAX_TENTATIVAS_ANEXO = 5;
-const ESPERAS_ANEXO_MS = [2, 5, 15, 60].map(m => m * 60000);
+const MARCA_AVISADO = ' [cliente e equipe avisados]';
 const POSSE_ANEXO_MS = 10 * 60000;
 // 'enviando' é a posse de uma tentativa (job ou botão). Posse vencida (processo caiu) volta a
 // valer como pendente.
-const SQL_ANEXO_A_TENTAR = "((anexo_status='pendente' AND (anexo_proxima_em IS NULL OR anexo_proxima_em<=?)) OR (anexo_status='enviando' AND anexo_proxima_em<=?))";
+const SQL_ANEXO_A_TENTAR = "((anexo_status IN ('pendente','falhou') AND (anexo_proxima_em IS NULL OR anexo_proxima_em<=?)) OR (anexo_status='enviando' AND anexo_proxima_em<=?))";
 function _gravarAnexo(e,f,id,{status,erro:motivo,tentativas,proxima}) {
   getDB().prepare('UPDATE jaade_solicitacoes SET anexo_status=?,anexo_erro=?,anexo_tentativas=COALESCE(?,anexo_tentativas),anexo_proxima_em=? WHERE '+filtro)
     .run(status,motivo==null?null:textoCurto(motivo),tentativas??null,proxima??null,e,f,id);
@@ -554,19 +558,16 @@ async function reenviarAnexo(e,f,id,{manual=false}={}) {
   }
   const tentativa=Math.max(0,Number(r.anexo_tentativas)||0)+1;
   const falhar=async(motivo,definitivo)=>{
-    if (definitivo || tentativa>=MAX_TENTATIVAS_ANEXO) {
-      // Nova tentativa manual de um anexo que já falhou: não avisa de novo.
-      if (r.anexo_status==='falhou') {
-        _gravarAnexo(e,f,id,{status:'falhou',erro:textoCurto(motivo,400)+' (nova tentativa manual)',tentativas:tentativa,proxima:null});
-        return {status:'falhou',motivo};
-      }
+    // Nunca desiste: segue pendente e é tentado de novo na próxima execução (sem espera).
+    // Cliente e equipe são avisados uma única vez (recusa definitiva ou 5ª tentativa).
+    const jaAvisado=r.anexo_status==='falhou' || String(r.anexo_erro||'').includes(MARCA_AVISADO);
+    let sufixo=jaAvisado ? MARCA_AVISADO : '';
+    if (!jaAvisado && (definitivo || tentativa>=MAX_TENTATIVAS_ANEXO)) {
       const avisos=await _avisarFalhaAnexo(e,f,r,d);
-      const sufixo=' (aviso ao cliente: '+(avisos.cliente?'enviado':'não enviado')+'; equipe: '+(avisos.equipe?'avisada':'sem destinatários')+')';
-      _gravarAnexo(e,f,id,{status:'falhou',erro:textoCurto(motivo,400)+sufixo,tentativas:tentativa,proxima:null});
-      return {status:'falhou',motivo};
+      sufixo=' (aviso ao cliente: '+(avisos.cliente?'enviado':'não enviado')+'; equipe: '+(avisos.equipe?'avisada':'sem destinatários')+')'+MARCA_AVISADO;
     }
-    _gravarAnexo(e,f,id,{status:'pendente',erro:motivo,tentativas:tentativa,proxima:Date.now()+ESPERAS_ANEXO_MS[Math.min(tentativa-1,ESPERAS_ANEXO_MS.length-1)]});
-    return {status:'pendente',motivo};
+    _gravarAnexo(e,f,id,{status:'pendente',erro:textoCurto(motivo,400)+sufixo,tentativas:tentativa,proxima:Date.now()});
+    return {status:'pendente',motivo,definitivo:!!definitivo};
   };
   try {
     const antes=await se.conferir(e,f,r.idprocess);
@@ -596,8 +597,12 @@ async function processarAnexosPendentes(e,f,continuar=()=>true) {
       const x=await reenviarAnexo(e,f,id);
       resumo.processadas++;
       if (x.status==='enviado') resumo.enviados++;
-      if (x.status==='falhou') resumo.falharam++;
-    } catch { /* uma solicitação com problema nunca para as outras */ }
+      if (x.status==='pendente') resumo.falharam++;
+    } catch {
+      // Uma solicitação com problema nunca para as outras. Erro antes da posse (ex.: leitura) também
+      // anda a vez (23/12), para o item não ficar sempre entre os 3 primeiros da execução.
+      try { getDB().prepare("UPDATE jaade_solicitacoes SET anexo_proxima_em=? WHERE "+filtro+" AND anexo_status IN ('pendente','falhou')").run(Date.now(),e,f,id); } catch { /* idem */ }
+    }
   }
   return resumo;
 }
@@ -606,13 +611,15 @@ async function ciclo(e,f,continuar) {
   resumo.ligadas=sincronizarConcluidas(e,f);
   const auto=!!intervalo(e,f);
   const lote=db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
-    "(aviso='pendente' OR (?=1 AND (integracao IN ('fila','manual') OR (integracao='abrindo' AND tentativa_em<?)))) "+
+    "(aviso='pendente' OR (?=1 AND (integracao IN ('fila','manual','revisar') OR (integracao='abrindo' AND tentativa_em<?)))) "+
     'ORDER BY COALESCE(tentativa_em,0),id LIMIT 5').all(e,f,+auto,Date.now()-900000);
   for (const {id} of lote) {
     if (!continuar()) break;
     try { await executar(e,f,id,{job:true,continuar}); resumo.processadas++; }
     catch (err) {
-      db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar',erro=? WHERE "+filtro+" AND integracao='fila'").run(textoCurto(err),e,f,id);
+      // Sem espera (23/12): a solicitação volta na próxima execução; tentativa_em anda a vez para não
+      // ficar sempre na frente das outras.
+      db.prepare("UPDATE jaade_solicitacoes SET integracao='revisar',erro=?,tentativa_em=? WHERE "+filtro+" AND idprocess IS NULL AND integracao IN ('fila','manual','revisar')").run(textoCurto(err),Date.now(),e,f,id);
       resumo.falhas++;
     }
   }
@@ -620,4 +627,4 @@ async function ciclo(e,f,continuar) {
   return resumo;
 }
 module.exports={_limparMemoIA:()=>_memoIA.clear(),intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
-  reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO,ESPERAS_ANEXO_MS};
+  reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO};

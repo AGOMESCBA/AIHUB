@@ -7,7 +7,7 @@
 // concluir, sem liberar o chamado só pelo tempo decorrido e sem segurar os demais.
 //
 // Decisão da auditoria (Codex, 18/12/2026), só para aberturas da integração:
-//   10 min  a abertura parada é reconciliada pelo job auxiliar (softexpert-abertura-service.reconciliarPendentes);
+//   na hora a abertura pendente é reconciliada pelo job auxiliar em toda execução, sem espera (23/12) (softexpert-abertura-service.reconciliarPendentes);
 //   30 min  pendência operacional sinalizada no lote do PA;
 //   60 min  alerta para intervenção humana (tela Jobs e canal de alertas).
 // Chamados abertos manualmente não têm registro em softexpert_aberturas e seguem o fluxo normal.

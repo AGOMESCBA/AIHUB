@@ -13,7 +13,8 @@
 // no próprio site. Os dois usam a mesma concessão do banco do Jobs (ficha), então
 // na troca de modo nunca há duas execuções da mesma tarefa, empresa e fonte.
 // Ativação: as mesmas chaves de hoje no cadastro da Jaade (jade_pa_config). O
-// intervalo é herdado do PA. Nenhuma configuração nova.
+// intervalo legado é preservado até a personalização da agenda.
+const agendas = require('./jaade-agendas');
 
 const { randomUUID } = require('crypto');
 const repo = require('../repositories/jade-pa-repository');
@@ -152,22 +153,23 @@ function partes(instancia) {
 }
 function instanciaDe(e, f) { return `${e}:${f}`; }
 
-/** Próxima vez: herdada do intervalo do PA, a partir do início da última execução da tarefa. */
+/** A concessão do Jobs continua protegendo contra execução simultânea. */
 function _agenda(t, cfg, agora) {
+  const a = agendas.agenda(cfg, t.id);
+  if (a.pausada) return null;
   const ult = jobsRepo.ultimaExecucao(t.id, instanciaDe(cfg.empresaId, cfg.fonteId));
-  if (!ult) return { devida: true, proximaEm: null };
-  const proximaEm = new Date(Date.parse(ult.inicio) + cfg.intervaloMinutos * 60000).toISOString();
-  // Execução ainda aberta: a concessão decide (dona viva segura; órfã libera).
-  if (!ult.fim) return { devida: true, proximaEm };
-  return { devida: Date.parse(proximaEm) <= agora.getTime(), proximaEm };
+  const orfa = ult && !ult.fim && ult.origem === 'agendado' && !agendas.ler(cfg.empresaId, cfg.fonteId, t.id);
+  return { devida: !!orfa || !a.proxima || Date.parse(a.proxima) <= agora.getTime(), proximaEm: a.proxima };
 }
 
 /** Instâncias habilitadas da tarefa (lista leve: roda no supervisor e no tick do site). */
 function listarInstancias(t, agora = new Date()) {
   const lista = [];
   for (const cfg of repo.listarConfigsAtivas()) {
-    if (!t.habilitada(cfg, cfg.empresaId, cfg.fonteId)) continue;
-    const { devida, proximaEm } = _agenda(t, cfg, agora);
+    if (cfg.agendaPausada || !t.habilitada(cfg, cfg.empresaId, cfg.fonteId)) continue;
+    const agenda = _agenda(t, cfg, agora);
+    if (!agenda) continue;
+    const { devida, proximaEm } = agenda;
     lista.push({ instancia: instanciaDe(cfg.empresaId, cfg.fonteId), devida, devidaDesde: proximaEm || '', proximaEm });
   }
   return lista;
@@ -185,8 +187,9 @@ function criarContinuar(t, e, f, { posse, origem = 'agendado' }) {
   return () => {
     try {
       if (!posse()) return false;
-      if (!t.habilitada(repo.getConfig(e, f), e, f)) return false;
-      if (origem !== 'manual' && _pausada(t, instanciaDe(e, f))) return false;
+      const cfg = repo.getConfig(e, f);
+      if (!t.habilitada(cfg, e, f)) return false;
+      if (origem !== 'manual' && (cfg.agendaPausada || agendas.ler(e, f, t.id)?.pausada || _pausada(t, instanciaDe(e, f)))) return false;
       return true;
     } catch {
       return false;
@@ -216,7 +219,7 @@ let _iniciarFilho = (opcoes) => require('../../../../modules/jobs/supervisor').i
  * ciclo do site sobrepõem a execução antiga.
  */
 async function executarNoSite(t, e, f, { agora = new Date(), relogio = () => new Date(), timeoutMs = t.timeoutMs, renovacaoMs = RENOVACAO_MS,
-  moduloCatalogo = CATALOGO } = {}) {
+  moduloCatalogo = CATALOGO, origem = 'agendado', aoIniciar } = {}) {
   const instancia = instanciaDe(e, f);
   const chave = `${t.id}|${instancia}`;
   if (_ocupadas.has(chave)) return null;
@@ -226,14 +229,15 @@ async function executarNoSite(t, e, f, { agora = new Date(), relogio = () => new
   for (const o of jobsRepo.listarExecucoesOrfas({ agora }).filter(o => o.jobId === t.id && o.instancia === instancia)) {
     jobsRepo.fecharExecucao(o.id, { resultado: 'erro', erro: 'O processo que rodava esta execução parou (site ou serviço reiniciado).', agora });
   }
-  const execId = jobsRepo.abrirExecucao({ jobId: t.id, instancia, ficha, origem: 'agendado', dono, empresaId: e, agora });
+  const execId = jobsRepo.abrirExecucao({ jobId: t.id, instancia, ficha, origem, dono, empresaId: e, agora });
+  aoIniciar?.(execId);
   const reg = { execId, motivo: null, filho: null };
   _ocupadas.set(chave, reg);
   let renovacao = null;
   let timer = null;
   try {
     try {
-      reg.filho = _iniciarFilho({ moduloCatalogo, jobId: t.id, instancia, origem: 'agendado', execId,
+      reg.filho = _iniciarFilho({ moduloCatalogo, jobId: t.id, instancia, origem, execId,
         aoNaoEncerrar: (pid) => console.error(`[IA Service] Jaade ${t.id} ${instancia}: processo ${pid} não encerrou; a vaga e a concessão ficam presas até ele sair.`) });
     } catch (err) {
       reg.filho = { encerrar() {}, fim: Promise.resolve({ mensagem: null, codigo: null, erro: err }) };
@@ -312,6 +316,16 @@ function _textoEncerramento(motivo, timeoutMs) {
     : 'Concessão assumida por outro processo: execução encerrada.';
 }
 
+function executarManualNoSite(t, e, f) {
+  let iniciado = false;
+  if (_ocupadas.size < MAX_SIMULTANEOS_SITE) {
+    // A aquisição da concessão e a abertura do histórico são síncronas, antes do primeiro await.
+    executarNoSite(t, e, f, { origem: 'manual', aoIniciar: () => { iniciado = true; } })
+      .catch(err => console.error('[IA Service] Falha na tarefa avulsa:', err.message));
+  }
+  if (!iniciado) throw Object.assign(new Error('Processo ocupado ou em espera. Tente novamente.'), { status: 409 });
+}
+
 function _agendamentosDesligados() {
   return String(process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS || '').trim() === '1';
 }
@@ -368,7 +382,7 @@ function situacao(e, f) {
 }
 
 module.exports = {
-  TAREFAS, tarefa, partes, instanciaDe, listarInstancias, criarContinuar, executarTarefa, executarNoSite, tickSite, iniciarAgendamento, situacao,
+  TAREFAS, tarefa, partes, instanciaDe, listarInstancias, criarContinuar, executarTarefa, executarNoSite, executarManualNoSite, tickSite, iniciarAgendamento, situacao,
   MAX_SIMULTANEOS_SITE,
   _test: { ocupadas: _ocupadas, filhoNoProcesso: _filhoNoProcesso, usarFilho: (fn) => { const antes = _iniciarFilho; _iniciarFilho = fn; return antes; } },
 };

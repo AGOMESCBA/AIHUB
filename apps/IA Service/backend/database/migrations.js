@@ -2352,6 +2352,43 @@ const MIGRATIONS = [
       adicionarColuna(db, 'jade_pa_config', 'abertura_email_simultaneos', 'INTEGER NOT NULL DEFAULT 3 CHECK (abertura_email_simultaneos BETWEEN 1 AND 10)');
     },
   },
+  {
+    version: 131,
+    descricao: 'Jaade: agendas independentes por empresa, fonte e processo.',
+    run(db) {
+      db.transaction(() => {
+        // O PA mantém suas colunas originais, inclusive o vencimento e a trava.
+        adicionarColuna(db, 'jade_pa_config', 'agenda_pausada', 'INTEGER NOT NULL DEFAULT 0');
+        adicionarColuna(db, 'jade_pa_config', 'pa_pausado', 'INTEGER NOT NULL DEFAULT 0');
+        adicionarColuna(db, 'jade_pa_config', 'pa_saldo_ms', 'INTEGER');
+        adicionarColuna(db, 'jade_pa_config', 'agenda_versao', 'INTEGER NOT NULL DEFAULT 0');
+        adicionarColuna(db, 'jade_pa_config', 'ciclo_agenda_inicio', 'TEXT');
+        adicionarColuna(db, 'jade_pa_config', 'intervalo_aux_original', 'INTEGER');
+        db.exec(`
+          UPDATE jade_pa_config SET intervalo_aux_original = intervalo_minutos WHERE intervalo_aux_original IS NULL;
+          CREATE TABLE IF NOT EXISTS jaade_agendas (
+            empresa_id INTEGER NOT NULL, fonte_id TEXT NOT NULL, job TEXT NOT NULL,
+            minutos INTEGER NOT NULL CHECK(minutos BETWEEN 1 AND 60),
+            proxima_em TEXT, pausada INTEGER NOT NULL DEFAULT 0, saldo_ms INTEGER,
+            PRIMARY KEY (empresa_id, fonte_id, job),
+            FOREIGN KEY (empresa_id, fonte_id) REFERENCES jade_pa_config(empresa_id, fonte_id) ON DELETE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS jaade_agenda_eventos (
+            id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL, fonte_id TEXT NOT NULL,
+            job TEXT NOT NULL, usuario TEXT NOT NULL, acao TEXT NOT NULL,
+            em TEXT NOT NULL, minutos INTEGER, resultado TEXT NOT NULL
+          );
+        `);
+      }).immediate();
+    },
+  },
+  {
+    version: 132,
+    descricao: 'Jaade: referência da execução automática para retentativas das auxiliares.',
+    run(db) {
+      adicionarColuna(db, 'jaade_agendas', 'execucao_agendada_id', 'INTEGER');
+    },
+  },
 ];
 
 module.exports = MIGRATIONS;

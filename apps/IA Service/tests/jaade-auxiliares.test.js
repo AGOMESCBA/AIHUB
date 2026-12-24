@@ -333,7 +333,7 @@ test('abertura por e-mail e WhatsApp: abertura automática só com a chave; reco
   assert.equal(reconciliar.mock.calls.at(-1).arguments[2], 'IA-WHATSAPP');
 });
 
-test('reconciliação: só depois de 10 min; acha o chamado pela referência e só conclui com IDPROCESS, anexo e Abrir Chamado na origem', async t => {
+test('reconciliação sem espera (23/12): acha o chamado pela referência e só conclui com IDPROCESS, anexo e Abrir Chamado na origem', async t => {
   const velho = new Date(Date.now() - 11 * 60000).toISOString();
   const novo = new Date().toISOString();
   const inserir = (chave, estado, protocolo, quando, arquivo = null) => Number(getDB().prepare(`INSERT INTO softexpert_aberturas
@@ -359,16 +359,16 @@ test('reconciliação: só depois de 10 min; acha o chamado pela referência e s
     return [{ IDPROCESS: params.protocolo, FORM_IDPROCESS: params.protocolo, FGSTATUS: 1, CDUSER: '3', TEXTO77: 'IA-WHATSAPP', IDSLAPA: 'PA', TEXTO62: 'x', ANEXOS: completo ? 1 : 0, ABERTO: 1, NA_ATV01: 0 }];
   });
   const r = await abertura.reconciliarPendentes(1, F1.id, 'IA-WHATSAPP');
-  assert.deepEqual(r, { avaliadas: 4, correlacionadas: 1, concluidas: 3, falhas: 0, pendentes: 4, rebaixadas: 0 });
+  assert.deepEqual(r, { avaliadas: 5, correlacionadas: 1, concluidas: 3, falhas: 0, pendentes: 5, rebaixadas: 0, liberadas: 1 });
   const estado = id => getDB().prepare('SELECT estado, protocolo FROM softexpert_aberturas WHERE id = ?').get(id);
   assert.deepEqual(estado(incerta), { estado: 'criada', protocolo: '038100' });
-  assert.equal(estado(recente).estado, 'enviando', 'menos de 10 min: não mexe');
+  assert.equal(estado(recente).estado, 'recusada', 'sem espera (23/12): não achou na origem, libera a nova abertura na hora');
   assert.equal(estado(criada).estado, 'concluida');
   assert.equal(estado(semAnexo).estado, 'concluida', 'tinha arquivo e não há anexo na origem: conclui (anexo segue pendente à parte)');
   assert.equal(estado(semArquivo).estado, 'concluida', 'WhatsApp sem arquivo: conclui sem exigir anexo');
   assert.ok(consultas.every(c => c.e === 1));
   // Nenhum envio ao SoftExpert: só consultas.
-  assert.equal(abertura.pendentes(1, F1.id).length, 2);
+  assert.equal(abertura.pendentes(1, F1.id).length, 1);
 });
 
 // Auditoria PA4 no Radar: número confirmado pela reconciliação chega aos e-mails, também após interrupção.

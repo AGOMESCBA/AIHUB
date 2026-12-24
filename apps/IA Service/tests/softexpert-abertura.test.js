@@ -220,17 +220,18 @@ test('prévia não escreve; abertura exige confirmar e a assinatura vigente; um 
   assert.match((await ex.json()).error,/037999/);
 });
 
-test('arquivo com credencial ou de outro cliente bloqueia a abertura', async t => {
+test('arquivo original segue sem tratamento: credencial ou erros de outro cliente não bloqueiam (decisão de 23/12)', async t => {
   simular(t);
-  incidente(601,{ conteudo:LOG + '\nsenha=abc123' });
+  const comSenha = LOG + '\nsenha=abc123';
+  incidente(601,{ conteudo:comSenha });
   let p = await (await previa(601)).json();
-  assert.ok(p.bloqueios.some(b => /credencial/.test(b)));
+  assert.ok(!p.bloqueios.some(b => /credencial|senha/.test(b)), 'senha não bloqueia');
+  assert.equal(p.arquivo.sha256, require('node:crypto').createHash('sha256').update(Buffer.from(comSenha)).digest('hex'), 'vai o arquivo original, sem máscara');
   incidente(602,{ conteudo:LOG.replace('PROD','HOMOLOG') + '\n' + LOG, remetente:'outro@example.org' });
   db.prepare(`INSERT INTO radar_log_clientes(empresa_id,fonte_id,remetente,ambiente,cddepartment,cliente,documento,cduser,iduser,solicitante,email,ativo)
     VALUES (1,?,'outro@example.org','prod','50','Cliente Teste','001','27','00047','Ana','ana@example.org',1)`).run(fonte);
   p = await (await previa(602)).json();
-  assert.ok(p.bloqueios.some(b => /outro cliente|ambiente sem vínculo/.test(b)));
-  assert.equal(estado.envios.length,0);
+  assert.ok(!p.bloqueios.some(b => /outro cliente|ambiente sem vínculo/.test(b)), 'erros de outro cliente não bloqueiam');
 });
 
 async function preparar(t, id) {
@@ -242,14 +243,13 @@ async function preparar(t, id) {
 const retomar = id => fetch(url+'/ocorrencias/'+id+'/chamado/retomar',{ method:'POST', headers:{ 'Content-Type':'application/json' }, body:'{}' });
 const envelhecer = () => db.prepare("UPDATE softexpert_aberturas SET eventos_json=replace(eventos_json,'\"em\":\"2026','\"em\":\"2020')").run();
 
-test('resposta perdida: bloqueia nova tentativa, concilia pela referência e nunca cria dois', async t => {
+test('resposta perdida: sem espera, concilia na hora pela referência e nunca cria dois', async t => {
   const corpo = await preparar(t,701);
   estado.respostas.newWorkflowEditData = () => { estado.existe = true; throw Object.assign(new Error('timeout'),{ resultadoIndeterminado:true }); };
   let a = (await (await confirmar(701,corpo)).json()).abertura;
   assert.equal(a.estado,'indeterminada');
   assert.equal((await confirmar(701,corpo)).status,400);
-  assert.equal((await retomar(701)).status,409);
-  envelhecer();
+  // Sem espera de 10 minutos (decisão de 23/12): a retomada imediata já confere a origem.
   estado.correlacao = [{ IDPROCESS:'037999' }];
   delete estado.respostas.newWorkflowEditData;
   a = (await (await retomar(701)).json()).abertura;
@@ -989,7 +989,7 @@ function outroErro(id, anexo, assinatura, mensagem, minuto) {
     JSON.stringify([{ funcao:'MATA410', fonte:'MATA410.PRW', linha:10 }]));
 }
 
-test('job em Simulação: não grava no SoftExpert, mostra o que faria e não abre depois sozinho', async t => {
+test('job em Simulação: não grava no SoftExpert, não simula de novo e, em Publicar, pega o simulado também', async t => {
   simular(t);
   db.prepare('DELETE FROM jade_pa_config').run();
   incidente(950);
@@ -1002,10 +1002,13 @@ test('job em Simulação: não grava no SoftExpert, mostra o que faria e não ab
   const linha = await linhaEmail(951);
   assert.equal(linha.chamado,null);
   assert.match(linha.chamado_pendencia,/^Simulação: abriria o chamado \(Apoio nas Rotinas Padrões · Faturamento\)\.$/);
+  r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.avaliados,0, 'em Simulação, o já simulado não é simulado de novo');
+  assert.equal(estado.envios.length,0);
+  // "Pega tudo" (decisão de 23/12): em Publicar, o e-mail simulado antes também é aberto.
   jadeRepo.salvarConfig(1,fonte,{ modo:'publicar' });
   r = await incidentes.abrirPendentesDoJob(1,fonte);
-  assert.equal(r.avaliados,0, 'simulado fica para o botão');
-  assert.equal(estado.envios.length,0);
+  assert.equal(r.avaliados,2, 'em Publicar, o simulado entra no job');
 });
 
 test('log que acumula erros: o principal é o primeiro erro ainda sem chamado em andamento', async t => {
@@ -1330,6 +1333,61 @@ test('e-mails por ciclo: padrão 20, configurável de 1 a 1000 e respeitado pelo
   const r2 = await incidentes.abrirPendentesDoJob(1,fonte,{ prazoMs:1000, relogio:() => { const v = agora; agora += 600; return v; } });
   assert.equal(r2.paradoPorTempo,true);
   assert.equal(r2.avaliados,1,'parou ao passar do prazo');
+});
+
+test('sem espera (23/12): e-mail tentado agora entra de novo na execução seguinte; a vez é dos nunca tentados primeiro', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  jadeRepo.salvarConfig(1,fonte,{ modo:'simulacao', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' }, aberturaEmailPorCiclo:1 });
+  // Pendentes de outros testes já simulados: fora da Simulação (não simula de novo).
+  db.prepare("UPDATE radar_log_emails SET chamado_pendencia='Simulação: antigo' WHERE chamado_softexpert IS NULL").run();
+  incidente(1201,{ assinatura:'esp-1201' });
+  incidente(1202,{ assinatura:'esp-1202' });
+  // 1201 acabou de ser tentado pelo job e ficou com bloqueio (antes: só voltaria depois de 6 h).
+  db.prepare("UPDATE radar_log_emails SET chamado_tentativa_em=?, chamado_pendencia='Bloqueio anterior.' WHERE id=1201").run(new Date().toISOString());
+  let r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.avaliados,1);
+  assert.match((await linhaEmail(1202)).chamado_pendencia,/^Simulação:/,'o nunca tentado tem a vez');
+  assert.equal((await linhaEmail(1201)).chamado_pendencia,'Bloqueio anterior.');
+  r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.avaliados,1);
+  assert.match((await linhaEmail(1201)).chamado_pendencia,/^Simulação:/,'tentado há segundos entra de novo: sem espera');
+});
+
+test('e-mail com criação sem confirmação e sem chamado na origem: a reconciliação libera na hora e o job seguinte abre (23/12)', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' } });
+  incidente(1301,{ assinatura:'indet-1301' });
+  estado.respostas.newWorkflowEditData = () => { throw Object.assign(new Error('timeout'),{ resultadoIndeterminado:true }); };
+  await incidentes.abrirPendentesDoJob(1,fonte);
+  const ab = () => db.prepare("SELECT estado FROM softexpert_aberturas WHERE canal='IA-EMAIL' AND chave='email:1301'").get();
+  assert.equal(ab().estado,'indeterminada');
+  // Sem a liberação, a prévia do job barraria o e-mail para sempre (abertura sem número).
+  const rec = await abertura.reconciliarPendentes(1,fonte,'IA-EMAIL');
+  assert.equal(rec.liberadas,1,'não achou na origem: libera sem esperar');
+  assert.equal(ab().estado,'recusada');
+  delete estado.respostas.newWorkflowEditData;
+  const r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.deepEqual(r.abertos.map(a => a.email),[1301],'o job seguinte abre o e-mail');
+  assert.equal(ab().estado,'concluida');
+});
+
+test('arquivo acima de 5 MB vai como está; recusa do SoftExpert no anexo não trava o chamado nem o ciclo (23/12)', async t => {
+  simular(t);
+  db.prepare('DELETE FROM jade_pa_config').run();
+  jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{ nome:'Compras', familia:'Materiais' }, aberturaEmailSimultaneos:1 });
+  const grande = LOG + '\n' + 'x'.repeat(6 * 1024 * 1024);
+  incidente(1401,{ conteudo:grande, assinatura:'grande-1401' });
+  incidente(1402,{ assinatura:'normal-1402' });
+  const p = await (await previaEmail(1401)).json();
+  assert.ok(!p.bloqueios.some(b => /5 MB/.test(b)),'tamanho não bloqueia');
+  const recusa = { Status:'FAILURE', Code:'-1', Detail:'Arquivo excede o limite.' };
+  estado.respostas.newChildEntityRecord = recusa;
+  estado.respostas.newAttachment = recusa;
+  const r = await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.equal(r.avaliados,2,'o segundo e-mail também é processado');
+  assert.equal((await linhaEmail(1401)).chamado,'037999','o chamado abre e o número fica no e-mail');
 });
 
 test('job em paralelo (23/12): problemas diferentes ao mesmo tempo; mesmo problema em fila vira repetição, nunca chamado duplicado', async t => {

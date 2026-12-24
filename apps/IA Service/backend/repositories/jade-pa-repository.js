@@ -76,6 +76,9 @@ function _config(row, empresaId, fonteId) {
     // Módulo padrão por produto, comum aos canais: Protheus (e-mail e WhatsApp) e SoftExpert (WhatsApp).
     aberturaModuloPadrao: _moduloPadrao(row.abertura_modulo_padrao), aberturaModuloPadraoSe: _moduloPadrao(row.abertura_modulo_padrao_se),
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
+    intervaloAuxOriginal: row.intervalo_aux_original ?? row.intervalo_minutos,
+    agendaPausada: !!row.agenda_pausada, paPausado: !!row.pa_pausado,
+    paSaldoMs: row.pa_saldo_ms, agendaVersao: row.agenda_versao,
     processamentosSimultaneos: row.processamentos_simultaneos ?? PADRAO.processamentosSimultaneos,
     usuarioSoftexpert: row.usuario_softexpert ?? null, somenteChamados: _listaChamados(row.somente_chamados), servicosResponder: servicosResponder.listaServicos(row.servicos_responder),
     // Serviços direto como IA-RESPONDIDO: servicos_responder = Protheus, servicos_responder_se = SoftExpert (18/12).
@@ -104,6 +107,10 @@ function _inteiro(valor, min, max, nome) {
 }
 
 function salvarConfig(empresaId, fonteId, dados) {
+  return getDB().transaction(() => _salvarConfig(empresaId, fonteId, dados)).immediate();
+}
+
+function _salvarConfig(empresaId, fonteId, dados) {
   const atual = getConfig(empresaId, fonteId);
   const novo = {
     ativo: dados.ativo === undefined ? atual.ativo : dados.ativo === true,
@@ -193,10 +200,14 @@ function salvarConfig(empresaId, fonteId, dados) {
   const agora = Date.now();
   const proximo = (novo.ativo && !atual.ativo) || novo.intervaloMinutos !== atual.intervaloMinutos
     ? agora + novo.intervaloMinutos * 60000 : null;
-  if (proximo !== null) {
-    getDB().prepare('UPDATE jade_pa_config SET proximo_ciclo_em = ? WHERE empresa_id = ? AND fonte_id = ?')
-      .run(new Date(proximo).toISOString(), Number(empresaId), fonteId);
-  }
+  // Clientes antigos ainda enviam intervaloMinutos. Alteram apenas o PA.
+  const alterou = novo.intervaloMinutos !== atual.intervaloMinutos;
+  getDB().prepare(`UPDATE jade_pa_config SET
+    intervalo_aux_original = COALESCE(intervalo_aux_original, intervalo_minutos),
+    proximo_ciclo_em = COALESCE(?, proximo_ciclo_em),
+    pa_saldo_ms = CASE WHEN ? AND pa_saldo_ms IS NOT NULL THEN intervalo_minutos * 60000 ELSE pa_saldo_ms END,
+    agenda_versao = agenda_versao + 1 WHERE empresa_id = ? AND fonte_id = ?`)
+    .run(proximo === null ? null : new Date(proximo).toISOString(), +alterou, Number(empresaId), fonteId);
   return getConfig(empresaId, fonteId);
 }
 
@@ -225,8 +236,8 @@ function tentarTravarCiclo(empresaId, fonteId, { travaMs, forcar = false, avulsa
   const cfg = getConfig(empresaId, fonteId);
   const agoraIso = agora.toISOString();
   const limiteIntervalo = forcar ? agoraIso : new Date(agora.getTime() - cfg.intervaloMinutos * 60000).toISOString();
-  const r = getDB().prepare(`UPDATE jade_pa_config SET ciclo_trava_ate = ?, ciclo_dono = ?
-    WHERE empresa_id = ? AND fonte_id = ? AND (ativo = 1 OR ? = 1)
+  const r = getDB().prepare(`UPDATE jade_pa_config SET ciclo_trava_ate = ?, ciclo_dono = ?, ciclo_agenda_inicio = proximo_ciclo_em
+    WHERE empresa_id = ? AND fonte_id = ? AND ((ativo = 1 AND pa_pausado = 0 AND agenda_pausada = 0) OR ? = 1)
       AND (ciclo_trava_ate IS NULL OR ciclo_trava_ate < ?)
       AND (? = 1 OR proximo_ciclo_em <= ?
         OR (proximo_ciclo_em IS NULL AND (ultimo_ciclo_em IS NULL OR ultimo_ciclo_em <= ?)))`)
@@ -249,7 +260,7 @@ function tentarTravarCiclo(empresaId, fonteId, { travaMs, forcar = false, avulsa
  * processo para a fonte que está na hora (a trava continua sendo a palavra final).
  */
 function cicloDevido(cfg, agora = new Date()) {
-  if (!cfg?.ativo) return false;
+  if (!cfg?.ativo || cfg.paPausado || cfg.agendaPausada) return false;
   const agoraIso = agora.toISOString();
   if (cfg.cicloTravaAte && cfg.cicloTravaAte >= agoraIso) return false;
   if (cfg.proximoCicloEm) return cfg.proximoCicloEm <= agoraIso;
@@ -284,14 +295,17 @@ function renovarTrava(empresaId, fonteId, travaMs, dono = null) {
 }
 
 /** Libera a trava. A leitura avulsa (Executar agora) não mexe na contagem do job. */
-function liberarCiclo(empresaId, fonteId, resumo, { avulsa = false, dono = null } = {}) {
-  const agora = Date.now();
+function liberarCiclo(empresaId, fonteId, resumo, { avulsa = false, dono = null, agora = Date.now() } = {}) {
   const proximo = avulsa ? getConfig(empresaId, fonteId).proximoCicloEm
     : new Date(agora + getConfig(empresaId, fonteId).intervaloMinutos * 60000).toISOString();
   // Contadores do dia e acumulado: "sem chamados" = nenhum elegível e nenhum erro (o que não fica em jade_pa_lotes).
   const dia = _diaLocal(new Date(agora));
   const semChamados = !resumo?.elegiveis && !(resumo?.erros || []).length ? 1 : 0;
-  return getDB().prepare(`UPDATE jade_pa_config SET ciclo_trava_ate = NULL, ciclo_dono = NULL, ultimo_ciclo_em = @em, ultimo_ciclo_resumo = @resumo, proximo_ciclo_em = @proximo,
+  return getDB().prepare(`UPDATE jade_pa_config SET ciclo_trava_ate = NULL, ciclo_dono = NULL, ultimo_ciclo_em = @em, ultimo_ciclo_resumo = @resumo,
+      proximo_ciclo_em = CASE WHEN ciclo_agenda_inicio IS proximo_ciclo_em THEN @proximo ELSE proximo_ciclo_em END,
+      pa_saldo_ms = CASE WHEN pa_saldo_ms IS NOT NULL AND ciclo_agenda_inicio IS proximo_ciclo_em AND @automatica
+        THEN intervalo_minutos * 60000 ELSE pa_saldo_ms END,
+      ciclo_agenda_inicio = NULL,
       leituras_dia_total = CASE WHEN leituras_dia = @dia THEN leituras_dia_total + 1 ELSE 1 END,
       leituras_dia_sem_chamados = CASE WHEN leituras_dia = @dia THEN leituras_dia_sem_chamados + @sem ELSE @sem END,
       leituras_dia = @dia,
@@ -299,7 +313,7 @@ function liberarCiclo(empresaId, fonteId, resumo, { avulsa = false, dono = null 
       leituras_total = leituras_total + 1,
       leituras_sem_chamados = leituras_sem_chamados + @sem
     WHERE empresa_id = @emp AND fonte_id = @fonte AND ciclo_trava_ate IS NOT NULL AND ciclo_dono IS @dono`)
-    .run({ em: new Date(agora).toISOString(), resumo: JSON.stringify(resumo || {}), proximo, dia, sem: semChamados, emp: Number(empresaId), fonte: fonteId, dono }).changes === 1;
+    .run({ em: new Date(agora).toISOString(), resumo: JSON.stringify(resumo || {}), proximo, automatica: avulsa ? 0 : 1, dia, sem: semChamados, emp: Number(empresaId), fonte: fonteId, dono }).changes === 1;
 }
 
 // ── Lotes: cada leitura que tratou chamado ou teve erro ────────────────────

@@ -492,6 +492,7 @@ class Supervisor {
       textoErro = `Encerrada pela tela Jobs${reg.encerradoPor ? ` por ${reg.encerradoPor}` : ''}.`;
     } else if (motivo === 'cedeu_vaga') {
       resultado = 'interrompido';
+      resumo = { motivoEncerramento: motivo };
       textoErro = `Vaga cedida ao Primeiro Atendimento da Jaade (${reg.cedeuPara}); continua na próxima execução.`;
     } else if (motivo === 'concessao_perdida') {
       resultado = 'interrompido';

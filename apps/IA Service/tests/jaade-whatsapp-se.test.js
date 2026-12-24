@@ -149,16 +149,27 @@ test('resposta SOAP perdida: não repete a criação; retomada reconcilia e só 
   assert.equal(ler().integracao,'revisar');
   assert.equal(ler().idprocess,null);
   assert.equal(avisos.length,0);
-  await ciclo();
-  assert.equal(aberturas.length,1,'job não repete criação incerta');
+  // Sem espera (decisão de 23/12): a próxima execução já pega a solicitação em "revisar". Com a
+  // abertura incerta registrada, confere na origem pela referência (retomar): não cria de novo às cegas.
   t.mock.method(se,'consultar',()=>({estado:'indeterminada'}));
   const retomar=t.mock.method(se,'retomar',async()=>{aberturaParada('JA-00000001','concluida');return {estado:'concluida',protocolo:'000123'};});
-  const p=await fila.previa(1,'f',1);
-  await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
-  assert.equal(aberturas.length,1);
+  await ciclo();
+  assert.equal(aberturas.length,1,'job não repete a criação: concilia na origem');
   assert.equal(retomar.mock.callCount(),1);
   assert.equal(ler().idprocess,'000123');
   assert.equal(avisos.length,1);
+});
+test('erro antes do envio (23/12): vira "revisar", anda a vez e volta na execução seguinte',async()=>{
+  await confirmar();
+  db.prepare("UPDATE jaade_solicitacoes SET conteudo='corrompido'").run();
+  await ciclo();
+  const a=ler();
+  assert.equal(a.integracao,'revisar');
+  assert.ok(Number(a.tentativa_em)>0,'tentativa_em anda a vez');
+  await new Promise(r=>setTimeout(r,5));
+  await ciclo();
+  assert.ok(Number(ler().tentativa_em)>Number(a.tentativa_em),'tentada de novo na execução seguinte, sem espera');
+  assert.equal(aberturas.length,0);
 });
 test('reentrega do webhook de confirmação não duplica solicitação, abertura nem aviso',async()=>{
   await confirmar();

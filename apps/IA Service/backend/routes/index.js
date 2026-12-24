@@ -734,10 +734,39 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.get('/api/ia-service/base-historica/fontes/:id/jade-pa', (req, res) => {
     try {
       const painel = jadePaService.getPainel(req.svcEmpresaId, req.params.id);
+      if (painel.agendas) painel.agendas.admin = req.session?.role === 'admin';
       // Chave da empresa "Abertura no SoftExpert" (Configurações da Jaade, desde 19/12/2026).
       res.json({ ...painel, aberturaSoftexpert: require('../services/jaade-empresa-config').situacaoAbertura(req.svcEmpresaId) });
     } catch (err) {
       _handleErro(res, err);
+    }
+  });
+
+  // O PA segue a permissão da tela. Comandos sobre outros canais e a agenda
+  // inteira exigem o mesmo papel das operações manuais do Radar.
+  app.post('/api/ia-service/base-historica/fontes/:id/jade-pa/agendas', (req, res) => {
+    try {
+      if (!req.is('application/json')) return res.sendStatus(415);
+      if (req.session?.role !== 'admin' && (req.body?.id !== jadePaService.JOB_ID_SERVICO ||
+          ['pausarAgenda','retomarAgenda'].includes(req.body?.acao))) {
+        return res.status(403).json({ error: 'Somente administradores podem controlar as rotinas auxiliares.' });
+      }
+      require('../services/jaade-agendas').comando(req.svcEmpresaId, req.params.id, req.body || {}, req.session.user_id);
+      res.status(req.body.acao === 'executar' ? 202 : 200).json({ ok: true });
+    } catch (err) {
+      if (err.status) return _handleErro(res, err);
+      console.error('[IA Service] Falha ao alterar agenda:', err.message);
+      res.status(500).json({ error: 'Não foi possível confirmar a operação. Atualize a agenda.' });
+    }
+  });
+
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/agendas/historico', (req, res) => {
+    try {
+      if (req.session?.role !== 'admin' && req.query.job !== jadePaService.JOB_ID_SERVICO) return res.sendStatus(403);
+      res.json(require('../services/jaade-agendas').historico(req.svcEmpresaId, req.params.id, req.query.job));
+    } catch (err) {
+      if (err.status) return _handleErro(res, err);
+      res.status(500).json({ error: 'Histórico indisponível.' });
     }
   });
 

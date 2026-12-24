@@ -1144,6 +1144,7 @@ test('reserva: PA na hora sem vaga — auxiliar em andamento cede a vaga sem con
     const ult = repo.ultimaExecucao('teste.aux', 'a1');
     assert.equal(ult.resultado, 'interrompido');
     assert.match(ult.erro, /Vaga cedida ao Primeiro Atendimento/);
+    assert.equal(ult.resumo.motivoEncerramento, 'cedeu_vaga');
     assert.equal(repo.falhasSeguidas('teste.aux', 'a1'), 0, 'ceder a vaga não gera espera por falha');
     await sup.tick();
     assert.deepEqual(rodando(sup, 'teste.pa'), ['p1']);
