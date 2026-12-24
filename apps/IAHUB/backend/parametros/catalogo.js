@@ -198,7 +198,7 @@ const PARAMETROS = [
     ],
   },
   {
-    chave: 'iatalk.jaade.abertura_consultor', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Abertura emergencial por consultor (/itsm e /chamado)', tipo: 'booleano', padrao: false,
+    chave: 'iatalk.jaade.abertura_consultor', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Abertura emergencial por consultor (/itsm e /chamado)', tipo: 'booleano', padrao: true,
     descricao: 'Ligado, permite que consultores ativos da empresa iniciem a abertura emergencial de chamados para clientes pelo WhatsApp usando /chamado ou /itsm. Desligado, mensagens de consultores continuam bloqueadas.',
     ajuda: [
       'O consultor precisa estar ativo no IA Talk com seu telefone cadastrado.',

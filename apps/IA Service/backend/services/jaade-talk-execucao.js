@@ -93,7 +93,9 @@ function criarExecucao({ OrquestradorJaade, adaptadores = criarAdaptadores(), in
         estado.deNovo = false;
         for (let i = 0; i < LOTE && ligada(empresa); i++) {
           let ok = false;
-          try { ok = await consumidor.processarProximo(empresa); } catch { ok = false; avisar(empresa, 'falha no processamento'); }
+          // Abertura por consultor nasce ligada (23/12): com o atendimento a clientes desligado, só consultor.
+          const soConsultor = parametros.valores(empresa)['iatalk.jaade.atendimento'] !== true;
+          try { ok = await consumidor.processarProximo(empresa, soConsultor ? { soConsultor: true } : undefined); } catch { ok = false; avisar(empresa, 'falha no processamento'); }
           if (!ok) break;
           n++;
         }
@@ -115,7 +117,8 @@ function criarExecucao({ OrquestradorJaade, adaptadores = criarAdaptadores(), in
     let comPrazo = [];
     try { comPrazo = fila.empresasComEscolhaVencida(Date.now() - 15 * 60000); } catch { comPrazo = []; }
     for (const empresa of comPrazo) {
-      if (!ligada(empresa)) continue;
+      // Escolha de setor é do atendimento a clientes: só com ele ligado (o consultor não usa).
+      if (!ligada(empresa) || parametros.valores(empresa)['iatalk.jaade.atendimento'] !== true) continue;
       try { n += await consumidor.vencerEscolhas(empresa); } catch { avisar(empresa, 'falha ao vencer escolha de setor'); }
     }
     return n;

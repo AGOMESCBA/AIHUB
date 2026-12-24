@@ -2281,8 +2281,16 @@
             estadoRotulo: JADE_ESTADOS[ex.estado] || ex.estado || '—',
             alerta: Boolean(ex.alerta),
             decisaoTexto: ex.decisao === 'devolver' ? 'Devolver ao cliente' : ex.decisao === 'responder' ? 'Responder' : '—',
-            nesteTexto: c.ultimoRegistro || '—',
-            nesteSituacao: c.situacao || 'info',
+            nesteTexto: c.situacao === 'erro' && ex.estado === 'descartado'
+              ? 'O chamado já foi encerrado. A triagem atuou no chamado antes da Jaade.'
+              : c.situacao === 'erro' && ['publicado', 'devolvido', 'simulado'].includes(ex.estado)
+                ? 'Tentativa anterior superada: o chamado já foi concluído em lote posterior.'
+                : (c.ultimoRegistro || '—'),
+            nesteSituacao: c.situacao === 'erro' && ex.estado === 'descartado'
+              ? 'aviso'
+              : c.situacao === 'erro' && ['publicado', 'devolvido', 'simulado'].includes(ex.estado)
+                ? 'ok'
+                : (c.situacao || 'info'),
             loteId: lote.id,
             loteRotulo,
             loteMetaHtml,

@@ -276,6 +276,22 @@ test('C4 assina novamente o evento antigo, deduplica e entrega na ordem sem dado
   assert.equal(recebidos[1][2],ctx.telefone);
   assert.equal(db.prepare('SELECT count(envelope) n FROM jaade_talk_eventos').get().n,0);
 });
+test('consultor ligado e atendimento desligado (23/12): o executor processa só o consultor; mensagem de cliente fica guardada',async()=>{
+  p['iatalk.jaade.abertura_consultor']=true;
+  assert.equal(await post(troca(1)),202);
+  assert.equal(await post(msg()),202);
+  const consultor={id:'evt_c1',tipo:'consultor.chamado',em:new Date().toISOString(),
+    dados:{canal:p['iatalk.envio.canal'],consultor:{id:'u_cons',nome:'Carlos',telefone:'5565988887777'},mensagem:{texto:'/chamado'}}};
+  assert.equal(await post(consultor),202);
+  const recebidos=[];
+  const executar=async(tipo)=>{recebidos.push(tipo);return true;};
+  while(await fila.processarProximo(1,executar,{soConsultor:true})) {}
+  assert.deepEqual(recebidos,['consultor.chamado'],'só o evento do consultor');
+  assert.equal(db.prepare("SELECT count(*) n FROM jaade_talk_eventos WHERE estado='pendente'").get().n,2,'mensagens de cliente seguem guardadas');
+  // Com o atendimento a clientes ligado (sem o filtro), as guardadas são processadas como sempre.
+  while(await fila.processarProximo(1,executar)) {}
+  assert.deepEqual(recebidos,['consultor.chamado',troca(1).tipo,msg().tipo]);
+});
 test('C4 não responde sem atribuição ou após aceite humano, mesmo com evento atrasado',async()=>{
   for(const ev of [msg(0),troca(1),msg(),troca(3,false),troca(2),msg(2)]) assert.equal(await post(ev),202);
   const recebidos=[];

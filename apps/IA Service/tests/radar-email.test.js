@@ -508,6 +508,22 @@ test('23/12: buscar() por nome traz o telefone do SoftExpert (IDPHONE)', async t
   assert.equal(rows[0].solicitante, 'Maria Silva');
 });
 
+test('23/12: buscar() por nome mostra uma linha por usuário; por código mantém as posições', async t => {
+  const clientes = require('../backend/services/radar-clientes-service');
+  const agente = require('../backend/services/agente-local-service');
+  const linhas = [
+    { CDUSER: 161, IDUSER: '00161', NMUSER: 'Maria Silva', DSUSEREMAIL: 'maria@cliente.com.br', IDPHONE: '(65) 99911-2233',
+      CDDEPARTMENT: 47, IDDEPARTMENT: '07265758000109', NMDEPARTMENT: 'APROSOJA', CDPOSITION: 71 },
+    { CDUSER: 161, IDUSER: '00161', NMUSER: 'Maria Silva', DSUSEREMAIL: 'maria@cliente.com.br', IDPHONE: '(65) 99911-2233',
+      CDDEPARTMENT: 47, IDDEPARTMENT: '07265758000109', NMDEPARTMENT: 'APROSOJA', CDPOSITION: 12 },
+  ];
+  t.mock.method(agente, 'executarSelectNaFonte', async () => linhas.map(l => ({ ...l })));
+  const porNome = await clientes.buscar(1, fonte, 'Maria', false);
+  assert.equal(porNome.length, 1, 'na busca por nome não repete o mesmo usuário e departamento');
+  const porCodigo = await clientes.buscar(1, fonte, '00161', true);
+  assert.equal(porCodigo.length, 2, 'na busca por código as posições continuam disponíveis');
+});
+
 test('23/12: destinatariosWhatsapp preserva o e-mail informado (e ignora e-mail inválido)', async () => {
   const clientes = require('../backend/services/radar-clientes-service');
   const dbRef = require('../backend/database').getDB();

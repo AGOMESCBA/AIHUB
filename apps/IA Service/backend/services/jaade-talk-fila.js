@@ -94,12 +94,16 @@ async function processarProximo(empresa, tratar, opcoes) {
   const cfg=configuracao(empresa);
   if (!cfg || typeof tratar!=='function') return false;
   const db=getDB(), reserva=crypto.randomUUID(), agora=Date.now();
+  // opcoes.soConsultor (o executor pede quando o atendimento a clientes está desligado): só o evento de
+  // consultor é processado; mensagens de clientes ficam guardadas como hoje, sem resposta da Jaade.
+  const soConsultor=opcoes?.soConsultor===true;
   const item=db.transaction(()=>{
     const r=db.prepare(`SELECT * FROM jaade_talk_eventos e WHERE empresa=? AND aplicacao=? AND canal=?
       AND estado='pendente' AND (prazo IS NULL OR prazo<=?) AND NOT EXISTS (
       SELECT 1 FROM jaade_talk_eventos p WHERE p.empresa=e.empresa AND p.aplicacao=e.aplicacao
       AND p.canal=e.canal AND p.conversa=e.conversa AND p.id<e.id AND p.estado='pendente')
-      ORDER BY id LIMIT 1`).get(empresa,cfg.aplicacao,cfg.canal,agora);
+      AND (?=0 OR e.tipo=?)
+      ORDER BY id LIMIT 1`).get(empresa,cfg.aplicacao,cfg.canal,agora,soConsultor?1:0,CONSULTOR);
     if (r) db.prepare('UPDATE jaade_talk_eventos SET reserva=?,prazo=?,tentativas=tentativas+1 WHERE id=?').run(reserva,agora+reservaMs,r.id);
     return r;
   }).immediate();

@@ -492,7 +492,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     }
     return n;
   }
-  return {tratar,processarProximo:empresa=>fila.processarProximo(empresa,tratar,opcoesFila(empresa)),vencerEscolhas};
+  return {tratar,processarProximo:(empresa,extra)=>fila.processarProximo(empresa,tratar,extra ? {...(opcoesFila(empresa)||{}),...extra} : opcoesFila(empresa)),vencerEscolhas};
 }
 
 module.exports={criarConsumidor};

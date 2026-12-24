@@ -130,8 +130,14 @@ test('G2 canais.html: lista mascarada, QR, atuação híbrida e 5 abas', async (
 
     // Copiar e Limpar do log no painel direito
     await page.click('#btn-copiar-term');
-    await page.click('#btn-limpar-term');
-    assert.match(await page.textContent('#term-contagem'), /^0 linha/);
+    // Clique e leitura no mesmo instante: uma linha nova do log ao vivo pode chegar logo depois do Limpar.
+    const aposLimpar = await page.evaluate(() => {
+      document.getElementById('btn-limpar-term').click();
+      return { contagem: document.getElementById('term-contagem').textContent,
+        linhas: document.querySelectorAll('#terminal .tlk-log-linha').length };
+    });
+    assert.match(aposLimpar.contagem, /^0 linha/);
+    assert.equal(aposLimpar.linhas, 0);
     await page.click('#btn-recarregar-log');
     await page.waitForFunction(() => document.querySelectorAll('#terminal .tlk-log-linha').length >= 1);
 

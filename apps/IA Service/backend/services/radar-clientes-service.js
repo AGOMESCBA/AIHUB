@@ -26,8 +26,9 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
       'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
     'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
     (porCodigo
-      ? 'u.CDUSER=@termo ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER'
-      : 'p.FGDEFAULTDEPTPOS=1 AND (u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo) ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER');
+      ? 'u.CDUSER=@termo'
+      : '(u.NMUSER LIKE @termo OR d.NMDEPARTMENT LIKE @termo OR u.DSUSEREMAIL LIKE @termo)') +
+    ' ORDER BY CASE WHEN d.CDDEPTOWNER IN (52,53) THEN 0 ELSE 1 END, CASE WHEN p.CDPOSITION IN (71,77) THEN 0 ELSE 1 END, CASE WHEN p.FGDEFAULTDEPTPOS=1 THEN 0 ELSE 1 END, d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
   let rows;
   try {
     const termoLike = q.replace(/[\[%_]/g, c=>'['+c+']');
@@ -40,7 +41,9 @@ async function buscar(empresa, fonte, termo, porCodigo = false, { aberturaRadar 
     if (!u) { unicos.push(r); continue; }
     const prev = porUsuario.get(u);
     if (!prev) { porUsuario.set(u, d); unicos.push(r); }
-    else if (prev === d) unicos.push(r);
+    // Mesmo usuário e departamento com outra posição: só na busca por código (a abertura confere o cargo).
+    // Na busca por nome, uma linha por usuário (a mais bem classificada), sem repetição na lista.
+    else if (prev === d && porCodigo) unicos.push(r);
   }
   return unicos.map(r => ({
     cduser:texto(r.CDUSER), iduser:texto(r.IDUSER), solicitante:texto(r.NMUSER), email:texto(r.DSUSEREMAIL),
