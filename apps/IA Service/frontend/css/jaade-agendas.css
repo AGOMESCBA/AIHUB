@@ -1,15 +1,15 @@
 /* Cabeçalho da Jaade. O modo isolado continua sob controle da tela hospedeira. */
 .modo-jaade .head-row:has(#jt-topo) { flex-wrap:wrap; }
-.modo-jaade .head-row .jade-identidade:has(#jt-paginas) { width:min(100%,340px); }
 .modo-jaade #jt-topo { flex:1 1 490px; min-width:0; max-width:100%; }
-@media (min-width: 900px) {
-  .modo-jaade .head-row .jade-identidade:has(#jt-paginas[hidden]):has(+ #jt-topo .jt-cartao:nth-child(4):last-child) {
-    width:210px;
-    grid-template-columns:210px;
-    column-gap:0;
-    align-self:flex-end;
-  }
+#jt-relogios:not(.jt-compacto) .jt-cartao {
+  min-height:96px;
+  padding:6px 10px;
+  row-gap:1px;
+  line-height:1.25;
+  grid-template-columns:auto minmax(0, max-content);
+  justify-content:center;
 }
+#jt-relogios:not(.jt-compacto) .jt-cartao strong { font-size:25px; }
 #jt-relogios { display:grid; width:100%; gap:8px; grid-template-columns:repeat(var(--jt-colunas,1),minmax(0,1fr)); }
 #jt-paginas { display:flex; align-items:center; gap:7px; grid-column:2; margin-top:5px; color:#1e40af; font-size:16px; font-weight:600; }
 #jt-paginas strong { font-weight:600; }

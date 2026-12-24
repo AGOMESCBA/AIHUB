@@ -18,15 +18,18 @@
     .page-kicker { font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-lo);font-weight:700;margin-bottom:3px; }
     .head-row { display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px; }
     .head-title { font-size:20px;font-weight:800;color:var(--text-hi);line-height:1.2; }
-    .modo-jaade .jade-identidade { display:grid; grid-template-columns:minmax(0,210px) auto; gap:6px 12px; align-content:center; align-items:center; min-width:0; max-width:100%; }
+    .modo-jaade .jade-identidade { display:grid; grid-template-columns:96px; gap:6px; align-content:center; align-items:center; min-width:0; max-width:100%; }
     .modo-jaade .jade-identidade :is(.head-title,.page-kicker) { display:none; }
-    .modo-jaade .jade-arte { grid-row:1 / span 2; width:100%; height:auto; border-radius:11px; box-shadow:var(--shadow-sm); }
+    .modo-jaade .jade-arte { width:96px; height:96px; border-radius:50%; }
     .modo-jaade .jade-identidade .listagem-titulo { display:none; }
-    .modo-jaade .jade-identidade #jt-paginas { margin:0; }
-    .modo-jaade #jt-topo > :is(#ajuda-base,.ajuda-tela-botao) { margin-inline-start:auto; }
+    .modo-jaade .jade-identidade #jt-paginas { margin:0; grid-column:1; justify-self:center; font-size:13px; gap:4px; white-space:nowrap; }
+    .modo-jaade .jade-identidade #jt-paginas button { padding:3px 6px; }
+    @media(max-width:680px) {
+      .modo-jaade .jade-identidade #jt-paginas { grid-column:2; }
+    }
+    .modo-jaade .jade-abas > :is(#ajuda-base,.ajuda-tela-botao) { margin-inline-start:auto; align-self:center; }
     @media(max-width:640px) {
       .modo-jaade .topbar-title { display:none; }
-      .modo-jaade .jade-identidade { grid-template-columns:minmax(0,1fr) auto; column-gap:10px; }
     }
     .jade-abas { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; border-bottom:1px solid var(--border); }
     .jade-abas[hidden], .jade-abas [hidden], #jade-email[hidden], #jade-previa-se[hidden] { display:none; }
@@ -1567,7 +1570,7 @@
     const arte = new Image();
     arte.className = 'jade-arte';
     arte.alt = 'Jaade da J2A Consultoria';
-    arte.src = '/images/jaade-institucional.png';
+    arte.src = '/images/jaade-whatsapp.png';
     document.querySelector('.jade-identidade').prepend(arte);
     document.title = `${titulo} - IA Service`;
     const topo = document.querySelector('.topbar-title');
@@ -1582,10 +1585,12 @@
     if (ajudaDet) {
       ajudaDet.dataset.guia = '/iaservice/guia#jaade-pa';
       ajudaDet.dataset.titulo = `Ajuda — ${titulo}`;
-      document.getElementById('jt-topo').prepend(ajudaDet);
+      document.querySelector('.jade-abas').append(ajudaDet);
     }
     const gaveta = document.getElementById('ajuda-base-gaveta');
     if (gaveta) {
+      const botaoAjuda = document.querySelector('[aria-controls="ajuda-base-gaveta"]');
+      if (botaoAjuda) document.querySelector('.jade-abas').append(botaoAjuda);
       gaveta.querySelector('.ajuda-tela-cab strong').textContent = `Ajuda — ${titulo}`;
       const guia = gaveta.querySelector('.ajuda-tela-guia'); if (guia) guia.href = '/iaservice/guia#jaade-pa';
     }
@@ -1604,7 +1609,7 @@
     if (vista === 'whatsapp') window.solicitacoesJaade.abrir();
     else window.solicitacoesJaade?.fechar();
     painel.dataset.vista = vista;
-    document.querySelectorAll('.jade-abas button').forEach(b => b.setAttribute('aria-pressed', String(b === botao)));
+    document.querySelectorAll('.jade-abas button[data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b === botao)));
     if (email) window.radarJaade.abrir(vista);
     if (vista === 'pa') jadeTabulator?.redraw(true);
   }

@@ -21,7 +21,7 @@ const recursos = {
   '/js/ajuda-tela.js':path.resolve(__dirname,'../../../packages/ui/frontend/js/ajuda-tela.js'),
   '/css/iahub.css':path.resolve(__dirname,'../../../packages/ui/frontend/css/iahub.css'),
   '/iaservice/assets/grade-agrupamento.js':path.join(front,'j2a/assets/grade-agrupamento.js'),
-  '/images/jaade-institucional.png':path.resolve(__dirname,'../../../packages/ui/frontend/images/jaade-institucional.png'),
+  '/images/jaade-whatsapp.png':path.resolve(__dirname,'../../../packages/ui/frontend/images/jaade-whatsapp.png'),
 };
 for (const ext of ['css','js']) recursos['/vendor/tabulator/tabulator.min.'+ext]=path.resolve(__dirname,'../../IA Talk/frontend/vendor/tabulator/tabulator.min.'+ext);
 
@@ -132,7 +132,7 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
     agendas.comando(1,fonte.id,{acao:'salvar',id:t.id,versao:repo.getConfig(1,fonte.id).agendaVersao,
       minutos:t.id.includes('whatsapp')?5:t.id.endsWith('jade-pa')?15:60,pausada:false},'teste');
   }
-  for(const width of [1787,1366,390]){
+  for(const width of [1787,1366,1200,390]){
     await p.setViewportSize({width,height:930});
     await p.mouse.move(width-20,100);
     await p.waitForTimeout(350);
@@ -147,19 +147,26 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
         assert.match(await p.title(), /Jaade IA - Atendimento Inteligente/);
         const marca=await p.locator('.jade-identidade').evaluate(el=>{
           const img=el.querySelector('img.jade-arte');
-          return img.naturalWidth>0 && img.width>100 && Math.abs(img.width/img.height-img.naturalWidth/img.naturalHeight)<0.05 && el.scrollWidth<=el.clientWidth+1;
+          return img.naturalWidth>0 && img.width===96 && Math.abs(img.width/img.height-img.naturalWidth/img.naturalHeight)<0.05 && el.scrollWidth<=el.clientWidth+1;
         });
         assert.ok(marca,'Imagem ajustada em '+width);
-        const ajuda=await p.locator('#jt-topo .ajuda-tela-botao').boundingBox();
+        const ajuda=await p.locator('.jade-abas .ajuda-tela-botao').boundingBox();
         const relogios=await p.locator('#jt-relogios').boundingBox();
         if(width>=900){
           const arte=await p.locator('.jade-arte').boundingBox();
           assert.ok(Math.abs(arte.y-relogios.y)<2 && Math.abs(arte.x+arte.width-relogios.x)<16,JSON.stringify({arte,relogios}));
         }
-        assert.ok(ajuda.y+ajuda.height<=relogios.y && Math.abs(ajuda.x+ajuda.width-relogios.x-relogios.width)<2,'Ajuda no canto superior direito');
+        const abas=await p.locator('.jade-abas').boundingBox();
+        assert.ok(ajuda.y>=abas.y && Math.abs(ajuda.x+ajuda.width-abas.x-abas.width)<2,'Ajuda à direita das abas');
+        if(width===1366){
+          assert.ok(relogios.height<=98 && abas.height<50);
+          await p.click('.jade-abas .ajuda-tela-botao');
+          assert.equal(await p.getAttribute('.jade-abas .ajuda-tela-botao','aria-expanded'),'true');
+          await p.keyboard.press('Escape');
+        }
       }
       if(width===1787)assert.equal(info[2],quantidade);
-      if(width===1366 && quantidade===10){
+      if(width===1200 && quantidade===10){
         assert.equal(info[2],8);
         await p.click('#jt-paginas button:last-child');
         assert.equal(await p.innerText('#jt-paginas strong'),'9 de 10');
