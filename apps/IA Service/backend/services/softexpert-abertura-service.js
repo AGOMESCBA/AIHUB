@@ -18,8 +18,13 @@ const PRODUTOS = ['Protheus', 'SoftExpert'];
 const AREAS = { 52: 'SISTEMA S', 53: 'SETOR PRIVADO' };
 const MAX_EVENTOS = 50;
 // Sem espera para reconciliar (decisão do usuário, 23/12/2026, ciente do risco de chamado
-// duplicado): criação sem confirmação é conferida na origem pela referência na hora; não achou,
-// a nova abertura é liberada no mesmo momento.
+// duplicado): criação sem confirmação ('indeterminada': o envio terminou e a resposta se perdeu)
+// é conferida na origem pela referência na hora; não achou, a nova abertura é liberada no mesmo momento.
+// Trava de concorrência MANTIDA (decisão do usuário, 23/12): abertura em envio ('reservada' ou
+// 'enviando') ninguém toca por POSSE_ENVIO_MS, para o job e o botão nunca enviarem a mesma criação
+// ao mesmo tempo. Passado o prazo (processo caiu no meio), vale como dúvida e é conferida na origem.
+const POSSE_ENVIO_MS = 10 * 60 * 1000;
+const EM_ENVIO = ['reservada', 'enviando'];
 const FINAIS = ['concluida'];
 
 const erro = (mensagem, extra = {}) => { throw Object.assign(new Error(mensagem), { radar: true, ...extra }); };
@@ -427,6 +432,15 @@ function sanearConcluidasSemProva(empresaId, fonteId, canal = null, opcoes = {})
   return sanearConcluidas(empresaId, fonteId, canal, opcoes).rebaixadas;
 }
 
+function _ultimoEnvio(r) {
+  const envios = _eventosSeguros(r).filter(e => e.etapa === 'criacao' && e.resultado === 'enviando');
+  return Date.parse(envios.at(-1)?.em || r.atualizado_em);
+}
+/** Abertura em envio dentro da posse: outra operação está trabalhando nela agora. */
+function _emEnvio(r, agora = Date.now()) {
+  return EM_ENVIO.includes(r.estado) && agora - _ultimoEnvio(r) < POSSE_ENVIO_MS;
+}
+
 function _resumoResposta(r) { return { status: r?.Status || null, code: r?.Code ?? null, detalhe: texto(r?.Detail).slice(0, 300) || null }; }
 
 async function _enviar(transporte, xml, operacao) {
@@ -693,7 +707,9 @@ async function retomar({ empresaId, fonteId, canal, chave, arquivo, anexoPendent
   if (r.estado === 'recusada') erro('A última tentativa foi recusada. Revise a prévia e confirme uma nova abertura.');
   let registro = r;
   if (r.estado === 'enviando') {
-    // Processo interrompido durante o envio: vira dúvida e passa pela conferência na origem (sem espera).
+    // Envio em andamento (trava de concorrência mantida): não mexe. Passada a posse, o processo caiu
+    // durante o envio: vira dúvida e passa pela conferência na origem.
+    if (_emEnvio(r)) erro('Envio em andamento. Aguarde e atualize.', { conflito: true });
     registro = _atualizar(r.id, r.versao, { estado: 'indeterminada', ultimo_erro: 'Envio interrompido sem resposta.' }, { etapa: 'criacao', resultado: 'sem_confirmacao' });
   }
   const sha256 = arquivo?.conteudo ? crypto.createHash('sha256').update(arquivo.conteudo).digest('hex') : r.arquivo_sha256;
@@ -761,7 +777,8 @@ async function reconciliarPendentes(empresaId, fonteId, canal, { agora = Date.no
     if (_historicoLegivel(r)) { legiveis.push(r); continue; }
     try { _repararHistorico(r, r.estado); resumo.historicosIlegiveis = (resumo.historicosIlegiveis || 0) + 1; } catch { resumo.falhasSaneamento = (resumo.falhasSaneamento || 0) + 1; }
   }
-  const paradas = legiveis;
+  // Em envio dentro da posse fica de fora: só a operação dona conclui (sem chamado duplicado).
+  const paradas = legiveis.filter(r => !_emEnvio(r, agora));
   resumo.pendentes = paradas.length;
   paradas.sort((a, b) => _ultimaConferencia(a) - _ultimaConferencia(b) || a.id - b.id);
   for (const r of paradas.slice(0, limite)) {

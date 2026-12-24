@@ -3219,7 +3219,16 @@
         ? '<div class="jd-vazio">Não se aplica em Simulação: nada foi gravado no SoftExpert, então não há atividade a conferir lá.</div>'
         : '<div class="jd-vazio">Esta atividade ainda não foi executada para este chamado.</div>';
     } else {
-      html += evs.map(e => `
+      const temErroEtapa = _situacaoEtapa(evs) === 'erro';
+      const superado = temErroEtapa && (ex.estado === 'descartado' || ['publicado', 'devolvido', 'simulado'].includes(ex.estado));
+      const avisoSuperado = superado
+        ? `<div class="jd-evento ${ex.estado === 'descartado' ? 'aviso' : 'ok'}"><div class="jd-resumo">${
+          ex.estado === 'descartado'
+            ? `Histórico de tentativa anterior: este chamado já foi encerrado na Jaade (${escapeHtml(ex.motivo || 'a triagem assumiu o atendimento antes da Jaade')}). O erro abaixo não está mais pendente.`
+            : `Histórico de tentativa anterior: este chamado já foi concluído (${escapeHtml(JADE_ESTADOS[ex.estado] || ex.estado)}) em tentativa posterior. O erro abaixo foi superado.`
+        }</div></div>`
+        : '';
+      html += avisoSuperado + evs.map(e => `
         <div class="jd-evento ${e.situacao}">
           <div class="jd-cab"><span class="jd-hora">${escapeHtml(formatarDataHora(e.momento))}</span>${e.loteId ? `<span class="jd-chip">Lote #${e.loteId}</span>` : ''}<span class="jd-resumo">${escapeHtml(e.resumo)}</span></div>
           ${_detalhesJade(e.detalhes)}

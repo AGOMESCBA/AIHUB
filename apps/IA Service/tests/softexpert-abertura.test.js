@@ -258,6 +258,22 @@ test('resposta perdida: sem espera, concilia na hora pela referência e nunca cr
   assert.equal(estado.envios.filter(e => e.operacao === 'newWorkflowEditData').length,1);
 });
 
+test('trava de concorrência mantida (23/12): abertura em envio recusa a retomada; passada a posse, confere a origem', async t => {
+  const corpo = await preparar(t,703);
+  estado.respostas.newWorkflowEditData = () => { estado.existe = true; throw Object.assign(new Error('timeout'),{ resultadoIndeterminado:true }); };
+  await confirmar(703,corpo);
+  // Simula outra operação no meio do envio (estado 'enviando' agora). Cada teste começa com a tabela limpa.
+  db.prepare("UPDATE softexpert_aberturas SET estado='enviando', atualizado_em=?").run(new Date().toISOString());
+  assert.equal((await retomar(703)).status,409,'envio em andamento: ninguém mexe');
+  envelhecer();
+  db.prepare("UPDATE softexpert_aberturas SET atualizado_em='2020-01-01T00:00:00.000Z'").run();
+  estado.correlacao = [{ IDPROCESS:'037999' }];
+  delete estado.respostas.newWorkflowEditData;
+  const a = (await (await retomar(703)).json()).abertura;
+  assert.equal(a.protocolo,'037999','passada a posse, confere na origem e acha o chamado');
+  assert.equal(estado.envios.filter(e => e.operacao === 'newWorkflowEditData').length,1,'nunca cria dois');
+});
+
 test('sem chamado na origem após a dúvida, a abertura é liberada de novo', async t => {
   const corpo = await preparar(t,702);
   estado.respostas.newWorkflowEditData = () => { throw Object.assign(new Error('timeout'),{ resultadoIndeterminado:true }); };

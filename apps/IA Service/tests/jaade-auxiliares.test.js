@@ -333,7 +333,7 @@ test('abertura por e-mail e WhatsApp: abertura automática só com a chave; reco
   assert.equal(reconciliar.mock.calls.at(-1).arguments[2], 'IA-WHATSAPP');
 });
 
-test('reconciliação sem espera (23/12): acha o chamado pela referência e só conclui com IDPROCESS, anexo e Abrir Chamado na origem', async t => {
+test('reconciliação sem espera para a sem confirmação e com trava para a em envio (23/12): acha o chamado pela referência e só conclui com IDPROCESS, anexo e Abrir Chamado na origem', async t => {
   const velho = new Date(Date.now() - 11 * 60000).toISOString();
   const novo = new Date().toISOString();
   const inserir = (chave, estado, protocolo, quando, arquivo = null) => Number(getDB().prepare(`INSERT INTO softexpert_aberturas
@@ -341,6 +341,8 @@ test('reconciliação sem espera (23/12): acha o chamado pela referência e só 
     VALUES (1, ?, 'IA-WHATSAPP', ?, ?, ?, ?, '{"cduser":"3"}', ?, ?, ?)`).run(F1.id, chave, 'REF-' + chave, estado, protocolo, quando, quando, arquivo).lastInsertRowid);
   const incerta = inserir('a', 'indeterminada', null, velho);
   const recente = inserir('b', 'enviando', null, novo);
+  // Sem confirmação há segundos (o envio terminou, a resposta se perdeu): liberada na hora (decisão de 23/12).
+  const duvidaRecente = inserir('f', 'indeterminada', null, novo);
   const criada = inserir('c', 'criada', '038101', velho);
   // WhatsApp (D-3): o anexo nunca segura a conclusão, com ou sem arquivo. O arquivo que ainda
   // não está no chamado fica com situação própria em jaade_solicitacoes (novas tentativas).
@@ -362,13 +364,14 @@ test('reconciliação sem espera (23/12): acha o chamado pela referência e só 
   assert.deepEqual(r, { avaliadas: 5, correlacionadas: 1, concluidas: 3, falhas: 0, pendentes: 5, rebaixadas: 0, liberadas: 1 });
   const estado = id => getDB().prepare('SELECT estado, protocolo FROM softexpert_aberturas WHERE id = ?').get(id);
   assert.deepEqual(estado(incerta), { estado: 'criada', protocolo: '038100' });
-  assert.equal(estado(recente).estado, 'recusada', 'sem espera (23/12): não achou na origem, libera a nova abertura na hora');
+  assert.equal(estado(recente).estado, 'enviando', 'em envio dentro da posse: trava de concorrência, ninguém mexe');
+  assert.equal(estado(duvidaRecente).estado, 'recusada', 'sem confirmação e sem chamado na origem: libera na hora, sem espera');
   assert.equal(estado(criada).estado, 'concluida');
   assert.equal(estado(semAnexo).estado, 'concluida', 'tinha arquivo e não há anexo na origem: conclui (anexo segue pendente à parte)');
   assert.equal(estado(semArquivo).estado, 'concluida', 'WhatsApp sem arquivo: conclui sem exigir anexo');
   assert.ok(consultas.every(c => c.e === 1));
   // Nenhum envio ao SoftExpert: só consultas.
-  assert.equal(abertura.pendentes(1, F1.id).length, 1);
+  assert.equal(abertura.pendentes(1, F1.id).length, 2);
 });
 
 // Auditoria PA4 no Radar: número confirmado pela reconciliação chega aos e-mails, também após interrupção.
