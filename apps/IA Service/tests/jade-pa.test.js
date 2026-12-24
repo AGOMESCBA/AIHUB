@@ -6,7 +6,7 @@
 // Fases 2/3 (publicar): grava na grade com o status da decisão no TEXTO4,
 // nunca duplica (envio não confirmado é conferido antes de reenviar), abre o
 // workflow da Jaade (ITSM-02-I.A-P.A) com o mesmo registro e executa a ATV-01
-// — o SoftExpert segue pelo TEXTO4 — sem nunca abrir dois, e respeita a lista
+// antes de movimentar a ATV-JAADE pelo TEXTO4. Respeita a lista
 // de chamados permitidos.
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,7 +34,7 @@ function chamadoNaOrigem(numero, dados = {}) {
   origem.chamados.set(numero, { aberto: true, comResp: false, posJade: 0, posOutros: 0, ativas: [ETAPA_JADE], ...dados });
 }
 // Etapa em que o chamado espera a Jaade (ITSM-02 ajustado em 2026-11-24; antes era a ATV-02).
-const ETAPA_JADE = 'Aguardar Retorno JAADE';
+const ETAPA_JADE = 'ATV-JAADE';
 function elegivel(c, etapa) {
   return c.aberto && c.ativas.includes(etapa) && !c.comResp && c.posJade + c.posOutros === 0;
 }
@@ -52,7 +52,7 @@ stub('../backend/services/agente-local-service', {
       return params.cdUser === '995' ? [{ CDUSER: 995, NMUSER: 'Jaade', IDUSER: '10677535000155', FGUSERENABLED: origem.usuarioAtivo ? 1 : 0 }] : [];
     }
     // Workflow da Jaade (ITSM-02-I.A-P.A) já aberto para o chamado, pelo título.
-    if (sql.includes('PMACTIVITY')) {
+    if (sql.includes('ATV01_EXECUTADA')) {
       assert.equal(params.processo, 'ITSM-02-I.A-P.A');
       const w = [...origem.workflows.values()].find(x => x.titulo === params.titulo);
       return w ? [{ IDPROCESS: w.id, ATV01_ATIVA: w.statusAtividade !== undefined ? Number(w.statusAtividade === 2) : Number(w.atv01Ativa), ATV01_EXECUTADA: w.statusAtividade !== undefined ? Number(w.statusAtividade === 3) : Number(!w.atv01Ativa) }] : [];
@@ -60,7 +60,7 @@ stub('../backend/services/agente-local-service', {
     if (sql.includes('LEFT JOIN WFSTRUCT')) {
       const c = origem.chamados.get(params.numero);
       if (!c) return [];
-      const base = { PROC_STATUS: c.aberto ? 1 : 2, COM_RESP: c.comResp ? 1 : 0, POS_JADE: c.posJade, POS_OUTROS: c.posOutros,
+      const base = { MODELO_PA: 'ITSM-02', PA_EXECUTADA: Number(!!c.paExecutada), TEXTO4_PA: c.texto4, PROC_STATUS: c.aberto ? 1 : 2, COM_RESP: c.comResp ? 1 : 0, POS_JADE: c.posJade, POS_OUTROS: c.posOutros,
         CAB_EMPRESA: 'APROSOJA', CAB_COLABORADOR: 'kelvyn.ramos@aprosoja.com.br', CAB_ASSUNTO: 'API de solicitacao de compras',
         CAB_EMAIL: 'kelvyn.ramos@aprosoja.com.br', CAB_EMAIL_COPIA: 'emailCopia' in c ? c.emailCopia : 'ti@aprosoja.com.br; compras@aprosoja.com.br' };
       return (c.ativas.length ? c.ativas : [null]).map(a => ({ ...base, ATIVA: a }));
@@ -163,9 +163,7 @@ retornoConfigReal.resolver = ({ consultor }) => (contratoDisponivel && consultor
 const soapReal = require('../backend/services/softexpert-soap-client');
 const envios = [];
 let comportamentoEnvio = 'ok';
-// Workflow da Jaade: a abertura cria a instância (WFJ-<chamado>); a ATV-01
-// executada faz o SoftExpert mover o chamado original pelo TEXTO4
-// (IA-RESPONDIDO → atendimento ATV-03; IA-INFORMACAO → cliente ATV-06).
+// O auxiliar apenas notifica. Só a chamada seguinte movimenta o original.
 soapReal.enviarOperacao = async ({ xml, operacao }) => {
   envios.push({ operacao, xml });
   if (comportamentoEnvio === 'recusa') return { Status: 'FAILURE', Code: '0', Detail: 'campo obrigatório' };
@@ -178,11 +176,24 @@ soapReal.enviarOperacao = async ({ xml, operacao }) => {
     origem.workflows.set(recordId, { id: recordId, titulo, numero, status, atv01Ativa: true });
   } else {
     const workflowId = /<urn:WorkflowID>([^<]+)</.exec(xml)[1];
-    if (operacao === 'newChildEntityRecord') origem.chamados.get(workflowId).posJade++;
+    if (operacao === 'newChildEntityRecord') {
+      const c = origem.chamados.get(workflowId);
+      c.posJade++;
+      c.texto4 = /texto4<\/urn:EntityAttributeID><urn:EntityAttributeValue>([^<]+)/.exec(xml)[1];
+    }
     if (operacao === 'executeActivity') {
       const w = origem.workflows.get(workflowId);
-      w.atv01Ativa = false;
-      origem.chamados.get(w.numero).ativas = [w.status === 'IA-INFORMACAO' ? 'ATV-06' : 'ATV-03'];
+      if (w) {
+        w.atv01Ativa = false;
+        origem.aposAuxiliar?.(origem.chamados.get(w.numero));
+      } else {
+        const c = origem.chamados.get(workflowId);
+        assert.equal(origem.workflows.get('WFJ-' + workflowId).atv01Ativa, false);
+        assert.ok(xml.includes('<urn:ActivityID>ATV-JAADE</urn:ActivityID>'));
+        c.paExecutada = true;
+        c.ativas = [xml.includes('<urn:ActionSequence>2<') ? 'ATV-06' : 'ATV-03'];
+        if (origem.perderRespostaPa) throw new Error('timeout');
+      }
     }
   }
   if (comportamentoEnvio === 'cai_depois_de_gravar') throw Object.assign(new Error('timeout'), { resultadoIndeterminado: true });
@@ -241,6 +252,8 @@ beforeEach(() => {
   getDB().prepare('DELETE FROM jade_pa_lotes').run();
   getDB().prepare('DELETE FROM jade_pa_execucoes').run();
   getDB().prepare('DELETE FROM jade_pa_config').run();
+  origem.perderRespostaPa = false;
+  origem.aposAuxiliar = null;
   origem.chamados = new Map();
   origem.workflows = new Map();
   origem.usuarioAtivo = true;
@@ -618,7 +631,7 @@ test('lista de chamados permitidos: só o chamado de teste é tratado e enviado'
   assert.equal(origem.chamados.get('037251').posJade, 0);
 });
 
-test('só lê chamados em "Aguardar Retorno JAADE" (ATV-02 não entra mais)', async () => {
+test('só lê chamados em "ATV-JAADE" (ATV-02 não entra mais)', async () => {
   await ligar();
   chamadoNaOrigem('037310');
   chamadoNaOrigem('037311', { ativas: ['ATV-02'] });
@@ -628,7 +641,7 @@ test('só lê chamados em "Aguardar Retorno JAADE" (ATV-02 não entra mais)', as
   assert.deepEqual(execs().map(e => e.numeroChamado), ['037310']);
 });
 
-test('chamado que saiu de "Aguardar Retorno JAADE" antes da análise é descartado', async () => {
+test('chamado que saiu de "ATV-JAADE" antes da análise é descartado', async () => {
   await ligar();
   chamadoNaOrigem('037312');
   repo.registrarDetectado(EMPRESA, fonte.id, '037312');
@@ -766,7 +779,7 @@ test('ciclo de PA não cita referência e bloqueia retorno antigo com referênci
     repo.atualizar(execs()[0].id, { estado: 'pronto', textoCliente: 'Confira a configuração e repita o teste.', ultimoErro: null, alerta: false });
     await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
     assert.equal(execs()[0].estado, 'devolvido');
-    assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity']);
+    assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity', 'executeActivity']);
     chamadoNaOrigem('037503');
     respostasIA = [{ ...RESPOSTA_OK, texto: 'Confira a configuração.', indicesReferencias: [0] }];
     await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
@@ -907,7 +920,8 @@ test('publicar: grava na grade como Jaade, com o status IA-RESPONDIDO, zero hora
   const exec = execs()[0];
   assert.equal(exec.estado, 'devolvido');
   assert.ok(exec.publicadoEm);
-  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity']);
+  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity', 'executeActivity']);
+  assert.ok(envios[3].xml.includes('<urn:WorkflowID>037700</urn:WorkflowID><urn:ActivityID>ATV-JAADE</urn:ActivityID><urn:ActionSequence>3</urn:ActionSequence>'));
   const { xml } = envios[0];
   assert.match(xml, /<urn:WorkflowID>037700<\/urn:WorkflowID><urn:MainEntityID>itsm</);
   for (const [id, valor] of [['texto4', 'IA-RESPONDIDO'], ['cduserana', '995'], ['analistaj2a', 'Jaade'], ['situacaochamado', 'Primeiro Atendimento'],
@@ -940,7 +954,7 @@ test('publicar: grava na grade como Jaade, com o status IA-RESPONDIDO, zero hora
   assert.match(envios[2].xml, /<urn:WorkflowID>WFJ-037700<\/urn:WorkflowID><urn:ActivityID>ATV-01<\/urn:ActivityID><urn:ActionSequence>1<\/urn:ActionSequence><urn:UserID>10677535000155</);
   const situacao = jade.getAuditoria(EMPRESA, fonte.id, exec.id).eventos.find(e => e.etapa === 'situacao');
   assert.equal(situacao.situacao, 'ok');
-  assert.match(situacao.resumo, /Chamado em ATV-03 \(o workflow da Jaade segue pelo status IA-RESPONDIDO\)/);
+  assert.match(situacao.resumo, /Chamado em ATV-03 \(ATV-JAADE acionada com IA-RESPONDIDO\)/);
 });
 
 test('envio não confirmado que entrou no SoftExpert: o próximo ciclo reconhece e nunca duplica', async () => {
@@ -956,6 +970,49 @@ test('envio não confirmado que entrou no SoftExpert: o próximo ciclo reconhece
   assert.equal(envios.filter(e => e.operacao === 'newChildEntityRecord').length, 1);
   assert.equal(origem.chamados.get('037800').posJade, 1);
 });
+
+test('recusa da atividade oficial mantém alerta e não repete o auxiliar', async () => {
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+  chamadoNaOrigem('037803');
+  respostasIA = [RESPOSTA_OK];
+  const original = soapReal.enviarOperacao;
+  soapReal.enviarOperacao = async args => {
+    if (!args.xml.includes('<urn:ActivityID>ATV-JAADE<')) return original(args);
+    envios.push(args);
+    return { Status: 'FAILURE', Code: '-20', Detail: 'Antes de salvar' };
+  };
+  try {
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+    assert.equal(execs()[0].estado, 'falha');
+    assert.match(execs()[0].ultimoErro, /ATV-JAADE.*Antes de salvar/);
+    assert.equal(envios.length, 4);
+  } finally { soapReal.enviarOperacao = original; }
+});
+
+test('auxiliar confirmado e resposta do chamado perdida: confere sem repetir nenhum envio', async () => {
+  await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+  chamadoNaOrigem('037801');
+  respostasIA = [RESPOSTA_OK];
+  origem.perderRespostaPa = true;
+  await jade.executarCiclo(EMPRESA, fonte.id);
+  assert.equal(execs()[0].estado, 'devolvendo');
+  await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+  assert.equal(execs()[0].estado, 'devolvido');
+  assert.equal(envios.length, 4);
+});
+
+for (const [campo, valor, estado] of [['comResp', true, 'publicado'], ['texto4', 'IA-INFORMACAO', 'falha']]) {
+  test('não movimenta se ' + campo + ' mudar após o auxiliar', async () => {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
+    chamadoNaOrigem('037802');
+    respostasIA = [RESPOSTA_OK];
+    origem.aposAuxiliar = c => { c[campo] = valor; };
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    assert.equal(execs()[0].estado, estado);
+    assert.equal(envios.length, 3);
+  });
+}
 
 test('workflow da Jaade com resposta perdida: o próximo ciclo acha a instância pelo título e nunca abre outra', async () => {
   await ligar({ modo: 'publicar', usuarioSoftexpert: '995' });
@@ -977,12 +1034,12 @@ test('workflow da Jaade com resposta perdida: o próximo ciclo acha a instância
   assert.equal(origem.workflows.size, 1);
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
   assert.equal(execs()[0].estado, 'devolvido');
-  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity']);
+  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity', 'executeActivity']);
   assert.equal(origem.workflows.size, 1, 'uma instância só');
   // Execução já feita: nada é reenviado.
   repo.atualizar(execs()[0].id, { estado: 'devolvendo' });
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
-  assert.equal(envios.length, 3);
+  assert.equal(envios.length, 4);
   assert.equal(execs()[0].estado, 'devolvido');
 });
 
@@ -994,7 +1051,7 @@ test('chamado reprocessado: workflow de uma execução anterior não conta, abre
   respostasIA = [RESPOSTA_OK];
   await jade.executarCiclo(EMPRESA, fonte.id);
   assert.equal(execs()[0].estado, 'devolvido');
-  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity']);
+  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity', 'executeActivity']);
   assert.equal(origem.workflows.size, 2, 'abriu um workflow novo');
   assert.match(envios[1].xml, /<urn:WorkflowTitle>Jaade - PA do chamado 037830 - \d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d</);
   assert.doesNotMatch(envios[1].xml, /20\/11\/2026 10:00:00/);
@@ -1027,7 +1084,7 @@ test('workflow existente sem ATV-01 ativa ou executada aguarda, sem abrir outra 
   await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
   assert.equal(execs()[0].estado, 'devolvido');
   assert.equal(execs()[0].alerta, false);
-  assert.equal(envios.filter(e => e.operacao === 'executeActivity').length, 1);
+  assert.equal(envios.filter(e => e.operacao === 'executeActivity').length, 2);
 });
 
 test('workflow da Jaade sem confirmação em 4 horas da gravação: falha, não aciona o SoftExpert e avisa como PA Não Respondido', async () => {
@@ -1112,7 +1169,7 @@ test('referência não autorizada inserida após geração bloqueia publicação
   assert.equal(envios.length, 0);
 });
 
-test('pedir informação: grava IA-INFORMACAO na grade e no workflow da Jaade e não movimenta o ITSM-02', async () => {
+test('pedir informação: grava IA-INFORMACAO na grade e no workflow da Jaade e movimenta a ATV-JAADE pela sequência 2', async () => {
   await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true });
   chamadoNaOrigem('038100', { emailCopia: null });
   respostasIA = [DEVOLVER];
@@ -1120,13 +1177,13 @@ test('pedir informação: grava IA-INFORMACAO na grade e no workflow da Jaade e 
   const exec = execs()[0];
   assert.equal(exec.estado, 'devolvido');
   assert.ok(exec.devolvidoEm);
-  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity']);
+  assert.deepEqual(envios.map(e => e.operacao), ['newChildEntityRecord', 'newWorkflowEditData', 'executeActivity', 'executeActivity']);
   for (const { xml } of envios.slice(0, 2)) assert.ok(xml.includes('<urn:EntityAttributeID>texto4</urn:EntityAttributeID><urn:EntityAttributeValue>IA-INFORMACAO</urn:EntityAttributeValue>'));
   // TEXTO32 vazio no chamado (como em 037067/037068): o campo não vai.
   assert.ok(envios[1].xml.includes('<urn:EntityAttributeID>email</urn:EntityAttributeID>'));
   assert.ok(!envios[1].xml.includes('<urn:EntityAttributeID>texto32<'));
   assert.match(envios[2].xml, /<urn:WorkflowID>WFJ-038100<\/urn:WorkflowID><urn:ActivityID>ATV-01</);
-  assert.ok(!envios.some(e => /<urn:WorkflowID>038100<\/urn:WorkflowID><urn:ActivityID>/.test(e.xml)), 'nenhuma ação no ITSM-02');
+  assert.ok(envios[3].xml.includes('<urn:WorkflowID>038100</urn:WorkflowID><urn:ActivityID>ATV-JAADE</urn:ActivityID><urn:ActionSequence>2</urn:ActionSequence>'));
 });
 
 test('auditoria: fluxo completo registra cada etapa e o que foi gravado, sem token', async () => {
@@ -1455,12 +1512,13 @@ test('reserva de envio é atômica: registro lido desatualizado não envia', () 
   assert.equal(repo.contarTentativa(exec.id, 'publicacao', 'publicando', { estadoAnterior: 'publicando', tentativasAnteriores: 1 }), null);
 });
 
-test('transporte: só o processo ITSM-02-I.A-P.A e a ATV-01 / ação 1 passam pela validação', async () => {
+test('transporte: valida o auxiliar e restringe as ações da ATV-JAADE', async () => {
   const exec = soapReal.montarExecucaoWorkflowJade({ workflowId: '000123', userId: '1' });
   const abre = soapReal.montarAberturaWorkflowJade({ titulo: 'Jaade - PA do chamado 038300', userId: '1', campos: { texto4: 'IA-RESPONDIDO' } });
   assert.match(exec, /<urn:ActivityID>ATV-01<\/urn:ActivityID><urn:ActionSequence>1<\/urn:ActionSequence>/);
   // enviarOperacao real valida o envelope antes de qualquer rede.
-  for (const xml of [exec.replace('ATV-01', 'ATV-02'), exec.replace('<urn:ActionSequence>1<', '<urn:ActionSequence>6<')]) {
+  assert.throws(() => soapReal.montarExecucaoPa({ workflowId: '037000', userId: '995', texto4: 'IA SERVICE' }), /TEXTO4/);
+  for (const xml of [exec.replace('ATV-01', 'ATV-JAADE'), exec.replace('ATV-01', 'ATV-02'), exec.replace('<urn:ActionSequence>1<', '<urn:ActionSequence>6<')]) {
     await assert.rejects(enviarReal({ xml }), /Movimentação de workflow não permitida/);
   }
   // ITSM-02 passou a ser aceito só para a abertura do Radar (17/12/2026); outros processos seguem recusados.
@@ -1470,6 +1528,10 @@ test('transporte: só o processo ITSM-02-I.A-P.A e a ATV-01 / ação 1 passam pe
   assert.throws(() => soapReal.montarAberturaWorkflowJade({ titulo: 'x', userId: '1', campos: {} }), /não pode ir vazio/);
   assert.throws(() => jade.montarAtributosPosicionamento({ contrato: CONTRATO, chamado: { numero: '1' }, jade: { codigo: '995', nome: 'J' }, texto: 'x' }), /Decisão da Jaade ausente/);
   // Os envelopes permitidos passam da validação e só falham no transporte (host inexistente).
+  for (const texto4 of ['IA-INFORMACAO', 'IA-RESPONDIDO']) {
+    const { xml } = soapReal.montarExecucaoPa({ workflowId: '037000', userId: '995', texto4 });
+    await assert.rejects(enviarReal({ xml }), err => !/Movimentação/.test(err.message));
+  }
   await assert.rejects(enviarReal({ xml: exec }), (err) => !/Movimentação/.test(err.message));
   await assert.rejects(enviarReal({ xml: abre, operacao: 'newWorkflowEditData' }), (err) => !/Abertura/.test(err.message));
 });
@@ -2284,6 +2346,7 @@ test('isolamento (3): manual, IA-EMAIL e IA-WHATSAPP na mesma fila com complemen
     assert.equal(statusDoWorkflow('038001'), 'IA-RESPONDIDO');
     assert.equal(statusDoWorkflow('038002'), 'IA-INFORMACAO');
     assert.equal(statusDoWorkflow('038003'), 'IA-RESPONDIDO');
+    assert.ok(envios.some(e => e.xml.includes('<urn:WorkflowID>038003</urn:WorkflowID><urn:ActivityID>ATV-JAADE</urn:ActivityID><urn:ActionSequence>3<')));
     // Devolução desativada: o mesmo pedido num chamado de WhatsApp não é publicado.
     await ligar({ devolucaoAtiva: false });
     chamadoNaOrigem('038008', { canal: 'IA-WHATSAPP' });

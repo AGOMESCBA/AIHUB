@@ -487,7 +487,7 @@
             </div>
             <div class="ajuda-so-jaade">
               <h3>Como funciona</h3>
-              <p>A Jaade lê os chamados que entram em "Aguardar Retorno JAADE" e prepara o primeiro retorno. Selecione um relógio para consultar o histórico e operar o processo. Em Agendamento → Timers, defina o intervalo de cada rotina.</p>
+              <p>A Jaade lê os chamados que entram em "ATV-JAADE" e prepara o primeiro retorno. Selecione um relógio para consultar o histórico e operar o processo. Em Agendamento → Timers, defina o intervalo de cada rotina.</p>
               <p>Executar agora pede uma execução sem deslocar a agenda. Reiniciar contador começa um intervalo inteiro sem executar. Pausar agenda congela as contagens da fonte e preserva as pausas individuais. Se a abertura por e-mail verificar a fila antes de terminar a coleta, os e-mails novos entram no próximo ciclo de abertura.</p>
               <h3>Leituras, lotes e auditoria</h3>
               <p>Cada leitura é registrada com os chamados que entraram no lote e o que a Jaade fez com cada um. Use a auditoria para conferir uma decisão antes de ajustar regras ou parâmetros.</p>
@@ -819,7 +819,7 @@
             <div id="jt-lista"></div>
           </div>
           <div id="jt-config">
-          <p class="jade-intro">A Jaade analisa, uma única vez, cada chamado que entra em "Aguardar Retorno JAADE" (antes do Primeiro Atendimento) sem responsável e sem posicionamento, e escreve o primeiro retorno ao cliente.</p>
+          <p class="jade-intro">A Jaade analisa, uma única vez, cada chamado que entra em "ATV-JAADE" sem responsável e sem posicionamento, e escreve o primeiro retorno ao cliente.</p>
 
           <div class="jade-modo-linha">
             <span class="jade-modo-rot">Modo</span>
@@ -1565,7 +1565,7 @@
     if (topo) topo.innerHTML = `<span style="color:var(--text-lo);font-weight:400">IA Service ›</span> ${titulo}`;
     document.querySelector('.head-title').textContent = titulo;
     document.querySelector('.jade-identidade .page-kicker').textContent = 'IA Service';
-    document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "Aguardar Retorno JAADE", com leituras, lotes e auditoria.';
+    document.querySelector('.head-subtitle').textContent = 'Primeiro retorno da Jaade aos chamados que entram em "ATV-JAADE", com leituras, lotes e auditoria.';
     // Ajuda: a gaveta pode já ter sido montada (ajuda-tela.js) ou não — ajusta os dois casos.
     document.body.classList.add('modo-jaade');
     if (new URLSearchParams(location.search).has('vista')) document.body.classList.add('modo-jaade-isolado');
@@ -2300,7 +2300,7 @@
         const dia = _chaveDiaJade(lote.inicio);
         const msgVazio = r.elegiveis
           ? 'A leitura encontrou chamados elegíveis, mas todos já tinham sido tratados pela Jaade (ela age uma única vez por chamado).'
-          : 'A leitura não encontrou chamados em "Aguardar Retorno JAADE" sem triagem.';
+          : 'A leitura não encontrou chamados em "ATV-JAADE" sem triagem.';
         linhas.push({
           id: `vazio-lote-${lote.id}`,
           _vazioLote: true,
@@ -2715,17 +2715,17 @@
 
   // ── Auditoria: fluxo do chamado (padrão workflow) ──────────────────────────
   const JADE_ETAPAS = [
-    { id: 'deteccao', rotulo: 'Detecção no SoftExpert', desc: 'A Jaade encontra o chamado em "Aguardar Retorno JAADE" sem responsável e sem posicionamento, e confere de novo antes de cada tentativa.' },
+    { id: 'deteccao', rotulo: 'Detecção no SoftExpert', desc: 'A Jaade encontra o chamado em "ATV-JAADE" sem responsável e sem posicionamento, e confere de novo antes de cada tentativa.' },
     { id: 'importacao', rotulo: 'Importação do chamado', desc: 'Dados do chamado trazidos do SoftExpert para a base do IA Service.' },
     { id: 'anexos', rotulo: 'Anexos', desc: 'Arquivos do chamado copiados e entregues à IA.' },
     { id: 'referencia', rotulo: 'Chamado de referência', desc: 'Chamado informado pelo cliente (campo "Chamado de referência" ou citado no texto), atualizado no SoftExpert. Só entra se for do mesmo cliente; o histórico vai para a análise e o retorno diz o que já foi feito nele.' },
     { id: 'analise', rotulo: 'Análise técnica', desc: 'Pesquisa da IA para o ANALISTA, gravada no chat da Jaade IA do chamado. Este texto NÃO vai ao cliente; é a base do retorno ao cliente.' },
     { id: 'retorno', rotulo: 'Retorno ao cliente', desc: 'Texto que vai ao CLIENTE (gravado na grade do SoftExpert no modo Publicar), a decisão (responder ou devolver) e as versões recusadas pela verificação.' },
     { id: 'envio', rotulo: 'Incluindo Registro na Grade', desc: 'Posicionamento gravado na grade do chamado: campos enviados e resposta do SoftExpert.' },
-    { id: 'workflow', rotulo: 'Gerando Workflow ITSM-02-I.A-P.A', desc: 'Abertura de uma instância do processo ITSM-02-I.A-P.A com o mesmo registro da grade e execução da ATV-01. O SoftExpert segue pelo TEXTO4 (IA-RESPONDIDO: atendimento com analista; IA-INFORMACAO: volta ao cliente) e envia os e-mails.' },
+    { id: 'workflow', rotulo: 'Workflow auxiliar e chamado', desc: 'A Jaade executa a ATV-01 do ITSM-02-I.A-P.A para validações e notificações. Depois executa a ATV-JAADE no ITSM-02 pela sequência 2 para IA-INFORMACAO ou 3 para IA-RESPONDIDO. Serviços diretos para Nível 1 seguem pela sequência 3.' },
     { id: 'notificacao', rotulo: 'E-mail ao cliente (antigo)', desc: 'Ação 6 do Primeiro Atendimento, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
     { id: 'devolucao', rotulo: 'Devolução ao cliente (antiga)', desc: 'ATV-02, ação 1 → Retorno do Usuário, usada até 2026-11-23 (substituída pelo workflow da Jaade).' },
-    { id: 'situacao', rotulo: 'Situação Atual no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade e quem está alocado (analista ou, sem analista, a equipe). O SoftExpert só tira o chamado de "Aguardar Retorno JAADE" quando a atividade de sistema SIS-RET-JAADE roda (até uns 15 min); enquanto isso fica "Com aviso" e a Jaade confere de novo nos próximos ciclos.' },
+    { id: 'situacao', rotulo: 'Situação Atual no SoftExpert', desc: 'Conferência final no SoftExpert: em que atividade o chamado original está depois da Jaade e quem está alocado (analista ou, sem analista, a equipe).' },
     { id: 'aviso', rotulo: 'Aviso por WhatsApp', desc: 'Mensagem do fim da leitura aos grupos escolhidos: chamados sem PA ou com PA pela Jaade. Recebe todo membro dos grupos com acesso à empresa. Em Simulação sai marcada como teste. Não aparece sem grupo escolhido ou quando a triagem atendeu antes.' },
   ];
   const JADE_ICONE = { ok: '✓', aviso: '!', erro: '✕', info: 'i', pendente: '' };
@@ -3460,7 +3460,7 @@
         const partes = [`${r.elegiveis ?? 0} elegível(is)`, `${r.novos ?? 0} novo(s)`, `${(r.processados || []).length} analisado(s)`];
         if (r.enviados) partes.push(`${r.enviados.length} enviado(s) ao SoftExpert`);
         const explica = !r.novos && !(r.processados || []).length && !(r.enviados || []).length
-          ? (r.elegiveis ? ' Os chamados encontrados já tinham sido tratados pela Jaade (ela age uma única vez por chamado).' : ' Nenhum chamado em "Aguardar Retorno JAADE" sem triagem.')
+          ? (r.elegiveis ? ' Os chamados encontrados já tinham sido tratados pela Jaade (ela age uma única vez por chamado).' : ' Nenhum chamado em "ATV-JAADE" sem triagem.')
           : '';
         const erros = (r.erros || []).length ? ` Erros: ${r.erros.join('; ')}` : '';
         showInfo(`Leitura concluída${loteId ? ` (Lote #${loteId})` : ''}: ${partes.join(', ')}.${explica}${erros}`);

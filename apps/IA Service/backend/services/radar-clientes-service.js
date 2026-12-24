@@ -275,35 +275,27 @@ async function servicoPorOid(empresa, fonte, oid, produto = 'Protheus') {
     horas:Number(s.UNIDADE)===1 && Number(s.MINUTOS)>0 ? Number(s.MINUTOS)/60 : null };
 }
 
-async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aberturaRadar = true } = {}) {
-  const c = texto(cliente), u = texto(usuario);
-  if (c.length < 2 || c.length > 100 || /[\x00-\x1f]/.test(c) || u.length < 2 || u.length > 100 || /[\x00-\x1f]/.test(u)) {
-    erro('Informe pelo menos dois caracteres do nome do cliente e do usuário.');
-  }
-  const sql = 'SELECT TOP 21 u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ' +
-    (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
-    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
-    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
-    (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
-      'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
-    'WHERE u.FGUSERENABLED=1 AND d.FGDEPTENABLED=1 AND ' +
-    'd.NMDEPARTMENT LIKE @cliente AND (u.NMUSER LIKE @usuario OR u.DSUSEREMAIL LIKE @usuario) ' +
-    'ORDER BY d.NMDEPARTMENT,u.NMUSER,u.CDUSER';
-  let rows;
-  try {
-    const like = v => '%' + v.replace(/[\[%_]/g, ch => '[' + ch + ']') + '%';
-    rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { cliente: like(c), usuario: like(u) }, limit: 21 });
-  } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
-  const porUsuario = new Map();
-  const unicos = [];
-  for (const r of rows) {
-    const u = texto(r.CDUSER), d = texto(r.CDDEPARTMENT);
-    if (!u) { unicos.push(r); continue; }
-    const prev = porUsuario.get(u);
-    if (!prev) { porUsuario.set(u, d); unicos.push(r); }
-    else if (prev === d) unicos.push(r);
-  }
-  return unicos.map(r => ({
+// 24/12 (consultor pelo WhatsApp): busca sem acento e por palavra. O banco do SoftExpert é
+// Latin1_General_CI_AS (diferencia acento); cada palavra do termo vira um LIKE próprio com COLLATE _CI_AI,
+// então "joao domingos", "Domingos João" e "J2A EMPRESA" acham "João Domingos" / "J2A EMPRESA".
+const CI_AI = ' COLLATE Latin1_General_CI_AI';
+const semAcento = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const escLike = v => v.replace(/[\[%_]/g, ch => '[' + ch + ']');
+function palavrasBusca(termo) {
+  const t = texto(termo);
+  if (t.length > 100 || /[\x00-\x1f]/.test(t)) return [];
+  return [...new Set(semAcento(t).split(/\s+/).filter(p => p.length >= 2))].slice(0, 5);
+}
+function condicaoPalavras(prefixo, palavras, colunas, params) {
+  return palavras.map((p, i) => {
+    const k = prefixo + i;
+    params[k] = '%' + escLike(p) + '%';
+    return '(' + colunas.map(c => c + CI_AI + ' LIKE @' + k).join(' OR ') + ')';
+  }).join(' AND ');
+}
+
+function _mapearUsuario(r, aberturaRadar) {
+  return {
     cduser: texto(r.CDUSER), iduser: texto(r.IDUSER), solicitante: texto(r.NMUSER), email: texto(r.DSUSEREMAIL),
     cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
     telefone: texto(r.IDPHONE),
@@ -313,7 +305,90 @@ async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aber
       const areaNome = (areaBruta === '52' || areaBruta === '53') ? texto(r.AREANOME) : 'SETOR PRIVADO';
       return { cargo: texto(r.NMPOSITION), funcao: texto(r.IDPOSITION), area, areaNome };
     })() : {})
+  };
+}
+
+// Usuários ativos de departamentos ativos: por cliente (palavras), por departamento (código) e/ou por
+// usuário (palavras). Uma linha por usuário em cada departamento.
+async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = null, usuario = null, aberturaRadar = true, limite = 20 }) {
+  const params = {};
+  const filtros = ['u.FGUSERENABLED=1', 'd.FGDEPTENABLED=1'];
+  if (cliente) filtros.push(condicaoPalavras('c', cliente, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params));
+  if (cddepartment) { filtros.push('d.CDDEPARTMENT=@dept'); params.dept = cddepartment; }
+  if (usuario) filtros.push(condicaoPalavras('u', usuario, ['u.NMUSER', 'u.DSUSEREMAIL'], params));
+  // Quem tem as palavras no nome vem primeiro; o e-mail só conta quando nenhum nome bate (teste real 24/12:
+  // "edson" trazia "Henrique Borges" pelo e-mail).
+  const nomeBate = usuario ? usuario.map((_, i) => 'u.NMUSER' + CI_AI + ' LIKE @u' + i).join(' AND ') : '';
+  const top = limite + 1;
+  const sql = `SELECT TOP ${top} u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ` +
+    (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
+    'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
+    'JOIN ADDEPARTMENT d ON d.CDDEPARTMENT=p.CDDEPARTMENT ' +
+    (aberturaRadar ? 'LEFT JOIN ADPOSITION cargo ON cargo.CDPOSITION=p.CDPOSITION ' +
+      'LEFT JOIN ADDEPARTMENT superior ON superior.CDDEPARTMENT=d.CDDEPTOWNER ' : '') +
+    'WHERE ' + filtros.join(' AND ') + ' ' +
+    'ORDER BY ' + (nomeBate ? 'CASE WHEN ' + nomeBate + ' THEN 0 ELSE 1 END, ' : '') + 'd.NMDEPARTMENT,u.NMUSER,u.CDUSER';
+  let rows;
+  try {
+    rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params, limit: top });
+  } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
+  const vistos = new Set();
+  const unicos = [];
+  for (const r of rows || []) {
+    const chave = texto(r.CDUSER) + '|' + texto(r.CDDEPARTMENT);
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    unicos.push(_mapearUsuario(r, aberturaRadar));
+  }
+  if (usuario) {
+    const palavras = usuario.map(p => p.toLowerCase());
+    const peloNome = unicos.filter(x => { const n = semAcento(x.solicitante).toLowerCase(); return palavras.every(p => n.includes(p)); });
+    if (peloNome.length) return peloNome;
+  }
+  return unicos;
+}
+
+async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aberturaRadar = true } = {}) {
+  const c = palavrasBusca(cliente), u = palavrasBusca(usuario);
+  if (!c.length || !u.length) erro('Informe pelo menos dois caracteres do nome do cliente e do usuário.');
+  return _buscarUsuarios(empresa, fonte, { cliente: c, usuario: u, aberturaRadar });
+}
+
+// Clientes (departamentos ativos com pelo menos um usuário ativo) cujo nome ou documento tem todas as palavras.
+async function buscarDepartamentos(empresa, fonte, termo, { limite = 20 } = {}) {
+  const palavras = palavrasBusca(termo);
+  if (!palavras.length) erro('Informe pelo menos dois caracteres do nome do cliente.');
+  const params = {};
+  const top = limite + 1;
+  const sql = `SELECT TOP ${top} d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT, COUNT(DISTINCT u.CDUSER) AS USUARIOS ` +
+    'FROM ADDEPARTMENT d JOIN ADUSERDEPTPOS p ON p.CDDEPARTMENT=d.CDDEPARTMENT ' +
+    'JOIN ADUSER u ON u.CDUSER=p.CDUSER ' +
+    'WHERE d.FGDEPTENABLED=1 AND u.FGUSERENABLED=1 AND ' + condicaoPalavras('c', palavras, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params) + ' ' +
+    'GROUP BY d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ORDER BY d.NMDEPARTMENT, d.CDDEPARTMENT';
+  let rows;
+  try {
+    rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params, limit: top });
+  } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
+  return (rows || []).map(r => ({
+    cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
+    usuarios: Number(r.USUARIOS) || 0,
   }));
 }
 
-module.exports = { buscar, buscarPorClienteEUsuario, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };
+// Usuários de um cliente já escolhido; sem termo, todos (para escolher direto quando há um só).
+async function buscarUsuariosDoDepartamento(empresa, fonte, cddepartment, termo = '', { aberturaRadar = true } = {}) {
+  const dept = texto(cddepartment);
+  if (!/^\d{1,12}$/.test(dept)) erro('Cliente inválido.');
+  const u = texto(termo) ? palavrasBusca(termo) : null;
+  if (u && !u.length) erro('Informe pelo menos dois caracteres do nome do usuário.');
+  return _buscarUsuarios(empresa, fonte, { cddepartment: dept, usuario: u, aberturaRadar });
+}
+
+// Usuário em todos os clientes (quando não está no cliente informado).
+async function buscarUsuarioEmTodos(empresa, fonte, termo, { aberturaRadar = true } = {}) {
+  const u = palavrasBusca(termo);
+  if (!u.length) erro('Informe pelo menos dois caracteres do nome do usuário.');
+  return _buscarUsuarios(empresa, fonte, { usuario: u, aberturaRadar, limite: 10 });
+}
+
+module.exports = { buscar, buscarPorClienteEUsuario, buscarDepartamentos, buscarUsuariosDoDepartamento, buscarUsuarioEmTodos, palavrasBusca, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };

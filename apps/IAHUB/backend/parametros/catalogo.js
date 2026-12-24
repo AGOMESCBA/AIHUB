@@ -202,7 +202,7 @@ const PARAMETROS = [
     descricao: 'Ligado, permite que consultores ativos da empresa iniciem a abertura emergencial de chamados para clientes pelo WhatsApp usando /chamado ou /itsm. Desligado, mensagens de consultores continuam bloqueadas.',
     ajuda: [
       'O consultor precisa estar ativo no IA Talk com seu telefone cadastrado.',
-      'No WhatsApp do canal, o consultor envia "/itsm Cliente | Usuário" (ou "/chamado") e confirma os dados.',
+      'No WhatsApp do canal, o consultor envia "/itsm NOME DA EMPRESA | NOME DO USUARIO" (ou "/chamado") e confirma os dados.',
       'Mensagens comuns de consultor sem comando continuam bloqueadas normalmente.',
     ],
   },

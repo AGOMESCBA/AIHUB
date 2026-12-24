@@ -1,7 +1,7 @@
 // Jaade no Primeiro Atendimento (pedido do usuário, 2026-11-19).
 //
 // A cada intervalo configurado, lê no SoftExpert os chamados parados na etapa
-// "Aguardar Retorno JAADE" (antes do Primeiro Atendimento) que ainda não tiveram triagem — sem
+// ATV-JAADE que ainda não tiveram triagem — sem
 // responsável (DYNITSM.RESPONSAVEL) e sem nenhum posicionamento na grade — e,
 // para cada um, uma única vez:
 //   1. importa o chamado e copia os anexos (mesmo caminho do Radar);
@@ -55,10 +55,7 @@ const MAX_IDADE_ENVIO_MS = 4 * 60 * 60 * 1000;
 // não entram na verificação de vazamento, para não recusar texto bom.
 const NOMES_GENERICOS = new Set(['seta', 'bom jesus', 'porto seco', 'caieira', 'abaco']);
 
-// Etapa do ITSM-02 onde o chamado espera a Jaade, antes do Primeiro Atendimento
-// (ajuste do processo no SoftExpert, 2026-11-24; antes era a ATV-02). O código
-// da etapa no WFSTRUCT é o próprio nome.
-const ATIVIDADE_JADE = 'Aguardar Retorno JAADE';
+const { ATIVIDADE_JADE } = soapClient;
 
 // Mesma regra de status da view ITSM_CHAMADOS: RESPONSAVEL IS NULL = "Pendente".
 const SQL_ELEGIVEIS = `
@@ -66,6 +63,7 @@ const SQL_ELEGIVEIS = `
   FROM WFPROCESS W
   INNER JOIN WFSTRUCT S ON S.IDPROCESS = W.IDOBJECT AND S.IDSTRUCT = '${ATIVIDADE_JADE}' AND S.FGSTATUS = 2
   WHERE W.FGSTATUS = 1
+    AND EXISTS (SELECT 1 FROM PMACTIVITY P WHERE P.CDACTIVITY = W.CDPROCESSMODEL AND P.IDACTIVITY = 'ITSM-02')
     AND EXISTS (SELECT 1 FROM DYNITSM D WHERE D.IDPROCESS = W.IDPROCESS AND D.RESPONSAVEL IS NULL)
     AND NOT EXISTS (SELECT 1 FROM DYNITSM D2 WHERE D2.IDPROCESS = W.IDPROCESS AND D2.RESPONSAVEL IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM DYNITSMGRIDREGISTR G WHERE G.CHAMADO = W.IDPROCESS
@@ -85,6 +83,9 @@ const DO_CHAMADO = `(G.CHAMADO = W.IDPROCESS OR G.OIDABCA7HP6S55J0LV IN (SELECT 
 const MARCAS_JADE_SQL = `('IA SERVICE', 'IA-RESPONDIDO', 'IA-INFORMACAO')`;
 const SQL_SITUACAO = `
   SELECT W.FGSTATUS AS PROC_STATUS,
+    (SELECT MAX(P.IDACTIVITY) FROM PMACTIVITY P WHERE P.CDACTIVITY = W.CDPROCESSMODEL) AS MODELO_PA,
+    (SELECT COUNT(*) FROM WFSTRUCT E WHERE E.IDPROCESS = W.IDOBJECT AND E.IDSTRUCT = '${ATIVIDADE_JADE}' AND E.FGSTATUS = 3) AS PA_EXECUTADA,
+    (SELECT MAX(G.TEXTO4) FROM DYNITSMGRIDREGISTR G WHERE ${DO_CHAMADO} AND G.TEXTO4 IN ${MARCAS_JADE_SQL}) AS TEXTO4_PA,
     (SELECT COUNT(*) FROM DYNITSM D WHERE D.IDPROCESS = W.IDPROCESS AND D.RESPONSAVEL IS NOT NULL) AS COM_RESP,
     (SELECT COUNT(*) FROM DYNITSMGRIDREGISTR G WHERE ${DO_CHAMADO} AND G.TEXTO4 IN ${MARCAS_JADE_SQL}) AS POS_JADE,
     (SELECT COUNT(*) FROM DYNITSMGRIDREGISTR G WHERE ${DO_CHAMADO} AND (G.TEXTO4 IS NULL OR G.TEXTO4 NOT IN ${MARCAS_JADE_SQL})) AS POS_OUTROS,
@@ -960,6 +961,7 @@ async function situacaoNaOrigem(empresaId, fonteId, numero) {
   const r = rows[0];
   return {
     aberto: String(r.PROC_STATUS) === '1',
+    modelo: r.MODELO_PA, texto4: String(r.TEXTO4_PA || '').trim(), paExecutada: Number(r.PA_EXECUTADA) > 0,
     comResponsavel: Number(r.COM_RESP) > 0,
     posicionamentosJade: Number(r.POS_JADE) || 0,
     posicionamentosOutros: Number(r.POS_OUTROS) || 0,
@@ -970,7 +972,7 @@ async function situacaoNaOrigem(empresaId, fonteId, numero) {
 }
 
 function _triagemAtuou(s) {
-  return !s || !s.aberto || !s.ativas.has(ATIVIDADE_JADE) || s.comResponsavel || s.posicionamentosOutros > 0;
+  return !s || s.modelo !== soapClient.ABERTURA_CHAMADO.processId || !s.aberto || !s.ativas.has(ATIVIDADE_JADE) || s.comResponsavel || s.posicionamentosOutros > 0;
 }
 
 async function _usuarioJade(empresaId, fonteId, cdUser) {
@@ -1113,22 +1115,17 @@ async function _publicar(cfg, fonte, exec) {
   return repo.atualizar(exec.id, { estado: 'devolvendo', publicadoEm: new Date().toISOString(), ultimoErro: null, alerta: false });
 }
 
-/**
- * Workflow da Jaade (2026-11-23): o ITSM-02 recusa executeActivity pela API
- * (regra "Antes de salvar" do formulário, erro -20). Depois da grade, a Jaade
- * abre uma instância do ITSM-02-I.A-P.A com o mesmo registro (TEXTO4 = decisão)
- * e executa a ATV-01; o SoftExpert lê o TEXTO4, move o chamado original
- * (atendimento ou cliente) e manda os e-mails. Retomável: a instância é achada
- * pelo título antes de abrir outra e a ATV-01 só é executada se ainda estiver
- * ativa — repetir abriria outro workflow e mandaria o e-mail duas vezes.
- */
+// Localizar o auxiliar pelo título evita repetir notificações após perda da resposta.
 async function _encaminhar(cfg, fonte, exec) {
   const { empresaId } = cfg;
   const { processId, activityId, actionSequence } = soapClient.WORKFLOW_JADE;
   const titulo = tituloWorkflowJade(exec);
+  if (exec.devolvidoEm || ['auxiliar_confirmado', 'pa_enviado'].includes(exec.motivoCodigo)) return _movimentarPa(cfg, fonte, exec);
   const concluir = (workflowId, resumo, detalhes = {}) => {
     _evento(exec, 'workflow', 'ok', resumo, { workflow: workflowId, ...detalhes });
-    return repo.atualizar(exec.id, { estado: 'devolvido', devolvidoEm: new Date().toISOString(), ultimoErro: null, alerta: false });
+    _verificarPosse();
+    const pendente = repo.confirmarAuxiliar(exec.id);
+    return pendente && _movimentarPa(cfg, fonte, pendente);
   };
   const [existente] = await agenteLocalService.executarSelectNaFonte(empresaId, fonte.id, {
     sql: SQL_WORKFLOW_JADE, params: { processo: processId, atividade: activityId, titulo }, limit: 1,
@@ -1152,7 +1149,7 @@ async function _encaminhar(cfg, fonte, exec) {
   let s = null;
   if (!workflowId) {
     s = await situacaoNaOrigem(empresaId, fonte.id, exec.numeroChamado);
-    if (!s || !s.aberto || s.comResponsavel || s.posicionamentosOutros > 0) {
+    if (_triagemAtuou(s)) {
       _evento(exec, 'workflow', 'aviso', 'Workflow da Jaade não aberto: a triagem atuou no chamado depois da gravação na grade. O retorno fica na grade.');
       return repo.atualizar(exec.id, { estado: 'publicado', alerta: false });
     }
@@ -1219,16 +1216,64 @@ async function _encaminhar(cfg, fonte, exec) {
       { ...movimento, resposta: _respostaSe(resposta), erroTecnico: { mensagem: resposta.Detail || 'Recusa sem detalhe', operacao: 'executeActivity', status: resposta.Status, code: resposta.Code } },
       `O SoftExpert recusou a execução do workflow da Jaade: ${resposta.Detail || resposta.Code}`);
   }
-  return concluir(workflowId, `Workflow da Jaade ${workflowId} executado: o SoftExpert segue pelo status ${STATUS_DECISAO[exec.decisao]} e envia os e-mails.`,
+  return concluir(workflowId, `Workflow da Jaade ${workflowId} executado com o status ${STATUS_DECISAO[exec.decisao]}.`,
     { ...movimento, resposta: _respostaSe(resposta) });
+}
+
+// O auxiliar já foi confirmado. Depois de um timeout, conferir sem repetir o envio.
+async function _movimentarPa(cfg, fonte, exec) {
+  const workflowId = exec.numeroChamado;
+  const concluir = (resumo, detalhes) => {
+    _evento(exec, 'workflow', 'ok', resumo, { workflow: workflowId, atividade: ATIVIDADE_JADE, ...detalhes });
+    return repo.atualizar(exec.id, { estado: 'devolvido', motivoCodigo: null, devolvidoEm: new Date().toISOString(), ultimoErro: null, alerta: false });
+  };
+  const enviado = exec.motivoCodigo === 'pa_enviado' || !!exec.devolvidoEm;
+  const jade = enviado ? null : await _usuarioJade(cfg.empresaId, fonte.id, cfg.usuarioSoftexpert);
+  const s = await situacaoNaOrigem(cfg.empresaId, fonte.id, workflowId);
+  _verificarPosse();
+  if (!s || s.modelo !== soapClient.ABERTURA_CHAMADO.processId) {
+    throw new Error('Não foi possível confirmar o chamado no ITSM-02.');
+  }
+  if (enviado) {
+    if (s.paExecutada && !s.ativas.has(ATIVIDADE_JADE)) return concluir('ATV-JAADE executada, conforme conferência no ITSM-02.');
+    return _falhaDefinitiva(exec, 'Execução da ATV-JAADE não confirmada. Conferir o chamado antes de repetir a ação.', 'workflow');
+  }
+  if (_triagemAtuou(s)) {
+    _evento(exec, 'workflow', 'aviso', 'Auxiliar concluído. Chamado assumido, com outro posicionamento ou fora da ATV-JAADE. Nenhuma ação no ITSM-02.');
+    return repo.atualizar(exec.id, { estado: 'publicado', motivoCodigo: null, alerta: false });
+  }
+  if (s.posicionamentosJade !== 1 || !s.texto4 || s.texto4 !== STATUS_DECISAO[exec.decisao]) {
+    return _falhaDefinitiva(exec, 'Posicionamento ausente, ambíguo ou TEXTO4 divergente. ATV-JAADE não movimentada.', 'workflow');
+  }
+  if (Date.now() - Date.parse(exec.publicadoEm) > MAX_IDADE_ENVIO_MS) {
+    return _falhaDefinitiva(exec, 'Prazo de 4 horas excedido para movimentar a ATV-JAADE.', 'workflow');
+  }
+  const config = _contratoEscrita(cfg.empresaId, fonte.id, jade.codigo);
+  const { acao, xml } = soapClient.montarExecucaoPa({ workflowId, userId: jade.matricula, texto4: s.texto4 });
+  const detalhes = { processo: s.modelo, workflow: workflowId, atividade: ATIVIDADE_JADE, acao, texto4: s.texto4 };
+  _verificarPosse();
+  if (!repo.reservarMovimentoPa(exec.id)) return null;
+  let resposta;
+  try {
+    resposta = await soapClient.enviarOperacao({ ...config.transporte, xml, operacao: 'executeActivity' });
+  } catch (err) {
+    const mensagem = 'Resposta da ATV-JAADE não confirmada. A próxima leitura conferirá o ITSM-02 sem repetir o envio.';
+    _evento(exec, 'workflow', 'erro', mensagem, { ...detalhes, erroTecnico: _erroTecnico(err, { operacao: 'executeActivity' }) });
+    return repo.atualizar(exec.id, { ultimoErro: mensagem, alerta: true });
+  }
+  detalhes.resposta = _respostaSe(resposta);
+  if (resposta.Status !== 'SUCCESS' || resposta.Code !== '1') {
+    _evento(exec, 'workflow', 'erro', 'Recusa da ATV-JAADE no ITSM-02.', detalhes);
+    return _falhaDefinitiva(exec, `O SoftExpert recusou a ação ${acao} da ATV-JAADE (${resposta.Detail || resposta.Code}).`, 'workflow');
+  }
+  return concluir(`ATV-JAADE executada no ITSM-02 com a sequência ${acao} (${s.texto4}).`, detalhes);
 }
 
 const NOMES_ATIVIDADE = { 'ATV-02': 'Primeiro Atendimento', 'ATV-06': 'Retorno do Usuário' };
 
 /**
  * Última atividade do fluxo de auditoria: onde o chamado original ficou no
- * SoftExpert depois da Jaade. Quem move o chamado é o workflow da Jaade (pelo
- * TEXTO4), então aqui só registra onde ele está. Nunca falha.
+ * SoftExpert depois da Jaade. Apenas registra a situação observada.
  */
 async function _registrarSituacaoFinal(cfg, fonte, exec) {
   try {
@@ -1237,7 +1282,7 @@ async function _registrarSituacaoFinal(cfg, fonte, exec) {
     const nome = (id) => (id === ATIVIDADE_JADE ? `"${id}"` : `${id}${NOMES_ATIVIDADE[id] ? ` ${NOMES_ATIVIDADE[id]}` : ''}`);
     const onde = s.ativas.size ? [...s.ativas].map(nome).join(', ') : (s.aberto ? 'nenhuma atividade ativa' : 'chamado encerrado');
     _evento(exec, 'situacao', 'ok',
-      exec.estado === 'devolvido' ? `Chamado em ${onde} (o workflow da Jaade segue pelo status ${STATUS_DECISAO[exec.decisao]}).` : `Chamado em ${onde}, com a triagem.`,
+      exec.estado === 'devolvido' ? `Chamado em ${onde} (ATV-JAADE acionada com ${STATUS_DECISAO[exec.decisao]}).` : `Chamado em ${onde}, com a triagem.`,
       {
         atividadeAtual: onde,
         posicionamentoJade: s.posicionamentosJade > 0 ? `encontrado na grade (${s.posicionamentosJade})` : 'não encontrado na grade',

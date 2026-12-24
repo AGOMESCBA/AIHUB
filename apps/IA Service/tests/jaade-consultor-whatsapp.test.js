@@ -92,10 +92,11 @@ test('buscarPorClienteEUsuario consulta ADDEPARTMENT e ADUSER combinados com IDP
     }];
   });
   const res = await clientes.buscarPorClienteEUsuario(1, 'f', 'Caieira', 'Elson', { aberturaRadar: true });
-  assert.match(capturado.sql, /d\.NMDEPARTMENT LIKE @cliente AND \(u\.NMUSER LIKE @usuario/);
+  assert.match(capturado.sql, /d\.NMDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c0/);
+  assert.match(capturado.sql, /u\.NMUSER COLLATE Latin1_General_CI_AI LIKE @u0 OR u\.DSUSEREMAIL COLLATE Latin1_General_CI_AI LIKE @u0/);
   assert.match(capturado.sql, /u\.IDPHONE/);
-  assert.equal(capturado.params.cliente, '%Caieira%');
-  assert.equal(capturado.params.usuario, '%Elson%');
+  assert.equal(capturado.params.c0, '%Caieira%');
+  assert.equal(capturado.params.u0, '%Elson%');
   assert.equal(res.length, 1);
   assert.equal(res[0].telefone, '65999991111');
   assert.equal(res[0].cduser, '444');
@@ -184,7 +185,8 @@ test('fluxo guiado /chamado com múltiplos cadastros e cliente sem telefone no S
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g1', mensagem: { texto: '/chamado' } }, { envioFn });
   assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
-  assert.match(respostas.at(-1), /Cliente \| Usuário/);
+  assert.match(respostas.at(-1), /ex\.: `NOME DA EMPRESA \| NOME DO USUARIO`/);
+  assert.doesNotMatch(respostas.at(-1), /Caieira|Elson/);
 
   await consultorSvc.tratarEvento({ ...ctx, evento: 'g2', mensagem: { texto: 'Caieira | Elson' } }, { envioFn });
   assert.match(respostas.at(-1), /1 - Elson Matriz/);
@@ -309,36 +311,184 @@ test('limite máximo de 1 anexo por chamado no consultor', async (t) => {
   assert.match(respostas.at(-1), /Anexos:\* 1 arquivo\(s\) \(f1\.png\)/);
 });
 
-test('consultor busca cliente por LIKE em Clientes e remetentes (1 match e múltiplos matches)', async (t) => {
-  const vinculo1 = {
-    cduser: '444', iduser: '123', solicitante: 'Elson Silva', email: 'elson@caieira.com',
-    cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', telefone: '65999991111', area: '53',
-  };
-  const vinculo2 = {
-    cduser: '445', iduser: '124', solicitante: 'Maria Souza', email: 'maria@caieira.com',
-    cddepartment: '66', documento: '66', cliente: 'Caieira Filial', telefone: '65999992222', area: '53',
-  };
-  let retornoBusca = [vinculo1];
-  t.mock.method(clientes, 'buscarVinculosPorCliente', () => retornoBusca);
+test('24/12: busca guiada — cliente no SoftExpert (1 ou vários) e depois o usuário (lista ou nome)', async (t) => {
+  const u1 = { cduser: '444', iduser: '123', solicitante: 'Elson Silva', cddepartment: '65', cliente: 'Caieira Matriz', telefone: '65999991111' };
+  const u2 = { cduser: '445', iduser: '124', solicitante: 'Maria Souza', cddepartment: '65', cliente: 'Caieira Matriz', telefone: '' };
+  let deps = [{ cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', usuarios: 1 }];
+  let usuarios = [u1];
+  const chamadasDept = [];
+  t.mock.method(clientes, 'buscarDepartamentos', async (_e, _f, termo) => { chamadasDept.push(termo); return deps; });
+  t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, dept, termo) => {
+    assert.equal(dept, '65');
+    return termo ? usuarios.filter(u => u.solicitante.toLowerCase().includes(termo.toLowerCase())) : usuarios;
+  });
   const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
 
-  // Caso 1: apenas 1 cliente encontrado -> seleciona direto e pede sistema
+  // 1 cliente com 1 usuário: escolhe direto e pede o sistema.
   const ctx1 = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_like1', nome: 'Carlos', telefone: '5565988887777' } };
   await consultorSvc.tratarEvento({ ...ctx1, evento: 'lk1', mensagem: { texto: 'Quero abrir um chamado' } }, { envioFn });
   assert.match(respostas.at(-1), /Para qual \*cliente\* deseja abrir o chamado\?/);
-  await consultorSvc.tratarEvento({ ...ctx1, evento: 'lk2', mensagem: { texto: 'Caieira' } }, { envioFn });
-  assert.match(respostas.at(-1), /Cliente: \*Caieira Matriz\*/);
+  await consultorSvc.tratarEvento({ ...ctx1, evento: 'lk2', mensagem: { texto: 'caiéira' } }, { envioFn });
+  assert.equal(chamadasDept.at(-1), 'caiéira');
+  assert.match(respostas.at(-1), /Cliente: \*Caieira Matriz\* \(Solicitante: Elson Silva\)/);
   assert.match(respostas.at(-1), /Em qual \*sistema\*/);
 
-  // Caso 2: múltiplos clientes encontrados -> lista numerada e seleciona por número
-  retornoBusca = [vinculo1, vinculo2];
+  // Vários clientes: lista numerada; depois lista de usuários do cliente; texto procura no cliente.
+  deps = [
+    { cddepartment: '65', documento: '65', cliente: 'Caieira Matriz', usuarios: 2 },
+    { cddepartment: '66', documento: '66', cliente: 'Caieira Filial', usuarios: 3 },
+  ];
+  usuarios = [u1, u2];
   const ctx2 = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_like2', nome: 'Carlos', telefone: '5565988887777' } };
   await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk3', mensagem: { texto: 'chamado' } }, { envioFn });
   await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk4', mensagem: { texto: 'Caieira' } }, { envioFn });
+  assert.match(respostas.at(-1), /Encontrei mais de um cliente/);
   assert.match(respostas.at(-1), /1 - Caieira Matriz/);
   assert.match(respostas.at(-1), /2 - Caieira Filial/);
-  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk5', mensagem: { texto: '2' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk5', mensagem: { texto: '9' } }, { envioFn });
+  assert.match(respostas.at(-1), /Opção inválida/);
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk6', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*Caieira Matriz\*\.\nQuem é o \*solicitante\*/);
+  assert.match(respostas.at(-1), /1 - Elson Silva\n2 - Maria Souza/);
+  assert.doesNotMatch(respostas.at(-1), /\(Caieira Matriz\)/);
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'lk7', mensagem: { texto: 'maria' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*Caieira Matriz\* \(Solicitante: Maria Souza\)/);
   assert.match(respostas.at(-1), /Em qual \*sistema\*/);
+});
+
+test('24/12: cliente com mais de 10 usuários pergunta o nome; fora do cliente oferece os de outros clientes', async (t) => {
+  const muitos = Array.from({ length: 12 }, (_, i) => ({ cduser: String(500 + i), iduser: 'x' + i, solicitante: 'Usuario ' + i, cddepartment: '65', cliente: 'J2A EMPRESA', telefone: '' }));
+  t.mock.method(clientes, 'buscarDepartamentos', async () => [{ cddepartment: '65', documento: '65', cliente: 'J2A EMPRESA', usuarios: 12 }]);
+  t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, _d, termo) => (termo ? [] : muitos));
+  const edson = { cduser: '124', iduser: 'ea', solicitante: 'Edson Assis', cddepartment: '7', cliente: 'Central de Recursos', telefone: '65999990000' };
+  const outros = t.mock.method(clientes, 'buscarUsuarioEmTodos', async () => [edson]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_m', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm1', mensagem: { texto: '/chamado' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm2', mensagem: { texto: 'j2a' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*J2A EMPRESA\*\.\nQual o \*usuário\* \(solicitante\)\? Digite parte do nome/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm3', mensagem: { texto: 'edson' } }, { envioFn });
+  assert.equal(outros.mock.calls.at(-1).arguments[2], 'edson');
+  assert.match(respostas.at(-1), /Não encontrei \*"edson"\* em \*J2A EMPRESA\*\. Encontrei em outros clientes:\n1 - Edson Assis \(Central de Recursos\)/);
+  assert.match(respostas.at(-1), /digite outro nome para procurar em \*J2A EMPRESA\*/);
+  // Texto de novo: volta a procurar no cliente escolhido.
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm4', mensagem: { texto: 'joao' } }, { envioFn });
+  assert.match(respostas.at(-1), /Não encontrei \*"joao"\* em \*J2A EMPRESA\*/);
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'm5', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*Central de Recursos\* \(Solicitante: Edson Assis\)/);
+});
+
+test('24/12: atalho numa linha aceita |, ; e / (barra só com duas partes); sem achar oferece o usuário em outros clientes', async (t) => {
+  const chamadas = [];
+  let achados = [];
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async (_e, _f, cli, usu) => { chamadas.push([cli, usu]); return achados; });
+  const deptTermos = [];
+  t.mock.method(clientes, 'buscarDepartamentos', async (_e, _f, termo) => { deptTermos.push(termo); return []; });
+  const edson = { cduser: '124', iduser: 'ea', solicitante: 'Edson Assis', cddepartment: '7', cliente: 'Central de Recursos', telefone: '' };
+  let emTodos = [edson];
+  t.mock.method(clientes, 'buscarUsuarioEmTodos', async () => emTodos);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  let n = 0;
+  const novo = async (texto) => {
+    const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_at' + (++n), nome: 'Carlos', telefone: '5565988887777' } };
+    await consultorSvc.tratarEvento({ ...ctx, evento: 'at' + n + 'a', mensagem: { texto: '/chamado' } }, { envioFn });
+    await consultorSvc.tratarEvento({ ...ctx, evento: 'at' + n + 'b', mensagem: { texto } }, { envioFn });
+    return ctx;
+  };
+
+  await novo('J2A / EDSON');
+  assert.deepEqual(chamadas.at(-1), ['J2A', 'EDSON']);
+  // "/" sem achar: tenta o texto inteiro como cliente, depois o usuário em todos os clientes.
+  assert.equal(deptTermos.at(-1), 'J2A / EDSON');
+  assert.match(respostas.at(-1), /Não encontrei \*"EDSON"\* em \*"J2A"\*\. Encontrei estes cadastros com esse nome:\n1 - Edson Assis \(Central de Recursos\)/);
+
+  await novo('J2A; Edson');
+  assert.deepEqual(chamadas.at(-1), ['J2A', 'Edson']);
+
+  const antes = chamadas.length;
+  await novo('A/C Comércio');
+  assert.equal(chamadas.length, antes, 'barra com parte de uma letra é nome de cliente');
+  assert.equal(deptTermos.at(-1), 'A/C Comércio');
+
+  emTodos = [];
+  await novo('J2A | Ninguem');
+  assert.match(respostas.at(-1), /Não encontrei \*"Ninguem"\* ativo em \*"J2A"\* nem em outro cliente/);
+  assert.match(respostas.at(-1), /ex\.: `NOME DA EMPRESA \| NOME DO USUARIO`/);
+
+  // Achou um só: segue para o sistema.
+  achados = [{ cduser: '124', iduser: 'ea', solicitante: 'Edson Assis', cddepartment: '65', cliente: 'J2A EMPRESA', telefone: '' }];
+  await novo('j2a/edson');
+  assert.match(respostas.at(-1), /Cliente: \*J2A EMPRESA\* \(Solicitante: Edson Assis\)/);
+});
+
+test('24/12: /itsm numa linha com ";" guarda sistema e relato; nome sem cliente cai na lista de usuários', async (t) => {
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [{ cduser: '444', iduser: '123', solicitante: 'Elson Silva', cddepartment: '65', cliente: 'Caieira Ltda', telefone: '' }]);
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_pv', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'pv1', mensagem: { texto: '/itsm Caieira; Elson; Protheus; Producao; Erro ao emitir NFe' } }, { envioFn });
+  assert.match(respostas.at(-1), /Confira os dados para abertura do chamado/);
+  assert.match(respostas.at(-1), /Erro ao emitir NFe/);
+
+  t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  t.mock.method(clientes, 'buscarUsuarioEmTodos', async () => [
+    { cduser: '641', iduser: 'jd', solicitante: 'João Domingos', cddepartment: '65', cliente: 'J2A EMPRESA', telefone: '' },
+    { cduser: '641', iduser: 'jd', solicitante: 'João Domingos', cddepartment: '7', cliente: 'Central de Recursos', telefone: '' },
+  ]);
+  const ctx2 = { ...ctx, consultor: { id: 'u_pv2', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'pv2', mensagem: { texto: '/chamado' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'pv3', mensagem: { texto: 'joao domingos' } }, { envioFn });
+  assert.match(respostas.at(-1), /Não encontrei cliente com \*"joao domingos"\*, mas encontrei estes usuários/);
+  assert.match(respostas.at(-1), /1 - João Domingos \(J2A EMPRESA\)\n2 - João Domingos \(Central de Recursos\)/);
+  await consultorSvc.tratarEvento({ ...ctx2, evento: 'pv4', mensagem: { texto: '1' } }, { envioFn });
+  assert.match(respostas.at(-1), /Cliente: \*J2A EMPRESA\* \(Solicitante: João Domingos\)/);
+});
+
+test('24/12 (teste real): quem tem o termo no nome vem antes; e-mail só conta se nenhum nome bate', async (t) => {
+  let linhas = [
+    { CDUSER: 1, NMUSER: 'Henrique Borges', DSUSEREMAIL: 'edson.x@fonnet.com', CDDEPARTMENT: 3, NMDEPARTMENT: 'FonNet' },
+    { CDUSER: 124, NMUSER: 'Edson Assis', DSUSEREMAIL: 'ea@j2a.com', CDDEPARTMENT: 65, NMDEPARTMENT: 'J2A EMPRESA' },
+    { CDUSER: 124, NMUSER: 'Edson Assis', DSUSEREMAIL: 'ea@j2a.com', CDDEPARTMENT: 65, NMDEPARTMENT: 'J2A EMPRESA' },
+  ];
+  let sql = '';
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, q) => { sql = q.sql; return linhas; });
+  const r = await clientes.buscarUsuarioEmTodos(1, 'f', 'édson');
+  assert.match(sql, /ORDER BY CASE WHEN u\.NMUSER COLLATE Latin1_General_CI_AI LIKE @u0 THEN 0 ELSE 1 END, d\.NMDEPARTMENT/);
+  assert.deepEqual(r.map(x => x.solicitante), ['Edson Assis']);
+  linhas = [linhas[0]];
+  const soEmail = await clientes.buscarUsuarioEmTodos(1, 'f', 'edson');
+  assert.deepEqual(soEmail.map(x => x.solicitante), ['Henrique Borges']);
+});
+
+test('24/12: falha do SoftExpert na busca vira resposta e mantém o rascunho', async (t) => {
+  t.mock.method(agente, 'executarSelectNaFonte', async () => { throw new Error('ECONNREFUSED'); });
+  const envioFn = async (_e, _c, _ev, texto) => respostas.push(texto);
+  const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id: 'u_err', nome: 'Carlos', telefone: '5565988887777' } };
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'er1', mensagem: { texto: '/chamado' } }, { envioFn });
+  await consultorSvc.tratarEvento({ ...ctx, evento: 'er2', mensagem: { texto: 'J2A' } }, { envioFn });
+  assert.match(respostas.at(-1), /Não foi possível consultar o SoftExpert/);
+  const row = db.prepare("SELECT estado FROM jaade_solicitacoes WHERE estado='rascunho'").get();
+  assert.ok(row);
+});
+
+test('24/12: busca sem acento e por palavra no SoftExpert (departamentos, usuários do cliente e em todos)', async (t) => {
+  const qs = [];
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, q) => { qs.push(q); return []; });
+  assert.deepEqual(clientes.palavrasBusca('  João   Domingos  d '), ['Joao', 'Domingos']);
+  await clientes.buscarDepartamentos(1, 'f', 'Petrovína Ltda');
+  assert.match(qs[0].sql, /d\.NMDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c0 OR d\.IDDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c0\) AND \(d\.NMDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c1/);
+  assert.match(qs[0].sql, /d\.FGDEPTENABLED=1 AND u\.FGUSERENABLED=1/);
+  assert.match(qs[0].sql, /GROUP BY d\.CDDEPARTMENT/);
+  assert.deepEqual(qs[0].params, { c0: '%Petrovina%', c1: '%Ltda%' });
+  await clientes.buscarUsuariosDoDepartamento(1, 'f', '65', 'domingos joão');
+  assert.match(qs[1].sql, /d\.CDDEPARTMENT=@dept/);
+  assert.deepEqual(qs[1].params, { dept: '65', u0: '%domingos%', u1: '%joao%' });
+  await clientes.buscarUsuariosDoDepartamento(1, 'f', '65');
+  assert.deepEqual(qs[2].params, { dept: '65' });
+  await clientes.buscarUsuarioEmTodos(1, 'f', '50%_x');
+  assert.match(qs[3].sql, /^SELECT TOP 11 /);
+  assert.deepEqual(qs[3].params, { u0: '%50[%][_]x%' });
+  await assert.rejects(() => clientes.buscarDepartamentos(1, 'f', 'a'), /dois caracteres/);
+  await assert.rejects(() => clientes.buscarUsuariosDoDepartamento(1, 'f', "1; DROP", 'x'), /Cliente inválido/);
 });
 
 test('reidentifica contato por telefone quando departamento salvo no cache muda no SoftExpert', async (t) => {

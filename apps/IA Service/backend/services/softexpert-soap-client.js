@@ -7,22 +7,21 @@ const SOAP = 'http://schemas.xmlsoap.org/soap/envelope/';
 const WORKFLOW = 'urn:workflow';
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const OPERACOES = { newChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editChildEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, editEntityRecord: { ns: WORKFLOW, ws: 'wf_ws.php' }, newComment: { ns: WORKFLOW, ws: 'wf_ws.php' }, newTableRecord: { ns: 'urn:form', ws: 'fm_ws.php' }, getWorkflow: { ns: WORKFLOW, ws: 'wf_ws.php', leitura: true }, getTableRecord: { ns: 'urn:form', ws: 'fm_ws.php', leitura: true }, executeActivity: { ns: WORKFLOW, ws: 'wf_ws.php' }, newWorkflowEditData: { ns: WORKFLOW, ws: 'wf_ws.php' }, newAttachment: { ns: WORKFLOW, ws: 'wf_ws.php' } };
-// Workflow da Jaade (2026-11-23): o ITSM-02 não aceita executeActivity pela API
-// (regra "Antes de salvar", erro -20). A Jaade abre uma instância deste processo,
-// sem regras, com o mesmo registro da grade, e executa a ATV-01; o SoftExpert
-// decide pelo TEXTO4, move o chamado original e manda os e-mails. Únicos
-// processo e movimentação que a Jaade pode abrir/executar.
+// Primeiro o auxiliar (validações e notificações), depois a atividade do chamado.
+const ATIVIDADE_JADE = 'ATV-JAADE';
+const ACOES_PA = new Map([['IA-INFORMACAO', '2'], ['IA-RESPONDIDO', '3']]);
 const WORKFLOW_JADE = { processId: 'ITSM-02-I.A-P.A', entityId: 'itsm02iapa', activityId: 'ATV-01', actionSequence: '1' };
 // Abertura do chamado principal (Radar por e-mail; depois WhatsApp), conferida no
 // modelo publicado em 17/12/2026: ITSM-02 "Registro de Chamado", formulário itsm,
 // ATV-01 "Registrar Chamado" com a ação 2 "Abrir Chamado". Os anexos dos clientes
-// ficam na própria ATV-01. Nenhuma outra atividade do ITSM-02 é movimentada.
+// ficam na própria ATV-01 quando ela está ativa.
 const ABERTURA_CHAMADO = { processId: 'ITSM-02', entityId: 'itsm', activityId: 'ATV-01', actionSequence: '2' };
 // Desde a revisão 5535 do ITSM-02 ("Verifica Tipo de Abertura"), chamado aberto pela integração
 // (TEXTO77 preenchido) pula a ATV-01 e fica em "Aguardar Retorno JAADE": o anexo vai para ela.
 const ATIVIDADES_ANEXO_ABERTURA = ['ATV-01', 'Aguardar Retorno JAADE'];
 const PROCESSOS_PERMITIDOS = [WORKFLOW_JADE.processId, ABERTURA_CHAMADO.processId];
-const MOVIMENTOS_PERMITIDOS = [[WORKFLOW_JADE.activityId, WORKFLOW_JADE.actionSequence], [ABERTURA_CHAMADO.activityId, ABERTURA_CHAMADO.actionSequence]];
+const MOVIMENTOS_PERMITIDOS = [[WORKFLOW_JADE.activityId, WORKFLOW_JADE.actionSequence], [ABERTURA_CHAMADO.activityId, ABERTURA_CHAMADO.actionSequence],
+  ...Array.from(ACOES_PA.values(), acao => [ATIVIDADE_JADE, acao])];
 const ARQUIVO_ABERTURA = /^[A-Z0-9][A-Z0-9_-]{0,120}\.(LOG|TXT)$/;
 const MAX_ANEXO_ABERTURA = 5 * 1024 * 1024;
 // Canal IA-WHATSAPP (D-1, 23/12/2026): o cliente manda print, PDF, .zip, Word, Excel, .txt, .log
@@ -95,7 +94,14 @@ function montarAberturaWorkflowJade({ titulo, userId, campos = {} }) {
   return envelope('newWorkflowEditData', `<urn:ProcessID>${WORKFLOW_JADE.processId}</urn:ProcessID><urn:WorkflowTitle>${escaparXml(titulo)}</urn:WorkflowTitle><urn:UserID>${escaparXml(userId)}</urn:UserID><urn:EntityList><urn:Entity><urn:EntityID>${WORKFLOW_JADE.entityId}</urn:EntityID><urn:EntityAttributeList>${attrs}</urn:EntityAttributeList></urn:Entity></urn:EntityList>`);
 }
 
-/** Executa a ATV-01 do workflow da Jaade (o SoftExpert decide o caminho pelo TEXTO4). */
+function montarExecucaoPa({ workflowId, userId, texto4 }) {
+  const acao = ACOES_PA.get(texto4);
+  if (!acao) throw new Error('TEXTO4 inválido para a ATV-JAADE.');
+  if (![workflowId, userId].every(v => typeof v === 'string' && v.trim())) throw new Error('Chamado e matrícula do executor são obrigatórios.');
+  return { acao, xml: envelope('executeActivity', `<urn:WorkflowID>${escaparXml(workflowId)}</urn:WorkflowID><urn:ActivityID>${ATIVIDADE_JADE}</urn:ActivityID><urn:ActionSequence>${acao}</urn:ActionSequence><urn:UserID>${escaparXml(userId)}</urn:UserID>`) };
+}
+
+/** Executa a ATV-01 do workflow auxiliar da Jaade. */
 function montarExecucaoWorkflowJade({ workflowId, userId }) {
   if (![workflowId, userId].every((v) => typeof v === 'string' && v.trim())) throw new Error('Instância e matrícula do executor são obrigatórias.');
   return envelope('executeActivity', `<urn:WorkflowID>${escaparXml(workflowId)}</urn:WorkflowID><urn:ActivityID>${WORKFLOW_JADE.activityId}</urn:ActivityID><urn:ActionSequence>${WORKFLOW_JADE.actionSequence}</urn:ActionSequence><urn:UserID>${escaparXml(userId)}</urn:UserID>`);
@@ -330,4 +336,4 @@ function enviarConsulta(config) {
   if (!Object.hasOwn(OPERACOES, config.operacao) || !OPERACOES[config.operacao].leitura) return Promise.reject(new Error('Somente operação de leitura permitida nesta consulta.'));
   return enviarOperacao(config);
 }
-module.exports = { escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, nomeAnexoWhatsapp, EXTENSOES_WHATSAPP, MAX_ANEXO_WHATSAPP, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };
+module.exports = { montarExecucaoPa, ATIVIDADE_JADE, escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, nomeAnexoWhatsapp, EXTENSOES_WHATSAPP, MAX_ANEXO_WHATSAPP, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };

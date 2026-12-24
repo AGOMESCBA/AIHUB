@@ -530,6 +530,20 @@ function contarTentativa(id, tipo, novoEstado, { estadoAnterior, tentativasAnter
   return r.changes === 1 ? getExecucao(id) : null;
 }
 
+// Enquanto estiver devolvendo, motivo_codigo distingue as duas etapas do envio.
+// As transições condicionais impedem que uma leitura antiga reserve o envio de novo.
+function confirmarAuxiliar(id) {
+  const r = getDB().prepare(`UPDATE jade_pa_execucoes SET motivo_codigo = 'auxiliar_confirmado', ultimo_erro = NULL, alerta = 0, atualizado_em = ?
+    WHERE id = ? AND estado = 'devolvendo' AND motivo_codigo IS NULL`).run(new Date().toISOString(), id);
+  return r.changes === 1 ? getExecucao(id) : null;
+}
+
+function reservarMovimentoPa(id) {
+  return getDB().prepare(`UPDATE jade_pa_execucoes SET motivo_codigo = 'pa_enviado', atualizado_em = ?
+    WHERE id = ? AND estado = 'devolvendo' AND motivo_codigo = 'auxiliar_confirmado'`)
+    .run(new Date().toISOString(), id).changes === 1;
+}
+
 /** Adiamento que não é falha (ex.: chat em uso): a tentativa de geração não conta. */
 function devolverTentativaGeracao(id) {
   getDB().prepare('UPDATE jade_pa_execucoes SET tentativas_geracao = MAX(tentativas_geracao - 1, 0) WHERE id = ?').run(id);
@@ -594,6 +608,6 @@ function listarExecucoes(empresaId, { limite = 100 } = {}) {
 
 module.exports = {
   PADRAO, getConfig, salvarConfig, contarChamadosPorServico, listarConfigsAtivas, tentarTravarCiclo, cicloDevido, liberarCicloInterrompido, renovarTrava, liberarCiclo, criarLote, finalizarLote, listarLotes, loteEmAndamento, listarExecucoesSemLote, limparLogs,
-  registrarDetectado, registrarEvento, listarEventos, contarDetectadosDesde, listarParaGerar, marcarGerando, listarParaEnviar, contarTentativa, devolverTentativaGeracao,
+  registrarDetectado, registrarEvento, listarEventos, contarDetectadosDesde, listarParaGerar, marcarGerando, listarParaEnviar, contarTentativa, confirmarAuxiliar, reservarMovimentoPa, devolverTentativaGeracao,
   atualizar, getExecucao, listarExecucoes, listarParaAvisar, reservarAviso, liberarAviso, anexarAvisosAoResumo,
 };

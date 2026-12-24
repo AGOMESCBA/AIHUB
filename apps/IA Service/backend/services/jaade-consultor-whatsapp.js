@@ -74,6 +74,25 @@ function comandoConsultorV2(texto, etapa) {
   return null;
 }
 
+// 24/12: exemplo sem nome real e separadores simples (| ; ou /) para "cliente e usuário numa linha só".
+const EXEMPLO_ATALHO = '`NOME DA EMPRESA | NOME DO USUARIO`';
+const PERGUNTA_CLIENTE = 'Para qual *cliente* deseja abrir o chamado? Digite parte do nome.\n' +
+  `Se já souber o usuário, pode mandar os dois numa linha só (ex.: ${EXEMPLO_ATALHO}; também vale \`/\` ou \`;\` no lugar da \`|\`).`;
+
+// "|" e ";" separam cliente, usuário e (no /itsm) sistema, ambiente e relato. "/" só vale com exatamente
+// duas partes de pelo menos dois caracteres cada (nome de cliente pode ter barra).
+function separarClienteUsuario(t) {
+  const s = String(t || '');
+  for (const sep of ['|', ';']) {
+    if (s.includes(sep)) return { sep, partes: s.split(sep).map(p => p.trim()).filter(Boolean) };
+  }
+  if (s.includes('/')) {
+    const partes = s.split('/').map(p => p.trim());
+    if (partes.length === 2 && partes.every(p => (normalizar(p).match(/[a-z0-9]/g) || []).length >= 2)) return { sep: '/', partes };
+  }
+  return null;
+}
+
 function relatoValidoV2(texto) {
   const t = String(texto || '').trim();
   if (t.length < 5 || !/[a-zA-ZÀ-ÿ]{2,}/.test(t)) return false;
@@ -224,7 +243,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (alvo === 'voltar') {
       alvo = salvo.etapa === 'confirmar' ? 'relato'
         : salvo.etapa === 'relato' ? 'sistema'
-          : salvo.etapa === 'sistema' ? 'cliente' : 'inicio';
+          : ['sistema', 'escolher_cliente', 'escolher_usuario', 'escolher_pessoa'].includes(salvo.etapa) ? 'cliente' : 'inicio';
     }
     if (alvo === 'corrigir') {
       resposta = salvo.etapa === 'confirmar' ? TEXTO_CORRIGIR
@@ -232,13 +251,19 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     } else if (alvo === 'inicio') {
       salvo.etapa = 'identificar_pessoa';
       salvo.opcoesPessoa = null;
-      resposta = 'Você já está no início. Informe o *cliente* (parte do nome ou `Cliente | Usuário`) ou digite *cancelar*.';
+      salvo.opcoesCliente = null;
+      salvo.clienteEscolhido = null;
+      salvo.voltarPara = null;
+      resposta = 'Você já está no início. ' + PERGUNTA_CLIENTE + '\nPara desistir, digite *cancelar*.';
     } else if (alvo === 'cliente') {
       salvo.cliente = null;
       salvo.solicitante = null;
       salvo.opcoesPessoa = null;
+      salvo.opcoesCliente = null;
+      salvo.clienteEscolhido = null;
+      salvo.voltarPara = null;
       salvo.etapa = 'identificar_pessoa';
-      resposta = 'Certo. Para qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe `Cliente | Usuário`)';
+      resposta = 'Certo. ' + PERGUNTA_CLIENTE;
     } else if (alvo === 'sistema') {
       salvo.dados.sistema = '';
       if (salvo.solicitante) salvo.etapa = 'sistema';
@@ -261,34 +286,123 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     }
   }
 
-  // Se veio comando com dados estruturados separados por |
+  // Comando numa linha só (/itsm Cliente | Usuário | Sistema | Ambiente | Relato): guarda sistema, ambiente
+  // e relato; cliente e usuário seguem para a mesma busca do passo a passo (com as mesmas alternativas).
   if (ehNovoComando && entrada) {
-    const partes = entrada.split('|').map(p => p.trim()).filter(Boolean);
-    if (partes.length >= 2) {
-      const cliTermo = partes[0];
-      const usuTermo = partes[1];
+    const sep = separarClienteUsuario(entrada);
+    if (sep && sep.partes.length >= 3) {
+      const partes = sep.partes;
       if (partes[2]) salvo.dados.sistema = parseSistema(partes[2]) || '';
       if (partes[3]) salvo.dados.ambiente = parseAmbiente(partes[3]) || '';
       if (partes[4]) salvo.dados.relato = protegerTexto(partes.slice(4).join(' | ').trim());
-      const achados = await clientes.buscarPorClienteEUsuario(empresa, fonte, cliTermo, usuTermo, { aberturaRadar: true });
-      if (!achados.length) {
-        resposta = `Não encontrei usuário ativo *"${usuTermo}"* vinculado ao cliente *"${cliTermo}"* no SoftExpert.\nInforme novamente no formato: \`Cliente | Usuário\` (ex.: \`Caieira | Elson\`).`;
-      } else if (achados.length > 1) {
-        salvo.etapa = 'escolher_pessoa';
-        salvo.opcoesPessoa = achados.slice(0, 10).map(p => ({
-          cduser: p.cduser, iduser: p.iduser, solicitante: p.solicitante,
-          cddepartment: p.cddepartment, cliente: p.cliente, telefone: p.telefone || null,
-        }));
-        resposta = 'Encontrei mais de um cadastro. Responda com o **número** desejado:\n' +
-          salvo.opcoesPessoa.map((p, i) => `${i + 1} - ${p.solicitante} (${p.cliente})`).join('\n');
-      } else {
-        const p = achados[0];
-        salvo.cliente = p.cliente;
-        salvo.solicitante = { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment, telefone: p.telefone || null, situacaoValidacao: 'validada' };
-      }
-      entrada = '';
+      entrada = partes[0] + ' | ' + partes[1];
     }
   }
+
+  // 24/12 (teste real): busca guiada no SoftExpert — cliente (lista numerada) → usuário (lista numerada).
+  // Sem acento e por palavra; usuário fora do cliente informado é procurado nos outros clientes e oferecido.
+  const pessoaDe = p => ({ cduser: p.cduser, iduser: p.iduser, solicitante: p.solicitante, cddepartment: p.cddepartment, cliente: p.cliente, telefone: p.telefone || null });
+  const escolherPessoa = (p) => {
+    salvo.cliente = p.cliente;
+    salvo.solicitante = { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment, telefone: p.telefone || null, situacaoValidacao: 'validada' };
+    salvo.opcoesPessoa = null;
+    salvo.opcoesCliente = null;
+    salvo.clienteEscolhido = null;
+    salvo.voltarPara = null;
+    entrada = '';
+    return '';
+  };
+  const listaPessoas = (achados, cabecalho, { voltarPara = null, comCliente = true, rodape = '' } = {}) => {
+    salvo.etapa = 'escolher_pessoa';
+    salvo.opcoesPessoa = achados.slice(0, 10).map(pessoaDe);
+    salvo.voltarPara = voltarPara;
+    return cabecalho + '\n' +
+      salvo.opcoesPessoa.map((p, i) => `${i + 1} - ${p.solicitante}${comCliente ? ` (${p.cliente})` : ''}`).join('\n') +
+      (achados.length > 10 ? '\n\nHá mais resultados: se não estiver na lista, digite um trecho maior do nome.' : '') +
+      (rodape ? '\n\n' + rodape : '');
+  };
+  const clienteEscolhido = async (d) => {
+    salvo.opcoesCliente = null;
+    salvo.clienteEscolhido = { cddepartment: d.cddepartment, cliente: d.cliente };
+    salvo.etapa = 'escolher_usuario';
+    const todos = await clientes.buscarUsuariosDoDepartamento(empresa, fonte, d.cddepartment, '', { aberturaRadar: true });
+    if (todos.length === 1) return escolherPessoa(todos[0]);
+    if (!todos.length) {
+      salvo.clienteEscolhido = null;
+      salvo.etapa = 'identificar_pessoa';
+      return `O cliente *${d.cliente}* não tem usuário ativo no SoftExpert. Digite outro cliente ou \`cancelar\`.`;
+    }
+    if (todos.length <= 10) {
+      return listaPessoas(todos, `Cliente: *${d.cliente}*.\nQuem é o *solicitante*? Responda com o *número*:`,
+        { voltarPara: 'escolher_usuario', comCliente: false, rodape: 'Ou digite parte do nome do usuário.' });
+    }
+    return `Cliente: *${d.cliente}*.\nQual o *usuário* (solicitante)? Digite parte do nome:`;
+  };
+  const buscarCliente = async (t, { silencioso = false } = {}) => {
+    const deps = await clientes.buscarDepartamentos(empresa, fonte, t);
+    if (!deps.length) {
+      if (silencioso) return null;
+      const pessoas = await clientes.buscarUsuarioEmTodos(empresa, fonte, t, { aberturaRadar: true }).catch(() => []);
+      if (pessoas.length) {
+        return listaPessoas(pessoas, `Não encontrei cliente com *"${t}"*, mas encontrei estes usuários. Responda com o *número*:`,
+          { rodape: 'Se não for nenhum deles, digite parte do nome do *cliente*.' });
+      }
+      return `Não encontrei cliente ativo com *"${t}"* no SoftExpert. Digite outro trecho do nome do *cliente* ou \`cancelar\`.`;
+    }
+    if (deps.length === 1) return clienteEscolhido(deps[0]);
+    salvo.etapa = 'escolher_cliente';
+    salvo.opcoesCliente = deps.slice(0, 10).map(d => ({ cddepartment: d.cddepartment, cliente: d.cliente, documento: d.documento }));
+    return 'Encontrei mais de um cliente. Responda com o *número* desejado:\n' +
+      salvo.opcoesCliente.map((d, i) => `${i + 1} - ${d.cliente}`).join('\n') +
+      (deps.length > 10 ? '\n\nHá mais clientes com esse nome: se não estiver na lista, digite um trecho maior.' : '');
+  };
+  const identificar = async (t) => {
+    const sep = separarClienteUsuario(t);
+    if (!sep) return buscarCliente(t);
+    if (sep.partes.length < 2) return buscarCliente(sep.partes[0] || t);
+    const [cli, usu] = sep.partes;
+    if (!clientes.palavrasBusca(cli).length || !clientes.palavrasBusca(usu).length) {
+      return `Informe pelo menos dois caracteres do cliente e do usuário (ex.: ${EXEMPLO_ATALHO}).`;
+    }
+    const achados = await clientes.buscarPorClienteEUsuario(empresa, fonte, cli, usu, { aberturaRadar: true });
+    if (achados.length === 1) return escolherPessoa(achados[0]);
+    if (achados.length > 1) return listaPessoas(achados, 'Encontrei mais de um cadastro. Responda com o *número* desejado:');
+    if (sep.sep === '/') {
+      const comoCliente = await buscarCliente(t, { silencioso: true });
+      if (comoCliente !== null) return comoCliente;
+    }
+    const outros = await clientes.buscarUsuarioEmTodos(empresa, fonte, usu, { aberturaRadar: true }).catch(() => []);
+    if (outros.length) {
+      return listaPessoas(outros, `Não encontrei *"${usu}"* em *"${cli}"*. Encontrei estes cadastros com esse nome:`,
+        { rodape: 'É algum desses? Responda com o *número*, ou digite parte do nome do *cliente* para procurar de novo.' });
+    }
+    return `Não encontrei *"${usu}"* ativo em *"${cli}"* nem em outro cliente do SoftExpert.\n` +
+      `Digite parte do nome do *cliente* para ver a lista, ou tente outro trecho dos nomes (ex.: ${EXEMPLO_ATALHO}).`;
+  };
+  const buscarUsuarioNoCliente = async (t) => {
+    const ce = salvo.clienteEscolhido;
+    const achados = await clientes.buscarUsuariosDoDepartamento(empresa, fonte, ce.cddepartment, t, { aberturaRadar: true });
+    if (achados.length === 1) return escolherPessoa(achados[0]);
+    if (achados.length > 1) {
+      return listaPessoas(achados, `Encontrei mais de um usuário em *${ce.cliente}*. Responda com o *número* desejado:`,
+        { voltarPara: 'escolher_usuario', comCliente: false });
+    }
+    const outros = await clientes.buscarUsuarioEmTodos(empresa, fonte, t, { aberturaRadar: true }).catch(() => []);
+    if (outros.length) {
+      return listaPessoas(outros, `Não encontrei *"${t}"* em *${ce.cliente}*. Encontrei em outros clientes:`,
+        { voltarPara: 'escolher_usuario', rodape: `É algum desses? Responda com o *número*, ou digite outro nome para procurar em *${ce.cliente}*.` });
+    }
+    return `Não encontrei usuário ativo com *"${t}"* em *${ce.cliente}* nem em outro cliente. Digite outro trecho do nome ou \`cancelar\`.`;
+  };
+  // Erros de validação/conexão da busca viram resposta (nunca derrubam a conversa).
+  const seguro = async (fn) => {
+    try { return await fn(); } catch (e) { if (e?.radar) return e.message + ' Para desistir, digite `cancelar`.'; throw e; }
+  };
+  const numeroDaLista = (t, total) => {
+    if (!/^\s*\d{1,3}\s*$/.test(t)) return 0;
+    const n = Number(t);
+    return n >= 1 && n <= total ? n : -1;
+  };
 
   if (!resposta) {
     if (salvo.etapa === 'escolher_destino' && salvo.proprio) {
@@ -301,21 +415,42 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         entrada = '';
       } else if (n === '2' || /^outro( cliente)?$/.test(n)) {
         salvo.etapa = 'identificar_pessoa';
-        resposta = 'Certo. Para qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe `Cliente | Usuário`)';
+        resposta = 'Certo. ' + PERGUNTA_CLIENTE;
       } else {
         resposta = `Responda *1* para abrir para *${salvo.proprio.cliente}* (seu cadastro) ou *2* para outro cliente. Para desistir, digite \`cancelar\`.`;
       }
     } else if (salvo.etapa === 'escolher_pessoa' && Array.isArray(salvo.opcoesPessoa)) {
-      const idx = Number(entrada) - 1;
-      if (!Number.isInteger(idx) || idx < 0 || idx >= salvo.opcoesPessoa.length) {
-        resposta = 'Opção inválida. Responda com o número da lista ou digite `cancelar`.';
-      } else {
-        const p = salvo.opcoesPessoa[idx];
-        salvo.cliente = p.cliente;
-        salvo.solicitante = { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment, telefone: p.telefone || null, situacaoValidacao: 'validada' };
+      const n = numeroDaLista(entrada, salvo.opcoesPessoa.length);
+      if (n > 0) escolherPessoa(salvo.opcoesPessoa[n - 1]);
+      else if (n === 0 && entrada.length >= 2) {
+        // Texto em vez de número: nova busca (no cliente escolhido, se veio de lá).
+        const volta = salvo.voltarPara;
         salvo.opcoesPessoa = null;
-        entrada = '';
+        salvo.voltarPara = null;
+        if (volta === 'escolher_usuario' && salvo.clienteEscolhido) {
+          salvo.etapa = 'escolher_usuario';
+          resposta = await seguro(() => buscarUsuarioNoCliente(entrada));
+        } else {
+          salvo.etapa = 'identificar_pessoa';
+          resposta = await seguro(() => identificar(entrada));
+        }
+      } else {
+        resposta = 'Opção inválida. Responda com o número da lista, digite outro nome para procurar ou `cancelar`.';
       }
+    } else if (salvo.etapa === 'escolher_cliente' && Array.isArray(salvo.opcoesCliente)) {
+      const n = numeroDaLista(entrada, salvo.opcoesCliente.length);
+      if (n > 0) resposta = await seguro(() => clienteEscolhido(salvo.opcoesCliente[n - 1]));
+      else if (n === 0 && entrada.length >= 2) {
+        salvo.opcoesCliente = null;
+        salvo.etapa = 'identificar_pessoa';
+        resposta = await seguro(() => identificar(entrada));
+      } else {
+        resposta = 'Opção inválida. Responda com o número da lista, digite outro nome de cliente ou `cancelar`.';
+      }
+    } else if (salvo.etapa === 'escolher_usuario' && salvo.clienteEscolhido) {
+      resposta = entrada
+        ? await seguro(() => buscarUsuarioNoCliente(entrada))
+        : `Cliente: *${salvo.clienteEscolhido.cliente}*.\nQual o *usuário* (solicitante)? Digite parte do nome:`;
     } else if (!salvo.solicitante && salvo.etapa === 'identificar_pessoa') {
       if (!entrada) {
         const primeiroNome = String(consultor?.nome || '').trim().split(/\s+/)[0];
@@ -328,51 +463,10 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
           salvo.etapa = 'escolher_destino';
           resposta = `${saud}Identifiquei que você é consultor.\n\nPara quem é o chamado?\n1 - *${proprio.cliente}* (seu cadastro)\n2 - *Outro cliente*`;
         } else {
-          resposta = `${saud}Identifiquei que você é consultor.\n\nPara qual *cliente* deseja abrir o chamado? (digite parte do nome ou informe \`Cliente | Usuário\`)`;
-        }
-      } else if (entrada.includes('|')) {
-        const partes = entrada.split('|').map(p => p.trim()).filter(Boolean);
-        if (partes.length < 2) {
-          resposta = 'Informe os dois nomes separados por `|` (ex.: `Caieira | Elson`):';
-        } else {
-          const achados = await clientes.buscarPorClienteEUsuario(empresa, fonte, partes[0], partes[1], { aberturaRadar: true });
-          if (!achados.length) {
-            resposta = `Não encontrei *"${partes[1]}"* ativo em *"${partes[0]}"* no SoftExpert. Tente outro trecho dos nomes (ex.: \`Caieira | Elson\`):`;
-          } else if (achados.length > 1) {
-            salvo.etapa = 'escolher_pessoa';
-            salvo.opcoesPessoa = achados.slice(0, 10).map(p => ({
-              cduser: p.cduser, iduser: p.iduser, solicitante: p.solicitante,
-              cddepartment: p.cddepartment, cliente: p.cliente, telefone: p.telefone || null,
-            }));
-            resposta = 'Encontrei mais de um cadastro. Responda com o **número** desejado:\n' +
-              salvo.opcoesPessoa.map((p, i) => `${i + 1} - ${p.solicitante} (${p.cliente})`).join('\n');
-          } else {
-            const p = achados[0];
-            salvo.cliente = p.cliente;
-            salvo.solicitante = { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment, telefone: p.telefone || null, situacaoValidacao: 'validada' };
-            entrada = '';
-          }
+          resposta = `${saud}Identifiquei que você é consultor.\n\n${PERGUNTA_CLIENTE}`;
         }
       } else {
-        const vinculos = clientes.buscarVinculosPorCliente(empresa, fonte, entrada);
-        if (!vinculos.length) {
-          resposta = `Não encontrei cliente ativo com *"${entrada}"* em Clientes e remetentes.\nDigite outro trecho do nome ou informe \`Cliente | Usuário\`:`;
-        } else if (vinculos.length > 1) {
-          salvo.etapa = 'escolher_pessoa';
-          salvo.opcoesPessoa = vinculos.slice(0, 10).map(v => ({
-            cduser: v.cduser, iduser: v.iduser, solicitante: v.solicitante,
-            cddepartment: v.cddepartment, cliente: v.cliente, telefone: null,
-          }));
-          resposta = 'Encontrei mais de um cliente. Responda com o **número** desejado:\n' +
-            salvo.opcoesPessoa.map((p, i) => `${i + 1} - ${p.cliente} (Solicitante: ${p.solicitante})`).join('\n');
-        } else {
-          const v = vinculos[0];
-          const sePessoa = await clientes.buscar(empresa, fonte, v.cduser, true).catch(() => []);
-          const telSe = sePessoa?.[0]?.telefone || null;
-          salvo.cliente = v.cliente;
-          salvo.solicitante = { id: v.cduser, iduser: v.iduser, nome: v.solicitante, cddepartment: v.cddepartment, telefone: telSe, situacaoValidacao: 'validada' };
-          entrada = '';
-        }
+        resposta = await seguro(() => identificar(entrada));
       }
     }
   }

@@ -658,14 +658,16 @@ test('ID Processo recusado: para antes do anexo e a retomada grava só o que fal
 test('Jaade PA avalia manual, e-mail e WhatsApp somente na etapa pendente e sem posicionamento', t => {
   const origem = new (require('better-sqlite3'))(':memory:');
   t.after(() => origem.close());
-  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS);
+  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS,CDPROCESSMODEL);
+    CREATE TABLE PMACTIVITY(CDACTIVITY,IDACTIVITY);
+    INSERT INTO PMACTIVITY VALUES (1,'ITSM-02');
     CREATE TABLE WFSTRUCT(IDPROCESS,IDSTRUCT,FGSTATUS,DHENABLED);
     CREATE TABLE DYNITSM(IDPROCESS,OID,TEXTO77,RESPONSAVEL);
     CREATE TABLE DYNITSMGRIDREGISTR(CHAMADO,OIDABCA7HP6S55J0LV);`);
   for (const [i,canal] of [null,'IA-EMAIL','IA-WHATSAPP'].entries()) {
     const n = '03700'+i;
-    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1)').run(n,i);
-    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'Aguardar Retorno JAADE',2,?)").run(i,i);
+    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1,1)').run(n,i);
+    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'ATV-JAADE',2,?)").run(i,i);
     origem.prepare('INSERT INTO DYNITSM VALUES (?,?,?,NULL)').run(n,'oid'+i,canal);
   }
   // Só adapta a sintaxe TOP do SQL Server para a base em memória.
@@ -681,7 +683,9 @@ test('Jaade PA avalia manual, e-mail e WhatsApp somente na etapa pendente e sem 
 test('Jaade PA: seleção detalhada mantém a elegibilidade e traz canal (manual confirmado = vazio) e a referência da integração', t => {
   const origem = new (require('better-sqlite3'))(':memory:');
   t.after(() => origem.close());
-  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS);
+  origem.exec(`CREATE TABLE WFPROCESS(IDPROCESS,IDOBJECT,FGSTATUS,CDPROCESSMODEL);
+    CREATE TABLE PMACTIVITY(CDACTIVITY,IDACTIVITY);
+    INSERT INTO PMACTIVITY VALUES (1,'ITSM-02');
     CREATE TABLE WFSTRUCT(IDPROCESS,IDSTRUCT,FGSTATUS,DHENABLED);
     CREATE TABLE DYNITSM(IDPROCESS,OID,TEXTO77,RESPONSAVEL,PARAGRAFO3);
     CREATE TABLE DYNITSMGRIDREGISTR(CHAMADO,OIDABCA7HP6S55J0LV);`);
@@ -692,8 +696,8 @@ test('Jaade PA: seleção detalhada mantém a elegibilidade e traz canal (manual
     'Copiei do outro: Referência IA Service: IAS-0A1B2C3D4E5F'];
   for (const [i,canal] of [null,'IA-EMAIL','IA-WHATSAPP','IA-EMAIL',null].entries()) {
     const n = '03700'+i;
-    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1)').run(n,i);
-    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'Aguardar Retorno JAADE',2,?)").run(i,i);
+    origem.prepare('INSERT INTO WFPROCESS VALUES (?,?,1,1)').run(n,i);
+    origem.prepare("INSERT INTO WFSTRUCT VALUES (?,'ATV-JAADE',2,?)").run(i,i);
     origem.prepare('INSERT INTO DYNITSM VALUES (?,?,?,NULL,?)').run(n,'oid'+i,canal,descricoes[i]);
   }
   // Só adapta a sintaxe do SQL Server (TOP, CAST, REVERSE, CHARINDEX, SUBSTRING) para a base em memória.

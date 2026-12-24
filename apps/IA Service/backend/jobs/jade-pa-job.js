@@ -32,7 +32,7 @@ function _nomeEmpresa(empresaId) {
 module.exports = {
   id: 'ia-service.jade-pa',
   nome: 'Jaade · Primeiro Atendimento',
-  descricao: 'Jaade no Primeiro Atendimento: leitura dos chamados em "Aguardar Retorno JAADE".',
+  descricao: 'Jaade no Primeiro Atendimento: leitura dos chamados em "ATV-JAADE".',
   idempotente: true,
   // Prioridade máxima e uma vaga do limite geral guardada por empresa+fonte: as
   // tarefas auxiliares da Jaade (cedeCapacidade) nunca ocupam essa vaga (18/12/2026).

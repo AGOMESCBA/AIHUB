@@ -2,7 +2,7 @@
 
 // Primeiro Atendimento x abertura pela integração (isolamento da Jaade, 18/12/2026).
 // Com a coleta e as aberturas fora do ciclo do PA, um chamado criado pelo e-mail
-// ou pelo WhatsApp pode chegar a "Aguardar Retorno JAADE" antes de a abertura
+// ou pelo WhatsApp pode chegar a "ATV-JAADE" antes de a abertura
 // terminar (IDPROCESS, anexo e conferência na origem). O PA espera essa abertura
 // concluir, sem liberar o chamado só pelo tempo decorrido e sem segurar os demais.
 //
