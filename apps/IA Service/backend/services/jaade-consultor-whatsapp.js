@@ -591,6 +591,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     salvo.resposta = resposta;
     salvo.historico[salvo.historico.length - 1].resposta = resposta;
     db.prepare('UPDATE jaade_solicitacoes SET conteudo=? WHERE id=?').run(encryptSecret(JSON.stringify(salvo)), idRegistro);
+    if (intervalo) require('./jaade-abertura-imediata').solicitar(empresa, fonte, 'IA-WHATSAPP');
   } else {
     salvo.resposta = resposta;
     const buf = encryptSecret(JSON.stringify(salvo));

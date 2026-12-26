@@ -624,14 +624,16 @@ async function processarAnexosPendentes(e,f,continuar=()=>true) {
   }
   return resumo;
 }
-async function ciclo(e,f,continuar) {
+async function ciclo(e,f,continuar,{ imediato=false }={}) {
   const db=getDB(), resumo={processadas:0,falhas:0};
   resumo.ligadas=sincronizarConcluidas(e,f);
   const auto=!!intervalo(e,f);
-  const lote=db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
+  // Só itens recém-confirmados ou recolocados na fila. Falhas ficam para a contingência.
+  const lote=imediato ? (auto ? db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND integracao='fila' AND idprocess IS NULL ORDER BY id LIMIT 6").all(e,f) : []) :
+    db.prepare("SELECT id FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND estado='confirmada' AND "+
     "(aviso='pendente' OR (?=1 AND (integracao IN ('fila','manual','revisar') OR (integracao='abrindo' AND tentativa_em<?)))) "+
     'ORDER BY COALESCE(tentativa_em,0),id LIMIT 5').all(e,f,+auto,Date.now()-900000);
-  for (const {id} of lote) {
+  for (const {id} of lote.slice(0,5)) {
     if (!continuar()) break;
     try { await executar(e,f,id,{job:true,continuar}); resumo.processadas++; }
     catch (err) {
@@ -641,6 +643,7 @@ async function ciclo(e,f,continuar) {
       resumo.falhas++;
     }
   }
+  if (imediato && lote.length>5 && continuar()) require('./jaade-abertura-imediata').solicitar(e,f,'IA-WHATSAPP');
   resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }

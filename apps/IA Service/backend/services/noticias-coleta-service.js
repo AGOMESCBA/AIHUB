@@ -195,7 +195,7 @@ async function lerPagina(url, buscar) {
         // Preserva o dia usado pela política e só inclui o horário de publicação desse dia.
         const dataDaFonte = publicacao && publicacao.slice(0, 10) === data ? publicacao : data;
         return { ...resposta, finalUrl: url, raw: `<meta property="article:published_time" content="${dataDaFonte}"><h1>${titulo}</h1><article>${artigo.body}</article>` };
-      } catch (_) { throw erroOriginal; }
+      } catch (erroApi) { throw erroApi; }
     }
     // Links antigos da Central podem omitir o idioma, como /hc/categories/204298608.
     const mColecao = /^\/hc\/(?:([a-z]{2}(?:-[a-z]{2})?)\/)?(sections|categories)\/(\d+)(?:[-/]|$)/i.exec(u.pathname);
@@ -211,7 +211,7 @@ async function lerPagina(url, buscar) {
       if (!Array.isArray(artigos)) throw new Error('Lista de artigos inválida.');
       const itens = artigos.filter(a => a?.html_url && a?.title).map(a => `<li><a href="${esc(a.html_url)}">${esc(a.title)}</a></li>`).join('');
       return { ...resposta, finalUrl: url, indice: true, raw: `<h1>Central TOTVS</h1><article><ul>${itens}</ul></article>` };
-    } catch (_) { throw erroOriginal; }
+    } catch (erroApi) { throw erroApi; }
   }
 }
 // Traduz recusas HTTP conhecidas em orientação ao usuário. Ex.: o rss.app
@@ -233,6 +233,25 @@ function explicarFalhaAcesso(err, url) {
     return err;
   }
   return Object.assign(new Error(texto), { explicada: true });
+}
+function ehHostTdn(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'tdn.totvs.com' || host.endsWith('.tdn.totvs.com');
+  } catch (_) {
+    return false;
+  }
+}
+function ehErroPermanenteNaFila(err) {
+  const m = /^HTTP (\d{3})(?:\s|$)/.exec(String(err?.message || ''));
+  if (!m) return false;
+  const status = Number(m[1]);
+  return status === 404 || status === 410;
+}
+function ehRecusaTdn(err, url) {
+  if (!ehHostTdn(url)) return false;
+  const m = /^HTTP (\d{3})(?:\s|$)/.exec(String(err?.message || ''));
+  return Boolean(m && (Number(m[1]) === 401 || Number(m[1]) === 403));
 }
 // Página que redireciona para a tela de login (ex.: Customer Center da
 // SoftExpert) nunca trará conteúdo; não adianta tentar a cada coleta.
@@ -370,7 +389,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
     let artigosProntos = null;
     let paginas = [];
     const falhasFila = [];
-    const ignoradasLogin = [];
+    const ignoradasPermanentes = [];
     const indicesLidos = [];
     const classificarItens = async candidatos => {
       const dentroDoPeriodo = candidatos.filter(item => {
@@ -430,20 +449,40 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
             AND EXISTS (SELECT 1 FROM noticias_registros r WHERE r.empresa_id=noticias_fila.empresa_id AND r.fonte_id=noticias_fila.fonte_id AND r.url=noticias_fila.url)`)
             .run(new Date().toISOString(), empresaId, fonte.id);
         })();
-        const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=? AND (verificado_em IS NULL OR ultimo_erro IS NOT NULL)
-          ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, LIMITE_PAGINAS);
+        const limiteCooldownTdn = new Date(inicio.getTime() - 7 * 86400000).toISOString();
+        const candidatos = db.prepare(`SELECT id, url FROM noticias_fila WHERE empresa_id=? AND fonte_id=?
+          AND (
+            verificado_em IS NULL
+            OR (
+              ultimo_erro IS NOT NULL
+              AND NOT (
+                url LIKE 'https://tdn.totvs.com/%'
+                AND (ultimo_erro LIKE 'HTTP 401%' OR ultimo_erro LIKE 'HTTP 403%')
+                AND verificado_em > ?
+              )
+            )
+          )
+          ORDER BY (verificado_em IS NOT NULL), verificado_em, id LIMIT ?`).all(empresaId, fonte.id, limiteCooldownTdn, LIMITE_PAGINAS);
         const origemJaRegistrada = db.prepare('SELECT 1 FROM noticias_registros WHERE empresa_id=? AND fonte_id=? AND url=?').get(empresaId, fonte.id, base);
         const pagIndice = origem.indice || Boolean(mSoftExpertVersao) || host === 'protheus-release.totvs.io';
         paginas = (origemJaRegistrada || pagIndice) ? [] : [{ url: base, raw: origem.raw }];
         let bytesLote = paginas.reduce((n,p)=>n+Buffer.byteLength(p.raw),0);
+        let tdnRecusadoNaColeta = false;
         for (const candidato of candidatos) {
           if (bytesLote >= LIMITE_LOTE_BYTES) break;
-          if (candidato.url === fonte.url) continue;
+          if (candidato.url === fonte.url) {
+            ignoradasPermanentes.push(candidato.id);
+            continue;
+          }
+          if (tdnRecusadoNaColeta && ehHostTdn(candidato.url)) {
+            falhasFila.push({ id: candidato.id, erro: 'HTTP 403 — tdn.totvs.com recusou o acesso nesta coleta; nova tentativa em 7 dias' });
+            continue;
+          }
           try {
             const pagina = await lerPagina(candidato.url, buscar);
             if (redirecionouParaLogin(pagina, candidato.url)) {
               erros.push(`${candidato.url}: a página exige login; o link não será tentado novamente.`);
-              ignoradasLogin.push(candidato.id);
+              ignoradasPermanentes.push(candidato.id);
               continue;
             }
             bytesLote += Buffer.byteLength(pagina.raw);
@@ -459,7 +498,16 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
             }
             paginas.push({ url: pagina.finalUrl || candidato.url, filaId: candidato.id, raw: pagina.raw });
           }
-          catch (erroOriginal) { const err = explicarFalhaAcesso(erroOriginal, candidato.url); erros.push(`${candidato.url}: ${err.message}`); falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) }); }
+          catch (erroOriginal) {
+            const err = explicarFalhaAcesso(erroOriginal, candidato.url);
+            erros.push(`${candidato.url}: ${err.message}`);
+            if (ehErroPermanenteNaFila(erroOriginal)) {
+              ignoradasPermanentes.push(candidato.id);
+            } else {
+              if (ehRecusaTdn(erroOriginal, candidato.url)) tdnRecusadoNaColeta = true;
+              falhasFila.push({ id: candidato.id, erro: String(err.message).slice(0, 1000) });
+            }
+          }
         }
       }
     }
@@ -529,7 +577,7 @@ async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pes
       }
       for (const filaId of descartadasFila) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
       // Verificado e sem erro: sai da fila de novas tentativas.
-      for (const filaId of ignoradasLogin) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
+      for (const filaId of ignoradasPermanentes) atualizarFila.run(agora, null, empresaId, fonte.id, filaId);
       const itensParaProcessar = artigosProntos
         ? artigosProntos.map(a => ({ a, filaId: null, minimo: 20 }))
         : paginas.map(p => ({ a: artigo(p.raw, p.url), filaId: p.filaId, urlPagina: p.url, minimo: 100 }));

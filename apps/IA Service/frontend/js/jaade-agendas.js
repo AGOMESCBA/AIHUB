@@ -10,10 +10,17 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
   const abas = [...el('abas').children];
   const pa = 'ia-service.jade-pa';
   const nomes = {
-    'ia-service.jaade-radar-coleta': 'Coleta de e-mail',
-    'ia-service.jaade-radar-abertura': 'Abertura por e-mail',
-    'ia-service.jaade-whatsapp-abertura': 'WhatsApp',
+    [pa]: 'Analisar chamados no SE',
+    'ia-service.jaade-radar-coleta': 'Coletar e-mails de erro',
+    'ia-service.jaade-radar-abertura': 'Abrir chamado por e-mail',
+    'ia-service.jaade-whatsapp-abertura': 'Abrir chamado por WhatsApp',
   };
+  const intervalos = new Map([
+    [pa,5], ['ia-service.jaade-radar-coleta',5],
+    ['ia-service.jaade-radar-abertura',30], ['ia-service.jaade-whatsapp-abertura',15],
+  ]);
+  const finalidade = t => ['ia-service.jaade-radar-abertura','ia-service.jaade-whatsapp-abertura'].includes(t.id)
+    ? 'Contingência' : 'Processamento normal';
   const titulo = t => nomes[t.id] || t.nome;
   const tempo = () => Date.now() + diferenca;
   const hora = iso => iso ? new Date(iso).toLocaleTimeString('pt-BR') : '—';
@@ -71,7 +78,7 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     relogios.innerHTML = itens.slice(inicio,inicio+tamanho).map((t,i) =>
       '<button type="button" class="jt-cartao" data-acao="detalhes" data-i="'+(inicio+i)+'">' +
       '<span class="jt-anel" aria-hidden="true"></span><span class="jt-nome">'+esc(titulo(t))+'</span>' +
-      '<strong>--:--</strong><small>A cada '+formato(t.minutos)+'</small><span class="jt-estado"></span></button>').join('');
+      '<strong>--:--</strong><small>'+(finalidade(t)==='Contingência' ? 'Contingência · ' : 'A cada ')+formato(t.minutos)+'</small><span class="jt-estado"></span></button>').join('');
     desenhar();
   }
   let larguraAnterior = 0;
@@ -108,7 +115,7 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
       btn.style.setProperty('--jt-progresso', (t.ocupada ? 100 : t.bloqueio ? 0 : Math.max(0, Math.min(100, 100 - falta / (t.minutos * 600)))) + '%');
       btn.querySelector('strong').textContent = valor;
       btn.querySelector('.jt-estado').textContent = (falhou ? 'Falha · ' : '') + situacao(t);
-      btn.title = t.nome + ' · A cada ' + formato(t.minutos) + ' · Abrir opções';
+      btn.title = titulo(t) + ' · ' + finalidade(t) + ' · A cada ' + formato(t.minutos) + ' · Abrir opções';
     }
     const vivo = dialogo.open && el('ao-vivo');
     if (vivo) {
@@ -155,7 +162,7 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
       return;
     }
     lista.innerHTML = itens.map((t,i) =>
-      '<div class="jt-linha"><div><b>'+esc(t.nome)+'</b><small>A cada '+formato(t.minutos)+'</small></div>' +
+      '<div class="jt-linha"><div><b>'+esc(titulo(t))+'</b><small>'+finalidade(t)+' · A cada '+formato(t.minutos)+'</small></div>' +
       '<div>Último início<small>'+(t.ultimoInicio ? esc(formatarDataHora(t.ultimoInicio)) : '—')+'</small></div>' +
       '<div>Próximo início<small>'+ (t.proxima ? esc(formatarDataHora(t.proxima)) : '—')+'</small></div>' +
       '<div><b>'+esc(t.bloqueio || t.pendente || t.ocupada || !t.proxima ? situacao(t) : 'Aguardando')+'</b><small>'+esc(t.resultado || '')+'</small></div>' +
@@ -241,9 +248,9 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     abrir(t?'Editar agendamento':'Novo agendamento',
       '<form id="jt-form"><p>'+esc(window._iahubEmpresa?.nome || 'Empresa '+empresa)+' · '+esc(fonte.selectedOptions[0]?.textContent)+'</p>'+
       '<label>Processo<select class="form-control" id="jt-processo" '+(t?'disabled':'')+'>'+
-      opcoes.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.nome)+'</option>').join('')+'</select></label>'+
+      opcoes.map(o=>'<option value="'+esc(o.id)+'">'+esc(titulo(o))+'</option>').join('')+'</select></label>'+
       '<small>A agenda respeita as habilitações da fonte e de cada canal.</small>'+
-      '<label>Executar a cada (minutos)<input class="form-control" type="number" min="1" max="60" step="1" required id="jt-min" value="'+(t?.minutos ?? 15)+'"></label>'+
+      '<label>Executar a cada (minutos)<input class="form-control" type="number" min="1" max="60" step="1" required id="jt-min" value="'+(t?.minutos ?? intervalos.get(opcoes[0].id) ?? 15)+'"></label>'+
       '<div class="jt-acoes">'+[5,10,15,30,60].map(m=>'<button type="button" class="btn btn-ghost" data-min="'+m+'">'+formato(m)+'</button>').join('')+'</div>'+
       '<label>Estado após salvar<select class="form-control" id="jt-modo"><option value="ativa">Ativo</option><option value="pausa">Pausado</option></select></label>'+
       '<div id="jt-previa"></div><button class="btn btn-primary">Salvar agendamento</button></form>');
@@ -263,6 +270,10 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
       }
     };
     corpo.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>{el('min').value=b.dataset.min;previa();});
+    if (!t) el('processo').onchange = () => {
+      el('min').value = intervalos.get(el('processo').value) ?? 15;
+      previa();
+    };
     el('form').oninput = previa;
     previa();
     el('form').onsubmit = ev => {
@@ -311,7 +322,7 @@ function criarTimersJaade({ api, empresaIdAtual, escapeHtml: esc, formatarDataHo
     const t = painel.agendas.itens[i];
     if (!t || (dialogo.open && el('ao-vivo')?.dataset.id !== t.id)) return;
     if (acao === 'detalhes') {
-      abrir(t.nome, `
+      abrir(titulo(t), `
         <div id="jt-ao-vivo" data-id="${esc(t.id)}">
           <strong id="jt-contador"></strong><span id="jt-estado"></span>
           <span id="jt-intervalo"></span><span id="jt-horario"></span>

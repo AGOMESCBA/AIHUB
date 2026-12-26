@@ -108,7 +108,8 @@ async function registrar(ctx,id,resultado,snapshot=null) {
   }
   const escopo=chave(ctx,id);
   const db=getDB(), filtro=[empresa,fonte,escopo], agora=Date.now();
-  return db.transaction(()=>{
+  let disparar = false;
+  const retorno = db.transaction(()=>{
     const dono=db.prepare('SELECT * FROM jaade_talk_responsaveis WHERE empresa=? AND aplicacao=? AND canal=? AND conversa=?')
       .get(empresa,aplicacao,canal,conversa);
     if (dono?.dono!=='jaade' || dono.versao!==versaoDono) throw new Error('Responsável alterado.');
@@ -173,8 +174,11 @@ async function registrar(ctx,id,resultado,snapshot=null) {
     if (minutos) db.prepare("UPDATE jaade_solicitacoes SET integracao='fila' WHERE id=?").run(r.id);
     if (confirmar) db.prepare('UPDATE jaade_solicitacoes SET contato_ref=?,solicitante_ref=? WHERE id=?')
       .run(rota?.ref||null,refSolicitante(empresa,fonte,atual.solicitante),r.id);
+    disparar = !!minutos;
     return resposta;
   }).immediate();
+  if (disparar) require('./jaade-abertura-imediata').solicitar(empresa, fonte, 'IA-WHATSAPP');
+  return retorno;
 }
 
 function consultar(empresa,fonte,id,antes) {
@@ -318,6 +322,7 @@ function reenviarParaFila(empresa, fonte, ids) {
   const placeholders = lista.map(() => '?').join(',');
   const r = db.prepare(`UPDATE jaade_solicitacoes SET integracao='fila', erro=NULL, atualizado=? WHERE empresa=? AND fonte=? AND id IN (${placeholders}) AND estado='confirmada' AND integracao IN ('revisar','manual')`)
     .run(Date.now(), empresa, fonte, ...lista);
+  if (r.changes) require('./jaade-abertura-imediata').solicitar(empresa, fonte, 'IA-WHATSAPP');
   return { reenfileiradas: r.changes };
 }
 

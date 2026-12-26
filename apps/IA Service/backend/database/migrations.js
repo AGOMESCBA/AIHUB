@@ -2389,6 +2389,28 @@ const MIGRATIONS = [
       adicionarColuna(db, 'jaade_agendas', 'execucao_agendada_id', 'INTEGER');
     },
   },
+  {
+    version: 133,
+    descricao: 'Notícias: desliga fontes bloqueadas do TDN e os 4 feeds expirados do rss.app.',
+    run(db) {
+      db.transaction(() => {
+        db.exec(`
+          UPDATE noticias_fontes
+          SET ativa = 0, atualizado_em = datetime('now')
+          WHERE ativa = 1
+            AND (
+              url LIKE 'https://tdn.totvs.com/%'
+              OR url IN (
+                'https://rss.app/feeds/MTITCoZl1ogSujl3.xml',
+                'https://rss.app/feeds/J3IqSicTdRIEf2FC.xml',
+                'https://rss.app/feeds/PSApWvJMIZZsd5V6.xml',
+                'https://rss.app/feeds/jA60ZA39EsM7DJwr.xml'
+              )
+            );
+        `);
+      }).immediate();
+    },
+  },
 ];
 
 module.exports = MIGRATIONS;

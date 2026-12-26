@@ -304,3 +304,41 @@ test('rotas HTTP da Jaade validam empresa, fonte, rotina, administrador e versã
   assert.equal((await fetch(historico)).status,403);
   assert.deepEqual(await (await fetch(historico,{headers:{papel:'admin'}})).json(),[]);
 });
+
+test('evento por canal respeita pausas e empresa, agrupa pedidos e mantém os relógios', async t => {
+  const e = require('../backend/services/jaade-abertura-imediata');
+  const se = require('../backend/services/softexpert-abertura-service');
+  const jobs = require('../../../modules/jobs/repositorio');
+  const antigo = process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS;
+  t.after(() => { if (antigo == null) delete process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS; else process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS = antigo; });
+  t.mock.method(se,'habilitada',()=>true);
+  const executor = aux._test.usarFilho(aux._test.filhoNoProcesso);
+  t.after(()=>aux._test.usarFilho(executor));
+  const chamadas = [];
+  for (const job of [email,whats]) t.mock.method(job,'executar', async (empresa,fonte,op)=>{
+    chamadas.push([empresa,fonte,job.id,op.imediato,op.continuar()]);
+    return {resultado:'ok',resumo:{}};
+  });
+  salvar(email.id,30);
+  salvar(whats.id,20);
+  const antes = [estado(email.id),estado(whats.id),estado(pa.id)];
+  process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS='1';
+  assert.equal(e.solicitar(1,f,'IA-EMAIL'),undefined);
+  delete process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS;
+  assert.equal(e.solicitar(2,f,'IA-EMAIL'),undefined);
+  assert.equal(e.solicitar(1,outra,'IA-WHATSAPP'),undefined);
+  assert.equal(e.solicitar(1,f,'PA'),undefined);
+  const pedido = e.solicitar(1,f,'IA-EMAIL');
+  assert.ok(pedido);
+  assert.equal(e.solicitar(1,f,'IA-EMAIL'),pedido);
+  assert.ok(e.solicitar(1,f,'IA-WHATSAPP'));
+  assert.equal(jobs.listarPedidosAbertos().length,2);
+  await Promise.all(e.processarNoSite());
+  assert.deepEqual(chamadas, [email,whats].map(j=>[1,f,j.id,true,true]));
+  assert.equal(jobs.listarPedidosAbertos().length,0);
+  assert.deepEqual([estado(email.id),estado(whats.id),estado(pa.id)],antes);
+  agir('pausar',email.id);
+  assert.equal(e.solicitar(1,f,'IA-EMAIL'),undefined);
+  repo.salvarConfig(1,f,{modo:'simulacao'});
+  assert.equal(e.solicitar(1,f,'IA-WHATSAPP'),undefined);
+});

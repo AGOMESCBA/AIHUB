@@ -492,7 +492,7 @@
             </div>
             <div class="ajuda-so-jaade">
               <h3>Como funciona</h3>
-              <p>A Jaade lê os chamados que entram em "ATV-JAADE" e prepara o primeiro retorno. Selecione um relógio para consultar o histórico e operar o processo. Em Agendamento → Timers, defina o intervalo de cada rotina.</p>
+              <p>A Jaade lê os chamados que entram em "ATV-JAADE" e prepara o primeiro retorno. Selecione um relógio para consultar o histórico e operar o processo. Em Agendamento → Rotinas e horários, defina o intervalo de cada rotina.</p>
               <p>Executar agora pede uma execução sem deslocar a agenda. Reiniciar contador começa um intervalo inteiro sem executar. Pausar agenda congela as contagens da fonte e preserva as pausas individuais. Se a abertura por e-mail verificar a fila antes de terminar a coleta, os e-mails novos entram no próximo ciclo de abertura.</p>
               <h3>Leituras, lotes e auditoria</h3>
               <p>Cada leitura é registrada com os chamados que entraram no lote e o que a Jaade fez com cada um. Use a auditoria para conferir uma decisão antes de ajustar regras ou parâmetros.</p>
@@ -815,7 +815,7 @@
         <section class="jade-parametros" id="jade-parametros" aria-label="Configurações da Jaade">
           <div id="jt-abas" role="group" aria-label="Agendamento da Jaade">
             <button type="button" aria-pressed="true" aria-controls="jt-config">Configurações</button>
-            <button type="button" aria-pressed="false" aria-controls="jt-painel">Timers <span id="jt-qtd"></span></button>
+            <button type="button" aria-pressed="false" aria-controls="jt-painel">Rotinas e horários <span id="jt-qtd"></span></button>
           </div>
           <div id="jt-painel" hidden>
             <div class="jt-barra"><strong id="jt-fonte"></strong>
@@ -884,7 +884,7 @@
           <section class="jade-grupo recolhido" data-grupo="ciclo">
             <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('ciclo')" aria-expanded="false" title="Abre ou fecha este grupo">
               <span class="jade-grupo-ico" aria-hidden="true">⟳</span>
-              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Limites e processamento</span><span class="jade-grupo-resumo" id="jade-resumo-ciclo"></span><span class="jade-grupo-desc">Defina os limites do PA. Os intervalos ficam em Timers.</span></span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Limites e processamento</span><span class="jade-grupo-resumo" id="jade-resumo-ciclo"></span><span class="jade-grupo-desc">Defina os limites do PA. Os intervalos ficam em Rotinas e horários.</span></span>
               <span class="jade-selo" id="jade-selo-ciclo"></span>
               <span class="jade-grupo-seta" aria-hidden="true">›</span>
             </button>
@@ -2082,7 +2082,7 @@
       pillAtivo.textContent = config.ativo ? 'Job iniciado' : 'Job parado';
       const btnJob = document.getElementById('btn-jade-job');
       btnJob.classList.toggle('parar', !!config.ativo);
-      btnJob.title = config.ativo ? 'Desliga o agendamento geral da fonte. Para congelar o tempo restante, use Pausar agenda em Timers.' : 'Liga o agendamento da fonte e mantém as pausas definidas em Timers.';
+      btnJob.title = config.ativo ? 'Desliga o agendamento geral da fonte. Para congelar o tempo restante, use Pausar agenda em Rotinas e horários.' : 'Liga o agendamento da fonte e mantém as pausas definidas em Rotinas e horários.';
       document.getElementById('jade-job-rotulo').textContent = config.ativo ? 'Parar job' : 'Iniciar job';
       document.getElementById('jade-job-icone').innerHTML = config.ativo
         ? '<rect x="6" y="6" width="12" height="12" rx="1.5"/>'
@@ -2746,7 +2746,7 @@
     const faltaModulo = admin && ((abreAlgo && !val('jade-abertura-modulo').value) || (liga('jade-abertura-whatsapp') && !val('jade-abertura-modulo-se').value));
     const resumos = {
       conexao: [texto('jade-fonte'), `usuário ${val('jade-usuario').value || '—'}`, somente ? `só ${somente}` : 'todos os chamados'],
-      ciclo: ['Intervalos em Timers', limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
+      ciclo: ['Intervalos em Rotinas e horários', limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
       retorno: [liga('jade-devolucao') ? 'Pede informação (IA-INFORMACAO)' : 'Não publica pedidos de informação',
         liga('jade-referencia') ? 'usa chamado de referência' : 'sem chamado de referência',
         liga('jade-aviso-arquivos') ? 'avisa arquivos não lidos' : 'não avisa arquivos não lidos',
@@ -3611,7 +3611,7 @@
         method: 'PUT', body: JSON.stringify({ ativo: iniciar }),
       });
       showInfo(iniciar
-        ? 'Job iniciado. Confira as próximas execuções em Timers.'
+        ? 'Job iniciado. Confira as próximas execuções em Rotinas e horários.'
         : 'Job parado. Nenhuma leitura agendada; o Executar agora continua disponível.');
       setTimeout(hideInfo, 6000);
       await carregarJadePa({ manterFormulario: true });

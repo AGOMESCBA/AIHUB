@@ -76,6 +76,12 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('.jt-cartao').count(),1);
   await p.click('#jt-novo');
+  assert.equal(await p.inputValue('#jt-min'),'5');
+  await p.selectOption('#jt-processo','ia-service.jaade-radar-abertura');
+  assert.equal(await p.inputValue('#jt-min'),'30');
+  await p.selectOption('#jt-processo','ia-service.jaade-whatsapp-abertura');
+  assert.equal(await p.inputValue('#jt-min'),'15');
+  await p.selectOption('#jt-processo','ia-service.jaade-radar-coleta');
   await p.click('[data-min="60"]');
   await p.click('#jt-form button.btn-primary');
   await p.waitForSelector('.jt-cartao:nth-child(2)');
@@ -150,6 +156,11 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
           return img.naturalWidth>0 && img.width===96 && Math.abs(img.width/img.height-img.naturalWidth/img.naturalHeight)<0.05 && el.scrollWidth<=el.clientWidth+1;
         });
         assert.ok(marca,'Imagem ajustada em '+width);
+        if(width===1366) {
+          assert.deepEqual(await p.locator('.jt-nome').allTextContents(),['Analisar chamados no SE','Coletar e-mails de erro','Abrir chamado por e-mail','Abrir chamado por WhatsApp']);
+          assert.match(await p.innerText('[aria-controls="jt-painel"]'),/Rotinas e horários/);
+          assert.match(await p.locator('.jt-cartao').last().getAttribute('title'),/Contingência/);
+        }
         const ajuda=await p.locator('.jade-abas .ajuda-tela-botao').boundingBox();
         const relogios=await p.locator('#jt-relogios').boundingBox();
         if(width>=900){

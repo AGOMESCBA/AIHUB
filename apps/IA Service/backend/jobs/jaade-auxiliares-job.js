@@ -73,12 +73,16 @@ function definicao(id) {
       const { empresaId, fonteId } = aux.partes(instancia);
       const jobsRepo = require('../../../../modules/jobs/repositorio');
       const continuar = aux.criarContinuar(t, empresaId, fonteId, { posse: () => jobsRepo.concessaoVigente(execId), origem });
+      if (origem === 'evento' && (process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS?.trim() === '1' ||
+          !require('../services/jaade-abertura-imediata').permitido(t, empresaId, fonteId))) {
+        return { resultado: 'vazio', resumo: { motivo: 'Abertura automática indisponível.' } };
+      }
       if (!continuar()) return { resultado: 'vazio', resumo: { motivo: 'Tarefa desligada, pausada ou sem posse.' } };
       if (origem === 'agendado' && !require('../services/jaade-agendas').iniciarAuxiliar(empresaId, fonteId, id, Date.now(), execId)) {
         return { resultado: 'vazio', resumo: { motivo: 'Agenda alterada antes da execução.' } };
       }
       try {
-        return await aux.executarTarefa(t, empresaId, fonteId, { continuar });
+        return await aux.executarTarefa(t, empresaId, fonteId, { continuar, imediato: origem === 'evento' });
       } catch (err) {
         // Para o histórico (serviço e site) só sai a mensagem própria da tarefa, sem pilha
         // nem conteúdo do IMAP, do SoftExpert ou do cliente; o detalhe fica no log do processo.

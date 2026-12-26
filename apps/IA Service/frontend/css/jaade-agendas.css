@@ -88,6 +88,11 @@
 #jt-previa strong { display:block; font-size:17px; margin-top:6px; font-variant-numeric:tabular-nums; }
 .modo-jaade #jt-topo:has(.jt-cartao:only-child) { flex:0 1 360px; }
 .modo-jaade #jt-topo:has(.jt-cartao:only-child) #jt-relogios { min-width:0; }
+@media(max-width:1280px) {
+  #jt-relogios:not(.jt-compacto) .jt-cartao { padding-inline:6px; column-gap:6px; }
+  #jt-relogios:not(.jt-compacto) .jt-anel { width:32px; height:32px; }
+  #jt-relogios:not(.jt-compacto) .jt-nome { font-size:12px; }
+}
 @media(max-width:1220px) {
   .jt-linha { grid-template-columns:repeat(4,1fr); }
   .jt-linha .jt-acoes { grid-column:1/-1; justify-content:flex-start; }

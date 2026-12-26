@@ -497,7 +497,7 @@ const JOB_POR_CICLO = 5;
  * nunca chamado duplicado). A reserva atômica por problema (softexpert-abertura) é a 2ª proteção.
  */
 const JOB_PRAZO_MS = 12 * 60 * 1000;
-async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, prazoMs = JOB_PRAZO_MS, relogio = Date.now } = {}) {
+async function abrirPendentesDoJob(empresa, fonte, { imediato = false, continuar = () => true, prazoMs = JOB_PRAZO_MS, relogio = Date.now } = {}) {
   const inicioCiclo = relogio();
   const abertura = require('./softexpert-abertura-service');
   const cfg = require('../repositories/jade-pa-repository').getConfig(empresa, fonte);
@@ -510,12 +510,16 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
   // não importa quantas vezes já foi tentado. Vez: nunca tentados primeiro, depois os tentados há
   // mais tempo — assim um e-mail travado nunca ocupa sempre as vagas do ciclo. Em Simulação, o que
   // já foi simulado não é simulado de novo; em Publicar, o simulado antes também é aberto.
+  const limite = cfg.aberturaEmailPorCiclo || JOB_POR_CICLO;
   const emails = db.prepare(`SELECT m.id FROM radar_log_emails m WHERE m.empresa_id=? AND m.fonte_id=?
+    AND (?=0 OR m.chamado_tentativa_em IS NULL)
     AND m.chamado_softexpert IS NULL
     AND (?=0 OR m.chamado_pendencia IS NULL OR m.chamado_pendencia NOT LIKE 'Simulação:%')
     AND EXISTS (SELECT 1 FROM radar_log_anexos a JOIN radar_log_ocorrencias o ON o.anexo_id=a.id WHERE a.email_id=m.id)
     ORDER BY m.chamado_tentativa_em IS NOT NULL, m.chamado_tentativa_em, m.id LIMIT ?`)
-    .all(empresa, fonte, simulacao ? 1 : 0, cfg.aberturaEmailPorCiclo || JOB_POR_CICLO).map(r => r.id);
+    .all(empresa, fonte, +imediato, simulacao ? 1 : 0, limite + Number(imediato)).map(r => r.id);
+  const restantes = emails.length > limite;
+  if (restantes) emails.pop();
   const resumo = { modo:simulacao ? 'simulacao' : 'publicar', avaliados:0, abertos:[], repeticoes:[], simulados:0, pendentes:0, erros:0 };
   const marcar = (id, pendencia) => db.prepare('UPDATE radar_log_emails SET chamado_tentativa_em=?, chamado_pendencia=? WHERE id=?')
     .run(new Date().toISOString(), pendencia ? String(pendencia).slice(0, 500) : null, id);
@@ -602,6 +606,7 @@ async function abrirPendentesDoJob(empresa, fonte, { continuar = () => true, pra
   // Ordem estável no resumo (o paralelo termina fora de ordem).
   resumo.abertos.sort((a, b) => a.email - b.email);
   resumo.repeticoes.sort((a, b) => a.email - b.email);
+  if (restantes && !resumo.paradoPorTempo && continuar()) require('./jaade-abertura-imediata').solicitar(empresa, fonte, 'IA-EMAIL');
   resumo.simultaneos = simultaneos;
   return resumo;
 }

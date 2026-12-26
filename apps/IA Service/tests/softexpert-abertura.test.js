@@ -1434,3 +1434,20 @@ test('job em paralelo (23/12): problemas diferentes ao mesmo tempo; mesmo proble
   assert.equal(r1.simultaneos,1);
   assert.deepEqual(r1.abertos.map(a => a.email),[1105]);
 });
+
+test('e-mail imediato respeita o lote e deixa as tentativas anteriores para a contingência', async t => {
+  simular(t);
+  jadeRepo.salvarConfig(1,fonte,{ modo:'publicar', aberturaEmail:true, aberturaModuloPadrao:{nome:'Compras',familia:'Materiais'}, aberturaEmailPorCiclo:1 });
+  const eventos=t.mock.method(require('../backend/services/jaade-abertura-imediata'),'solicitar',()=>{});
+  for(const id of [3011,3012,3013]) incidente(id,{remetente:'sem-vinculo@example.org'});
+  db.prepare("UPDATE radar_log_emails SET chamado_tentativa_em='2026-01-01',chamado_pendencia='anterior' WHERE id=3011").run();
+  for(const esperado of [1,1,0]){
+    const r=await incidentes.abrirPendentesDoJob(1,fonte,{imediato:true});
+    assert.equal(r.avaliados,esperado);
+  }
+  assert.equal(eventos.mock.calls.length,1);
+  assert.deepEqual(eventos.mock.calls[0].arguments,[1,fonte,'IA-EMAIL']);
+  assert.equal((await linhaEmail(3011)).chamado_pendencia,'anterior');
+  await incidentes.abrirPendentesDoJob(1,fonte);
+  assert.notEqual((await linhaEmail(3011)).chamado_pendencia,'anterior');
+});

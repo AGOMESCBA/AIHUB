@@ -1681,3 +1681,94 @@ test('TOTVS Blog: lê sitemap_index.xml, prioriza post-sitemap mais recente e co
   assert.match(rows[0].titulo, /Reforma Tributária/);
   assert.equal(rows[0].publicada_em, hojeIso);
 });
+
+test('fila trata 403+404 na Central como definitivo, 404+timeout na API como transitório e coloca 403 do TDN em cooldown de 7 dias', async () => {
+  const empresa = 401;
+  const fonte = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'Portal', url: 'https://protheus-release.totvs.io/' });
+  const linkTdn1 = 'https://tdn.totvs.com/x/teste403a';
+  const linkTdn2 = 'https://tdn.totvs.com/x/teste403b';
+  const linkTdnTimeout = 'https://tdn.totvs.com/x/timeout';
+  const link404 = 'https://centraldeatendimento.totvs.com/hc/categories/204298608';
+  const linkApiTimeout = 'https://centraldeatendimento.totvs.com/hc/pt-br/articles/999-Atualizacao';
+  const acessos = new Map();
+  let falharApi = true;
+  let falharTimeout = true;
+
+  const buscar = async url => {
+    acessos.set(url, (acessos.get(url) || 0) + 1);
+    if (url === fonte.url) return { raw: '<script src="/static/js/main.abc.js"></script>' };
+    if (url.endsWith('.js')) return { raw: JSON.stringify([linkTdnTimeout, linkTdn1, linkTdn2, link404, linkApiTimeout]) };
+    if (url === linkTdnTimeout) {
+      if (falharTimeout) throw new Error('Timeout de 30s ao abrir pagina.');
+      return { raw: '<h1>TDN Recuperado</h1><article>' + 'Atualização do Protheus. '.repeat(10) + '</article>' };
+    }
+    if (url === linkTdn1 || url === linkTdn2) throw new Error('HTTP 403');
+    // Cenário real da Central: HTML dá 403 (Cloudflare) e API v2 dá 404 (RecordNotFound).
+    if (url === link404) throw new Error('HTTP 403');
+    if (url.includes('/api/v2/help_center/pt-br/categories/204298608/')) throw new Error('HTTP 404');
+    // Cenário de falha transitória: HTML dá 404 e API v2 dá timeout.
+    if (url === linkApiTimeout) throw new Error('HTTP 404');
+    if (url.includes('/api/v2/help_center/pt-br/articles/999.json')) {
+      if (falharApi) throw new Error('Timeout de 30s ao abrir pagina.');
+      return { raw: JSON.stringify({ article: { title: 'Atualização Protheus', body: '<p>' + 'Atualização do Protheus. '.repeat(10) + '</p>', updated_at: '2026-12-20T10:00:00Z' } }) };
+    }
+    throw new Error('URL inesperada: ' + url);
+  };
+
+  // Simula candidato igual à própria fonte já na fila antes da coleta.
+  db.prepare("INSERT INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em) VALUES (?, ?, ?, datetime('now'))").run(empresa, fonte.id, fonte.url);
+
+  const primeira = await coleta.executar(empresa, fonte.id, { buscar });
+  assert.equal(primeira.total, 0);
+  // 4 erros reportados: timeout do TDN, 1º 403 do TDN (2º é pulado sem descarte), 404 da Central, timeout da API.
+  assert.equal(primeira.erros.length, 4);
+  assert.match(primeira.erros[2], /HTTP 404/);
+  assert.match(primeira.erros[3], /Timeout/);
+
+  // O 2º link do TDN não foi requisitado após o 1º 403 no mesmo lote e já entra em cooldown de 7 dias.
+  assert.equal(acessos.get(linkTdn1), 1);
+  assert.equal(acessos.get(linkTdn2) || 0, 0);
+
+  const fila = db.prepare('SELECT url, verificado_em, ultimo_erro FROM noticias_fila WHERE empresa_id=? ORDER BY id').all(empresa);
+  assert.ok(fila.find(r => r.url === fonte.url).verificado_em);
+  assert.match(fila.find(r => r.url === linkTdn1).ultimo_erro, /^HTTP 403/);
+  assert.match(fila.find(r => r.url === linkTdn2).ultimo_erro, /^HTTP 403/);
+  assert.equal(fila.find(r => r.url === link404).ultimo_erro, null);
+  assert.match(fila.find(r => r.url === linkTdnTimeout).ultimo_erro, /Timeout/);
+  assert.match(fila.find(r => r.url === linkApiTimeout).ultimo_erro, /Timeout/);
+
+  // Na 2ª coleta imediata: ambos os 403 do TDN estão em cooldown de 7 dias;
+  // link404 não retenta; linkTdnTimeout e linkApiTimeout recuperam normalmente sem atraso.
+  falharApi = false;
+  falharTimeout = false;
+  const segunda = await coleta.executar(empresa, fonte.id, { buscar });
+  assert.equal(segunda.total, 2);
+  assert.equal(segunda.erros.length, 0);
+  assert.equal(acessos.get(linkTdn1), 1);
+  assert.equal(acessos.get(linkTdn2) || 0, 0);
+  assert.equal(acessos.get(link404), 1);
+});
+
+test('migration 133 desliga apenas TDN e os 4 feeds conhecidos do rss.app, sem criar fontes nem alterar a fila', () => {
+  const migrations = require('../backend/database/migrations');
+  const m133 = migrations.find(m => m.version === 133);
+  assert.ok(m133);
+
+  const empresa = 402;
+  const fTdn = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TDN — eSocial e entregas legais', url: 'https://tdn.totvs.com/display/public/PROT/eSocial', ativa: true });
+  const fRss = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS — Instagram (ERP Protheus)', url: 'https://rss.app/feeds/J3IqSicTdRIEf2FC.xml', ativa: true, rede_social: 'instagram' });
+  const fOutroRss = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'Feed rss.app próprio', url: 'https://rss.app/feeds/OutroFeedPago.xml', ativa: true });
+  const fOk = fontes.criar(empresa, { sistema: 'TOTVS Protheus', nome: 'TOTVS Informa — Geral (RSS)', url: 'https://informa.totvs.com/feed/', ativa: true });
+
+  db.prepare("INSERT INTO noticias_fila (empresa_id, fonte_id, url, descoberto_em, verificado_em, ultimo_erro) VALUES (?, ?, ?, datetime('now'), datetime('now'), ?)")
+    .run(empresa, fOk.id, 'https://tdn.totvs.com/x/123', 'Timeout de 30s ao abrir pagina.');
+
+  m133.run(db);
+
+  assert.equal(db.prepare('SELECT ativa FROM noticias_fontes WHERE id=?').get(fTdn.id).ativa, 0);
+  assert.equal(db.prepare('SELECT ativa FROM noticias_fontes WHERE id=?').get(fRss.id).ativa, 0);
+  assert.equal(db.prepare('SELECT ativa FROM noticias_fontes WHERE id=?').get(fOutroRss.id).ativa, 1);
+  assert.equal(db.prepare('SELECT ativa FROM noticias_fontes WHERE id=?').get(fOk.id).ativa, 1);
+  assert.equal(db.prepare('SELECT count(*) AS total FROM noticias_fontes WHERE empresa_id=?').get(empresa).total, 4);
+  assert.match(db.prepare('SELECT ultimo_erro FROM noticias_fila WHERE empresa_id=?').get(empresa).ultimo_erro, /Timeout/);
+});

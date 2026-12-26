@@ -70,6 +70,23 @@ test('infere módulo Financeiro automaticamente pelo relato quando disponível n
     clientes.catalogoProtheus = catOriginal;
   }
 });
+test('confirmação dispara depois do commit e a contingência recupera uma falha sem duplicar',async t=>{
+  const disparos=[];
+  t.mock.method(require('../backend/services/jaade-abertura-imediata'),'solicitar',(...args)=>{
+    disparos.push([db.inTransaction,ler().integracao,...args]);
+  });
+  await confirmar();
+  assert.deepEqual(disparos,[[false,'fila',1,'f','IA-WHATSAPP']]);
+  const abrir=se.abrir;
+  se.abrir=async()=>{throw Error('indisponível');};
+  try { await fila.ciclo(1,'f',()=>true,{imediato:true}); } finally { se.abrir=abrir; }
+  assert.equal(ler().integracao,'revisar');
+  await fila.ciclo(1,'f',()=>true,{imediato:true});
+  assert.equal(aberturas.length,0);
+  await ciclo();await ciclo();
+  assert.equal(aberturas.length,1);
+  assert.equal(avisos.length,1);
+});
 test('fila automática, PA, IDPROCESS antes do aviso e reenvio isolado',async()=>{
   assert.match(await confirmar(),/fila de abertura e em instantes você receberá o número do chamado/);
   resposta={sucesso:false,status:503};
@@ -614,4 +631,18 @@ test('24/12: encerramento recusado pelo IA Talk mantém o aviso entregue (conver
   await fila.executar(1,'f',1,{confirmar:true,assinatura:p.assinatura});
   assert.equal(ler().aviso,'enfileirado');
   assert.equal(avisos.length,1);
+});
+
+test('seis solicitações no mesmo disparo geram dois lotes e falhas aguardam a contingência',async t=>{
+  const eventos=t.mock.method(require('../backend/services/jaade-abertura-imediata'),'solicitar',()=>{});
+  await confirmar();
+  const inserir=db.prepare("INSERT INTO jaade_solicitacoes(empresa,fonte,escopo,inicio,evento,estado,versao,criado,atualizado,integracao,conteudo) SELECT empresa,fonte,?,?,?,estado,versao,criado,atualizado,integracao,conteudo FROM jaade_solicitacoes LIMIT 1");
+  for(let i=1;i<=5;i++) inserir.run('teste'+i,'inicio'+i,'evento'+i);
+  t.mock.method(se,'abrir',async()=>{throw Error('indisponível');});
+  for(const esperado of [5,1,0]){
+    const r=await fila.ciclo(1,'f',()=>true,{imediato:true});
+    assert.equal(r.falhas,esperado);
+  }
+  assert.equal(eventos.mock.calls.length,2);
+  assert.equal(db.prepare("SELECT count(*) n FROM jaade_solicitacoes WHERE integracao='revisar'").get().n,6);
 });

@@ -270,6 +270,7 @@ async function reprocessar(cfg, id, db = getDB(), client = new ImapFlow(cfg.opco
     const email = await lerEmail(client, msg);
     if (!email.anexos.length) falha('Nenhum log válido encontrado. Confira o anexo .log ou .log.txt e o limite de 5 MB.');
     const resultado = repo.recuperar(db, cfg, registro, email);
+    if (resultado.ocorrencias) require('./jaade-abertura-imediata').solicitar(cfg.empresaId, cfg.fonteId, 'IA-EMAIL');
     await marcarLida(client, uid, email, resultado, resultado);
     return resultado;
   } finally {
@@ -331,6 +332,7 @@ async function coletar(cfg, verificar, db = getDB(), client = new ImapFlow(cfg.o
         if (!r) continue; // outro leitor (site ou serviço de jobs) registrou primeiro
         if (email.corpoExcedido) resumo.corposExcedidos = (resumo.corposExcedidos || 0) + 1;
         if (email.foraDoRadar) { resumo.foraDoRadar = (resumo.foraDoRadar || 0) + 1; continue; }
+        if (r.ocorrencias) require('./jaade-abertura-imediata').solicitar(cfg.empresaId, cfg.fonteId, 'IA-EMAIL');
         await marcarLida(client, msg.uid, email, r, resumo);
         resumo.emails++;
         resumo.anexos += r.salvos - r.corpos;

@@ -95,14 +95,14 @@ const TAREFAS = [
     timeoutMs: 15 * 60000,
     // Reconcilia aberturas pendentes (inclusive as do botão) mesmo com a abertura automática desligada.
     habilitada: (cfg, e, f) => !!(cfg.ativo && _fonteAtiva(e, f) && (cfg.aberturaEmail || _temPendentes(e, f, 'IA-EMAIL') || _temSincronizacao(e, f, 'IA-EMAIL'))),
-    async executar(e, f, { continuar }) {
+    async executar(e, f, { continuar, imediato = false }) {
       const abertura = require('./softexpert-abertura-service');
-      const resumo = { reconciliacao: await abertura.reconciliarPendentes(e, f, 'IA-EMAIL', { continuar }) };
+      const resumo = { reconciliacao: imediato ? {} : await abertura.reconciliarPendentes(e, f, 'IA-EMAIL', { continuar }) };
       // Número confirmado (pela reconciliação ou antes dela) chega aos e-mails do Radar. Só local.
       resumo.emailsComChamado = require('./radar-incidentes-service').sincronizarChamadosNosEmails(e, f);
       if (repo.getConfig(e, f).aberturaEmail && continuar()) {
         try {
-          resumo.abertura = await require('./radar-incidentes-service').abrirPendentesDoJob(e, f, { continuar });
+          resumo.abertura = await require('./radar-incidentes-service').abrirPendentesDoJob(e, f, { continuar, imediato });
         } catch {
           throw _falha('Falha na abertura de chamados dos e-mails do Radar. Confira a grade do Radar.');
         }
@@ -120,16 +120,16 @@ const TAREFAS = [
     timeoutMs: 15 * 60000,
     // Mesma condição de antes (modo Publicar), que também cobre o aviso de uma abertura manual.
     habilitada: (cfg, e, f) => !!(cfg.ativo && _fonteAtiva(e, f) && (cfg.modo === 'publicar' || _temPendentes(e, f, 'IA-WHATSAPP') || _temSincronizacao(e, f, 'IA-WHATSAPP'))),
-    async executar(e, f, { continuar }) {
+    async executar(e, f, { continuar, imediato = false }) {
       const abertura = require('./softexpert-abertura-service');
-      const resumo = { reconciliacao: await abertura.reconciliarPendentes(e, f, 'IA-WHATSAPP', { continuar }) };
+      const resumo = { reconciliacao: imediato ? {} : await abertura.reconciliarPendentes(e, f, 'IA-WHATSAPP', { continuar }) };
       // Abertura concluída liga a solicitação ao IDPROCESS e deixa o aviso pendente (local).
       // O aviso segue a regra de sempre: no ciclo do modo Publicar, com troca de responsável conferida.
       resumo.ligadas = require('./jaade-whatsapp-se').sincronizarConcluidas(e, f);
       const cfg = repo.getConfig(e, f);
       if (cfg.modo === 'publicar' && continuar()) {
         try {
-          resumo.whatsapp = await require('./jaade-whatsapp-se').ciclo(e, f, continuar);
+          resumo.whatsapp = await require('./jaade-whatsapp-se').ciclo(e, f, continuar, { imediato });
         } catch {
           throw _falha('Falha no processamento das solicitações do WhatsApp. Confira a aba Solicitações WhatsApp.');
         }
@@ -197,8 +197,8 @@ function criarContinuar(t, e, f, { posse, origem = 'agendado' }) {
   };
 }
 
-async function executarTarefa(t, e, f, { continuar }) {
-  return t.executar(e, f, { continuar });
+async function executarTarefa(t, e, f, { continuar, imediato = false }) {
+  return t.executar(e, f, { continuar, imediato });
 }
 
 // ── Modo Site ───────────────────────────────────────────────────────────────
@@ -316,6 +316,14 @@ function _textoEncerramento(motivo, timeoutMs) {
     : 'Concessão assumida por outro processo: execução encerrada.';
 }
 
+function executarEventoNoSite(t, e, f, pedidoId) {
+  if (_ocupadas.size >= MAX_SIMULTANEOS_SITE) return null;
+  return executarNoSite(t, e, f, {
+    origem: 'evento',
+    aoIniciar: execucaoId => jobsRepo.atenderPedido(pedidoId, { execucaoId }),
+  }).catch(() => console.error('[Jaade] Falha na execução imediata. A contingência retomará a fila.'));
+}
+
 function executarManualNoSite(t, e, f) {
   let iniciado = false;
   if (_ocupadas.size < MAX_SIMULTANEOS_SITE) {
@@ -351,6 +359,10 @@ function tickSite({ agora = new Date(), servicoNoComando = jobsModo.servicoNoCom
 let _timer = null;
 function iniciarAgendamento() {
   if (_timer) return;
+  setInterval(() => {
+    try { require('./jaade-abertura-imediata').processarNoSite(); }
+    catch { console.warn('[Jaade] Não foi possível consultar os pedidos de abertura.'); }
+  }, 5000).unref();
   _timer = setTimeout(() => {
     tickSite();
     _timer = setInterval(tickSite, TICK_MS);
@@ -382,7 +394,7 @@ function situacao(e, f) {
 }
 
 module.exports = {
-  TAREFAS, tarefa, partes, instanciaDe, listarInstancias, criarContinuar, executarTarefa, executarNoSite, executarManualNoSite, tickSite, iniciarAgendamento, situacao,
+  TAREFAS, tarefa, partes, instanciaDe, listarInstancias, criarContinuar, executarTarefa, executarNoSite, executarEventoNoSite, executarManualNoSite, tickSite, iniciarAgendamento, situacao,
   MAX_SIMULTANEOS_SITE,
   _test: { ocupadas: _ocupadas, filhoNoProcesso: _filhoNoProcesso, usarFilho: (fn) => { const antes = _iniciarFilho; _iniciarFilho = fn; return antes; } },
 };

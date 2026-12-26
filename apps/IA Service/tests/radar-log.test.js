@@ -81,6 +81,7 @@ const ler = (db, client, opcoes = cfg) => coletar(opcoes, () => {}, db, client);
 test('somente log gravado sem rejeição recebe Seen, e mudar a flag não repete a coleta',async t=>{
   const db = banco(t);
   const c = new Caixa([1]);
+  const imediato=t.mock.method(require('../backend/services/jaade-abertura-imediata'),'solicitar',()=>{});
   const marcar = c.messageFlagsAdd.bind(c);
   c.messageFlagsAdd = async (...args)=>{
     assert.equal(db.prepare('SELECT count(*) n FROM radar_log_ocorrencias').get().n,2);
@@ -92,6 +93,7 @@ test('somente log gravado sem rejeição recebe Seen, e mudar a flag não repete
   repetida.fetchAll = async()=>{throw Error('Não deve reler o UID');};
   assert.equal((await ler(db,repetida)).emails,0);
   assert.equal(repetida.marcadas,undefined);
+  assert.deepEqual(imediato.mock.calls.map(c=>c.arguments),[[cfg.empresaId,cfg.fonteId,'IA-EMAIL']]);
   const rejeitada = new Caixa([2],Buffer.from('MZ'));
   await ler(db,rejeitada);
   assert.equal(rejeitada.marcadas,undefined);
