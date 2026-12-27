@@ -34,7 +34,9 @@ function criarClienteIaCommand({ env = process.env, fetchFn = fetch, timeoutMs =
     mensagem: (canal, numero, texto = '', { apenasConsulta = false, em = null } = {}) => chamar('POST', '/api/ia-command/whatsapp/talk/mensagem',
       { corpo: { canal, numero, texto: String(texto || ''), ...(apenasConsulta ? { apenas_consulta: true } : {}), ...(em ? { em } : {}) } }),
     // "Estou vivo" do Talk para o número (sem ele, o IA Command responde como sempre).
-    decisao: (canal, numero, mensagemId, texto = '') => chamar('POST', '/api/ia-command/whatsapp/talk/decisao', { corpo: { canal, numero, mensagem_id: mensagemId, texto } }),
+    // audio: o conteúdo ainda não é conhecido aqui; pode voltar aguardar_audio (o IA Command está transcrevendo).
+    decisao: (canal, numero, mensagemId, texto = '', { audio = false } = {}) => chamar('POST', '/api/ia-command/whatsapp/talk/decisao',
+      { corpo: { canal, numero, mensagem_id: mensagemId, texto, ...(audio ? { audio: true } : {}) } }),
     batimento: (canal) => chamar('POST', '/api/ia-command/whatsapp/talk/batimento', { corpo: { canal } }),
     iniciado: (canal, numero, atividadeEm = null, reconciliacao = false) => chamar('POST', '/api/ia-command/whatsapp/talk/atendimento-iniciado', { corpo: { canal, numero, atividade_em: atividadeEm, reconciliacao } }),
     // menu=true: a última mensagem já mostrou o menu "1/2/3" e o IA Command aceita a escolha numérica.

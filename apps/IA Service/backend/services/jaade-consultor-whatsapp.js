@@ -6,6 +6,7 @@ const { encryptSecret, decryptSecret } = require('./crypto-envelope');
 const fontes = require('../repositories/agente-local-repository');
 const clientes = require('./radar-clientes-service');
 const { protegerTexto } = require('./jaade-protecao');
+const { pedidoDeChamado, parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TTL_MS = 15 * 60000;
@@ -96,7 +97,7 @@ function separarClienteUsuario(t) {
 function relatoValidoV2(texto) {
   const t = String(texto || '').trim();
   if (t.length < 5 || !/[a-zA-ZÀ-ÿ]{2,}/.test(t)) return false;
-  if (CMD_RE.test(t) || CONFIRMAR_RE.test(t) || CANCELAR_RE.test(t) || parseSistema(t)) return false;
+  if (CMD_RE.test(t) || pedidoDeChamado(t) === 'puro' || CONFIRMAR_RE.test(t) || CANCELAR_RE.test(t) || parseSistema(t)) return false;
   if (comandoConsultorV2(t, '')) return false;
   return !/^(oi|ola|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|tudo bem|beleza)\W*$/.test(normalizar(t));
 }
@@ -163,10 +164,11 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (t?.status !== 'ok' || !String(t.texto || '').trim()) {
       return responderConsultor(empresa, consultor, evento, 'Não consegui entender o áudio 🙏 Pode repetir ou digitar, por favor?', envioFn);
     }
-    mensagem = { ...mensagem, tipo: 'texto', texto: String(t.texto).trim(), midia: null };
+    mensagem = { ...mensagem, tipo: 'texto', texto: require('./jaade-voz').textoFalado(t.texto), midia: null };
   }
   const textoBruto = String(mensagem?.texto || '').trim();
-  const cmdMatch = textoBruto.match(CMD_RE);
+  // Frase natural ("abre um chamado pra mim"): mesmo efeito do comando sem complemento.
+  const cmdMatch = textoBruto.match(CMD_RE) || (parecePedidoDeChamado(textoBruto) ? [textoBruto] : null);
   const ehComandoExplicito = Boolean(cmdMatch && /^\s*\/(chamado|itsm)(?:\s|$)/i.test(textoBruto));
   const fRes = fonteUnicaOuPadrao(empresa);
   if (fRes.erro) return responderConsultor(empresa, consultor, evento, fRes.erro, envioFn);
@@ -210,6 +212,12 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     const respondido = await responderConsultor(empresa, consultor, evento, resp, envioFn);
     liberarConsultor(empresa, canal, consultor);
     return respondido;
+  }
+
+  // Repetiu o pedido com a abertura em andamento: repete a pergunta atual (antes a frase era pesquisada
+  // como nome de cliente). "Jade" sozinha pode ser nome de pessoa e segue normal.
+  if (r && !ehComandoExplicito && !mensagem?.midia && pedidoDeChamado(textoBruto) === 'puro' && /ch(?:a)?ma?d|ticket/i.test(textoBruto) && ler(r).resposta) {
+    return responderConsultor(empresa, consultor, evento, ler(r).resposta, envioFn);
   }
 
   // Mesma conferência do fluxo do cliente: arquivo que o IA Talk não conseguiu guardar nunca

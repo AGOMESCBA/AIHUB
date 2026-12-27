@@ -1,0 +1,114 @@
+'use strict';
+// A mesma frase (digitada ou falada) precisa abrir chamado nas três pontas: IA Command decide quem
+// atende, IA Talk abre a sessão do consultor e a Jaade começa. Uma ponta que não reconhece trava tudo.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { pedidoDeChamado, parecePedidoDeChamado } = require('../../../packages/frases-chamado');
+const { textoFalado } = require('../backend/services/jaade-voz');
+const { pedeAtendimento } = require('../../IA Command/modules/whatsapp/talk-compartilhado');
+const { COMANDO_CONSULTOR } = require('../../IA Talk/backend/atendimento/servico');
+const { ehPedidoChamado } = require('../backend/services/jaade-talk-consumidor');
+
+const PUROS = [
+  "Quero abrir um novo chamado.",
+  "Quero abrir um chamado, por favor.",
+  "Oi, eu quero abrir um novo chamado.",
+  "Olá, bom dia, quero abrir um chamado.",
+  "Preciso abrir um chamado para o Protheus.",
+  "Abre um chamado pra mim.",
+  "Abrir chamado.",
+  "Novo chamado.",
+  "Jade, quero abrir um chamado.",
+  "Eu gostaria de abrir um chamado.",
+  "Boa noite, gostaria de abrir um novo chamado, por favor.",
+  "Quero abrir mais um chamado.",
+  "Pode abrir um chamado para mim?",
+  "Quero registrar um chamado.",
+  "Vamos abrir um chamado.",
+  "Queria fazer a abertura de um chamado.",
+  "Quero abrir um chamado no SoftExpert.",
+  "Quero falar com a Jade.",
+  "Falar com a Jaade",
+  "Chamado.",
+  "Quero abrir uma chamada.",
+  "Oi Jaade, tudo bem? Preciso abrir um chamado.",
+  "Você pode abrir um chamado pra mim, por favor?",
+  "Quero que você abra um chamado.",
+  "Eu preciso de um novo chamado",
+  "Abertura de chamado",
+  "quero um chamado",
+  "É, quero abrir um chamado.",
+  "Bom, é... quero abrir um chamado.",
+  "Quero abrir um chamado novo.",
+  "Quero abrir um chamado urgente.",
+  "Gostaria de estar abrindo um chamado."
+];
+const COM_ASSUNTO = [
+  "Quero abrir um chamado porque a nota fiscal não transmite.",
+  "Preciso abrir um chamado para a rotina de compras que está travando",
+  "Bom dia, preciso abrir um chamado, meu fonte está com problema"
+];
+const NAO = [
+  "Quantos chamados foram abertos hoje?",
+  "Qual o status do meu chamado?",
+  "Quero o faturamento de hoje.",
+  "Quero abrir o pedido 123.",
+  "Listar chamados em aberto.",
+  "Não quero abrir chamado.",
+  "Quero cancelar o chamado.",
+  "Abrir o chamado 037620",
+  "Chamados abertos por cliente",
+  "Preciso abrir a chamada de estoque do dia",
+  "Quero ver meus chamados",
+  "Quero abrir a nota 10",
+  "Total de chamados do mês",
+  "A nota fiscal não transmite",
+  "Meu chamado não foi aberto",
+  "boa noite",
+  "novo"
+];
+
+test('pedido de chamado é reconhecido nas três pontas', () => {
+  for (const f of PUROS) {
+    assert.equal(pedidoDeChamado(f), 'puro', f);
+    assert.equal(pedidoDeChamado(textoFalado(f)), 'puro', 'fala: ' + f);
+    assert.equal(pedeAtendimento(f), true, 'IA Command: ' + f);
+    assert.equal(COMANDO_CONSULTOR.test(f), true, 'IA Talk: ' + f);
+    assert.equal(ehPedidoChamado(textoFalado(f)), true, 'Jaade: ' + f);
+  }
+});
+
+test('pedido já com o assunto vai para a Jaade; para o cliente segue como relato', () => {
+  for (const f of COM_ASSUNTO) {
+    assert.equal(pedidoDeChamado(f), 'com_assunto', f);
+    assert.equal(pedeAtendimento(f), true, 'IA Command: ' + f);
+    assert.equal(COMANDO_CONSULTOR.test(f), true, 'IA Talk: ' + f);
+    assert.equal(ehPedidoChamado(f), false, f);
+  }
+});
+
+test('erro de digitação ou de transcrição: IA Command e IA Talk decidem igual', () => {
+  for (const f of ['Quero abrir um chamdo', 'abrir chamdao', 'Quero abrir dois chamados', 'jade', 'quero falar com a jaad']) {
+    assert.equal(parecePedidoDeChamado(f), true, f);
+    assert.equal(pedeAtendimento(f), true, 'IA Command: ' + f);
+    assert.equal(COMANDO_CONSULTOR.test(f), true, 'IA Talk: ' + f);
+  }
+  for (const f of ['Quero cancelar um chamado', 'fechar chamado', 'ver chamado', 'novo chamado do cliente travou', 'preciso da lista de chamados abertos']) assert.equal(COMANDO_CONSULTOR.test(f), false, f);
+  assert.equal(pedeAtendimento('Quero cancelar um chamado'), true);
+  assert.equal(pedeAtendimento('preciso da lista de chamados abertos'), false);
+});
+
+test('texto muito longo não trava a regra', () => {
+  const inicio = Date.now();
+  for (const t of ['quero abrir um chamado '.repeat(5000), 'oi '.repeat(50000), 'preciso de '.repeat(20000)]) parecePedidoDeChamado(t);
+  assert.ok(Date.now() - inicio < 1000);
+});
+
+test('consultas do ERP e outros assuntos não são pedido de abertura', () => {
+  for (const f of NAO) {
+    assert.equal(pedidoDeChamado(f), null, f);
+    assert.equal(COMANDO_CONSULTOR.test(f), false, 'IA Talk: ' + f);
+  }
+  for (const f of ['Quantos chamados foram abertos hoje?', 'Qual o status do meu chamado?', 'Quero o faturamento de hoje.', 'Quero abrir o pedido 123.', 'Listar chamados em aberto.', 'Não quero abrir chamado.', 'Total de chamados do mês'])
+    assert.equal(pedeAtendimento(f), false, 'IA Command: ' + f);
+});

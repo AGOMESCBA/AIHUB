@@ -144,3 +144,12 @@ test('fila: o campo mensagem.transcricao do evento chega ao consumidor', async t
   assert.equal(await fila.processarProximo(1, async (_tipo, ctx) => { vistos.push(ctx); return true; }), true);
   assert.equal(vistos[1].transcricao, null, 'mensagem sem áudio não ganha o campo');
 });
+
+test('27/12: cliente percorre o fluxo com a fala como a transcrição devolve (ponto e número por extenso)', async t => {
+  const a = await ambiente(t, 'f4-natural');
+  assert.match(await a.voz(ok('Um.')), /Em qual \*sistema\*/);
+  assert.match(await a.voz(ok('Um.')), /com suas palavras/i);
+  assert.match(await a.voz(ok(RELATO)), /gostaria de enviar um arquivo/);
+  assert.match(await a.voz(ok('Não.')), /confira/i);
+  assert.match(await a.voz(ok('Um.')), /JA-\d{8}/);
+});

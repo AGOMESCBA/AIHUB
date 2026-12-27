@@ -225,7 +225,7 @@ test('tudo certo: nenhum aviso para a IA nem para o analista', async () => {
   assert.deepEqual(servico.descreverGarantia(r), { avisoAnalista: null, avisoIA: null });
 });
 
-test('ZIP com um arquivo só (.prw do WhatsApp) é lido pela IA nos dois caminhos; com vários ou com executável, não', async () => {
+test('ZIP com um arquivo só (.prw do WhatsApp) é lido pela IA nos dois caminhos; com executável ou danificado, não', async () => {
   const JSZip = require('jszip');
   const zipar = async (itens) => { const z = new JSZip(); for (const [n, c] of itens) z.file(n, c); return z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }); };
   const anexo = (oid, nome, b, extras = {}) => bruto(oid, nome, { IDEXTENSION: 'ZIP', FLDATA: b.toString('base64'), NRSIZE: b.length, ...extras });
@@ -234,7 +234,6 @@ test('ZIP com um arquivo só (.prw do WhatsApp) é lido pela IA nos dois caminho
   const montar = async () => [
     anexo('Z1', '037616_CDAP003P_PRW.ZIP', prw),
     anexo('Z2', '037616_OUTRO_PRW.ZIP', await zipar([['037616_OUTRO_PRW.ZIP', await zipar([['OUTRO.prw', fonte]])]]), { origem: 'workflow' }),
-    anexo('Z3', 'VARIOS.ZIP', await zipar([['a.txt', 'a'], ['b.txt', 'b']])),
     anexo('Z4', 'PROGRAMA_EXE.ZIP', await zipar([['programa.exe', 'MZ']])),
     anexo('Z5', 'QUEBRADO.ZIP', Buffer.from('nao e zip')),
   ];
@@ -245,8 +244,64 @@ test('ZIP com um arquivo só (.prw do WhatsApp) é lido pela IA nos dois caminho
     const copias = anexoRepo.listarAnexos(EMPRESA, atendimentoId);
     assert.deepEqual(copias.map(c => c.nomeOriginal).sort(), ['CDAP003P.prw', 'OUTRO.prw'], caminho);
     for (const c of copias) assert.match(c.conteudoExtraido, /User Function CDAP003P/);
-    if (r.faltantes) assert.deepEqual(r.faltantes.map(x => x.motivo), ['tipo_nao_lido', 'tipo_nao_lido', 'tipo_nao_lido']);
+    if (r.faltantes) assert.deepEqual(r.faltantes.map(x => x.motivo), ['tipo_nao_lido', 'zip_ilegivel']);
     await servico[caminho](EMPRESA, chamadoId, atendimentoId, RAPIDO);
     assert.equal(anexoRepo.listarAnexos(EMPRESA, atendimentoId).length, 2, 'não duplica');
   }
+});
+
+test('037620: ZIP com fonte e error.log entrega os dois à IA; o que não for lido aparece com o motivo', async () => {
+  const JSZip = require('jszip');
+  const zipar = async (itens) => { const z = new JSZip(); for (const [n, c] of itens) z.file(n, c); return z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }); };
+  const anexo = (oid, nome, b, extras = {}) => bruto(oid, nome, { IDEXTENSION: 'ZIP', FLDATA: b.toString('base64'), NRSIZE: b.length, ...extras });
+  const fonte = 'User Function IACCHAT()\nReturn .T.\n';
+  const log = 'THREAD ERROR ([1234], IACCHAT) array out of bounds\n'.repeat(50);
+  const montar = async () => [
+    anexo('D1', '037620_IACCHAT.ZIP', await zipar([['IACCHAT.prw', fonte], ['error.log.txt', log]]), { origem: 'workflow' }),
+    anexo('D2', 'MISTO.ZIP', await zipar([
+      ['pasta/a.txt', 'texto técnico da pasta a'], ['outra/a.txt', 'texto técnico da outra pasta'], ['__MACOSX/lixo', 'x'],
+      ['setup.exe', 'MZ'], ['base.rar', Buffer.from([0x52, 0x61, 0x72, 0x21, 0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0, 0, 0])],
+      ['interno.zip', await zipar([['fundo.log', 'log técnico dentro do ZIP interno'], ['b.txt', 'segundo texto técnico']])]])),
+  ];
+  for (const caminho of ['garantirAnexosParaIA', 'sincronizarAnexosParaAtendimento']) {
+    const { chamadoId, atendimentoId } = novoAtendimento();
+    origem = await montar();
+    for (let vez = 0; vez < 2; vez++) {
+      const r = await servico[caminho](EMPRESA, chamadoId, atendimentoId, RAPIDO);
+      const copias = anexoRepo.listarAnexos(EMPRESA, atendimentoId);
+      assert.deepEqual(copias.map(c => c.nomeOriginal).sort(), ['2_a.txt', 'IACCHAT.prw', 'a.txt', 'b.txt', 'error.log.txt', 'fundo.log'], `${caminho} ${vez}`);
+      assert.match(copias.find(c => c.nomeOriginal === 'IACCHAT.prw').conteudoExtraido, /User Function IACCHAT/);
+      assert.match(copias.find(c => c.nomeOriginal === 'error.log.txt').conteudoExtraido, /array out of bounds/);
+      if (r.faltantes) assert.deepEqual(r.faltantes.map(x => x.nome), ['MISTO.ZIP › setup.exe', 'MISTO.ZIP › base.rar']);
+      assert.deepEqual(await servico.anexosNaoCopiados(EMPRESA, chamadoId, atendimentoId), [
+        { nome: 'MISTO.ZIP › setup.exe', extensao: 'exe', motivo: 'formato' }, { nome: 'MISTO.ZIP › base.rar', extensao: 'rar', motivo: 'formato' }]);
+    }
+    // Quem baixa continua recebendo o ZIP que o cliente enviou.
+    const baixado = await servico.baixarAnexo(EMPRESA, chamadoId, 'D1');
+    assert.equal(baixado.nome, '037620_IACCHAT.ZIP');
+    await new Promise(r => setTimeout(r, 50)); // a cópia em segundo plano do download termina antes
+    // Sumiu do disco um dos arquivos: a conferência percebe e recupera.
+    const perdido = anexoRepo.listarAnexos(EMPRESA, atendimentoId).find(c => c.nomeOriginal === 'IACCHAT.prw');
+    fs.unlinkSync(require('../backend/services/armazenamento-anexos').resolverCaminhoSeguro(perdido.caminhoRelativo));
+    await servico.garantirAnexosParaIA(EMPRESA, chamadoId, atendimentoId, RAPIDO);
+    const depois = anexoRepo.listarAnexos(EMPRESA, atendimentoId);
+    assert.equal(depois.length, 6);
+    assert.ok(depois.every(servico.arquivoLocalIntegro), 'todos de volta no disco');
+  }
+});
+
+test('ZIP: arquivo pequeno é lido, vazio é informado e tamanho declarado falso não estoura o limite', async () => {
+  const JSZip = require('jszip');
+  const z = new JSZip();
+  z.file('erro.txt', 'erro 42'); z.file('vazio.log', ''); z.file('bomba.txt', Buffer.alloc(24 * 1024 * 1024, 65));
+  const b = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  // Falsifica o tamanho descompactado de bomba.txt nos dois cabeçalhos do ZIP.
+  for (const [assinatura, tamanho, nome] of [[0x04034b50, 22, 30], [0x02014b50, 24, 46]]) {
+    for (let i = 0; i + nome + 9 <= b.length; i++) if (b.readUInt32LE(i) === assinatura && b.toString('latin1', i + nome, i + nome + 9) === 'bomba.txt') b.writeUInt32LE(100, i + tamanho);
+  }
+  const { chamadoId, atendimentoId } = novoAtendimento();
+  origem = [bruto('P1', 'PEQUENO.ZIP', { IDEXTENSION: 'zip', FLDATA: b.toString('base64'), NRSIZE: b.length })];
+  const r = await servico.garantirAnexosParaIA(EMPRESA, chamadoId, atendimentoId, RAPIDO);
+  assert.deepEqual(anexoRepo.listarAnexos(EMPRESA, atendimentoId).map(a => [a.nomeOriginal, a.conteudoExtraido]), [['erro.txt', 'erro 42']]);
+  assert.deepEqual(r.faltantes.map(f => [f.nome, f.motivo]).sort(), [['PEQUENO.ZIP › bomba.txt', 'arquivo_grande'], ['PEQUENO.ZIP › vazio.log', 'arquivo_vazio']]);
 });

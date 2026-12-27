@@ -1,0 +1,75 @@
+'use strict';
+
+// Pedido de abertura de chamado, digitado ou falado: UMA regra para IA Command (quem atende), IA Talk
+// (sessão do consultor) e IA Service (Jaade). Antes cada um tinha a sua e a mesma frase passava em um e
+// parava no outro (27/12/2026: "Quero abrir um chamado, por favor").
+const normalizar = (texto) => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+
+const ABERTURA = /^(?:e|eh|ah|hum|uhm|oi|ola|opa|ei|alo|bom dia|boa tarde|boa noite|tudo bem|tudo bom|por favor|por gentileza|entao|bom|certo|ok|e ai|(?:a )?ja{1,2}de)\s+/;
+const FECHO = /\s+(?:por favor|por gentileza|obrigad[oa]|(?:pra|para) (?:mim|nos|gente|a gente)|pra gente|aqui|agora|ai|hoje|com voce|(?<=chamado )ja{1,2}de|ta|ok|tudo bem|bom dia|boa tarde|boa noite)$/;
+const VONTADE = '(?:(?:eu|nos|a gente) )?(?:(?:quero|queria|queremos|gostaria de|gostaria|preciso de|preciso|precisava de|precisava|precisamos de|precisamos|necessito|vou|vamos|posso|poderia|pode|podia|voce pode|voce poderia|consegue|da para|da pra|tem como|como faco para|como faco pra)(?: que voce)? )';
+const ACAO = '(?:(?:estar )?(?:abrindo|registrando|criando) |(?:me ajudar? a |me ajude a )?(?:abrir|abra|abre|abri|registrar|registra|registre|criar|cria|crie|cadastrar|gerar|gera|gere|iniciar|solicitar|fazer|(?:fazer |solicitar |iniciar )?(?:a )?abertura de|(?:fazer |solicitar |iniciar )?(?:a )?abertura do) )';
+const ARTIGO = '(?:(?:um|uma|outro|outra|mais um|mais uma|o|a|meu|seu) )?(?:novo |nova )?';
+const ALVO = '(?:chamado|chamada|chamdo|chmado|ticket|tiquete)(?: novo| nova| urgente| de suporte| de atendimento)?';
+const SISTEMA = '(?: (?:no|do|para o|pro|para|sobre o|com o|de)(?: sistema)?(?: totvs)? (?:prot[eh]{1,3}us|totvs|soft ?experte?))?';
+const PURO = new RegExp(`^(?:${VONTADE}?${ACAO}${ARTIGO}${ALVO}|${VONTADE}?(?:(?:um|outro|mais um|o) )?(?:novo )?(?:chamado|chamdo|chmado|ticket)|(?:${VONTADE}?(?:falar|conversar|abrir) (?:com )?(?:a |o )?)?ja{1,2}de)${SISTEMA}$`);
+// "Quero abrir um chamado porque a nota não transmite": o pedido já vem com o assunto.
+const COM_ASSUNTO = new RegExp(`^${VONTADE}?${ACAO}${ARTIGO}${ALVO}${SISTEMA} (?:porque|por que|pois|que|sobre|para|pra|referente|relacionado|de|do|da|no|na|com|e|estou|esta|meu|minha|o|a|tenho|ele|deu|quando)\\b`);
+
+function _miolo(texto) {
+  let t = normalizar(texto);
+  for (let i = 0; i < 6 && ABERTURA.test(t); i++) t = t.replace(ABERTURA, '');
+  for (let i = 0; i < 6 && FECHO.test(t); i++) t = t.replace(FECHO, '');
+  return t;
+}
+
+/** 'puro' = só o pedido; 'com_assunto' = o pedido já com o motivo; null = não é pedido de abertura. */
+function pedidoDeChamado(texto) {
+  const t = _miolo(texto);
+  if (!t) return null;
+  if (t.length <= 90 && PURO.test(t)) return 'puro';
+  // "abrir o chamado 037620" ou "abrir a chamada de estoque" não é abertura nova.
+  if (/\b(?:chamado|ticket) (?:numero |n )?\d/.test(t) || /\bchamada\b/.test(t)) return null;
+  return COM_ASSUNTO.test(t) ? 'com_assunto' : null;
+}
+
+const PALAVRAS_DE_PEDIDO = new Set(('eu nos a o um uma dois duas outro outra mais novo nova quero queria preciso gostaria necessito vou vamos pode poderia ' +
+  'abrir abri abra abre abertura registrar criar fazer falar conversar com de do da para pra no por favor mim aqui agora urgente suporte atendimento ' +
+  'protheus totvs softexpert').split(' '));
+function _distanciaMax(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[b.length] <= max;
+}
+function _palavraProxima(palavras, alvo, max = 1) {
+  return palavras.some(p => p.length >= Math.max(4, alvo.length - max) && _distanciaMax(p, alvo, max));
+}
+/**
+ * Pedido de abertura, incluindo erro de digitação ou de transcrição ("abrir chamdo", "chamado urgente").
+ * Usada para decidir quem atende e para começar; na dúvida leva à Jaade, que confirma com a pessoa.
+ */
+function parecePedidoDeChamado(texto) {
+  if (pedidoDeChamado(texto)) return true;
+  const norm = _miolo(texto);
+  if (/^nao\b|\b(?:cancelar|cancela|fechar|fecha|encerrar|encerra|finalizar)\b/.test(norm)) return false; // "não quero abrir", "fechar chamado"
+  if (!norm || norm.length > 65 || /\?/.test(String(texto || ''))) return false;
+  if (/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm)) return true;
+  // Uma palavra parecida com chamado/ticket/Jaade e, no resto, só palavras de pedido: "novo chamado do
+  // cliente travou" é relato e "abrir o chamado 037620" é consulta.
+  const palavras = norm.split(' ');
+  if (palavras.length > 7) return false;
+  const alvo = palavras.findIndex(p => !PALAVRAS_DE_PEDIDO.has(p) && (_palavraProxima([p], 'chamado', 2) || _palavraProxima([p], 'ticket', 1) || _palavraProxima([p], 'jaade', 1)));
+  return alvo >= 0 && palavras.every((p, k) => k === alvo || PALAVRAS_DE_PEDIDO.has(p));
+}
+
+module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar };

@@ -134,6 +134,28 @@ test('chave LIGADA: "quero abrir um chamado" falado vai para o IA Talk (Jaade), 
   assert.ok(svc.logs.some(([, l]) => /abertura de chamado via IA Talk/.test(l)));
 });
 
+test('chave LIGADA: Talk pergunta antes da transcrição (como no uso real) → aguarda e depois decide certo', async (t) => {
+  db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE id = ?').run(CANAL);
+  t.after(() => db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL));
+  const perguntar = (msg) => talk.decidirMensagem(NUMERO_CANAL, '5565999995116', msg.id.id, '', { audio: true });
+  for (const [fala, dono] of [['Quero abrir um novo chamado.', 'talk'], ['Qual o faturamento de hoje?', 'assistente']]) {
+    limparEstado();
+    chaves({ repasse: 1, audio: 1 });
+    const a = audio();
+    assert.deepEqual(perguntar(a.msg), { canal_encontrado: true, repassar_ligado: true, dono: null, aguardar_audio: true });
+    transcricoes.resposta = async () => { await new Promise(r => setTimeout(r, 60)); return fala; };
+    const svc = servico();
+    const polling = setInterval(() => perguntar(a.msg), 20);
+    try { await svc._handleMessage(a.msg); } finally { clearInterval(polling); }
+    assert.equal(perguntar(a.msg).dono, dono, fala);
+    assert.equal(svc.assistente.length, dono === 'talk' ? 0 : 1, 'só um dos dois responde');
+  }
+  // Chave desligada: a decisão sai na hora, como antes.
+  limparEstado();
+  chaves({ repasse: 1, audio: 0 });
+  assert.equal(perguntar(audio().msg).dono, 'assistente');
+});
+
 test('chave LIGADA: conteúdo comum segue para o assistente com a transcrição pronta (sem transcrever de novo)', async () => {
   limparEstado();
   chaves({ repasse: 1, audio: 1 });
@@ -204,4 +226,105 @@ test('migração 105: banco com outra numeração (sem talk_suporte_autorizados)
   const cols = d.prepare('PRAGMA table_info(whatsapp_channels)').all().map(c => c.name);
   assert.ok(cols.includes('talk_suporte_autorizados') && cols.includes('audio_roteamento_talk'));
   m.run(db); // banco completo: nada muda
+});
+
+test('27/12: IA do ERP nunca conduz abertura de chamado; sai o menu e o "1" vai para a Jaade', () => {
+  limparEstado();
+  const svc = servico();
+  const suporte = (v) => db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = ? WHERE id = ?').run(v, CANAL);
+  const conduz = ['Boa noite! Para abrir um chamado preciso saber qual é o assunto e uma descrição breve do problema. Pode me informar?',
+    'Posso abrir um chamado para você. Qual é o problema?', 'Quer que eu registre um chamado?', 'Pronto! Seu chamado foi aberto com sucesso.'];
+  const livres = ['Faturamento de hoje: R$ 10.000', 'O chamado 037620 foi aberto em 27/12/2026 por Alessandro.', 'Existem 12 chamados abertos neste mês',
+    'O chamado 037620 está em atendimento.', 'Para abrir a consulta, informe o período.'];
+  // Canal sem suporte (as outras empresas): nada muda.
+  chaves({ repasse: 1, audio: 0 }); suporte(0);
+  for (const r of [...conduz, ...livres]) assert.equal(svc._semAnuncioDeChamado(r, AUTORIZADO), r, r);
+  // Com suporte, mesmo com a chave de áudio desligada.
+  suporte(1);
+  try {
+    for (const r of livres) assert.equal(svc._semAnuncioDeChamado(r, AUTORIZADO), r, r);
+    for (const r of conduz) {
+      limparEstado();
+      assert.equal(svc._semAnuncioDeChamado(r, AUTORIZADO), talk.TEXTOS.chamadoSoPeloMenu, r);
+      const um = talk.desvioAutorizado(CANAL, AUTORIZADO, 'Um.');
+      assert.equal(um.motivo, 'abertura de chamado via IA Talk', 'escolha falada ou digitada');
+      assert.equal(talk.estadoDoNumero(NUMERO_CANAL, '5565999995116').em_atendimento, true);
+    }
+    for (const solta of ['nOVO', 'Novo.', 'abrir', 'novo atendimento']) {
+      limparEstado();
+      assert.equal(talk.desvioAutorizado(CANAL, AUTORIZADO, solta).resposta, talk.TEXTOS.menuAutorizado, solta);
+      assert.equal(talk.estadoDoNumero(NUMERO_CANAL, '5565999995116').em_atendimento, false, 'só mostra o menu');
+    }
+    limparEstado();
+    talk.desvioAutorizado(CANAL, AUTORIZADO, 'menu');
+    talk.desvioAutorizado(CANAL, AUTORIZADO, '3');
+    for (const erp of ['novo pedido de compra', 'pedidos novos de hoje', 'abrir pedido 123']) assert.equal(talk.desvioAutorizado(CANAL, AUTORIZADO, erp), null, erp);
+    // IA Talk parado: não oferece um menu que não funcionaria.
+    db.prepare('UPDATE whatsapp_channels SET talk_batimento_em = NULL WHERE id = ?').run(CANAL);
+    assert.equal(svc._semAnuncioDeChamado(conduz[0], AUTORIZADO), talk.TEXTO_CHAMADO_PELA_JAADE);
+  } finally { suporte(0); chaves({ repasse: 0, audio: 0 }); limparEstado(); }
+});
+
+test('27/12: "1" e "2" do menu vão ao IA Talk mesmo quando ele pergunta antes do IA Command', async () => {
+  chaves({ repasse: 1, audio: 0 });
+  db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE id = ?').run(CANAL);
+  const NUM = '5565999995116';
+  const texto = (body) => { const a = audio(); a.msg.type = 'chat'; a.msg.body = body; return a; };
+  try {
+    for (const [escolha, avisos] of [['1', []], ['2', [talk.TEXTOS.passar]], ['Um', []]]) {
+      for (const talkPrimeiro of [true, false]) {
+        limparEstado();
+        const svc = servico();
+        await svc._handleMessage(texto('novo').msg);
+        const a = texto(escolha);
+        if (talkPrimeiro) assert.equal(reciboDoTalk(a.msg, escolha).dono, 'talk', escolha);
+        const p = svc._handleMessage(a.msg);
+        if (!talkPrimeiro) { await new Promise(r => setTimeout(r, 30)); assert.equal(reciboDoTalk(a.msg, escolha).dono, 'talk', escolha); }
+        await p;
+        assert.deepEqual(a.enviados, avisos, escolha + ' ' + talkPrimeiro);
+        assert.deepEqual(svc.assistente, [], 'a IA do ERP não responde');
+        assert.equal(talk.estadoDoNumero(NUMERO_CANAL, NUM).em_atendimento, true);
+      }
+    }
+    // Menu respondido uma vez: um "1" posterior, já fora do atendimento, é pergunta comum.
+    limparEstado();
+    const solto = texto('1');
+    assert.equal(reciboDoTalk(solto.msg, '1').dono, 'assistente');
+    // "3" continua no IA Command nas duas ordens.
+    const svc = servico();
+    await svc._handleMessage(texto('novo').msg);
+    const tres = texto('3');
+    assert.equal(reciboDoTalk(tres.msg, '3').dono, 'assistente');
+    await svc._handleMessage(tres.msg);
+    assert.deepEqual(tres.enviados, [talk.TEXTOS.erpAtivo]);
+  } finally { db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL); chaves({ repasse: 0, audio: 0 }); limparEstado(); }
+});
+
+test('27/12: pedido falado com a chave de áudio desligada recebe o menu, nunca a IA do ERP', async () => {
+  const { _handleAudio } = WhatsAppService.prototype;
+  const suporte = (v) => db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = ? WHERE id = ?').run(v, CANAL);
+  const falar = async (fala) => {
+    transcricoes.resposta = async () => fala;
+    const svc = servico();
+    svc._handleAudio = _handleAudio;
+    svc.erp = [];
+    svc._pipeline = async (t) => { svc.erp.push(t); return 'resposta do ERP'; };
+    const a = audio();
+    await svc._handleMessage(a.msg);
+    return { svc, a };
+  };
+  try {
+    limparEstado(); chaves({ repasse: 1, audio: 0 }); suporte(1);
+    for (const fala of ['Quero abrir um chamado, por favor.', 'Abre um chamado pra mim.', 'Novo.']) {
+      const { svc, a } = await falar(fala);
+      assert.deepEqual(svc.erp, [], fala);
+      assert.equal(a.enviados.at(-1), talk.TEXTOS.menuAutorizado, fala);
+    }
+    assert.equal(talk.desvioAutorizado(CANAL, AUTORIZADO, '1').motivo, 'abertura de chamado via IA Talk');
+    limparEstado();
+    assert.deepEqual((await falar('Qual o faturamento de hoje?')).svc.erp, ['Qual o faturamento de hoje?']);
+    // Canal sem suporte (outras empresas): exatamente como antes.
+    suporte(0);
+    assert.deepEqual((await falar('Quero abrir um chamado.')).svc.erp, ['Quero abrir um chamado.']);
+  } finally { suporte(0); chaves({ repasse: 0, audio: 0 }); limparEstado(); }
 });

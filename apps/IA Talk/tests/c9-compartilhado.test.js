@@ -562,3 +562,42 @@ test('assistente pegou a mensagem do cliente e caiu antes de responder: o Talk e
   assert.ok(conversaDe(tel), 'agora está na fila do Talk');
   assert.equal(talkDb.prepare('SELECT COUNT(*) AS n FROM atendimento_entradas_pendentes WHERE mensagem_id = ?').get(m.id_provedor).n, 0);
 });
+
+test('áudio "quero abrir um novo chamado" de autorizado: o Talk espera a transcrição do IA Command e fica com a mensagem; pergunta do ERP fica no assistente', async () => {
+  const transcricao = require(path.join(IAC, 'modules/ai/transcription-service'));
+  const original = transcricao.transcrever;
+  const enc = (v) => iacDb.prepare("UPDATE whatsapp_channels SET repassar_nao_autorizados_talk = 1, talk_suporte_autorizados = ?, audio_roteamento_talk = ? WHERE id = 'ch_j2a'").run(v, v);
+  const gravadas = [];
+  const gravar = atendimento._gravarEntrada;
+  atendimento._gravarEntrada = function (canal, m) { gravadas.push(m.id_provedor); return gravar.call(this, canal, m); };
+  try {
+    await atendimento.enviarBatimentos();
+    for (const [fala, ligada, doTalk] of [['Quero abrir um novo chamado.', 1, true], ['Qual o faturamento de hoje?', 1, false], ['Quero abrir um novo chamado.', 0, false]]) {
+      enc(ligada);
+      iacDb.exec('DELETE FROM talk_atendimentos;');
+      transcricao.transcrever = async () => { await new Promise(r => setTimeout(r, 700)); return fala; };
+      const id = `audio_${++seq}`;
+      const svc = new WhatsAppService();
+      Object.assign(svc, { _empresaId: 1, _channelId: 'ch_j2a', _channelName: 'Canal J2A' });
+      svc.log = () => {}; svc.logLocal = () => {};
+      const assistente = [];
+      svc._handleAudio = async () => { assistente.push(id); };
+      const from = `${AUTORIZADO}@c.us`;
+      // O Talk pergunta primeiro: a transcrição do IA Command ainda nem começou.
+      await atendimento.receber(canalTalk, { id_provedor: id, id_decisao: id, de: { tipo: 'telefone', valor: AUTORIZADO }, nome: 'Ana', tipo: 'audio', texto: '',
+        em: new Date().toISOString(), arquivo: { nome: 'audio', base64: Buffer.from('OggS\0fake').toString('base64'), voz: true } });
+      await svc._handleMessage({ fromMe: false, id: { fromMe: false, remote: from, id, _serialized: `false_${from}_${id}` }, timestamp: Math.floor(Date.now() / 1000), from, type: 'ptt', body: '',
+        downloadMedia: async () => ({ mimetype: 'audio/ogg', data: Buffer.from('OggS').toString('base64') }),
+        getContact: async () => ({ number: AUTORIZADO, id: { _serialized: from } }), getChat: async () => ({ sendMessage: async () => {} }) });
+      for (let i = 0; i < 40 && talkDb.prepare('SELECT 1 FROM atendimento_entradas_pendentes WHERE mensagem_id = ?').get(id); i++) await new Promise(r => setTimeout(r, 100));
+      assert.equal(gravadas.includes(id), doTalk, `${fala} (chave ${ligada})`);
+      assert.equal(assistente.length, doTalk ? 0 : 1, 'exatamente um dos dois atende');
+      assert.equal(talkDb.prepare('SELECT COUNT(*) n FROM atendimento_entradas_pendentes WHERE mensagem_id = ?').get(id).n, 0, 'nada fica pendente');
+    }
+  } finally {
+    transcricao.transcrever = original;
+    atendimento._gravarEntrada = gravar;
+    enc(0);
+    iacDb.exec('DELETE FROM talk_atendimentos;');
+  }
+});

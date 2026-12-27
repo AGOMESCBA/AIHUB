@@ -2113,6 +2113,27 @@ test('serviço marcado: análise e texto sem pedido, pedido da IA recusado e sai
   } finally { chamadoRepo.getChamadoPorNumero = original; }
 });
 
+test('037620: serviço marcado com texto que só diz o que o consultor fará sai na 1ª versão; pedido ao cliente continua barrado', async () => {
+  const original = chamadoRepo.getChamadoPorNumero;
+  chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), produto: 'Protheus', servico: 'Dúvidas Sistêmicas' });
+  try {
+    await ligar({ modo: 'publicar', usuarioSoftexpert: '995', devolucaoAtiva: true, servicosResponder: ['Dúvidas Sistêmicas'] });
+    chamadoNaOrigem('037612');
+    conferenciaStatus = 'pedido_evidencias';
+    conferenciaSolicitaRetorno = false;
+    respostasIA = [RESPOSTA_OK, RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id);
+    const ok = execs().find(x => x.numeroChamado === '037612');
+    assert.equal(ok.decisao, 'responder');
+    assert.equal(respostasIA.length, 1, 'uma versão só');
+    chamadoNaOrigem('037613');
+    conferenciaSolicitaRetorno = true;
+    respostasIA = [RESPOSTA_OK, RESPOSTA_OK];
+    await jade.executarCiclo(EMPRESA, fonte.id, { forcar: true });
+    assert.match(execs().find(x => x.numeroChamado === '037613').ultimoErro, /divergiram nas 2 versões/);
+  } finally { chamadoRepo.getChamadoPorNumero = original; conferenciaStatus = null; conferenciaSolicitaRetorno = null; }
+});
+
 test('serviço não marcado segue a decisão normal (pedido de informação continua possível)', async () => {
   const original = chamadoRepo.getChamadoPorNumero;
   chamadoRepo.getChamadoPorNumero = (e, n, ...r) => ({ ...original(e, n, ...r), servico: 'Erro Crítico' });

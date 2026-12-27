@@ -20,6 +20,7 @@
 //   - e qualquer erro aqui devolve "seguir normal".
 
 const channelStore = require('./channel-store');
+const { parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
 
 const db = () => require('../database').getDB();
 
@@ -60,6 +61,21 @@ const VOLTAR = new Set([
 const MENU_GATILHOS = new Set([
   'menu', 'opcoes', 'opcao', 'voltar ao menu', 'voltar menu',
 ]);
+// Palavra solta que lembra abertura de chamado mas não diz o quê (27/12/2026: "novo" foi para a IA do ERP,
+// que começou a "abrir" um chamado que não existe). Só com a chave de suporte: mostra o menu 1/2/3.
+const PALAVRAS_SOLTAS = new Set(['novo', 'nova', 'abrir', 'abertura', 'abrir novo', 'abrir um novo', 'quero abrir', 'quero abrir um novo', 'novo atendimento']);
+// Escolha do menu digitada ou falada.
+const ESCOLHA_MENU = { um: '1', primeiro: '1', primeira: '1', dois: '2', segundo: '2', segunda: '2', tres: '3', terceiro: '3', terceira: '3' };
+const escolhaDoMenu = (t) => { const v = t.replace(/^(?:opcao|numero) /, ''); return ESCOLHA_MENU[v] || v; };
+// Menu em aberto do número (a chave usa o número como o WhatsApp entrega, com ou sem o nono dígito).
+function _menuAbertoDe(channelId, numero, agoraMs) {
+  for (const v of new Set([digitos(numero), ...channelStore.variantesNumeroBrasil(numero)])) {
+    const chave = `${channelId}:${v}`;
+    const pend = _menuPendente.get(chave);
+    if (pend && !pend.passagem && pend.ate > agoraMs) return chave;
+  }
+  return null;
+}
 // Jaade (J2A Consultoria): palavras de suporte para quem é AUTORIZADO, só com a chave do canal
 // talk_suporte_autorizados ligada (nasce 0). Mesmo caminho do "atendente" (recibo, desfazer,
 // "voltar ao assistente"); muda só o texto. Quem não é autorizado já vai ao Talk sem palavra nenhuma.
@@ -71,6 +87,7 @@ const TEXTOS = Object.freeze({
   voltar: 'Pronto, o IA Command voltou. Pode perguntar.',
   indisponivel: 'O atendimento com a equipe não está disponível agora. O IA Command continua por aqui; tente de novo em alguns minutos.',
   menuAutorizado: 'Olá! 😊 Como posso ajudar você hoje?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
+  chamadoSoPeloMenu: 'Por aqui eu só consulto informações do ERP. *Nenhum chamado foi aberto.*\n\nComo deseja seguir?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
   erpAtivo: 'Perfeito! Pode enviar sua pergunta sobre o ERP por aqui. 😊',
 });
 const _menuPendente = new Map();
@@ -79,40 +96,14 @@ function normalizarTexto(texto) {
   return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
-function _distanciaMax(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return false;
-  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    let prev = i - 1;
-    dp[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const tmp = dp[j];
-      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
-      prev = tmp;
-    }
-  }
-  return dp[b.length] <= max;
-}
-function _palavraProxima(palavras, alvo, max = 1) {
-  return palavras.some(p => p.length >= Math.max(4, alvo.length - max) && _distanciaMax(p, alvo, max));
-}
-const pedeChamadoSilencioso = (texto) => {
-  const norm = normalizarTexto(texto);
-  if (!norm || norm.length > 65 || /\?/.test(String(texto || ''))) return false;
-  if (/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?chamado|falar\s+com\s+(?:a\s+)?jaade|jaade|chamado)$/.test(norm)) return true;
-  if (/\b(?:qual|quais|quantos|quantas|listar|relatorio|consultar|status|saldo|valor|total)\b/.test(norm)) return false;
-  const palavras = norm.split(' ').filter(Boolean);
-  if (palavras.length > 6) return false;
-  const temVerboAbertura = palavras.some(p => ['abrir', 'abertura', 'novo', 'quero', 'queria', 'preciso', 'gostaria'].includes(p));
-  const pareceChamado = (_palavraProxima(palavras, 'chamado', 2) || _palavraProxima(palavras, 'ticket', 1)) && (palavras.length <= 2 || temVerboAbertura);
-  const pareceJaade = _palavraProxima(palavras, 'jaade', 1) && (palavras.length <= 3 || palavras.includes('falar') || temVerboAbertura);
-  return pareceChamado || pareceJaade;
-};
+// Pedido de abertura (inclusive com erro de digitação): regra única, a mesma do IA Talk e da Jaade.
+// "cancelar/fechar chamado" não abre nada, mas também é assunto da Jaade (nunca da IA do ERP).
+const CANCELA_CHAMADO = /^(?:(?:eu )?(?:quero|queria|preciso|gostaria de) )?(?:cancelar|fechar|encerrar|finalizar) (?:(?:o|um|meu|esse|este) )?chamado$/;
+const pedeChamadoSilencioso = (texto) => parecePedidoDeChamado(texto) || CANCELA_CHAMADO.test(normalizarTexto(texto));
 function pedeAtendimento(texto) {
   const norm = normalizarTexto(texto);
   if (!norm) return false;
   if (GATILHOS.has(norm)) return true;
-  if (norm.length > 65) return false;
   return pedeChamadoSilencioso(texto);
 }
 const SAUDACOES = new Set(['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'hello', 'hi']);
@@ -218,6 +209,12 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       const inicio = Date.parse(_linha(channelId, numero)?.iniciado_em || '');
       const recemIniciado = Number.isFinite(inicio) && agoraMs - inicio <= AVISO_PASSAGEM_MS;
       tocar(channelId, numero, agoraMs);
+      // Escolha do menu que o Talk viu primeiro (decidirMensagem): só falta o aviso da opção 2.
+      const escolhido = _menuPendente.get(`${channelId}:${numero}`);
+      if (escolhido?.passagem) {
+        _menuPendente.delete(`${channelId}:${numero}`);
+        if (escolhido.passagem === '2' && escolhido.ate > agoraMs && escolhaDoMenu(t) === '2') return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: false };
+      }
       // Atendimento já em andamento: quem conversa é o Talk (Jaade ou atendente); nada de aviso duplicado.
       if (!recemIniciado) return { resposta: null, motivo: 'em atendimento no IA Talk', aguardarRecibo: true };
       // Recém-marcado pelo Talk (que recebeu a cópia primeiro): o aviso de passagem sai do mesmo jeito,
@@ -230,19 +227,20 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
     }
     const chaveMenu = `${channelId}:${numero}`;
     const pend = _menuPendente.get(chaveMenu);
-    if (pend && pend.ate > agoraMs && extrasAutorizado(c)) {
+    if (pend && !pend.passagem && pend.ate > agoraMs && extrasAutorizado(c)) {
       _menuPendente.delete(chaveMenu);
-      if (t === '1') {
+      const escolha = escolhaDoMenu(t);
+      if (escolha === '1') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
         iniciar(channelId, numero, agoraMs);
         return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
       }
-      if (t === '2') {
+      if (escolha === '2') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
         iniciar(channelId, numero, agoraMs);
         return { resposta: TEXTOS.passar, motivo: 'pediu atendimento', desfazer: true };
       }
-      if (t === '3' || t === 'erp' || t === 'ia command') {
+      if (escolha === '3' || t === 'erp' || t === 'ia command') {
         return { resposta: TEXTOS.erpAtivo, motivo: 'escolheu IA Command' };
       }
     } else if (pend) {
@@ -258,7 +256,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       iniciar(channelId, numero, agoraMs);
       return { resposta: GATILHOS_BASE.has(t) ? TEXTOS.passar : TEXTOS.suporte, motivo: 'pediu atendimento', desfazer: true };
     }
-    if (extrasAutorizado(c) && (ehSaudacao(texto) || MENU_GATILHOS.has(t)) && talkVivo(c, agoraMs)) {
+    if (extrasAutorizado(c) && (ehSaudacao(texto) || MENU_GATILHOS.has(t) || PALAVRAS_SOLTAS.has(t)) && talkVivo(c, agoraMs)) {
       _menuPendente.set(chaveMenu, { ate: agoraMs + VALIDADE_MS });
       if (_menuPendente.size > 500) _menuPendente.delete(_menuPendente.keys().next().value);
       return { resposta: TEXTOS.menuAutorizado, motivo: 'menu inicial autorizado' };
@@ -363,15 +361,29 @@ function mensagemNoTalk(numeroCanal, numero, texto, { recibo = true, agoraMs = D
   return e;
 }
 
-function decidirMensagem(numeroCanal, numero, mensagemId, texto) {
+// audio: o Talk ainda não sabe o que foi falado. Com a chave de áudio do canal ligada, quem decide é a
+// transcrição feita na entrada do IA Command: até lá devolve aguardar_audio e NÃO grava dono (27/12/2026:
+// gravava "assistente" na hora e "quero abrir um chamado" falado nunca chegava à Jaade).
+function decidirMensagem(numeroCanal, numero, mensagemId, texto, { audio = false } = {}) {
   const canal = canalPorNumero(numeroCanal);
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, dono: null };
   if (!chaveLigada(canal)) return { canal_encontrado: true, repassar_ligado: false, dono: null };
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
+  if (audio && estado.autorizado && !estado.em_atendimento && audioRoteamentoAtivo(canal.id)) {
+    const decidida = db().prepare('SELECT 1 FROM talk_decisoes_mensagem WHERE channel_id = ? AND numero = ? AND mensagem_id = ?')
+      .get(canal.id, numeroDaDecisao(numero), String(mensagemId));
+    if (!decidida) return { canal_encontrado: true, repassar_ligado: true, dono: null, aguardar_audio: true };
+  }
   const normTexto = normalizarTexto(texto);
-  const desejado = (VOLTAR.has(normTexto) || (extrasAutorizado(canal) && MENU_GATILHOS.has(normTexto))) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
+  // Resposta ao menu 1/2/3 que o Talk recebeu antes do IA Command: "1" e "2" são do Talk (27/12/2026:
+  // ficavam com o assistente e a abertura não começava).
+  const escolha = estado.autorizado && !estado.em_atendimento && extrasAutorizado(canal) && ['1', '2'].includes(escolhaDoMenu(normTexto)) && talkVivo(canal)
+    ? escolhaDoMenu(normTexto) : null;
+  const chaveMenu = escolha ? _menuAbertoDe(canal.id, numero, Date.now()) : null;
+  const desejado = chaveMenu ? 'talk' : (VOLTAR.has(normTexto) || (extrasAutorizado(canal) && MENU_GATILHOS.has(normTexto))) ? 'assistente' : (!estado.autorizado || estado.em_atendimento ? 'talk' : 'assistente');
   let dono = escolherDono(canal.id, numero, mensagemId, desejado, { naoAutorizado: !estado.autorizado });
-  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && pedePassagem(canal, texto)) iniciar(canal.id, digitos(numero));
+  if (dono === 'talk' && estado.autorizado && !emAtendimento(canal.id, digitos(numero)) && (chaveMenu || pedePassagem(canal, texto))) iniciar(canal.id, digitos(numero));
+  if (dono === 'talk' && chaveMenu) _menuPendente.set(chaveMenu, { ate: Date.now() + AVISO_PASSAGEM_MS, passagem: escolha });
   // O assistente ficou com a mensagem de quem NÃO é autorizado e ainda não respondeu: o Talk espera
   // (aguardar) e, passados alguns minutos sem resposta (IA Command caiu), assume — essa pessoa só
   // receberia o aviso de "não autorizado". Pergunta de usuário do ERP nunca é assumida pelo Talk.
@@ -451,7 +463,7 @@ function audioRoteamentoAtivo(channelId) {
 // chamado aberto/registrado/criado nem número de protocolo de chamado. Plural ('chamados abertos',
 // relatórios) não é anúncio e passa.
 const ANUNCIO_CHAMADO = [
-  /\bchamado (?:n[o0]? ?[0-9a-z-]+ )?(?:(?:ja |foi |ja foi |esta |sera )?)(?:aberto|registrado|criado|gerado|cadastrado)\b/,
+  /\bchamado (?:n[o0]? ?[0-9a-z-]+ )?(?:(?:ja |foi |ja foi |esta |sera )?)(?:aberto|registrado|criado|gerado|cadastrado)\b(?! (?:em|ha|no dia|por|pelo|pela|desde)\b)/,
   /\b(?:abri|registrei|criei|gerei|cadastrei) (?:o |um |seu |novo )?chamado\b/,
   /\bprotocolo (?:do |de )?(?:chamado|atendimento|solicitacao)\b/,
   /\bnumero do (?:seu )?chamado (?:e|eh)\b/,
@@ -459,6 +471,38 @@ const ANUNCIO_CHAMADO = [
 function anunciaChamado(texto) {
   const t = normalizarTexto(texto);
   return !!t && ANUNCIO_CHAMADO.some(re => re.test(t));
+}
+// A IA do ERP conduzindo uma abertura que ela não faz: oferece abrir ou pede assunto/descrição.
+const CHAMADO_ALVO = '(?:(?:um|o|seu|este|esse|novo) )*chamado\\b';
+const OFERTA_CHAMADO = new RegExp('\\b(?:vou|irei|posso|consigo|podemos) (?:abrir|registrar|criar|cadastrar) ' + CHAMADO_ALVO +
+  '|\\bque eu (?:abra|registre|crie|cadastre) ' + CHAMADO_ALVO + '|\\b(?:abrindo|registrando|criando) ' + CHAMADO_ALVO);
+const PEDE_DADOS_CHAMADO = new RegExp('\\b(?:abrir|abrirmos|registrar|criar|cadastrar|abertura do|abertura de) ' + CHAMADO_ALVO);
+const PEDIDO_DE_DADOS = /\b(?:preciso|precisamos|informe|informar|descreva|descrever|descricao|assunto|detalhe|detalhes|me diga|me conte|me passe|qual e o problema)\b/;
+function conduzChamado(texto) {
+  const t = normalizarTexto(texto);
+  if (!t || t.length > 900) return false; // relatório longo não é diálogo de abertura
+  return OFERTA_CHAMADO.test(t) || (PEDE_DADOS_CHAMADO.test(t) && PEDIDO_DE_DADOS.test(t));
+}
+// Resposta da IA que anuncia ou conduz abertura de chamado: devolve o texto que deve sair no lugar, ou
+// null para enviar a resposta como está. Com o suporte ligado sai o menu, e a próxima resposta "1" já
+// abre pela Jaade. Canal sem suporte nem áudio: nunca muda nada.
+// Pedido de chamado falado que ficou com o assistente (chave de áudio desligada, ou o Talk sem recibo):
+// a IA do ERP não é chamada; sai o menu e a próxima resposta "1" abre pela Jaade. null = seguir normal.
+function menuParaPedidoFalado(channelId, sender, texto, agoraMs = Date.now()) {
+  try {
+    if (!telefoneResolvido(sender) || !extrasAtivos(channelId) || !talkVivo(_canal(channelId), agoraMs)) return null;
+    if (!pedeAtendimento(texto) && !PALAVRAS_SOLTAS.has(normalizarTexto(texto))) return null;
+    _menuPendente.set(`${channelId}:${digitos(sender)}`, { ate: agoraMs + VALIDADE_MS });
+    return TEXTOS.menuAutorizado;
+  } catch (_) { return null; }
+}
+function trocaRespostaDeChamado(channelId, sender, resposta, agoraMs = Date.now()) {
+  const comMenu = extrasAtivos(channelId);
+  if (!comMenu && !audioRoteamentoAtivo(channelId)) return null;
+  if (!anunciaChamado(resposta) && !(comMenu && conduzChamado(resposta))) return null;
+  if (!comMenu || !telefoneResolvido(sender) || !talkVivo(_canal(channelId), agoraMs)) return TEXTO_CHAMADO_PELA_JAADE;
+  _menuPendente.set(`${channelId}:${digitos(sender)}`, { ate: agoraMs + VALIDADE_MS });
+  return TEXTOS.chamadoSoPeloMenu;
 }
 const TEXTO_CHAMADO_PELA_JAADE = 'Não consigo abrir chamados por aqui. Para abrir um chamado, envie *quero abrir um chamado* (por texto ou áudio) que a Jaade, nossa assistente de chamados, conduz a abertura com você. 😊';
 
@@ -489,7 +533,7 @@ function canaisComSuporte() {
 
 module.exports = {
   extrasAtivos,
-  audioRoteamentoAtivo, anunciaChamado, TEXTO_CHAMADO_PELA_JAADE,
+  audioRoteamentoAtivo, anunciaChamado, conduzChamado, trocaRespostaDeChamado, menuParaPedidoFalado, TEXTO_CHAMADO_PELA_JAADE,
   chavesDoCanal, definirChavesDoCanal, canaisComSuporte,
   VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao, SUPORTE,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,

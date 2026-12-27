@@ -782,3 +782,48 @@ test('24/12: /chamado com cliente na mesma linha não pergunta "para quem"; sem 
   assert.doesNotMatch(respostas.at(-1), /Para quem é o chamado/);
   assert.equal(busca.mock.callCount(), 1);
 });
+
+test('27/12: consultor percorre a abertura inteira por voz, com ponto final e número por extenso', async (t) => {
+  for (const v2 of [true, false]) {
+    ligarMaquinaV2(t, v2);
+    t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [PESSOA_G1]);
+    const saidas = [];
+    const envioFn = async (_e, _c, _ev, texto) => saidas.push(texto);
+    const id = 'u_voz_fim_' + v2;
+    const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id, nome: 'Carlos', telefone: v2 ? '5565988887777' : '5565988886666' } };
+    let n = 0;
+    const falar = (texto) => consultorSvc.tratarEvento({ ...ctx, evento: id + (++n), mensagem: vozConsultor({ status: 'ok', texto }) }, { envioFn });
+    await consultorSvc.tratarEvento({ ...ctx, evento: id + 'ini', mensagem: { texto: '/itsm Caieira | Elson' } }, { envioFn });
+    assert.match(saidas.at(-1), /sistema/i);
+    await falar(v2 ? 'Protheus.' : 'Um.');
+    assert.doesNotMatch(saidas.at(-1), /Em qual \*sistema\*/, 'sistema falado foi aceito: ' + v2);
+    await falar('A nota fiscal não transmite para a SEFAZ desde hoje cedo.');
+    const row = rascunhoG1(id);
+    assert.match(JSON.stringify(row.salvo), /não transmite para a SEFAZ/);
+    for (let i = 0; i < 3 && !/confirm/i.test(saidas.at(-1)); i++) await falar('Não.');
+    assert.match(saidas.at(-1), /confirm/i);
+    const antes = saidas.length;
+    await falar(v2 ? 'Um.' : 'Sim.');
+    assert.ok(saidas.length > antes);
+    assert.notEqual(db.prepare('SELECT estado FROM jaade_solicitacoes WHERE id=?').get(row.id).estado, 'rascunho', 'confirmado por voz: ' + v2 + ' ' + saidas.at(-1));
+  }
+});
+
+test('27/12: consultor inicia por voz com frases naturais; repetir o pedido no meio não perde o rascunho', async (t) => {
+  for (const v2 of [true, false]) {
+    ligarMaquinaV2(t, v2);
+    t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => []);
+    let i = 0;
+    for (const frase of ['Quero abrir um chamado, por favor.', 'Abre um chamado pra mim.', 'Preciso abrir um chamado para o Protheus.', 'Bom dia, preciso abrir um chamado, meu fonte está com problema.']) {
+      const saidas = [];
+      const id = 'u_nat_' + v2 + (++i);
+      const ctx = { empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id, nome: 'Carlos', telefone: '55659777' + (v2 ? 1 : 2) + '000' + i } };
+      const envioFn = async (_e, _c, _ev, texto) => saidas.push(texto);
+      await consultorSvc.tratarEvento({ ...ctx, evento: id + 'a', mensagem: vozConsultor({ status: 'ok', texto: frase }) }, { envioFn });
+      assert.doesNotMatch(saidas.at(-1), /Nenhuma abertura|não encontr/i, frase);
+      const primeira = saidas.at(-1);
+      await consultorSvc.tratarEvento({ ...ctx, evento: id + 'b', mensagem: vozConsultor({ status: 'ok', texto: 'Quero abrir um chamado.' }) }, { envioFn });
+      assert.equal(saidas.at(-1), primeira, 'repetiu o pedido: mesma pergunta');
+    }
+  }
+});

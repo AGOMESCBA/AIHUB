@@ -383,6 +383,10 @@ function _orientacaoArquivo(a) {
       return COMPACTADOS.test(a.extensao || '')
         ? 'arquivo compactado não é lido pela análise. Se o conteúdo for importante, anexe os arquivos separados, em PDF ou como imagem (print).'
         : `o formato ${a.extensao ? `.${a.extensao}` : 'do arquivo'} não é lido pela análise. Se o conteúdo for importante, anexe-o em PDF ou como imagem (print).`;
+    case 'zip_ilegivel':
+      return 'o arquivo compactado está protegido por senha ou danificado. Se o conteúdo for importante, anexe-o sem senha ou envie os arquivos separados.';
+    case 'zip_limite':
+      return 'o arquivo compactado tem arquivos demais. Se o conteúdo for importante, anexe só os arquivos relevantes.';
     case 'tamanho':
       return 'o arquivo passa do limite de 25 MB. Se o conteúdo for importante, anexe uma versão menor ou só as páginas relevantes.';
     case 'sem_conteudo':
@@ -408,7 +412,8 @@ function _paginasPdfSemTexto(conteudo) {
 }
 
 /** O que a análise não leu: anexos que não foram copiados, sem conteúdo ou PDF escaneado lido em parte. */
-const MOTIVO_NAO_LIDO = { formato: 'formato que a IA não lê', tamanho: 'acima de 25 MB', inacessivel: 'guardado só no SoftExpert', copia: 'falha ao copiar o arquivo' };
+const MOTIVO_NAO_LIDO = { formato: 'formato que a IA não lê', tamanho: 'acima de 25 MB', inacessivel: 'guardado só no SoftExpert', copia: 'falha ao copiar o arquivo',
+  zip_ilegivel: 'ZIP com senha ou danificado', zip_vazio: 'ZIP sem arquivos', arquivo_vazio: 'arquivo vazio', zip_limite: 'ZIP com arquivos demais' };
 
 /** Anexos que estão no chamado e não chegaram à análise. null = não foi possível conferir na origem. */
 async function _anexosForaDaAnalise(empresaId, chamado, atendimentoId) {
@@ -958,16 +963,20 @@ async function processarExecucao(cfg, fonte, exec) {
     // final. Divergiu: reescreve só o texto uma vez (a análise é mantida); divergiu
     // de novo, nada é gravado e a tentativa conta (3 = alerta para a triagem).
     const nome = (d) => (d === 'devolver' ? 'pedido de evidências' : 'orientação');
+    // Serviço direto: o status já é IA-RESPONDIDO e o texto pode só dizer o que o consultor fará. Aí a
+    // conferência barra apenas pedido ao cliente (037620: "sem passo técnico" derrubava a tentativa).
+    const divergiu = () => (servicoDireto && gerado.decisao === 'responder' ? conferencia.solicitaRetorno
+      : conferencia.decisao !== gerado.decisao || (gerado.decisao === 'responder' && conferencia.solicitaRetorno));
     let gerado, conferencia, aviso = null;
     const divergencias = [];
     for (let versao = 1; versao <= 2; versao++) {
       gerado = await gerarTextoCliente(empresaId, { chamado, anexos, analise, fontes, referencias, referenciasCliente, arquivosNaoLidos }, { aviso, semPedido: !!servicoDireto });
       conferencia = await conferirStatus(empresaId, gerado.texto);
-      if (conferencia.decisao === gerado.decisao && !(gerado.decisao === 'responder' && conferencia.solicitaRetorno)) break;
+      if (!divergiu()) break;
       divergencias.push(`Versão ${versao}: escrita como ${nome(gerado.decisao)}, lida como ${nome(conferencia.decisao)}${conferencia.solicitaRetorno && gerado.decisao === 'responder' ? ' com pedido de retorno ao cliente' : ''} (${conferencia.motivo})`);
       aviso = `a versão anterior foi marcada como "${gerado.decisao}", mas o texto foi lido como ${nome(conferencia.decisao)}. Escolha o tipo de conteúdo pela análise e mantenha decisão e texto coerentes. Na orientação, não faça pedidos de informações ou retorno ao cliente.`;
     }
-    if (conferencia.decisao !== gerado.decisao || (gerado.decisao === 'responder' && conferencia.solicitaRetorno)) {
+    if (divergiu()) {
       throw Object.assign(new Error(`Status não confirmado: decisão e texto divergiram nas 2 versões (${divergencias.at(-1)}). Nada foi gravado.`),
         { recusas: [...gerado.recusas, ...divergencias] });
     }

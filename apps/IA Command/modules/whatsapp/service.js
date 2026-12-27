@@ -4462,7 +4462,7 @@ class IACWhatsAppService extends EventEmitter {
         const respostaFinal = (talkCompartilhado.extrasAtivos(this._channelId) && talkCompartilhado.ehSaudacao(texto) && typeof resposta === 'string' && resposta.trim())
           ? `${resposta.trim()}\n\n${talkCompartilhado.DICA_SUPORTE}`
           : resposta;
-        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, this._semAnuncioDeChamado(respostaFinal));
+        const partesEnviadas = await this._sendReplyMessageSafe(chat, sender, this._semAnuncioDeChamado(respostaFinal, sender));
         const entregueMs = Date.now() - t0;
         if (partesEnviadas > 1) this.log(`Resposta dividida em ${partesEnviadas} partes para ${sender}.`, 'info');
         this.log(`✅ Resposta enviada para ${this._contatoParaLog(sender)} (${entregueMs}ms)`, 'success');
@@ -4516,14 +4516,15 @@ class IACWhatsAppService extends EventEmitter {
     }
   }
 
-  // Fase 4 (D-6): com a chave de áudio do canal ligada, nenhuma resposta anuncia chamado aberto/registrado
+  // Fase 4 (D-6): com a chave de áudio ou de suporte do canal ligada, nenhuma resposta conduz abertura nem anuncia chamado aberto/registrado
   // (a abertura é exclusiva da Jaade). Desligada ou resposta que não é texto: como antes.
-  _semAnuncioDeChamado(resposta) {
+  _semAnuncioDeChamado(resposta, sender = '') {
     try {
-      if (typeof resposta !== 'string' || !talkCompartilhado.audioRoteamentoAtivo(this._channelId)) return resposta;
-      if (!talkCompartilhado.anunciaChamado(resposta)) return resposta;
-      this.log('Resposta com anúncio de chamado bloqueada (D-6): orientando a abertura pela Jaade.', 'warning');
-      return talkCompartilhado.TEXTO_CHAMADO_PELA_JAADE;
+      if (typeof resposta !== 'string') return resposta;
+      const troca = talkCompartilhado.trocaRespostaDeChamado(this._channelId, sender, resposta);
+      if (!troca) return resposta;
+      this.log('Resposta sobre abertura de chamado bloqueada (D-6): orientando a abertura pela Jaade.', 'warning');
+      return troca;
     } catch (_) { return resposta; }
   }
 
@@ -4574,6 +4575,13 @@ class IACWhatsAppService extends EventEmitter {
       }
       }
 
+      const menuChamado = talkCompartilhado.menuParaPedidoFalado(this._channelId, sender, transcricao);
+      if (menuChamado) {
+        this.log(`Pedido de chamado falado: enviado o menu (${this._contatoParaLog(sender)}).`, 'info');
+        await chat.sendMessage(menuChamado);
+        return;
+      }
+
       const _audioT0 = Date.now();
       const _audioTimingCtx = { logId: null, recebidoEm: new Date(_audioT0).toISOString() };
       try {
@@ -4585,7 +4593,7 @@ class IACWhatsAppService extends EventEmitter {
         try {
           await chat.sendMessage(messageTemplates.render(this._empresaId, 'audio_resposta_prefixo', {
             transcricao: `${transcricao.slice(0, 120)}${transcricao.length > 120 ? '...' : ''}`,
-            resposta: this._semAnuncioDeChamado(resposta),
+            resposta: this._semAnuncioDeChamado(resposta, sender),
           }));
           const _audioEntregueMs = Date.now() - _audioT0;
           this.log(`Resposta de áudio enviada para ${this._contatoParaLog(sender)} (${_audioEntregueMs}ms)`, 'success');

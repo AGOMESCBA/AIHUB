@@ -33,9 +33,17 @@ const automacaoContatos = require('./automacao-contatos');
 const transcricao = require('../transcricao');
 
 // Pedido de abertura do consultor (texto ou transcrição da voz).
+// Número compartilhado: até quanto tempo o Talk espera o IA Command transcrever um áudio antes de decidir.
+const ESPERA_AUDIO_MS = 60 * 1000;
+const PASSO_AUDIO_MS = 1000;
+const { parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
+// Áudio de consultor que não foi entendido como pedido (ou não pôde ser transcrito): diz como seguir.
+const TEXTO_CONSULTOR_VOZ = 'Não consegui entender o seu áudio como um pedido de chamado. 🙏\n\nPara abrir um chamado, escreva *chamado* ou grave de novo dizendo *quero abrir um chamado*.';
 const COMANDO_CONSULTOR = {
   test: (t) => /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(String(t || ''))
-    || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(String(t || '')),
+    || /^\s*(?:1|um|op[cç][aã]o\s+(?:1|um))\s*[.!?]*$/i.test(String(t || ''))
+    || /^\s*(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade)\s*[.!?]*$/i.test(String(t || ''))
+    || parecePedidoDeChamado(t),
 };
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
@@ -350,7 +358,7 @@ class Atendimento {
     const empresaId = canal.atendimento_empresa_id;
     const md = this._midiaDaEntrada(empresaId, canalId, null, m);
     const avisarSemAbertura = () => {
-      this._avisarConsultorSemAbertura(canalId, empresaId, m.de.valor, consultor.usuario_id);
+      this._avisarConsultor(canalId, empresaId, m.de.valor, TEXTO_CONSULTOR_VOZ, consultor.usuario_id);
       this.aoAviso(canalId, `Mensagem de consultor (${consultor.nome}) no número atendido pela automação: não virou conversa de cliente.`);
     };
     if (!md?.caminho) { avisarSemAbertura(); return { consultor: true }; }
@@ -1183,7 +1191,13 @@ class Atendimento {
     // O IA Command usa o texto só para as palavras fixas ("atendente", "voltar ao assistente"); código de
     // verificação (6 dígitos) nunca é uma delas e não sai do Talk para lá.
     const textoDecisao = m.tipo === 'texto' && !ehCodigoVerificacao(m.texto) ? m.texto : '';
-    try { decisao = await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, textoDecisao); } catch (_) { decisao = null; }
+    // Áudio: pergunta de novo a cada segundo enquanto o IA Command transcreve, fora da fila do canal (as
+    // outras mensagens não esperam). Passado o prazo, vale a decisão de sempre, sem o conteúdo.
+    const esperandoAudio = m.tipo === 'audio' && Date.now() - Date.parse(pendente.criada_em) < ESPERA_AUDIO_MS;
+    try {
+      decisao = esperandoAudio ? await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, textoDecisao, { audio: true })
+        : await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, textoDecisao);
+    } catch (_) { decisao = null; }
     // N8: o registro pode ter sido excluído da grade enquanto aguardava a resposta do IA Command.
     const aindaExiste = this.db.prepare(`SELECT 1 FROM atendimento_entradas_pendentes
       WHERE canal_id = ? AND mensagem_id = ? AND referencia = ? AND empresa_entrada = ?`)
@@ -1192,6 +1206,10 @@ class Atendimento {
     if (decisao?.canal_encontrado && decisao.repassar_ligado === false) {
       this.db.prepare('DELETE FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').run(canalId, mensagemId);
       this._avisarUmaVez(canalId, 'chave_desligada');
+      return null;
+    }
+    if (decisao?.aguardar_audio) {
+      setTimeout(() => { this._enfileirarPendente(canalId, mensagemId).catch(() => null); }, PASSO_AUDIO_MS).unref();
       return null;
     }
     if (!decisao?.canal_encontrado || !decisao.repassar_ligado || !decisao.dono) {

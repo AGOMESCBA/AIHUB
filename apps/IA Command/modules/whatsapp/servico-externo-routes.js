@@ -409,7 +409,7 @@ function registrarRotaServicoExterno(app) {
     const { canal, numero } = lerCanalNumero(req);
     const id = String(req.body?.mensagem_id || '');
     if (!canal || !numero || !id || id.length > 512) return res.status(400).json({ error: 'canal, numero e mensagem_id sao obrigatorios.' });
-    try { res.json(talkCompartilhado.decidirMensagem(canal, numero, id, String(req.body?.texto || ''))); }
+    try { res.json(talkCompartilhado.decidirMensagem(canal, numero, id, String(req.body?.texto || ''), { audio: req.body?.audio === true })); }
     catch (_) { res.status(500).json({ error: 'Falha ao decidir a mensagem.' }); }
   });
 
