@@ -62,6 +62,17 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
       exigir(fonte && fonte.base.empresa===empresa);
       const base=ler(fonte.base,escopo);
       const estado=db.estado(empresa);
+      // Uma classificação local só vale para a mesma origem e titular.
+      // Vínculos explícitos da fonte prevalecem sobre a classificação local.
+      if(somenteImportados && total) for(const r of base.registros) {
+        if(r.tipos.length) continue;
+        const anterior=estado.anteriores.get(chave(r));
+        if(anterior?.tipos.length && anterior.nome===r.nome && anterior.telefone===r.telefone &&
+           (anterior.classificado || anterior.versao===r.versao)) {
+          r.tipos=[...anterior.tipos];
+          if(anterior.classificado) r.classificado=true;
+        }
+      }
       const ausentes=fonte.indisponiveis.filter(s=>base.produtos.includes(s));
       const baseVisivel=somenteImportados && total
         ? {...base,registros:[...estado.anteriores.values()].filter(r=>base.produtos.includes(r.sistema))}
@@ -70,14 +81,11 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
       const previaCompleta=somenteImportados && total ? prever(base,fonte.provas,ausentes,estado) : dados;
       const assinatura=previaCompleta.previa.referencia;
       const referencia=hash([autor,empresa,assinatura,estado.versao]);
+      if(somenteImportados && total) dados.previa=previaCompleta.previa;
       dados.previa.referencia=referencia;
       dados.previa.data=new Date().toLocaleString('pt-BR');
       dados.referencia=referencia;
       dados.editar=total;
-      if(somenteImportados && total) {
-        dados.previa.bloqueado=previaCompleta.previa.bloqueado;
-        dados.previa.fontes=previaCompleta.previa.fontes;
-      }
       if(!total) {
         delete dados.previa;
         delete dados.referencia;
@@ -156,12 +164,15 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
         exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
         const porChave=new Map(ctx.base.registros.map(r=>[chave(r),r]));
         let selecionados=[];
-        if(corpo.todos && typeof corpo.sistema==='string') {
+        if(corpo.todos===true && typeof corpo.sistema==='string') {
           exigir(ctx.base.produtos.includes(corpo.sistema) && !ctx.ausentes.includes(corpo.sistema),409,'Sistema indisponível.');
           selecionados=ctx.base.registros.filter(r=>r.sistema===corpo.sistema).map(chave);
         } else {
           exigir(Array.isArray(corpo.chaves) && corpo.chaves.length>0,422,'Selecione ao menos um registro para importar.');
-          selecionados=[...new Set(corpo.chaves.filter(k=>typeof k==='string'))];
+          selecionados=[...new Set(corpo.chaves)];
+          const sistema=corpo.sistema ?? porChave.get(selecionados[0])?.sistema;
+          exigir(sistema && selecionados.every(k=>porChave.get(k)?.sistema===sistema),422,'Selecione registros de um único sistema.');
+          exigir(!ctx.ausentes.includes(sistema),409,'Sistema indisponível.');
         }
         const mapa=new Map(ctx.estado.anteriores);
         let alterados=0;
@@ -201,14 +212,14 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
         const ctx=lerAtual();
         exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
         const p=ctx.dados.pessoas.find(x=>x.id===corpo.id);
-        exigir(p && Array.isArray(corpo.tipos) && corpo.tipos.length>0 &&
+        exigir(p && !p.tipos.length && Array.isArray(corpo.tipos) && corpo.tipos.length>0 &&
           corpo.tipos.every(t=>['Colaboradores','Clientes'].includes(t)),422,'Informe um vínculo válido.');
         const mapa=new Map(ctx.estado.anteriores);
         let atualizados=0;
         for(const k of p.chaves) {
           const r=mapa.get(k);
           if(r) {
-            mapa.set(k,{...r,tipos:[...new Set(corpo.tipos)]});
+            mapa.set(k,{...r,tipos:[...new Set(corpo.tipos)],classificado:true});
             atualizados++;
           }
         }

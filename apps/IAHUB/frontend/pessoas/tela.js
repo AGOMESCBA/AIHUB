@@ -208,6 +208,7 @@ window.montarPessoas = function (raiz, dados, executar) {
       const indisponivel=info.ausentes?.includes(sistema);
       const rotulos=info.produtos.map(s=>s+' ('+info.importadosPorSistema[s]+'/'+info.sistemas[s].length+')');
       navSistemas.replaceChildren(abas(rotulos,sistemaIdx,i=>{
+        if(i!==sistemaIdx) selecionados.clear();
         sistemaIdx=i;
         filtroTexto='';
         progressoBox.hidden=true;
@@ -268,7 +269,7 @@ window.montarPessoas = function (raiz, dados, executar) {
         avisoAcao.hidden=true;
         mostrarProgresso('Importando '+qtd+' registro(s) selecionado(s)...',55,'ativa');
         try {
-          const msg=await executar('Importar seleção',{referencia:info.referencia,chaves:[...selecionados]});
+          const msg=await executar('Importar seleção',{referencia:info.referencia,sistema,chaves:[...selecionados]});
           mostrarProgresso('Importação concluída',100,'concluida');
           mostrarAviso(msg,'ok');
           await recarregar(sistemaIdx);
@@ -410,33 +411,15 @@ window.montarPessoas = function (raiz, dados, executar) {
       card.append(el('h3',o.fonte),campos(o.valores,origens[1-i]?.valores));
       lados.append(card);
     });
-    const acoesClassificar=!p.tipos.length?[
-      el('div','', 'pa-imp-controles'),
-    ]:[];
-    if(acoesClassificar.length) {
-      acoesClassificar[0].append(
-        comando('Definir como Colaborador',{id:p.id,tipos:['Colaboradores']}),
-        comando('Definir como Cliente',{id:p.id,tipos:['Clientes']}),
-        comando('Definir como ambos',{id:p.id,tipos:['Colaboradores','Clientes']})
-      );
-      acoesClassificar[0].firstChild.textContent='Definir como Colaborador';
-      acoesClassificar[0].children[1].textContent='Definir como Cliente';
-      acoesClassificar[0].children[2].textContent='Definir como ambos';
-      for(const b of acoesClassificar[0].children) {
-        const originalOnClick=b.onclick;
-        const tipos=b.textContent==='Definir como Colaborador'?['Colaboradores']:
-          b.textContent==='Definir como Cliente'?['Clientes']:['Colaboradores','Clientes'];
-        b.onclick=async()=>{
-          b.disabled=true;
-          try {
-            await executar('Classificar vínculo',{referencia:dados.referencia,id:p.id,tipos});
-            await atualizar();
-          } catch(e) {
-            b.disabled=false;
-            b.after(el('p',e.message));
-          }
-        };
+    const acoesClassificar=[];
+    if(!p.tipos.length) {
+      const controles=el('div','','pa-imp-controles');
+      for(const [texto,tipos] of [['Colaborador',['Colaboradores']],['Cliente',['Clientes']],['ambos',['Colaboradores','Clientes']]]) {
+        const b=comando('Classificar vínculo',{id:p.id,tipos});
+        b.textContent='Definir como '+texto;
+        controles.append(b);
       }
+      acoesClassificar.push(controles);
     }
     pagina('Conferência de titularidade',dica(p.motivo),...(p.pares?.length>1?[filtro]:[]),lados,
       ...(acoesClassificar.length?[dica('Classifica este registro apenas no cadastro novo (homologação). A origem não é alterada.'),...acoesClassificar]:[]),

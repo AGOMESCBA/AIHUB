@@ -116,6 +116,12 @@ async function testar(browser,movel,servidor) {
   await clicar('Revisar reversão');
   await clicar('Reverter lote');
   await page.getByText(/Lote revertido/).first().waitFor();
+  await clicar('Importar dados');
+  await tela.locator('.pa-imp-tabela tbody input[type=checkbox]').first().check();
+  await tela.getByRole('button',{name:'Importar selecionados (1)',exact:true}).waitFor();
+  await tela.getByRole('navigation',{name:'Sistemas'}).getByRole('button').nth(1).click();
+  assert.equal(await tela.getByRole('button',{name:'Importar selecionados (0)',exact:true}).isDisabled(),true);
+  await clicar('← Voltar');
   await page.getByLabel('Empresa da simulação').selectOption('sim-4');
   await tela.locator('.tabulator-row').first().waitFor();
   assert.equal(await tela.getByText('IA Command',{exact:true}).count(),0);

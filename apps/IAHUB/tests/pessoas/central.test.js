@@ -176,6 +176,50 @@ for(const n of [30,50,100]) test('Carga e reexecução em '+n+' empresas',t=>{
   console.log(n+' empresas, '+total+' origens, '+tempo.toFixed(1)+' ms');
 });
 
+test('Importação parcial mostra a prévia completa e recusa misturar sistemas',t=>{
+  const c=central(fontes(),undefined,undefined,{somenteImportados:true});
+  t.after(()=>c.fechar());
+  const pedir=(acao,corpo={})=>c.executar(sessao,{empresa,acao,corpo});
+  const {sistemas,referencia}=pedir('Listar importação');
+  const service=sistemas['IA Service'][0].chave, talk=sistemas['IA Talk'][0].chave;
+  const previa=pedir('Prévia');
+  const soma=Object.entries(previa.totais).filter(([k])=>k!=='Pessoas distintas comprovadas').reduce((n,[,v])=>n+v,0);
+  assert.equal(soma,Object.values(sistemas).flat().length);
+  for(const chaves of [[service,talk],[talk],[null]]) {
+    assert.throws(()=>pedir('Importar seleção',{referencia,sistema:'IA Service',chaves}),{status:422});
+  }
+  assert.equal(pedir('Listar').pessoas.length,0);
+});
+
+test('Classificação manual resiste a nova importação e não passa para outro titular',t=>{
+  const amostra=fontes(1);
+  const {base,provas}=amostra[0];
+  provas.clear();
+  const r=base.registros[0];
+  base.registros=[r];
+  r.tipos=[];
+  const c=central(amostra,undefined,undefined,{somenteImportados:true});
+  t.after(()=>c.fechar());
+  const pedir=(acao,corpo={})=>c.executar(sessao,{empresa,acao,corpo});
+  const importar=()=>pedir('Importar seleção',{referencia:pedir('Listar').referencia,sistema:r.sistema,todos:true});
+  importar();
+  const {pessoas,referencia}=pedir('Listar');
+  const id=pessoas[0].id;
+  pedir('Classificar vínculo',{id,referencia,tipos:['Clientes']});
+  assert.equal(pedir('Listar importação').sistemas[r.sistema][0].status,'Importado');
+  assert.throws(()=>pedir('Classificar vínculo',{id,referencia:pedir('Listar').referencia,tipos:['Colaboradores']}),{status:422});
+  r.versao++;
+  importar();
+  assert.deepEqual(pedir('Listar').pessoas[0].tipos,['Clientes']);
+  pedir(confirmar,{referencia:pedir('Prévia').referencia});
+  assert.deepEqual(pedir('Listar').pessoas[0].tipos,['Clientes']);
+  r.nome='Outro titular';
+  r.versao++;
+  importar();
+  assert.deepEqual(pedir('Listar').pessoas[0].tipos,[]);
+  assert.deepEqual(r.tipos,[]);
+});
+
 test('Importação gradativa por sistema e exclusão isolada por sistema',t=>{
   const c=central(fontes(),undefined,undefined,{somenteImportados:true});
   t.after(()=>c.fechar());

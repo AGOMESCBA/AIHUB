@@ -32,8 +32,11 @@ function registro(entidade,r,vinculos,campos) {
   obj.versao=parseInt(createHash('sha256').update(JSON.stringify([obj,r.atualizado_em])).digest('hex').slice(0,12),16)+1;
   return obj;
 }
+function usuariosDaEmpresa(eid) {
+  return lista('usuarios').filter(u=>u.empresas==='all'||(Array.isArray(u.empresas)&&u.empresas.includes(eid)));
+}
 function hub(eid,produtos) {
-  const contas=lista('usuarios').filter(u=>u.empresas==='all'||(Array.isArray(u.empresas)&&u.empresas.includes(eid)))
+  const contas=usuariosDaEmpresa(eid)
     .map(u=>registro('usuarios',{id:u.id,nome:u.nome,numero:u.celular,ativo:u.ativo},['Colaboradores'],
       {Conta:{Perfil:u.role,Situação:estado(u.ativo)}}));
   const sistemas=produtos.includes('IA Command')?['protheus','softexpert','ia-command']:[];
@@ -108,20 +111,16 @@ function service(eid) {
     grupos:q(`SELECT m.identidade_id,l.nome FROM svc_listas_destinatarios_membros m
       JOIN svc_listas_destinatarios l ON l.empresa_id=m.empresa_id AND l.id=m.lista_id
       WHERE m.empresa_id=? AND l.ativa=1 ORDER BY l.id`,eid),
-    consultores:q('SELECT id,usuario_id_iahub,telefone numero,ativo,id_softexpert,atualizado_em FROM consultores WHERE empresa_id=? ORDER BY id',eid)
+    // Mesma precedência de consultor-service.getNomeExibicao. A chave do
+    // técnico inclui a empresa e a origem, até quando o código SE se repete.
+    consultores:q(`SELECT c.id,c.usuario_id_iahub,c.telefone numero,c.ativo,c.id_softexpert,c.atualizado_em,t.nome nome_tecnico
+      FROM consultores c LEFT JOIN tecnicos t ON t.empresa_id=c.empresa_id
+        AND t.sistema_origem='softexpert' AND t.id_origem=c.id_softexpert
+      WHERE c.empresa_id=? ORDER BY c.id`,eid)
   }));
-  const usuarios=lista('usuarios');
-  const identidades=consultar('IAHUB','iahub-platform',q=>q('SELECT id,nome,numero FROM platform_whatsapp_identities WHERE empresa_id=?',eid));
-  const dig=v=>String(v||'').replace(/\D/g,'');
-  const nomeConsultor=r=>{
-    const u=r.usuario_id_iahub && usuarios.find(x=>x.id===r.usuario_id_iahub);
-    if(u?.nome) return u.nome;
-    const d=dig(r.numero);
-    const id=d && identidades.find(x=>dig(x.numero)===d);
-    if(id?.nome) return id.nome;
-    if(r.id_softexpert) return 'Consultor SE #'+r.id_softexpert;
-    return 'Consultor '+(r.numero || String(r.id).slice(0,8));
-  };
+  const usuarios=new Map(usuariosDaEmpresa(eid).map(u=>[u.id,u.nome?.trim()]));
+  const nomeConsultor=r=>r.nome_tecnico?.trim() || usuarios.get(r.usuario_id_iahub) ||
+    (r.id_softexpert?'Consultor SE #'+r.id_softexpert:'Consultor sem nome');
   const chat=consultar('IAHUB','iahub-platform',q=>q(`SELECT r.id,i.id identidade,i.nome,i.numero,i.ativo AND r.liberado ativo,
     r.papel,r.codigo_identidade,r.atualizado_em,json_extract(i.metadata_json,'$.iaService.estiloResposta') estilo,
     json_extract(i.metadata_json,'$.iaService.idSoftexpert') se FROM platform_identity_roles r
