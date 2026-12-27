@@ -339,6 +339,37 @@ test('supervisor: pedido da tela roda como manual (fura a espera); inválido e v
   await sup.parar({ prazoMs: 0 });
 });
 
+test('supervisor: pedido já na fila quando o serviço liga — prepara o job antes de validar e não trava os demais', async () => {
+  // O job real só abre o banco no preparar(); validar antes derrubava todos os ciclos.
+  let aberto = false;
+  const a = defTeste().def;
+  a.devidas = [];
+  a.preparar = () => { aberto = true; };
+  a.instanciaValida = () => { if (!aberto) throw new Error('Banco não inicializado'); return true; };
+  const b = { ...defTeste().def, id: 'teste.outro' };
+  const { sup, filhos, log } = montarSupervisor({ defs: [a, b] });
+  repo.criarPedido('teste.job', 'x');
+  await sup.tick();
+  assert.deepEqual(filhos.lista.map(f => f.jobId).sort(), ['teste.job', 'teste.outro']);
+  assert.equal(log.linhas.filter(l => /Ciclo do supervisor falhou/.test(l)).length, 0);
+  await sup.parar({ prazoMs: 0 });
+});
+
+test('supervisor: validação de um pedido com erro não impede os outros jobs, e o pedido vence', async () => {
+  const a = defTeste().def;
+  a.devidas = [];
+  a.instanciaValida = () => { throw new Error('banco ocupado'); };
+  const b = { ...defTeste().def, id: 'teste.outro' };
+  const { sup, filhos, avancar } = montarSupervisor({ defs: [a, b] });
+  repo.criarPedido('teste.job', 'x');
+  await sup.tick();
+  assert.deepEqual(filhos.lista.map(f => f.jobId), ['teste.outro']);
+  avancar(11 * 60000);
+  await sup.tick();
+  assert.equal(jobsDb.getDB().prepare("SELECT recusa FROM jobs_pedidos WHERE job_id = 'teste.job'").get().recusa, 'expirado sem vaga para rodar');
+  await sup.parar({ prazoMs: 0 });
+});
+
 test('supervisor: preparar com erro adia o job (ex.: migração pendente) sem derrubar o resto', async () => {
   const a = defTeste().def;
   a.preparar = () => { throw new Error('migração pendente'); };

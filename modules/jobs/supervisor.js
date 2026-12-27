@@ -395,8 +395,16 @@ class Supervisor {
         this._evento('aviso', 'pedido_recusado', `Executar agora recusado: ${motivo}.`, { jobId: p.jobId, instancia: p.instancia, usuario: p.solicitadoPor });
       };
       if (!def) { recusar('job desconhecido'); continue; }
-      if (!def.instanciaValida(p.instancia)) { recusar('instância inválida'); continue; }
       if (agora.getTime() - Date.parse(p.solicitadoEm) > this.cfg.pedidoExpiraMs) { recusar('expirado sem vaga para rodar'); continue; }
+      // Preparar antes de validar: a validação consulta o banco do job. Sem isso, um pedido já na fila
+      // quando o serviço liga derrubava todos os ciclos, e nenhum job rodava (ensaio de 26/12/2026).
+      if (!this._preparar(def)) continue;
+      let valida;
+      try { valida = def.instanciaValida(p.instancia); } catch (err) {
+        this._erroUmaVez(`pedido:${def.id}`, `${def.id}: não foi possível conferir o pedido — ${err.message}`);
+        continue;
+      }
+      if (!valida) { recusar('instância inválida'); continue; }
       // Pedido explícito roda mesmo com o job pausado; só espera vaga geral.
       if (this.emCurso.has(this._chave(def.id, p.instancia))) continue;
       if (this.emCurso.size >= ctx.max) {
@@ -406,7 +414,6 @@ class Supervisor {
       }
       // Pedido dos demais jobs também respeita a vaga guardada ao Primeiro Atendimento.
       if (!def.reservaCapacidade && !(await this._respeitaReserva(def, agora, ctx))) { this._avisarReserva(ctx, 1); continue; }
-      if (!this._preparar(def)) continue;
       if (this._iniciar(def, p.instancia, p.origem, { agora, ignorarEspera: true, pedidoId: p.id }) && p.solicitadoPor) {
         this._evento('info', 'executar_agora', `Executar agora por ${p.solicitadoPor}.`, { jobId: def.id, instancia: p.instancia, usuario: p.solicitadoPor });
       }
