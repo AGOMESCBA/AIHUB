@@ -5,28 +5,22 @@ const contatos=require('./jaade-talk-contatos');
 const {protegerTexto}=require('./jaade-protecao');
 const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,soCitaSistema,INTENCOES}=require('./jaade-conversa/intencoes');
 
-// Anexo do chamado (D-1/D-5): 1 arquivo de até 16 MB, imagem, PDF, .zip, Word, Excel, .txt, .log ou vídeo .mp4.
-const LIMITE_ANEXO=16*1024*1024;
-const MIME_ANEXO=/^(?:image\/(?:jpeg|png|webp|gif|bmp|heic|heif)|application\/(?:pdf|zip|x-zip-compressed|msword|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet))|text\/plain|video\/mp4)$/i;
-const EXT_ANEXO=/\.(?:jpe?g|png|webp|gif|bmp|heic|heif|pdf|zip|docx?|xlsx?|txt|log|mp4)$/i;
-// 'voz' (áudio nunca vira anexo), 'indisponivel' (o Talk não guardou), 'invalido' (tipo ou tamanho),
-// 'valido', ou null quando não há mídia.
+// Anexo do chamado: 1 arquivo de QUALQUER tipo (decisão de 27/12/2026). O único limite é o tamanho, conferido
+// pelo IA Talk ao receber. 'voz' (nota de voz vira texto), 'indisponivel' (o Talk não conseguiu guardar),
+// 'valido', ou null quando não há mídia. Arquivo de áudio com voz=false é anexo comum.
+const ehAudio=ctx=>ctx.tipo==='audio' || ctx.midia?.voz===true || /^audio\//i.test(String(ctx.midia?.mime||''));
 function classificarMidia(ctx) {
   const m=ctx.midia;
-  if (ctx.tipo==='audio' || m?.voz===true || /^audio\//i.test(String(m?.mime||''))) return 'voz';
+  if (ehAudio(ctx) && !(m?.id && m.voz===false && m.disponivel===true)) return 'voz';
   if (!m?.id) return ctx.tipo && ctx.tipo!=='texto' ? 'indisponivel' : null;
-  if (m.disponivel===false) return 'indisponivel';
-  if (Number(m.tamanho)>LIMITE_ANEXO) return 'invalido';
-  const mime=String(m.mime||'').split(';')[0].trim();
-  if (mime && !MIME_ANEXO.test(mime) && !EXT_ANEXO.test(String(m.nome||''))) return 'invalido';
-  return 'valido';
+  return m.disponivel===false ? 'indisponivel' : 'valido';
 }
-const TIPOS_ACEITOS='print/imagem, PDF, .zip, Word, Excel, .txt, .log ou vídeo .mp4, até 16 MB';
+const TIPOS_ACEITOS='qualquer tipo de arquivo';
 // Fase 4 (áudio, §3.6): nota de voz com transcrição 'ok' do IA Talk entra como texto digitado (a mídia
 // sai: voz nunca vira anexo). Sem transcrição, nada muda.
 function comTranscricao(ctx) {
   const t=ctx?.transcricao;
-  if (classificarMidia(ctx)!=='voz' || t?.status!=='ok' || !String(t.texto||'').trim()) return ctx;
+  if (!ehAudio(ctx) || t?.status!=='ok' || !String(t.texto||'').trim()) return ctx;
   return {...ctx,tipo:'texto',texto:String(t.texto).trim(),midia:null,viaVoz:true};
 }
 const TEXTO_AUDIO_NAO_ENTENDIDO='Não consegui entender o áudio 🙏 Pode repetir ou digitar a sua mensagem, por favor?';
@@ -36,8 +30,7 @@ function textoMidiaRecusada(tipo,naEtapaAnexo,comTexto,comTranscricaoTalk=false)
   // Talk com transcrição (falhou/desligada): pede para repetir ou digitar. Talk antigo: texto de sempre.
   if (tipo==='voz' && comTranscricaoTalk) return TEXTO_AUDIO_NAO_ENTENDIDO+seguir;
   if (tipo==='voz') return 'Ainda não consigo ouvir áudios por aqui 🙏 Pode escrever a sua mensagem, por favor?'+seguir;
-  if (tipo==='indisponivel') return 'Não consegui receber esse arquivo pelo WhatsApp. Pode tentar enviar de novo? Aceito '+TIPOS_ACEITOS+'.'+seguir+legenda;
-  return 'Esse arquivo não pode ser anexado ao chamado. Aceito '+TIPOS_ACEITOS+'.'+seguir+legenda;
+  return 'Não consegui receber esse arquivo pelo WhatsApp. Pode tentar enviar de novo?'+seguir+legenda;
 }
 const PERGUNTA_ANEXO='Entendi tudo! 😊\n\nAntes de eu montar o resumo, você gostaria de enviar um arquivo (print, log, vídeo ou documento) para ajudar na análise? (máximo de 1 arquivo)\n\nEnvie o arquivo por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.';
 const PERGUNTA_SISTEMA='Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert';
@@ -406,7 +399,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
       }
       delete s.aguardandoAnexos;
     }
-    // D1/B6: arquivo indisponível ou fora dos tipos aceitos nunca vira anexo (nem pendente).
+    // D1/B6: arquivo que o IA Talk não conseguiu guardar nunca vira anexo (nem pendente).
     if (local && tipoMidia && tipoMidia!=='valido')
       return responder(textoMidiaRecusada(tipoMidia,false,!!String(ctx.texto||'').trim()));
     if (local && tipoMidia==='valido' && !String(ctx.texto||'').trim()) {
@@ -495,4 +488,4 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
   return {tratar,processarProximo:(empresa,extra)=>fila.processarProximo(empresa,tratar,extra ? {...(opcoesFila(empresa)||{}),...extra} : opcoesFila(empresa)),vencerEscolhas};
 }
 
-module.exports={criarConsumidor};
+module.exports={criarConsumidor,classificarMidia,textoMidiaRecusada};

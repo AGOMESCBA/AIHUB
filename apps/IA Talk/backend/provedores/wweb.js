@@ -45,7 +45,7 @@ const RECUPERAR_MAX_POR_CONVERSA = 50;
 // então uma mais antiga pode chegar depois de uma mais nova. Repetições caem na persistência.
 const MARGEM_RECUPERACAO_SEG = 10 * 60;
 const RECUPERAR_MAX_GRUPO = 1000; // teto de mensagens pedidas por grupo numa reconexão
-const MAX_MIDIA_BYTES = 16 * 1024 * 1024;
+const MAX_MIDIA_BYTES = require('../config').maxMidiaRecebidaBytes(); // recebimento; o envio segue CAPACIDADES
 const GRUPO_REF = /^\d+(?:-\d+)?@g\.us$/;
 
 // Localização, contato e enquete viram texto descritivo (§10.6).
@@ -82,9 +82,10 @@ async function midiaDaMensagem(msg) {
   const nomeDeclarado = msg._data?.filename || nomePadrao;
   if (declarado > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', detalhe: 'acima_do_limite', nome: nomeDeclarado, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
   let esgotou = false;
+  const espera = ESPERA_DOWNLOAD_MS + Math.floor(declarado / (1024 * 1024)) * 3000; // arquivo grande ganha mais prazo
   try {
     let prazo;
-    const m = await Promise.race([msg.downloadMedia(), new Promise((_, rej) => { prazo = setTimeout(() => { esgotou = true; rej(new Error('tempo esgotado')); }, ESPERA_DOWNLOAD_MS); })]).finally(() => clearTimeout(prazo));
+    const m = await Promise.race([msg.downloadMedia(), new Promise((_, rej) => { prazo = setTimeout(() => { esgotou = true; rej(new Error('tempo esgotado')); }, espera); })]).finally(() => clearTimeout(prazo));
     if (!m?.data) return { arquivo_falha: { motivo: 'falhou', detalhe: 'download_falhou', nome: nomeDeclarado, mime: msg._data?.mimetype || null, tamanho: declarado, voz } };
     if (Math.floor(m.data.length * 3 / 4) > MAX_MIDIA_BYTES) return { arquivo_falha: { motivo: 'grande', detalhe: 'acima_do_limite', nome: m.filename || nomePadrao, mime: m.mimetype || null, tamanho: Math.floor(m.data.length * 3 / 4), voz } };
     return { arquivo: { nome: m.filename || nomePadrao, base64: m.data, voz } };

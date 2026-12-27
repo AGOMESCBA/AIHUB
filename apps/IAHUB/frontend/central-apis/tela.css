@@ -74,7 +74,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .seletor2 button[aria-pressed="true"] { background:var(--bg-card); color:var(--text-hi); box-shadow:0 1px 3px rgba(15,23,42,.18); cursor:default; }
 .seletor2 button.lig[aria-pressed="true"] { background:var(--accent); color:#fff; box-shadow:0 1px 4px color-mix(in srgb, var(--accent) 45%, transparent); }
 .seletor2 + small { display:block; margin-top:4px; }
-@media (max-width:620px) { .seletor2 button { padding:8px 14px; } }
+@media (max-width:620px) { .seletor2 button { padding:8px 14px; } #cx-chaves .iasvc-grade-barra h2 { flex:1 1 100%; text-align:left; } }
 .porta { display:flex; align-items:center; gap:14px; flex-wrap:wrap; } .porta p { margin:0; flex:1; min-width:220px; font-size:13px; }
 .lim { display:grid; grid-template-columns:minmax(0,1fr) 130px 110px; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; } .lim small { display:block; color:var(--text-md); font-size:12px; } .lim .marcar { margin:0; }
 .api-perm { border-bottom:1px solid var(--border); padding:8px 0; } .api-perm .marcar { margin:0; } .api-perm textarea { margin-top:6px; } .listas { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:8px 10px; margin:8px 0 4px 24px; } .listas label { font-size:11.5px; color:var(--text-md); } .listas input { height:32px; font-size:12.5px; margin-top:3px; width:100%; }

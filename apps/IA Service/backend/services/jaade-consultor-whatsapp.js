@@ -212,6 +212,14 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     return respondido;
   }
 
+  // Mesma conferência do fluxo do cliente: arquivo que o IA Talk não conseguiu guardar nunca
+  // vira "Anexo adicionado" (teste real 27/12: o chamado abriu sem o error.log). O rascunho não muda.
+  const { classificarMidia, textoMidiaRecusada } = require('./jaade-talk-consumidor');
+  const situacaoMidia = classificarMidia({ midia: mensagem?.midia, tipo: mensagem?.tipo });
+  if (situacaoMidia === 'indisponivel') {
+    return responderConsultor(empresa, consultor, evento, textoMidiaRecusada(situacaoMidia, false, !!textoBruto), envioFn);
+  }
+
   let salvo = r ? ler(r) : {
     origem: 'consultor_whatsapp',
     consultor: { id: String(consultor.id), nome: String(consultor.nome || ''), telefone: String(consultor.telefone || '') },

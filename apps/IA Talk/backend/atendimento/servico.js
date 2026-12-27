@@ -328,7 +328,7 @@ class Atendimento {
           tipo: tipoMsg,
           texto,
           em: m.em || agora(),
-          midia: md?.id ? (audio ? this._midiaParaAutomacao(md) : { id: md.id, nome: md.nome || null, mime: md.mime || null }) : null,
+          midia: md?.id ? this._midiaParaAutomacao(md) : null, // com disponivel=false quando o arquivo não foi guardado
           ...(audio ? { transcricao: audio.inicial } : {}),
         },
       },

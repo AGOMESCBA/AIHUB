@@ -28,7 +28,7 @@ const PERGUNTA_TROCAR_ANEXO='Envie o novo arquivo (ele substitui o atual) ou res
 const MENU_CORRECAO='O que você quer corrigir?\n1 - *Sistema*\n2 - *Relato*\n3 - *Anexo*\n\nPara ver o resumo de novo, digite *voltar*.';
 const OPCOES_ANEXO_FALHOU='1 - *Seguir sem anexo* (o arquivo poderá ser enviado depois ao analista)\n2 - *Encerrar*\n\nSe preferir, envie outro arquivo.';
 const DICA='\n\n_A qualquer momento você pode digitar *voltar*, *corrigir* ou *cancelar*._';
-const TIPOS_ACEITOS='print/imagem, PDF, .zip, Word, Excel, .txt, .log ou vídeo .mp4, até 16 MB';
+const TIPOS_ACEITOS='qualquer tipo de arquivo';
 const CANCELADO='Tudo bem, cancelei esta solicitação. Nenhum chamado foi aberto.\n\nSe precisar, é só mandar *1* para abrir um novo chamado. 😊';
 const EXPIRADO='Esse atendimento ficou parado por mais de 15 minutos, então recomecei por segurança. ';
 const CONSULTA='Assim que o chamado for aberto no SoftExpert, o número chega para você por aqui. 😊';
@@ -85,10 +85,8 @@ function relatoValido(texto) {
 }
 // Complemento: 3 ou mais palavras, com conteúdo, sem ser pergunta.
 const ehComplemento=texto=>relatoValido(texto) && !/\?\s*$/.test(String(texto||'')) && n(texto).split(/\s+/).length>=3;
-function recusaMidia(tipo) {
-  if (tipo==='indisponivel') return 'Não consegui receber esse arquivo pelo WhatsApp.';
-  return 'Esse arquivo não pode ser anexado ao chamado (aceito '+TIPOS_ACEITOS+').';
-}
+// Só o arquivo que o IA Talk não conseguiu guardar: nenhum tipo é recusado.
+function recusaMidia() { return 'Não consegui receber esse arquivo pelo WhatsApp.'; }
 
 /**
  * Trata uma mensagem com a identidade já confirmada.
@@ -96,7 +94,7 @@ function recusaMidia(tipo) {
  * @param {object} p.ctx           contexto do evento (empresa, aplicacao, canal, conversa, evento, responsavel_versao, texto, midia, tipo)
  * @param {string} p.telefone
  * @param {object} p.id            identidade verificada (fonte, cliente, solicitante)
- * @param {string|null} p.tipoMidia 'valido' | 'invalido' | 'indisponivel' | null (voz já foi tratada antes)
+ * @param {string|null} p.tipoMidia 'valido' | 'indisponivel' | null (voz já foi tratada antes)
  * @param {object} p.local         jaade-solicitacoes
  * @param {function} p.entregar    async texto → boolean
  * @param {boolean} p.inicio       true quando a mensagem é o pedido de chamado ("1", "quero abrir um chamado")

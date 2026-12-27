@@ -16,20 +16,22 @@ const { cifrarBytes, decifrarBytes } = require('../seguranca/cifra');
 const { detectarMime } = require('../lib/midia');
 const { CAPACIDADES_WWEB } = require('../provedores/wweb');
 
-const MAX_BYTES = CAPACIDADES_WWEB.max_midia_bytes;
+const MAX_BYTES = CAPACIDADES_WWEB.max_midia_bytes; // envio
+const MAX_RECEBIDO_BYTES = config.maxMidiaRecebidaBytes();
+const MB_RECEBIDO = Math.floor(MAX_RECEBIDO_BYTES / (1024 * 1024));
 const MIMES_ACEITOS = new Set(CAPACIDADES_WWEB.mimes_aceitos);
-// Guarda do que CHEGOU pelo WhatsApp: os de envio e mais vídeo MP4, áudio M4A, GIF e PowerPoint.
+// Tipos reconhecidos no que CHEGOU pelo WhatsApp (os demais são guardados como genéricos): os de envio e mais vídeo MP4, áudio M4A, GIF e PowerPoint.
 // Todos detectáveis pelo conteúdo (lib/midia); continuam saindo com nosniff e sandbox (rotas/atendimento.js).
 const MIMES_GUARDA_RECEBIDOS = new Set([...MIMES_ACEITOS, 'video/mp4', 'audio/mp4', 'image/gif',
   'application/zip', 'application/msword', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation']);
 // Texto claro de cada motivo (contrato §10.2). Nunca diz que o conteúdo foi preservado quando não foi.
 const DETALHES = Object.freeze({
-  acima_do_limite: 'Arquivo acima de 16 MB: não foi baixado nem guardado.',
+  acima_do_limite: `Arquivo acima de ${MB_RECEBIDO} MB: não foi baixado nem guardado.`,
   tipo_nao_suportado: 'Tipo de arquivo não aceito para guarda (por segurança): o conteúdo não foi guardado.',
   arquivo_vazio: 'O WhatsApp entregou o arquivo vazio: nada foi guardado.',
   download_falhou: 'O WhatsApp não entregou o arquivo: o conteúdo não foi guardado.',
-  tempo_esgotado: 'O download do arquivo passou de 60 s: o conteúdo não foi guardado.',
+  tempo_esgotado: 'O download do arquivo passou do tempo de espera: o conteúdo não foi guardado.',
   erro_armazenamento: 'Falha ao gravar o arquivo no servidor: o conteúdo não foi guardado.',
 });
 const TEXTOS_MOTIVO = Object.freeze({
@@ -51,14 +53,17 @@ const nomeSeguro = (nome, padrao = 'arquivo') => String(nome || '').replace(/[\\
 const dirMidias = () => path.join(config.DIR_DADOS, 'midias');
 
 // Confere tamanho e tipo real. Devolve { mime, tipo } ou lança 413/422 no formato do contrato.
-// recebido: arquivo que chegou pelo WhatsApp (lista de guarda, mais ampla que a de envio).
-function _textoSemControleBinario(buf) {
-  for (let i = 0; i < buf.length; i++) {
-    const b = buf[i];
-    if (b === 0x00) return false;
-    if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0b && b !== 0x0c && b !== 0x0d && b !== 0x1a && b !== 0x1b) return false;
-  }
-  return true;
+// recebido: arquivo que chegou pelo WhatsApp. Nenhum tipo é recusado (decisão de 27/12/2026): o que não é
+// reconhecido entra como application/octet-stream, que nunca abre no navegador, só baixa. O limite é o tamanho.
+// Log do Protheus traz caracteres de controle soltos e pode vir em UTF-16: continua reconhecido como texto.
+const MIME_GENERICO = 'application/octet-stream';
+const MAX_CONTROLE_TEXTO = 0.05;
+function _pareceTexto(buf) {
+  if ((buf[0] === 0x4d && buf[1] === 0x5a) || (buf[0] === 0x7f && buf.toString('latin1', 1, 4) === 'ELF')) return false;
+  if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) return true; // UTF-16
+  let controle = 0;
+  for (const b of buf) if (b < 0x20 && !(b >= 0x09 && b <= 0x0d) && b !== 0x1a && b !== 0x1b) controle++;
+  return controle <= buf.length * MAX_CONTROLE_TEXTO;
 }
 
 function _ehOle2(buf) {
@@ -68,15 +73,16 @@ function _ehOle2(buf) {
 
 function conferirArquivo(dados, { recebido = false, nome = '' } = {}) {
   if (!Buffer.isBuffer(dados) || !dados.length) throw erro('requisicao_invalida', 'Envie o arquivo.', { campos: { arquivo: 'Arquivo vazio.' } });
-  if (dados.length > MAX_BYTES) throw erro('arquivo_grande', 'O arquivo passa de 16 MB.', { status: 413 });
+  if (dados.length > (recebido ? MAX_RECEBIDO_BYTES : MAX_BYTES)) throw erro('arquivo_grande', `O arquivo passa de ${recebido ? MB_RECEBIDO : 16} MB.`, { status: 413 });
   let mime = detectarMime(dados);
-  if (!mime && recebido && /\.(?:txt|log|csv)$/i.test(String(nome || '')) && _textoSemControleBinario(dados)) {
+  if (!mime && recebido && /\.(?:txt|log|csv)$/i.test(String(nome || '')) && _pareceTexto(dados)) {
     mime = /\.csv$/i.test(nome) ? 'text/csv' : 'text/plain';
   } else if (!mime && recebido && _ehOle2(dados)) {
     if (/\.doc$/i.test(String(nome || ''))) mime = 'application/msword';
     else if (/\.xls$/i.test(String(nome || ''))) mime = 'application/vnd.ms-excel';
   }
-  if (!mime || !(recebido ? MIMES_GUARDA_RECEBIDOS : MIMES_ACEITOS).has(mime)) throw erro('tipo_nao_suportado', 'Este tipo de arquivo não pode ser enviado pelo WhatsApp do IA Talk.', { status: 422 });
+  if (recebido && !MIMES_GUARDA_RECEBIDOS.has(mime)) mime = MIME_GENERICO;
+  if (!recebido && !MIMES_ACEITOS.has(mime)) throw erro('tipo_nao_suportado', 'Este tipo de arquivo não pode ser enviado pelo WhatsApp do IA Talk.', { status: 422 });
   return { mime, tipo: tipoDoMime(mime) };
 }
 
@@ -163,6 +169,6 @@ function descartar(m) {
 function apagarVencidas() { return 0; }
 
 module.exports = {
-  MAX_BYTES, MIMES_ACEITOS, MIMES_GUARDA_RECEBIDOS, DETALHES, SEM_VENCIMENTO, conferirArquivo, motivoDoErro, guardar, registrarIndisponivel, buscar, paraMidia, ler,
+  MAX_BYTES, MAX_RECEBIDO_BYTES, MIMES_ACEITOS, MIMES_GUARDA_RECEBIDOS, DETALHES, SEM_VENCIMENTO, conferirArquivo, motivoDoErro, guardar, registrarIndisponivel, buscar, paraMidia, ler,
   apagarVencidas, descartar, tipoDoMime, previaDaMidia, nomeSeguro, disponivel,
 };

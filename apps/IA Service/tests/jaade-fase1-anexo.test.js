@@ -392,7 +392,7 @@ test('reconciliação liga o número fora do executar: anexo da solicitação fi
 });
 
 // ── D5: download da mídia no IA Talk (sem rede: fetch simulado) ──
-test('D5: baixarMidia usa prazo próprio de 60 s e, se os dois tokens falham, mostra o motivo de cada um', async t => {
+test('D5: baixarMidia usa prazo próprio de 180 s e, se os dois tokens falham, mostra o motivo de cada um', async t => {
   t.mock.restoreAll();
   const parametros = require('../../IAHUB/backend/parametros/store');
   const talk = require('../backend/services/iatalk-envio-service');
@@ -413,7 +413,7 @@ test('D5: baixarMidia usa prazo próprio de 60 s e, se os dois tokens falham, mo
     assert.equal(err.status, 404);
     return true;
   });
-  assert.deepEqual(prazos, [60000, 60000]);
+  assert.deepEqual(prazos, [180000, 180000]);
   // Um dos tokens funciona: devolve o arquivo.
   respostas['tk-jaade'] = { ok: true, status: 200, corpo: { id: 'mid-1', nome: 'foto.JPG', mime: 'image/jpeg', dados_base64: BYTES.toString('base64') } };
   const ok = await talk.baixarMidia(1, 'mid-1');

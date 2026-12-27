@@ -1154,15 +1154,25 @@ test('WhatsApp: nomes reais do celular viram nomes aceitos e o anexo entra na gr
   }
 });
 
-test('WhatsApp: tipo não aceito ou acima de 16 MB não vai ao SoftExpert, chamado conclui e o anexo fica pendente com o motivo', async t => {
-  for (const [arq, motivo] of [[{ nome:'programa.exe', mime:'application/x-msdownload', conteudo:Buffer.from('MZ') }, /Tipo de arquivo não aceito/],
-    [{ nome:'video.mp4', mime:'video/mp4', conteudo:Buffer.alloc(16 * 1024 * 1024 + 1) }, /acima de 16 MB/]]) {
+test('WhatsApp: tipo fora da lista ou acima de 16 MB segue dentro de um ZIP, com o arquivo original intacto', async t => {
+  const crypto = require('node:crypto');
+  for (const [arq, esperado] of [
+    [{ nome:'programa.exe', mime:'application/octet-stream', conteudo:Buffer.from('MZ') }, 'PROGRAMA_EXE.ZIP'],
+    [{ nome:'fonte.prw', mime:'application/octet-stream', conteudo:Buffer.from('User Function X()') }, 'FONTE_PRW.ZIP'],
+    [{ nome:'sem extensao', mime:'application/octet-stream', conteudo:Buffer.from('abc') }, 'SEM_EXTENSAO.ZIP'],
+    [{ nome:'error.log', mime:'text/plain', conteudo:Buffer.alloc(17 * 1024 * 1024, 0x41) }, 'ERROR_037999_LOG.ZIP'],
+    [{ nome:'video.mp4', mime:'video/mp4', conteudo:crypto.randomBytes(30 * 1024 * 1024) }, 'VIDEO_MP4.ZIP']]) {
     simular(t); origemWhatsapp(t);
     const r = await abertura.abrir({ empresaId:1, fonteId:fonte, canal:'IA-WHATSAPP', chave:'JA-X' + arq.nome, campos:camposWhatsapp(), arquivo:arq });
     assert.equal(r.estado, 'concluida');
-    assert.equal(estado.envios.filter(x => x.operacao === 'newChildEntityRecord').length, 0);
-    assert.equal(ultimoEventoAnexo(r).resultado, 'pendente');
-    assert.match(ultimoEventoAnexo(r).detalhe, motivo);
+    const envios = estado.envios.filter(x => x.operacao === 'newChildEntityRecord');
+    assert.equal(envios.length, 1, arq.nome);
+    assert.equal(ultimoEventoAnexo(r).resultado, 'anexado');
+    assert.ok(ultimoEventoAnexo(r).detalhe.endsWith(esperado), ultimoEventoAnexo(r).detalhe);
+    const b64 = /<urn:FileContent>([^<]+)</.exec(envios[0].xml)[1];
+    const zip = await require('jszip').loadAsync(Buffer.from(b64, 'base64'));
+    assert.deepEqual(Object.keys(zip.files), [arq.nome]);
+    assert.ok((await zip.file(arq.nome).async('nodebuffer')).equals(arq.conteudo), 'conteúdo idêntico');
   }
 });
 
@@ -1200,7 +1210,8 @@ test('WhatsApp: anexarExtra devolve o resultado (ok, recusa, definitivo) e nunca
   assert.match(x.motivo, /sem permissão/);
   x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:{ nome:'virus.exe', mime:'application/x-msdownload', conteudo:Buffer.from('MZ') } });
   assert.equal(x.ok, false);
-  assert.equal(x.definitivo, true);
+  assert.ok(!x.definitivo, 'tipo nunca é recusa definitiva: só a resposta do SoftExpert conta');
+  assert.match(x.motivo, /sem permissão/);
   x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'037999', arquivo:null });
   assert.equal(x.definitivo, true);
   x = await abertura.anexarExtra({ empresaId:1, fonteId:fonte, protocolo:'', arquivo:{ nome:'a.png', conteudo:Buffer.from('x') } });

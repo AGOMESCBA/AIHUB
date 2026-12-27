@@ -218,13 +218,11 @@ test('cancelar, sair e menu (com erro de digitação) encerram limpo; segundo ch
   }
 });
 
-test('anexo: indisponível, tipo inválido e acima de 16 MB → ANEXO_FALHOU; "1" segue sem anexo, "2" encerra', async t => {
+test('anexo: indisponível → ANEXO_FALHOU (nenhum tipo é recusado); "1" segue sem anexo, "2" encerra', async t => {
   const a = await ambiente(t, 'cv-axf');
   await ateAnexo(a);
   assert.match(await a.enviar('', { midia: imagem('x1', { disponivel: false }) }), /Não consegui receber esse arquivo[\s\S]*Seguir sem anexo/);
   assert.equal(a.estado().etapa, 'ANEXO_FALHOU');
-  assert.match(await a.enviar('', { midia: imagem('x2', { nome: 'virus.exe', mime: 'application/x-msdownload' }) }), /não pode ser anexado/);
-  assert.match(await a.enviar('', { midia: imagem('x3', { tamanho: 17 * 1024 * 1024 }) }), /não pode ser anexado/);
   assert.match(await a.enviar('hmm'), /Escolha uma das opções/);
   const resumo = await a.enviar('1');
   assert.match(resumo, /seguir sem o anexo[\s\S]*Anexo:\* sem anexo/);
@@ -236,7 +234,7 @@ test('anexo: indisponível, tipo inválido e acima de 16 MB → ANEXO_FALHOU; "1
   const c = await ambiente(t, 'cv-axf3');
   await ateAnexo(c);
   await c.enviar('', { midia: imagem('z1', { disponivel: false }) });
-  assert.match(await c.enviar('', { midia: imagem('z2') }), /Anexo recebido[\s\S]*Anexo:\* print\.jpg/, 'outro arquivo válido no ANEXO_FALHOU');
+  assert.match(await c.enviar('', { midia: imagem('z2', { nome: 'programa.exe', mime: 'application/octet-stream', tamanho: 17 * 1024 * 1024 }) }), /Anexo recebido[\s\S]*Anexo:\* programa\.exe/, 'outro arquivo válido no ANEXO_FALHOU');
 });
 
 test('anexo antes da etapa vai junto e pula a pergunta; anexo na confirmação substitui e reenvia o resumo (B4)', async t => {

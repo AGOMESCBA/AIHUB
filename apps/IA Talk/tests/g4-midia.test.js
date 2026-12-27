@@ -324,3 +324,19 @@ test('baixarUrlSegura: download seguro, redirecionamento validado, limite de tam
     (e) => e.codigo === 'tempo_esgotado'
   );
 });
+
+test('log recebido com caractere de controle ou em UTF-16 é texto; nenhum tipo recebido é recusado, só o tamanho', () => {
+  const { conferirArquivo } = require('../backend/midias/armazem');
+  const texto = 'THREAD ERROR ([1234], ADMIN)\r\nvariable is not an object\r\n'.repeat(50);
+  const conferir = (dados, nome = 'error.log.txt') => conferirArquivo(dados, { recebido: true, nome }).mime;
+  assert.equal(conferir(Buffer.from(texto + '\x00\x01\x07' + texto)), 'text/plain');
+  assert.equal(conferir(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(texto, 'utf16le')])), 'text/plain');
+  for (const ruim of [Buffer.concat([Buffer.from('MZ'), Buffer.from(texto)]), Buffer.from('\x7fELF' + texto, 'latin1'), Buffer.from([0x41, 0x00, 0x42]), Buffer.concat([Buffer.from(texto), Buffer.alloc(texto.length)])]) {
+    assert.equal(conferir(ruim), 'application/octet-stream');
+    assert.throws(() => conferirArquivo(ruim, { nome: 'error.log.txt' }), { codigo: 'tipo_nao_suportado' }, 'envio continua com a lista própria');
+  }
+  assert.equal(conferir(Buffer.from('<html><script>1</script></html>'), 'pagina.html'), 'application/octet-stream', 'nunca abre no navegador');
+  const { MAX_RECEBIDO_BYTES } = require('../backend/midias/armazem');
+  assert.equal(conferir(Buffer.alloc(MAX_RECEBIDO_BYTES, 0x41)), 'text/plain');
+  assert.throws(() => conferir(Buffer.alloc(MAX_RECEBIDO_BYTES + 1, 0x41)), { codigo: 'arquivo_grande' });
+});

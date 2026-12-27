@@ -96,13 +96,14 @@ test('B6/A3: nota de voz nunca vira anexo nem relato, em nenhuma etapa', async t
   assert.equal(r.dados.relato, RELATO);
 });
 
-test('D1/B6: arquivo indisponível, de tipo recusado ou acima de 16 MB não vira anexo; o válido sim', async t => {
+test('D1/B6: só arquivo indisponível não vira anexo; qualquer tipo guardado vira', async t => {
   const a = await ambiente(t, 'cv-anexo');
   await ateAnexo(a);
   assert.match(await a.enviar('', { midia: imagem('x1', { disponivel: false, motivo: 'falhou' }) }), /Não consegui receber esse arquivo/);
-  assert.match(await a.enviar('', { tipo: 'documento', midia: { id: 'x2', nome: 'apresentacao.pptx', disponivel: true, tamanho: 10,
-    mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' } }), /não pode ser anexado/);
-  assert.match(await a.enviar('', { midia: imagem('x3', { tamanho: 17 * 1024 * 1024 }) }), /não pode ser anexado/);
+  const { classificarMidia } = require('../backend/services/jaade-talk-consumidor');
+  for (const [nome, mime] of [['a.pptx', 'application/vnd.ms-powerpoint'], ['programa.exe', 'application/octet-stream'], ['fonte.prw', 'application/octet-stream'], ['sem_extensao', 'application/octet-stream'], ['gravacao.mp3', 'audio/mpeg']])
+    assert.equal(classificarMidia({ tipo: /^audio/.test(mime) ? 'audio' : 'documento', midia: { id: 'q', nome, mime, voz: false, disponivel: true, tamanho: 60 * 1024 * 1024 } }), 'valido', nome);
+  assert.equal(classificarMidia({ tipo: 'audio', midia: { id: 'q', nome: 'audio', mime: 'audio/ogg', voz: true, disponivel: true } }), 'voz');
   assert.deepEqual(a.ultimo().anexos, []);
   const resumo = await a.enviar('', { midia: imagem('ok1') });
   assert.match(resumo, /Anexo recebido: print\.jpg/);

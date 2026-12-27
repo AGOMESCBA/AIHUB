@@ -25,11 +25,13 @@ const MOVIMENTOS_PERMITIDOS = [[WORKFLOW_JADE.activityId, WORKFLOW_JADE.actionSe
 const ARQUIVO_ABERTURA = /^[A-Z0-9][A-Z0-9_-]{0,120}\.(LOG|TXT)$/;
 const MAX_ANEXO_ABERTURA = 5 * 1024 * 1024;
 // Canal IA-WHATSAPP (D-1, 23/12/2026): o cliente manda print, PDF, .zip, Word, Excel, .txt, .log
-// ou vídeo .mp4 de até 16 MB. Nome sempre normalizado (MAIÚSCULO, sem acento nem espaço).
+// ou vídeo .mp4. Qualquer outro tipo, ou arquivo acima de 16 MB, segue dentro de um .ZIP
+// (softexpert-abertura-service): nenhum anexo é recusado pelo tipo. Nome sempre normalizado (MAIÚSCULO, sem acento nem espaço).
 // A regra do Error.log (só .LOG/.TXT até 5 MB) continua a mesma.
 const EXTENSOES_WHATSAPP = ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'BMP', 'HEIC', 'HEIF', 'PDF', 'ZIP', 'DOC', 'DOCX', 'XLS', 'XLSX', 'TXT', 'LOG', 'MP4'];
 const ARQUIVO_WHATSAPP = new RegExp('^[A-Z0-9][A-Z0-9_-]{0,120}\\.(' + EXTENSOES_WHATSAPP.join('|') + ')$');
-const MAX_ANEXO_WHATSAPP = 16 * 1024 * 1024;
+const COMPACTAR_ACIMA_WHATSAPP = 16 * 1024 * 1024;
+const MAX_ANEXO_WHATSAPP = 110 * 1024 * 1024; // teto de segurança: recebido vai até 100 MB, mais a folga do ZIP
 const EXTENSAO_POR_MIME = {
   'image/jpeg': 'JPG', 'image/jpg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WEBP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/heic': 'HEIC', 'image/heif': 'HEIF',
   'application/pdf': 'PDF', 'application/zip': 'ZIP', 'application/x-zip-compressed': 'ZIP', 'application/msword': 'DOC', 'application/vnd.ms-excel': 'XLS',
@@ -39,7 +41,7 @@ const EXTENSAO_POR_MIME = {
 /**
  * Nome do anexo do WhatsApp no padrão aceito pelo SoftExpert. A extensão vem do nome quando
  * é uma das aceitas; senão, do tipo (mime) do arquivo ("imagem" image/jpeg → IMAGEM.JPG).
- * Tipo desconhecido sem extensão aceita: null (o arquivo não segue).
+ * Tipo desconhecido sem extensão aceita: null (quem chama envia o arquivo dentro de um .ZIP).
  */
 function nomeAnexoWhatsapp(nome, mime) {
   const limpo = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -301,7 +303,8 @@ async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml
   validarEnvelopeOperacao(xml, operacao);
   if (anexosSoap.length && operacao !== 'newTableRecord') throw new Error('Anexos MIME não permitidos nesta operação.');
   const { body, contentType } = montarCorpoRequisicao(xml, encoding, anexosSoap);
-  if (body.length > 36 * 1024 * 1024) throw new Error('Requisição SOAP excede o limite.');
+  // Anexo do chamado: até o teto do WhatsApp já em base64. As demais operações seguem com o limite de sempre.
+  if (body.length > (operacao === 'newChildEntityRecord' ? 160 : 36) * 1024 * 1024) throw new Error('Requisição SOAP excede o limite.');
   const endpoint = new URL(`/apigateway/se/ws/${contrato.ws}`, url);
   const naoConfirmado = (err, httpStatus) => Object.assign(new Error('Não foi possível confirmar o resultado no SoftExpert. Não repita o envio sem verificar o registro.'), { resultadoIndeterminado: true, ...(httpStatus ? { httpStatus } : {}), ...(err?.code ? { codigoTransporte: err.code } : {}) });
   const antigo = () => new Promise((resolve, reject) => {
@@ -346,4 +349,4 @@ function enviarConsulta(config) {
   if (!Object.hasOwn(OPERACOES, config.operacao) || !OPERACOES[config.operacao].leitura) return Promise.reject(new Error('Somente operação de leitura permitida nesta consulta.'));
   return enviarOperacao(config);
 }
-module.exports = { montarExecucaoPa, ATIVIDADE_JADE, escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, nomeAnexoWhatsapp, EXTENSOES_WHATSAPP, MAX_ANEXO_WHATSAPP, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };
+module.exports = { COMPACTAR_ACIMA_WHATSAPP, montarExecucaoPa, ATIVIDADE_JADE, escaparXml, montarInclusaoGrid, montarEdicaoGrid, montarEdicaoFormulario, montarInclusaoAnexo, montarAberturaWorkflowJade, montarExecucaoWorkflowJade, WORKFLOW_JADE, montarAberturaChamado, montarAnexoAbertura, montarAnexoGradeAbertura, nomeAnexoWhatsapp, EXTENSOES_WHATSAPP, MAX_ANEXO_WHATSAPP, GRADE_ANEXOS_ABERTURA, montarIdProcessoAbertura, ATIVIDADES_ANEXO_ABERTURA, montarExecucaoAbertura, ABERTURA_CHAMADO, montarComentario, montarCorpoRequisicao, montarConsultaWorkflow, montarConsultaTabela, autoridadesConfiaveis, interpretarResposta, enviarInclusaoGrid, enviarOperacao, enviarConsulta };

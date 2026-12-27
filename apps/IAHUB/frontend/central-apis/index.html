@@ -35,6 +35,7 @@
         <h3>Empresa</h3><p>Conexão, testes, chaves, acessos, consultas, publicações e chamadas são da empresa desta aba. Para ver outra, troque a empresa na aba ou no cabeçalho.</p>
         <h3>Segurança</h3><p>Segredo é gravado cifrado e não volta para a tela. O histórico de chamadas não guarda conteúdo.</p>
       </div></details>
+      <button type="button" class="btn btn-ghost" id="excluir-chamadas" disabled title="Marque uma ou mais chamadas para excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir</button>
       <button class="btn btn-ghost" type="button" id="btn-atualizar" title="Atualizar os dados da tela">↻ Atualizar</button>
       <button class="btn btn-primary" type="button" id="btn-nova">Nova API</button>
     </div>
@@ -59,7 +60,7 @@
     <div class="caixa interno"><h2>Componentes comuns que já existem</h2><div id="componentes"></div></div>
   </section>
   <section id="v-chaves" hidden>
-    <div class="caixa" id="cx-chaves"><div class="iasvc-grade-barra"><h2>Rotinas em troca</h2><span class="contagem" id="n-chaves"></span><button type="button" class="btn btn-ghost" id="abrirTodas" aria-expanded="false"></button><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="chaves"></div></div>
+    <div class="caixa" id="cx-chaves"><div class="iasvc-grade-barra"><h2>Rotinas em troca</h2><div class="seletor2" id="filtro-chaves" role="group" aria-label="Mostrar rotinas"></div><span class="contagem" id="n-chaves"></span><button type="button" class="btn btn-ghost" id="abrirTodas" aria-expanded="false"></button><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="chaves"></div></div>
   </section>
   <section id="v-acessos" hidden>
     <div id="porta"></div>
@@ -78,7 +79,7 @@
   </section>
   <section id="v-publicacao" hidden></section>
   <section id="v-chamadas" hidden>
-    <div class="caixa" id="cx-chamadas"><div class="iasvc-grade-barra"><button type="button" class="btn btn-ghost" id="excluir-chamadas" disabled title="Marque uma ou mais chamadas para excluir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Excluir</button><span class="contagem"><span id="n-chamadas"></span><span id="n-marcadas"></span></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-chamadas"></div></div>
+    <div class="caixa" id="cx-chamadas"><div class="iasvc-grade-barra"><span class="contagem"><span id="n-chamadas"></span><span id="n-marcadas"></span></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-chamadas"></div></div>
   </section>
   <section id="v-detalhe" hidden></section>
   <section id="v-form" hidden></section>

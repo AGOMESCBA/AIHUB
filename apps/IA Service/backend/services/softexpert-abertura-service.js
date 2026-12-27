@@ -482,21 +482,34 @@ function _divergenteAntesDeEscrever(r, origem) {
 
 /** Executa as etapas que faltam, a partir do estado gravado. Chamado ao abrir e ao retomar. */
 /**
+ * Arquivo original dentro de um .ZIP, com o nome do cliente preservado (PROGRAMA.EXE → PROGRAMA_EXE.ZIP).
+ * Usado quando o SoftExpert pode não aceitar o arquivo solto: tipo fora da lista ou acima de 16 MB.
+ */
+async function _compactarAnexo(arquivo) {
+  const interno = String(arquivo.nome || '').replace(/[\\/\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim() || 'anexo';
+  const zip = new (require('jszip'))();
+  zip.file(interno, arquivo.conteudo);
+  return { nome: soap.nomeAnexoWhatsapp(interno.replace(/\./g, '_') + '.zip'),
+    conteudo: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } }) };
+}
+
+/**
  * Anexo do WhatsApp na grade "Anexar Documentos" (regra própria do canal: nome normalizado,
- * tipos D-1, até 16 MB). Nunca lança: montagem recusada, transporte e resposta do SoftExpert
+ * qualquer tipo). Nunca lança: montagem recusada, transporte e resposta do SoftExpert
  * viram { ok:false, motivo } para o chamado seguir sem o arquivo (D-3).
  */
 async function _anexarWhatsapp(transporte, protocolo, arquivo, descricao) {
-  const base = soap.nomeAnexoWhatsapp(arquivo?.nome, arquivo?.mime);
-  // definitivo: repetir não resolve (tipo, tamanho, arquivo vazio, montagem recusada).
-  if (!base) return { ok: false, definitivo: true, motivo: 'Tipo de arquivo não aceito pelo SoftExpert (' + String(arquivo?.nome || 'sem nome').slice(0, 80) + ').' };
+  // definitivo: repetir não resolve (arquivo vazio, montagem recusada). O tipo nunca impede o envio.
   if (!Buffer.isBuffer(arquivo?.conteudo) || !arquivo.conteudo.length) return { ok: false, definitivo: true, motivo: 'Arquivo vazio ou indisponível.' };
-  if (arquivo.conteudo.length > soap.MAX_ANEXO_WHATSAPP) return { ok: false, definitivo: true, motivo: 'Arquivo acima de 16 MB.' };
-  const nome = nomeComChamado(base, protocolo);
-  let xml;
-  try { xml = soap.montarAnexoGradeAbertura({ workflowId: String(protocolo), nome, conteudo: arquivo.conteudo, data: dataLocal(), texto: descricao, regra: 'whatsapp' }); }
-  catch (e) { return { ok: false, definitivo: true, nome, motivo: 'Anexo recusado na montagem: ' + e.message }; }
-  const { resposta, falha, indeterminado } = await _enviar(transporte, xml, 'newChildEntityRecord');
+  let nome, xml, bytes;
+  try {
+    let base = soap.nomeAnexoWhatsapp(arquivo.nome, arquivo.mime), conteudo = arquivo.conteudo;
+    if (!base || conteudo.length > soap.COMPACTAR_ACIMA_WHATSAPP) ({ nome: base, conteudo } = await _compactarAnexo(arquivo));
+    nome = nomeComChamado(base, protocolo);
+    bytes = conteudo.length;
+    xml = soap.montarAnexoGradeAbertura({ workflowId: String(protocolo), nome, conteudo, data: dataLocal(), texto: descricao, regra: 'whatsapp' });
+  } catch (e) { return { ok: false, definitivo: true, nome, motivo: 'Anexo recusado na montagem: ' + e.message }; }
+  const { resposta, falha, indeterminado } = await _enviar({ ...transporte, timeoutMs: 30000 + Math.ceil(bytes / (1024 * 1024)) * 3000 }, xml, 'newChildEntityRecord');
   if (!falha && resposta?.Status === 'SUCCESS' && String(resposta?.Code) === '1') return { ok: true, nome, resposta };
   return { ok: false, nome, indeterminado: !!indeterminado, resposta: resposta || null,
     motivo: 'SoftExpert não confirmou o anexo: ' + String(falha?.message || texto(resposta?.Detail) || resposta?.Code || 'sem resposta').slice(0, 300) };

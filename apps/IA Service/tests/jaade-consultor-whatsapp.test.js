@@ -582,6 +582,13 @@ test('G1 chave ligada: relato inválido recusado, voltar, corrigir, mudar sistem
   await msg('g14', '', { id: 'm2', nome: 'p2.png' });
   assert.match(respostas.at(-1), /Anexo substituído: p2\.png/);
   assert.match(respostas.at(-1), /Anexos:\* 1 arquivo\(s\) \(p2\.png\)/);
+  // Arquivo que o IA Talk não guardou nunca vira anexo e o anterior continua; nenhum tipo é recusado (27/12).
+  await msg('g14a', '', { id: 'm3', nome: 'error.log.txt', disponivel: false, motivo: 'falhou' });
+  assert.match(respostas.at(-1), /Não consegui receber esse arquivo/);
+  assert.deepEqual(rascunhoG1('u_g1').salvo.anexos.map(x => x.id), ['m2']);
+  await msg('g14b', '', { id: 'm4', nome: 'programa.exe', mime: 'application/octet-stream', disponivel: true });
+  assert.match(respostas.at(-1), /Anexo substituído: programa\.exe/);
+  assert.deepEqual(rascunhoG1('u_g1').salvo.anexos.map(x => x.id), ['m4']);
   await msg('g15', 'trocar anexo');
   assert.match(respostas.at(-1), /Anexo removido/);
   assert.doesNotMatch(respostas.at(-1), /Anexos:\*/);

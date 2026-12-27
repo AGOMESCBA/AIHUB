@@ -297,8 +297,8 @@ function criarTransporteJaade(escopo) {
   };
 }
 
-// Arquivo de até 16 MB (base64 ≈ 21 MB): prazo próprio, só para o download da mídia.
-const TIMEOUT_MIDIA_MS = 60 * 1000;
+// Arquivo de até 100 MB (base64 ≈ 134 MB): prazo próprio, só para o download da mídia.
+const TIMEOUT_MIDIA_MS = 180 * 1000;
 /**
  * Baixa a mídia recebida pelo WhatsApp. Tenta o token de envio e o da Jaade; se os dois
  * falharem, a mensagem traz o motivo de cada um (ex.: 403 por falta do escopo mensagens:ler),

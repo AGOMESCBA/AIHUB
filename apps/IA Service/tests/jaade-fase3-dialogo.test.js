@@ -231,7 +231,7 @@ test('redator em cada etapa: RELATO, ANEXO, ANEXO_FALHOU, CORRIGIR_CAMPO e CONFI
   await a.enviar(RELATO);
   r = await a.enviar('kkk');
   assert.match(r, /^Texto da IA para ANEXO\.\n\nEnvie o arquivo por aqui ou responda \*1\*/);
-  await a.enviar('', { midia: { id: 'x', nome: 'virus.exe', mime: 'application/x-msdownload', disponivel: true, tamanho: 10 } });
+  await a.enviar('', { midia: { id: 'x', nome: 'log.txt', mime: 'text/plain', disponivel: false, tamanho: 10 } });
   assert.equal(a.estado().etapa, 'ANEXO_FALHOU');
   r = await a.enviar('hã');
   assert.match(r, /^Texto da IA para ANEXO_FALHOU\.\n\n1 - \*Seguir sem anexo\*/);

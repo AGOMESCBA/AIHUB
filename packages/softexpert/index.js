@@ -9,7 +9,7 @@
 const lib = require('../integracoes');
 
 const WF = ['wf_ws.php', 'urn:workflow'], FM = ['fm_ws.php', 'urn:form'];
-const MAX_CORPO = 36 * 1024 * 1024;
+const MAX_CORPO = 160 * 1024 * 1024; // anexo de chamado: até o teto recebido do WhatsApp, já em base64
 const falha = (mensagem) => Object.assign(new Error(mensagem), { status: 400 });
 const tem = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
 
@@ -123,7 +123,7 @@ const ler = (corpo) => Object.fromEntries(['Status', 'Code', 'Detail', 'RecordKe
  * é sempre conferido. indeterminado = a gravação pode ter acontecido: confira antes de repetir.
  */
 async function enviar(c, { leitura = false, timeoutMs, redeInterna = false } = {}) {
-  if (Buffer.byteLength(c.corpo) > MAX_CORPO) throw falha('O pedido ao SoftExpert passou do limite de 36 MB.');
+  if (Buffer.byteLength(c.corpo) > MAX_CORPO) throw falha('O pedido ao SoftExpert passou do limite de 160 MB.');
   const r = await lib.enviar(c, { leitura, timeoutMs, redeInterna });
   const campos = r.corpo ? ler(r.corpo) : {}, status = String(campos.Status || '').toUpperCase();
   if (!r.ok) return { ...r, campos };

@@ -108,6 +108,14 @@ test('ponta a ponta: consultor envia itsm no IA Talk -> DespachanteWebhooks entr
   const proc = await consumidor.processarProximo(1);
   assert.equal(proc, true);
   assert.equal(enviosParaConsultor.length, 1);
+
+  // Arquivo que o WhatsApp não entregou: a Jaade avisa, em vez de responder "Anexo adicionado" (27/12).
+  atendimento.receber('cn_123', { id_provedor: 'wamid_anexo', de: { tipo: 'telefone', valor: '+5565999995116' }, tipo: 'documento', texto: '', em: ts,
+    arquivo_falha: { motivo: 'falhou', detalhe: 'download_falhou', nome: 'error.log.txt', mime: 'text/plain', tamanho: 10 } });
+  await despachanteWebhooks.processar();
+  await consumidor.processarProximo(1);
+  assert.match(enviosParaConsultor.at(-1).texto, /Não consegui receber esse arquivo/);
+  enviosParaConsultor.length = 1;
   assert.equal(enviosParaConsultor[0].pessoas[0].telefone, '5565999995116', 'telefone sem + para não virar ++');
   assert.match(enviosParaConsultor[0].texto, /Para qual \*cliente\* deseja abrir o chamado/);
   assert.match(enviosParaConsultor[0].texto, /ex\.: `NOME DA EMPRESA \| NOME DO USUARIO`/);

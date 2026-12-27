@@ -110,7 +110,7 @@ test('API v1: PDF em base64 sai pelo canal até "enviada"; tipo errado, executá
   assert.equal(db.prepare("SELECT COUNT(*) n FROM midias WHERE direcao = 'saida'").get().n, 1, 'recusados não deixam arquivo');
 });
 
-test('recebimento: imagem guardada (cifrada no disco), executável recusado, grande registrado; a conversa mostra os três', async () => {
+test('recebimento: imagem guardada (cifrada no disco), tipo não reconhecido guardado só para baixar, grande registrado; a conversa mostra os três', async () => {
   const chega = (extra) => atendimento.receber(canal.id, { id_provedor: novoId('mensagem'), de: { tipo: 'telefone', valor: CLIENTE }, em: new Date().toISOString(), ...extra });
   chega({ tipo: 'imagem', texto: 'Olha o erro', arquivo: { nome: 'print.png', base64: PNG.toString('base64') } });
   chega({ tipo: 'documento', texto: '', arquivo: { nome: 'nota.pdf', base64: EXE.toString('base64') } });
@@ -120,7 +120,7 @@ test('recebimento: imagem guardada (cifrada no disco), executável recusado, gra
   for (const i of itens) forma('itemConversa', i);
   const [video, exe, img] = itens; // mais recente primeiro
   assert.deepEqual([img.tipo, img.texto, img.midia.mime, img.midia.disponivel], ['imagem', 'Olha o erro', 'image/png', true]);
-  assert.deepEqual([exe.midia.disponivel, exe.midia.motivo, exe.midia.mime], [false, 'recusado', null], 'tipo declarado não vale');
+  assert.deepEqual([exe.midia.disponivel, exe.midia.motivo, exe.midia.mime], [true, null, 'application/octet-stream'], 'tipo declarado não vale; nada é recusado pelo tipo');
   assert.deepEqual([video.midia.disponivel, video.midia.motivo], [false, 'grande']);
 
   const md = db.prepare('SELECT * FROM midias WHERE id = ?').get(img.midia.id);
@@ -132,7 +132,9 @@ test('recebimento: imagem guardada (cifrada no disco), executável recusado, gra
   assert.equal(r.headers.get('content-type'), 'image/png');
   assert.equal(r.headers.get('content-security-policy'), 'sandbox');
   assert.match((await admin(`/midias/${img.midia.id}?baixar=1`)).headers.get('content-disposition'), /^attachment/);
-  assert.equal((await admin(`/midias/${exe.midia.id}`)).status, 410);
+  const baixado = await admin(`/midias/${exe.midia.id}`);
+  assert.equal(baixado.status, 200);
+  assert.match(baixado.headers.get('content-disposition'), /^attachment/, 'nunca abre no navegador');
   const resumo = (await admin(`/conversas/${cv.id}`)).corpo;
   assert.equal(resumo.ultima_mensagem.previa, '📎 Vídeo');
 });
@@ -178,7 +180,7 @@ test('provedor do WhatsApp: baixa a mídia, marca voz, figurinha vira imagem, lo
   await p._receber(msg('M2', { type: 'sticker', hasMedia: true, body: '', downloadMedia: async () => ({ mimetype: 'image/webp', data: PNG.toString('base64') }) }));
   await p._receber(msg('M3', { type: 'location', hasMedia: false, body: '', location: { latitude: -15.6, longitude: -56.09 } }));
   await p._receber(msg('M4', { type: 'image', hasMedia: true, body: 'legenda', downloadMedia: async () => { throw new Error('rede'); } }));
-  await p._receber(msg('M5', { type: 'document', hasMedia: true, body: '', _data: { size: 40_000_000 }, downloadMedia: async () => { throw new Error('não deveria baixar'); } }));
+  await p._receber(msg('M5', { type: 'document', hasMedia: true, body: '', _data: { size: 140_000_000 }, downloadMedia: async () => { throw new Error('não deveria baixar'); } }));
   const [voz, figurinha, local, falhou, grande] = recebidas;
   assert.deepEqual([voz.tipo, voz.arquivo.voz, voz.texto], ['audio', true, '']);
   assert.equal(figurinha.tipo, 'imagem');

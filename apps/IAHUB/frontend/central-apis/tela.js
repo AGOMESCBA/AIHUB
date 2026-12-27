@@ -52,6 +52,9 @@
     const aba = ['detalhe', 'form'].includes(v) ? 'catalogo' : { sistema: 'acessos', consulta: 'consultas', publicacao: 'publicacoes' }[v] || v;
     document.querySelectorAll('[data-aba]').forEach(b => { b.setAttribute('aria-selected', String(b.dataset.aba === aba)); });
     $('f-sistema').hidden = !['catalogo', 'uso'].includes(v);
+    // Sempre à vista; só liga na aba Chamadas, com linha marcada (ligarExclusao).
+    $('excluir-chamadas').disabled = true;
+    $('excluir-chamadas').title = v === 'chamadas' ? 'Marque uma ou mais chamadas para excluir' : 'Usado só na aba Chamadas';
     window.scrollTo(0, 0);
   }
   window._podeTrocarEmpresa = () => { if (!podeSair()) return false; alterado = false; return true; }; // chamado pela faixa da aba
@@ -155,10 +158,14 @@
   // Rotinas com as APIs à vista; continua aberta depois de trocar a chave.
   const abertas = new Set();
   const linhaApi = (id) => { const a = D.APIS.find(x => x.id === id); return `<button type="button" class="api-uso" data-api="${esc(id)}"><strong>${esc(a?.nome || id)}</strong><span>${esc(D.FORNECEDORES.find(x => x.id === a?.fornecedor)?.nome || '')}</span></button>`; };
-  function desenharChaves({ rotinas, chaves, usos = [], pronto = { rotinas: {}, conexoes: [] } }) {
+  let filtroChaves = ''; // '' = todas
+  function desenharChaves(dados) {
+    const { rotinas, chaves, usos = [], pronto = { rotinas: {}, conexoes: [] } } = dados;
     const falta = (id) => pronto.rotinas[id];
     const prontaTexto = (id, ligada) => (falta(id) === undefined ? '' : falta(id) === null ? `<small class="pronta">${ligada ? 'Ligada' : 'Pronta para ligar'}</small>` : `<small class="falta">${esc(falta(id))}</small>`);
     const de = (r, e) => chaves.find(c => c.rotina === r && c.empresa_id === e);
+    const modoDe = (r) => (de(r.id, r.global ? 0 : empresa())?.modo === 'novo' ? 'novo' : 'antigo');
+    const visiveis = rotinas.filter(r => !filtroChaves || modoDe(r) === filtroChaves);
     const botao = (r, e, nome) => {
       const c = de(r.id, e), ligado = c?.modo === 'novo';
       return `${seletor(`${r.nome}, ${nome}`, Object.entries(NOME_MODO), ligado ? 'novo' : 'antigo', `data-r="${r.id}" data-e="${e}"`)}${prontaTexto(r.id, ligado)}${c ? `<small>${esc(`${dataHora(c.em)}, ${c.por || 'desconhecido'}`)}</small>` : ''}`;
@@ -170,14 +177,15 @@
       return `${selo([NOME_MODO[u.caminho] || u.caminho, u.caminho === 'novo' ? 'azul' : ''])} <small>${esc(dataHora(u.em))}, ${res}${u.motivo ? `: ${esc(u.motivo)}` : ''}${c && c.em > u.em ? '<br><strong>Antes da última troca. Ainda não rodou depois dela.</strong>' : ''}</small>`;
     };
     const outras = (r) => { const n = chaves.filter(c => c.rotina === r.id && c.modo === 'novo' && c.empresa_id && c.empresa_id !== empresa()).length; return n ? `Novo em ${plural(n, 'outra empresa', 'outras empresas')}` : 'Antigo em todas'; };
-    $('chaves').innerHTML = `${empresaAtual ? '' : `<p class="aviso atencao">${SEM_EMPRESA}</p>`}<table class="tab-simples"><thead><tr><th>Rotina</th><th>${esc(empresaAtual?.nome || 'Empresa')}</th><th>Último uso real</th><th>Outras empresas</th></tr></thead><tbody>${rotinas.map(r => `<tr><td><div class="rot"><button type="button" class="mais" data-mais="${r.id}" aria-controls="apis-${r.id}" aria-expanded="${abertas.has(r.id)}" aria-label="APIs de ${esc(r.nome)}" title="Ver as APIs"></button><div><strong>${esc(r.nome)}</strong><br><small>${esc(r.sistema)}${r.nota ? `. ${esc(r.nota)}` : ''}</small></div></div></td>${r.global ? `<td>${botao(r, 0, 'geral')}</td><td>${uso(r, 0)}</td><td><small>Uma chave só, vale para todas</small></td>` : `<td>${empresaAtual ? botao(r, empresaAtual.id, empresaAtual.nome) : ''}</td><td>${empresaAtual ? uso(r, empresaAtual.id) : ''}</td><td><small>${outras(r)}</small></td>`}</tr><tr class="apis" id="apis-${r.id}" ${abertas.has(r.id) ? '' : 'hidden'}><td colspan="4">${r.apis.map(linhaApi).join('')}${r.apoio ? `<small>${esc(r.apoio)}</small>` : ''}</td></tr>`).join('')}</tbody></table>${pronto.conexoes.length ? `<h2 class="sub-conexoes">Conexões de ${esc(empresaAtual?.nome || 'empresa')} usadas pelas APIs</h2><table class="tab-simples conexoes"><tbody>${pronto.conexoes.map(c => `<tr><td><strong>${esc(c.nome)}</strong></td><td>${c.falta ? selo(['Falta cadastrar', 'atencao']) : selo(['Pronta', 'bom'])}</td><td><small>${esc(c.falta || `Vem de: ${c.de}${c.nota ? `. ${c.nota}` : ''}`)}</small></td></tr>`).join('')}</tbody></table>` : ''}`;
-    const marcarTodas = () => { const todas = rotinas.every(r => abertas.has(r.id)); const nome = todas ? 'Recolher as APIs das rotinas' : 'Mostrar as APIs de todas as rotinas'; IaServiceGrade.botaoIcone($('abrirTodas'), { icone: todas ? 'fechar_linhas' : 'abrir_linhas', nome, dica: nome }); $('abrirTodas').setAttribute('aria-expanded', todas); };
+    $('chaves').innerHTML = `${empresaAtual ? '' : `<p class="aviso atencao">${SEM_EMPRESA}</p>`}<table class="tab-simples"><thead><tr><th>Rotina</th><th>${esc(empresaAtual?.nome || 'Empresa')}</th><th>Último uso real</th><th>Outras empresas</th></tr></thead><tbody>${visiveis.length ? '' : `<tr><td colspan="4">Nenhuma rotina em ${NOME_MODO[filtroChaves]}.</td></tr>`}${visiveis.map(r => `<tr><td><div class="rot"><button type="button" class="mais" data-mais="${r.id}" aria-controls="apis-${r.id}" aria-expanded="${abertas.has(r.id)}" aria-label="APIs de ${esc(r.nome)}" title="Ver as APIs"></button><div><strong>${esc(r.nome)}</strong><br><small>${esc(r.sistema)}${r.nota ? `. ${esc(r.nota)}` : ''}</small></div></div></td>${r.global ? `<td>${botao(r, 0, 'geral')}</td><td>${uso(r, 0)}</td><td><small>Uma chave só, vale para todas</small></td>` : `<td>${empresaAtual ? botao(r, empresaAtual.id, empresaAtual.nome) : ''}</td><td>${empresaAtual ? uso(r, empresaAtual.id) : ''}</td><td><small>${outras(r)}</small></td>`}</tr><tr class="apis" id="apis-${r.id}" ${abertas.has(r.id) ? '' : 'hidden'}><td colspan="4">${r.apis.map(linhaApi).join('')}${r.apoio ? `<small>${esc(r.apoio)}</small>` : ''}</td></tr>`).join('')}</tbody></table>${pronto.conexoes.length ? `<h2 class="sub-conexoes">Conexões de ${esc(empresaAtual?.nome || 'empresa')} usadas pelas APIs</h2><table class="tab-simples conexoes"><tbody>${pronto.conexoes.map(c => `<tr><td><strong>${esc(c.nome)}</strong></td><td>${c.falta ? selo(['Falta cadastrar', 'atencao']) : selo(['Pronta', 'bom'])}</td><td><small>${esc(c.falta || `Vem de: ${c.de}${c.nota ? `. ${c.nota}` : ''}`)}</small></td></tr>`).join('')}</tbody></table>` : ''}`;
+    const marcarTodas = () => { const todas = visiveis.length > 0 && visiveis.every(r => abertas.has(r.id)); const nome = todas ? 'Recolher as APIs das rotinas' : 'Mostrar as APIs de todas as rotinas'; IaServiceGrade.botaoIcone($('abrirTodas'), { icone: todas ? 'fechar_linhas' : 'abrir_linhas', nome, dica: nome }); $('abrirTodas').setAttribute('aria-expanded', todas); };
     const abrirApis = (id, sim) => { abertas[sim ? 'add' : 'delete'](id); $(`apis-${id}`).hidden = !sim; $('chaves').querySelector(`[data-mais="${id}"]`).setAttribute('aria-expanded', sim); marcarTodas(); };
     $('chaves').querySelectorAll('[data-mais]').forEach(b => { b.onclick = () => abrirApis(b.dataset.mais, !abertas.has(b.dataset.mais)); });
-    $('abrirTodas').onclick = () => { const sim = !rotinas.every(r => abertas.has(r.id)); rotinas.forEach(r => abrirApis(r.id, sim)); };
+    $('abrirTodas').onclick = () => { const sim = !visiveis.every(r => abertas.has(r.id)); visiveis.forEach(r => abrirApis(r.id, sim)); };
     marcarTodas();
-    const noNovo = rotinas.filter(r => de(r.id, r.global ? 0 : empresa())?.modo === 'novo').length;
-    $('n-chaves').textContent = `${plural(rotinas.length, 'rotina', 'rotinas')}, ${noNovo} em Novo`;
+    const noNovo = rotinas.filter(r => modoDe(r) === 'novo').length;
+    $('filtro-chaves').innerHTML = [['', 'Todas', rotinas.length], ['antigo', 'Antigo', rotinas.length - noNovo], ['novo', 'Novo', noNovo]].map(([v, nome, n]) => `<button type="button" data-v="${v}" aria-pressed="${v === filtroChaves}">${nome} (${n})</button>`).join('');
+    $('filtro-chaves').querySelectorAll('button').forEach(b => { b.onclick = () => { filtroChaves = b.dataset.v; desenharChaves(dados); $('filtro-chaves').querySelector('[aria-pressed="true"]').focus(); }; });
     IaServiceGrade.telaCheia($('cx-chaves'), $('cx-chaves').querySelector('[data-tela-cheia-grade]'));
     $('chaves').querySelectorAll('[data-api]').forEach(b => { b.onclick = () => ir(`#api/${encodeURIComponent(b.dataset.api)}`); });
     $('chaves').querySelectorAll('.seletor2 button').forEach(b => { b.onclick = seguro(async () => {
@@ -367,7 +375,7 @@
       { title: 'Resultado', field: 'resultado', width: 160, formatter: (c) => selo([c.getValue(), c.getData().ok ? 'bom' : c.getData().indeterminado ? 'atencao' : 'ruim']) },
       { title: 'Código', field: 'status', width: 95 }, { title: 'Tempo (ms)', field: 'ms', width: 115 }, { title: 'Motivo', field: 'motivo', widthGrow: 2, formatter: (c) => `<div class="dois">${esc(c.getValue() || '')}</div>` },
     ], { grupos: [['nome', 'API'], ['por', 'Caminho'], ['resultado', 'Resultado'], ['origem', 'Origem']], singular: 'chamada', varios: 'chamadas', vazio: empresaAtual ? `Nenhuma chamada feita pela Central em ${esc(empresaAtual.nome)}.` : SEM_EMPRESA });
-    if (nova) ligarExclusao(t);
+    if (nova) ligarExclusao(t); else t.deselectRow();
   });
 
   // ── Detalhe ────────────────────────────────────────────────────────────────
