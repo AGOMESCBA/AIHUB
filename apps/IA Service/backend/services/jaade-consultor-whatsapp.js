@@ -9,7 +9,7 @@ const { protegerTexto } = require('./jaade-protecao');
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TTL_MS = 15 * 60000;
-const CMD_RE = /^\s*(?:\/?(chamado|itsm)(?:\s+([\s\S]*))?|1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i;
+const CMD_RE = /^\s*(?:\/?(chamado|itsm)(?:\s+([\s\S]*))?|1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i;
 const CANCELAR_RE = /^\s*(?:cancelar|sair|parar|0)\s*$/i;
 const CONFIRMAR_RE = /^\s*(?:1|sim|s|confirmar|confirmo|ok)\s*$/i;
 

@@ -137,3 +137,14 @@ test('ponta a ponta: consultor envia itsm no IA Talk -> DespachanteWebhooks entr
   assert.match(enviosParaConsultor[1].texto, /Cliente: \*Caieira Ltda\* \(Solicitante: Elson Silva\)/);
   assert.match(enviosParaConsultor[1].texto, /Em qual \*sistema\* isso aconteceu/);
 });
+
+test('"novo chamado" e variações abrem chamado igual no IA Talk e na Jaade (27/12: o IA Command passava e ninguém atendia)', () => {
+  const { COMANDO_CONSULTOR } = require('../backend/atendimento/servico');
+  const { CMD_RE } = require('../../IA Service/backend/services/jaade-consultor-whatsapp');
+  for (const re of [COMANDO_CONSULTOR, CMD_RE]) {
+    for (const t of ['NOVO CHAMADO', 'novo chamado', 'Abrir novo chamado', 'abrir um novo chamado', 'quero abrir um novo chamado', 'outro chamado', 'abrir outro chamado', 'oi, novo chamado', 'chamado', 'abrir chamado', '/chamado', '1'])
+      assert.ok(re.test(t), t);
+    for (const t of ['qual o status do novo chamado', 'novo chamado do cliente travou', 'novo', 'bom dia'])
+      assert.ok(!re.test(t), t);
+  }
+});

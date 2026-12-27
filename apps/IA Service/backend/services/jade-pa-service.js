@@ -408,6 +408,24 @@ function _paginasPdfSemTexto(conteudo) {
 }
 
 /** O que a análise não leu: anexos que não foram copiados, sem conteúdo ou PDF escaneado lido em parte. */
+const MOTIVO_NAO_LIDO = { formato: 'formato que a IA não lê', tamanho: 'acima de 25 MB', inacessivel: 'guardado só no SoftExpert', copia: 'falha ao copiar o arquivo' };
+
+/** Anexos que estão no chamado e não chegaram à análise. null = não foi possível conferir na origem. */
+async function _anexosForaDaAnalise(empresaId, chamado, atendimentoId) {
+  try { return await anexosSoftExpertService.anexosNaoCopiados(empresaId, chamado.id, atendimentoId); }
+  catch (err) {
+    console.error(`[IA Service] Jaade PA: conferência dos anexos na origem falhou (chamado ${chamado.numero}):`, err.message);
+    return null;
+  }
+}
+
+function _resumoAnexos(lidos, naoLidos, falha) {
+  if (falha) return { resultado: 'aviso', texto: `A cópia dos anexos falhou; a análise segue com ${lidos} arquivo(s): ${falha}` };
+  if (naoLidos === null) return { resultado: 'aviso', texto: `${lidos} anexo(s) entregue(s) à IA; não foi possível conferir no SoftExpert se há outros` };
+  if (naoLidos.length) return { resultado: 'aviso', texto: `${lidos} anexo(s) entregue(s) à IA; ${naoLidos.length} no chamado NÃO lido(s): ${naoLidos.map(a => a.nome).join(', ')}` };
+  return { resultado: 'ok', texto: lidos ? `${lidos} anexo(s) entregue(s) à IA` : 'O chamado não tem anexos' };
+}
+
 async function _arquivosNaoLidos(empresaId, chamadoId, atendimentoId, anexos, mensagemAnaliseId) {
   const naoLidos = (await anexosSoftExpertService.anexosNaoCopiados(empresaId, chamadoId, atendimentoId))
     .map(a => ({ nome: a.nome, extensao: a.extensao, motivo: a.motivo }));
@@ -892,10 +910,12 @@ async function processarExecucao(cfg, fonte, exec) {
     });
     const anexos = anexoRepo.listarAnexos(empresaId, atendimento.id);
     const arquivos = anexos.map(a => a.nomeOriginal || a.nome || 'arquivo');
-    _evento(exec, 'anexos', falhaAnexos ? 'aviso' : 'ok',
-      falhaAnexos ? `A cópia dos anexos falhou; a análise segue com ${anexos.length} arquivo(s): ${falhaAnexos}`
-        : anexos.length ? `${anexos.length} anexo(s) entregue(s) à IA` : 'O chamado não tem anexos',
-      arquivos.length ? { arquivos } : null);
+    // "Não tem anexos" só depois de conferir na origem (037618: o chamado tinha um ZIP não lido).
+    const naoLidosOrigem = falhaAnexos ? null : await _anexosForaDaAnalise(empresaId, chamado, atendimento.id);
+    const resumoAnexos = _resumoAnexos(anexos.length, naoLidosOrigem, falhaAnexos);
+    _evento(exec, 'anexos', resumoAnexos.resultado, resumoAnexos.texto,
+      arquivos.length || naoLidosOrigem?.length ? { arquivos: arquivos.length ? arquivos : undefined,
+        anexosNaoLidos: naoLidosOrigem?.length ? naoLidosOrigem.map(a => `${a.nome}: ${MOTIVO_NAO_LIDO[a.motivo] || a.motivo}`) : undefined } : null);
     // Chamado informado pelo cliente (desligado por padrão). Falha aqui nunca
     // impede a análise: segue sem a referência e registra o motivo.
     let referenciasCliente = [];

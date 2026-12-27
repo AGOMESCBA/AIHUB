@@ -224,3 +224,29 @@ test('tudo certo: nenhum aviso para a IA nem para o analista', async () => {
   const r = await servico.garantirAnexosParaIA(EMPRESA, chamadoId, atendimentoId, RAPIDO);
   assert.deepEqual(servico.descreverGarantia(r), { avisoAnalista: null, avisoIA: null });
 });
+
+test('ZIP com um arquivo só (.prw do WhatsApp) é lido pela IA nos dois caminhos; com vários ou com executável, não', async () => {
+  const JSZip = require('jszip');
+  const zipar = async (itens) => { const z = new JSZip(); for (const [n, c] of itens) z.file(n, c); return z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }); };
+  const anexo = (oid, nome, b, extras = {}) => bruto(oid, nome, { IDEXTENSION: 'ZIP', FLDATA: b.toString('base64'), NRSIZE: b.length, ...extras });
+  const fonte = 'User Function CDAP003P()\nReturn .T.\n';
+  const prw = await zipar([['CDAP003P.prw', fonte]]);
+  const montar = async () => [
+    anexo('Z1', '037616_CDAP003P_PRW.ZIP', prw),
+    anexo('Z2', '037616_OUTRO_PRW.ZIP', await zipar([['037616_OUTRO_PRW.ZIP', await zipar([['OUTRO.prw', fonte]])]]), { origem: 'workflow' }),
+    anexo('Z3', 'VARIOS.ZIP', await zipar([['a.txt', 'a'], ['b.txt', 'b']])),
+    anexo('Z4', 'PROGRAMA_EXE.ZIP', await zipar([['programa.exe', 'MZ']])),
+    anexo('Z5', 'QUEBRADO.ZIP', Buffer.from('nao e zip')),
+  ];
+  for (const caminho of ['garantirAnexosParaIA', 'sincronizarAnexosParaAtendimento']) {
+    const { chamadoId, atendimentoId } = novoAtendimento();
+    origem = await montar();
+    const r = await servico[caminho](EMPRESA, chamadoId, atendimentoId, RAPIDO);
+    const copias = anexoRepo.listarAnexos(EMPRESA, atendimentoId);
+    assert.deepEqual(copias.map(c => c.nomeOriginal).sort(), ['CDAP003P.prw', 'OUTRO.prw'], caminho);
+    for (const c of copias) assert.match(c.conteudoExtraido, /User Function CDAP003P/);
+    if (r.faltantes) assert.deepEqual(r.faltantes.map(x => x.motivo), ['tipo_nao_lido', 'tipo_nao_lido', 'tipo_nao_lido']);
+    await servico[caminho](EMPRESA, chamadoId, atendimentoId, RAPIDO);
+    assert.equal(anexoRepo.listarAnexos(EMPRESA, atendimentoId).length, 2, 'não duplica');
+  }
+});

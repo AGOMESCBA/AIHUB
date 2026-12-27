@@ -35,7 +35,7 @@ const transcricao = require('../transcricao');
 // Pedido de abertura do consultor (texto ou transcrição da voz).
 const COMANDO_CONSULTOR = {
   test: (t) => /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(String(t || ''))
-    || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+(?:um\s+)?)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(String(t || '')),
+    || /^\s*(?:1|(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade))\s*[.!?]*$/i.test(String(t || '')),
 };
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 
@@ -2307,4 +2307,4 @@ class Atendimento {
   }
 }
 
-module.exports = { Atendimento, validarHorario, validarForaHorario };
+module.exports = { Atendimento, validarHorario, validarForaHorario, COMANDO_CONSULTOR };

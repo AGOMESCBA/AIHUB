@@ -1945,6 +1945,11 @@ test('arquivos não lidos: aviso fixo antes do fecho, fora da conferência de st
     respostasIA = [RESPOSTA_OK];
     await jade.executarCiclo(EMPRESA, fonte.id);
     assert.ok(!execs()[0].textoCliente.includes('Sobre os arquivos'));
+    // 037618: com anexo não lido no chamado, a auditoria nunca diz "não tem anexos".
+    const ev = jade.getAuditoria(EMPRESA, fonte.id, execs()[0].id).eventos.find(e => e.etapa === 'anexos');
+    assert.equal(ev.situacao, 'aviso');
+    assert.match(JSON.stringify(ev), /0 anexo\(s\) entregue\(s\) à IA; 1 no chamado NÃO lido\(s\): notas\.rar/);
+    assert.deepEqual(ev.detalhes.anexosNaoLidos, ['notas.rar: formato que a IA não lê']);
 
     await jade.salvarConfig(EMPRESA, fonte.id, { avisoArquivosAtivo: true });
     chamadoNaOrigem('037805');

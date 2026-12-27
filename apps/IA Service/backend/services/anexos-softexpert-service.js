@@ -141,6 +141,29 @@ async function _desembrulharZipUnico(bruto) {
   return { ...bruto, FLDATA: interno.toString('base64'), NRSIZE: interno.length };
 }
 
+// Anexo .zip com UM arquivo dentro (é assim que o IA Service envia .prw e outros tipos ao SoftExpert,
+// 27/12/2026): a IA lê o arquivo original. O banco do SoftExpert pode embrulhar o .zip em outro ZIP, por
+// isso até 3 níveis. Vários arquivos, documento Office ou ZIP ilegível: null (fica só para baixar).
+const ehZip = (bruto) => /^\.?zip$/i.test(String(bruto?.IDEXTENSION || (String(bruto?.NMNAME || '').match(/\.([a-z0-9]{1,8})$/i) || [])[1] || ''));
+async function _abrirZipDeUmArquivo(bruto) {
+  if (!bruto?.FLDATA) return null;
+  let buffer = Buffer.from(bruto.FLDATA, 'base64');
+  for (let nivel = 0; nivel < 3; nivel++) {
+    let zip;
+    try { zip = await require('jszip').loadAsync(buffer); } catch (_) { return null; }
+    const arquivos = Object.values(zip.files).filter(a => !a.dir && !a.name.startsWith('__MACOSX/'));
+    if (arquivos.length !== 1) return null;
+    // Tamanho declarado conferido antes de descompactar.
+    if (Number(arquivos[0]._data?.uncompressedSize) > LIMITE_TAMANHO_BYTES) throw Object.assign(new Error('Arquivo dentro do ZIP acima do limite.'), { codigo: 'arquivo_grande' });
+    try { buffer = await arquivos[0].async('nodebuffer'); } catch (_) { return null; } // com senha ou corrompido
+    const nome = arquivos[0].name.split(/[\\/]/).pop();
+    const extensao = (nome.match(/\.([a-z0-9]{1,10})$/i) || [])[1] || null;
+    if (/^zip$/i.test(extensao || '')) continue;
+    return { ...bruto, NMNAME: nome, IDEXTENSION: extensao, FLDATA: buffer.toString('base64'), NRSIZE: buffer.length };
+  }
+  return null;
+}
+
 // Vários analistas no mesmo chamado, a cópia antecipada e a pesquisa podem pedir o
 // mesmo arquivo ao mesmo tempo: uma única leitura no agente atende todos.
 const _leiturasEmAndamento = new Map();
@@ -394,6 +417,8 @@ async function _copiarBrutosSemConcorrencia(empresaId, chamadoId, atendimentoId,
     let bruto = original;
     try {
       bruto = await _desembrulharZipUnico(original);
+      if (ehZip(bruto)) bruto = await _abrirZipDeUmArquivo(bruto);
+      if (!bruto) continue; // ZIP com vários arquivos ou ilegível: só para baixar
     } catch (err) {
       console.error(`[IA Service] Falha ao abrir o anexo "${original.NMNAME}" do SoftExpert (chamado ${chamadoId}):`, err.message);
       continue;
@@ -527,9 +552,15 @@ async function _garantirItem(empresaId, chamadoId, atendimentoId, item, resultad
     if (copiaIntegra()) return;
     const pelaPasta = _lidoPelaPasta(empresaId, item);
     if (Number(item.CONTEUDO_ACESSIVEL) === 0 && !pelaPasta) { resultado.faltantes.push({ nome, motivo: 'somente_softexpert' }); return; }
-    if (!armazenamento.MIME_PERMITIDOS.has(_mimeTypePorExtensao(item.IDEXTENSION))) { resultado.faltantes.push({ nome, motivo: 'tipo_nao_lido' }); return; }
+    if (!ehZip(item) && !armazenamento.MIME_PERMITIDOS.has(_mimeTypePorExtensao(item.IDEXTENSION))) { resultado.faltantes.push({ nome, motivo: 'tipo_nao_lido' }); return; }
     try {
-      const bruto = await _comTentativas(() => _lerConteudoUmaVez(empresaId, chamadoId, item), tentativas, esperaMs);
+      let bruto = await _comTentativas(() => _lerConteudoUmaVez(empresaId, chamadoId, item), tentativas, esperaMs);
+      if (ehZip(item)) {
+        bruto = await _abrirZipDeUmArquivo(bruto);
+        const legivel = bruto && armazenamento.validarAnexo({ nomeOriginal: bruto.NMNAME, mimeType: _mimeTypePorExtensao(bruto.IDEXTENSION),
+          tamanho: bruto.NRSIZE, conteudo: Buffer.from(bruto.FLDATA, 'base64'), aceitarFontesTextuais: true }).ok;
+        if (!legivel) { resultado.faltantes.push({ nome, motivo: 'tipo_nao_lido' }); return; }
+      }
       const novos = await _copiarBrutosParaAtendimento(empresaId, chamadoId, atendimentoId, [bruto]);
       resultado.copiados.push(...novos);
       if (!copiaIntegra() && !novos.length) resultado.faltantes.push({ nome, motivo: 'falha_copia' });

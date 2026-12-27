@@ -3355,6 +3355,7 @@
     const lista = (k, titulo) => { if (pegar(k)) html += _bloco(titulo, `<ul class="jd-lista">${d[k].map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>`); };
     lista('referenciasIncluidas', 'Chamados incluídos na análise');
     lista('referenciasIgnoradas', 'Chamados informados e não usados');
+    lista('anexosNaoLidos', 'Arquivos do chamado que a IA não leu');
     lista('arquivosNaoLidos', 'Arquivos não lidos — aviso incluído no texto ao cliente');
     lista('avisosNumeros', 'Números de chamado no texto — só aviso, não impedem o envio');
     if (pegar('referenciasCliente')) html += _kv([['Chamado citado no retorno', d.referenciasCliente.join(', ')]]);
