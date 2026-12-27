@@ -2,6 +2,8 @@
 
 // Rotinas por usuário (o resto da guarda é a real: services/rotina-permissao.js). Antes de qualquer rota.
 const ROTINAS_POR_USUARIO = { 10: ['svc-base-historica'], 11: ['svc-radar'] };
+// Chaves Antigo/Novo: aqui sempre Antigo, sem abrir o banco real (os dois caminhos: tests/chaves-rotinas.test.js).
+{ const f = require.resolve('../../IAHUB/backend/central-apis/chaves'); require.cache[f] = { id: f, filename: f, loaded: true, exports: { ROTINAS: [], novo: () => false, modoAtual: () => 'antigo', apiDoCaminho: () => '', usar: (_r, c) => c.antigo() } }; }
 require.cache[require.resolve('../../IAHUB/backend/permissoes/database')] = {
   id: 'permissoes-mock', filename: 'permissoes-mock', loaded: true,
   exports: { getRotinas: (userId) => (ROTINAS_POR_USUARIO[userId] || []).slice() },

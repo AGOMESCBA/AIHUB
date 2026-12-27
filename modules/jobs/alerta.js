@@ -5,6 +5,8 @@
 const repo = require('./repositorio');
 // Reserva por empresa (e-mail/Telegram): fala direto com SMTP/Telegram, sem o site.
 const reservaPadrao = require('../../apps/IAHUB/backend/parametros/alertas-reserva');
+const chaves = require('../../apps/IAHUB/backend/central-apis/chaves');
+const iaCommand = require('../../packages/ia-command-cliente');
 
 const TIMEOUT_MS = 60 * 1000;
 
@@ -16,7 +18,14 @@ function _segredo() {
   return String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET || process.env.SVC_WHATSAPP_OTP_SECRET || '').trim();
 }
 
-async function _iaCommand(caminho, corpo = null) {
+function _iaCommand(caminho, corpo = null, empresaId = corpo?.empresaId) {
+  return chaves.usar({ rotina: 'jobs-alerta', empresaId, api: chaves.apiDoCaminho(caminho) }, {
+    novo: () => iaCommand.chamar(caminho, { corpo, timeoutMs: TIMEOUT_MS }),
+    antigo: () => _iaCommandAntigo(caminho, corpo),
+  });
+}
+
+async function _iaCommandAntigo(caminho, corpo) {
   const segredo = _segredo();
   if (!segredo) throw new Error('Envio de WhatsApp não configurado (segredo do serviço externo ausente).');
   const r = await fetch(`${_base()}${caminho}`, {
@@ -32,7 +41,7 @@ async function _iaCommand(caminho, corpo = null) {
 
 /** Grupos ativos da empresa no IA Command (tela escolhe o destino). */
 function listarGrupos(empresaId) {
-  return _iaCommand(`/api/ia-command/whatsapp/grupos-servico-externo?empresaId=${Number(empresaId)}`);
+  return _iaCommand(`/api/ia-command/whatsapp/grupos-servico-externo?empresaId=${Number(empresaId)}`, null, empresaId);
 }
 
 const TIPOS = { falha: 'falha de job', servico: 'serviço' };

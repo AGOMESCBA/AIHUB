@@ -1,0 +1,260 @@
+'use strict';
+const {createHash,randomUUID}=require('node:crypto');
+const {prever,chave}=require('./previa');
+const {abrirDestino}=require('./destino');
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const exigir=(ok,status=403,msg='Operação não autorizada.')=>{
+  if(!ok) throw Object.assign(Error(msg),{status});
+};
+const contrato={
+  IAHub:{Conta:['Perfil','Situação','Papéis de plataforma']},
+  'IA Command':{'Perfil e ERP':['Papéis','Cliente','Loja','Vendedor','Aprovador','Gestor'],
+    Módulos:['Financeiro','Compras','Por ERP','Legado'],'Empresas e filiais':['Empresa','Filiais'],Agendamentos:['Ativos']},
+  'IA Talk':{Perfil:['Papel','Administrador','Consultor'],Setores:['Equipes'],Canais:['Atendimento','Empresa atendida']},
+  'IA Service':{'Analista e SoftExpert':['Papel','ID SoftExpert','Chat web'],Grupos:['Participação'],Preferências:['Resposta']}
+};
+
+// Projeção positiva dos adaptadores de amostra. Não repassar metadados livres.
+function ler(base,escopo) {
+  const {empresa,nome}=base;
+  const produtos=base.produtos.filter(s=>escopo.total===true || escopo.produtos?.includes(s));
+  exigir(produtos.length);
+  const registros=[];
+  for(const r of base.registros) {
+    exigir(r.empresa===empresa);
+    if(!produtos.includes(r.sistema)) continue;
+    if(escopo.total!==true && r.sistema==='IA Command') {
+      const filiais=r.campos['Empresas e filiais']?.Filiais?.split(',').map(f=>f.trim());
+      if(!filiais?.length || !filiais.every(f=>f && escopo.filiais?.includes(f))) continue;
+    }
+    const {sistema,entidade,id,versao,ativo,telefone,tipos}=r;
+    exigir(Object.hasOwn(contrato,sistema) && [entidade,id,telefone,r.nome].every(v=>typeof v==='string')
+      && typeof ativo==='boolean' && Number.isInteger(versao) && Array.isArray(tipos)
+      && tipos.every(t=>['Colaboradores','Clientes'].includes(t)),422,'Origem inválida.');
+    const campos={};
+    for(const [grupo,lista] of Object.entries(contrato[sistema])) {
+      campos[grupo]={};
+      for(const campo of lista) {
+        const valor=r.campos[grupo]?.[campo] ?? '—';
+        exigir(typeof valor==='string',422,'Campo de origem indisponível.');
+        campos[grupo][campo]=valor;
+      }
+    }
+    registros.push({empresa,sistema,entidade,id,versao,ativo,nome:r.nome,telefone,tipos:[...tipos],campos});
+  }
+  return {empresa,nome,produtos,registros};
+}
+
+function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
+  const emUso=new Set();
+  const somenteImportados=!!opcoes.somenteImportados;
+  function executar(sessao,req) {
+    exigir(sessao?.autor && sessao.escopos instanceof Map);
+    const {empresa,acao,corpo={}}=req;
+    if(acao==='Empresas' && Array.isArray(bases)) return bases.filter(f=>sessao.escopos.has(f.base.empresa))
+      .map(({base})=>({empresa:base.empresa,nome:base.nome}));
+    const escopo=sessao.escopos.get(empresa);
+    exigir(escopo && typeof empresa==='string');
+    const autor=sessao.autor;
+    const total=escopo.total===true;
+    const lerAtual=()=>{
+      const fonte=typeof bases==='function'?bases(empresa):bases.find(f=>f.base.empresa===empresa);
+      exigir(fonte && fonte.base.empresa===empresa);
+      const base=ler(fonte.base,escopo);
+      const estado=db.estado(empresa);
+      const ausentes=fonte.indisponiveis.filter(s=>base.produtos.includes(s));
+      const baseVisivel=somenteImportados && total
+        ? {...base,registros:[...estado.anteriores.values()].filter(r=>base.produtos.includes(r.sistema))}
+        : base;
+      const dados=prever(baseVisivel,total?fonte.provas:new Map(),somenteImportados && total?[]:ausentes,total?estado:undefined);
+      const previaCompleta=somenteImportados && total ? prever(base,fonte.provas,ausentes,estado) : dados;
+      const assinatura=previaCompleta.previa.referencia;
+      const referencia=hash([autor,empresa,assinatura,estado.versao]);
+      dados.previa.referencia=referencia;
+      dados.previa.data=new Date().toLocaleString('pt-BR');
+      dados.referencia=referencia;
+      dados.editar=total;
+      if(somenteImportados && total) {
+        dados.previa.bloqueado=previaCompleta.previa.bloqueado;
+        dados.previa.fontes=previaCompleta.previa.fontes;
+      }
+      if(!total) {
+        delete dados.previa;
+        delete dados.referencia;
+      } else {
+        const presentes=new Set(base.registros.map(chave));
+        dados.previa.removidos=ausentes.length?null:[...estado.anteriores.keys()].filter(k=>!presentes.has(k)).length;
+        dados.lote=estado.atual?.id;
+        dados.propostas=[];
+        dados.modelo=Object.fromEntries(base.produtos.map(s=>[s,Object.fromEntries(
+          Object.entries(contrato[s]).map(([grupo,campos])=>[grupo,Object.fromEntries(campos.map(k=>[k,'']))]))]));
+        for(const e of estado.historico) {
+          const p=dados.pessoas.find(p=>p.id===e.alvo);
+          const legenda=e.instante+' · '+e.operador+' · '+e.tipo;
+          if(e.tipo==='Registrar proposta') {
+            dados.propostas.push({...e.dados,legenda});
+            p?.historico.push(legenda+' · '+e.dados.Nome+' · '+e.dados.Telefone);
+          }
+          for(const ficha of dados.pessoas) {
+            const par=ficha.pares?.find(x=>x.par===e.alvo);
+            if((par || ficha.id===e.alvo) && e.tipo!=='Registrar proposta')
+              ficha.historico.push(legenda+(par?' · '+par.origem.fonte:''));
+          }
+        }
+        dados.auditoria=estado.historico.filter(e=>e.tipo!=='Registrar proposta')
+          .map(e=>e.instante+' · '+e.operador+' · '+e.tipo+' · '+e.alvo);
+      }
+      return {dados,base,estado,ausentes,assinatura,referencia,provas:fonte.provas};
+    };
+    if(['Listar','Pesquisar','Contar','Relatório','Prévia','Listar importação'].includes(acao)) {
+      if(['Prévia','Relatório','Listar importação'].includes(acao)) exigir(total);
+      const {dados,base,estado,ausentes,referencia}=lerAtual();
+      if(acao==='Prévia') return dados.previa;
+      if(acao==='Listar importação') {
+        const sistemas={};
+        for(const s of base.produtos) sistemas[s]=[];
+        for(const r of base.registros) {
+          const k=chave(r);
+          const anterior=estado.anteriores.get(k);
+          sistemas[r.sistema].push({
+            chave:k,sistema:r.sistema,entidade:r.entidade,id:r.id,
+            nome:r.nome,telefone:r.telefone,vinculo:r.tipos.join(', '),
+            papel:r.ativo?Object.values(Object.values(r.campos)[0])[0]:'Inativo',
+            ativo:r.ativo,importado:!!anterior,
+            status:!anterior?'Novo':JSON.stringify(anterior)===JSON.stringify(r)?'Importado':'Atualizado'
+          });
+        }
+        const importadosPorSistema=Object.fromEntries(base.produtos.map(s=>[s,
+          [...estado.anteriores.values()].filter(r=>r.sistema===s).length]));
+        return {referencia,empresa,nome:base.nome,produtos:base.produtos,ausentes,sistemas,importadosPorSistema};
+      }
+      const busca=String(corpo.busca || '').toLowerCase();
+      const itens=dados.pessoas.filter(p=>(p.nome+' '+p.telefone).toLowerCase().includes(busca));
+      if(acao==='Contar') return itens.length;
+      if(acao==='Listar') return dados;
+      return itens.map(({id,nome,telefone,tipos,resumo})=>({id,nome,telefone,tipos,resumo}));
+    }
+    exigir(total && ['Confirmar no destino isolado','Reverter lote','Registrar proposta',
+      'Manter separados','Desfazer separação','Deixar pendente','Importar seleção','Excluir sistema','Classificar vínculo'].includes(acao));
+    exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+    emUso.add(empresa);
+    try {
+      const validar=()=>{
+        const ctx=lerAtual();
+        exigir(!ctx.dados.previa.bloqueado,409,'Origem indisponível ou inconsistente.');
+        exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
+        return ctx;
+      };
+      if(acao==='Confirmar no destino isolado') {
+        const {dados,base,assinatura,referencia,provas,ausentes}=validar();
+        const alvo=somenteImportados?prever(base,provas,ausentes,db.estado(empresa)):dados;
+        return db.confirmar({empresa,autor,referencia,assinatura,pessoas:alvo.pessoas,
+          registros:new Map(base.registros.map(r=>[chave(r),r])),provas},validar,aposCheckpoint);
+      }
+      if(acao==='Importar seleção') {
+        const ctx=lerAtual();
+        exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
+        const porChave=new Map(ctx.base.registros.map(r=>[chave(r),r]));
+        let selecionados=[];
+        if(corpo.todos && typeof corpo.sistema==='string') {
+          exigir(ctx.base.produtos.includes(corpo.sistema) && !ctx.ausentes.includes(corpo.sistema),409,'Sistema indisponível.');
+          selecionados=ctx.base.registros.filter(r=>r.sistema===corpo.sistema).map(chave);
+        } else {
+          exigir(Array.isArray(corpo.chaves) && corpo.chaves.length>0,422,'Selecione ao menos um registro para importar.');
+          selecionados=[...new Set(corpo.chaves.filter(k=>typeof k==='string'))];
+        }
+        const mapa=new Map(ctx.estado.anteriores);
+        let alterados=0;
+        for(const k of selecionados) {
+          const r=porChave.get(k);
+          exigir(r,422,'Registro selecionado inválido.');
+          if(!mapa.has(k) || JSON.stringify(mapa.get(k))!==JSON.stringify(r)) alterados++;
+          mapa.set(k,r);
+        }
+        if(!alterados) return 'Nenhuma alteração pendente nos registros selecionados.';
+        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
+        exigir(!proj.previa.bloqueado,409,'Seleção inconsistente para importação.');
+        const msg=db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
+          pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Importação seletiva',
+          eventoDados:{selecionados:selecionados.length,alterados,sistema:corpo.sistema || 'Misto'}});
+        return msg || 'Importação concluída: '+alterados+' registro(s) incorporado(s).';
+      }
+      if(acao==='Excluir sistema') {
+        const ctx=lerAtual();
+        exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
+        const {sistema}=corpo;
+        exigir(typeof sistema==='string' && ctx.base.produtos.includes(sistema),422,'Sistema inválido.');
+        const mapa=new Map();
+        let removidos=0;
+        for(const [k,r] of ctx.estado.anteriores.entries()) {
+          if(r.sistema===sistema) removidos++;
+          else mapa.set(k,r);
+        }
+        if(!removidos) return 'Nenhum registro importado para '+sistema+'.';
+        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
+        db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
+          pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Exclusão de sistema',
+          eventoDados:{sistema,removidos}});
+        return 'Importação de '+sistema+' excluída ('+removidos+' registro(s) removido(s)).';
+      }
+      if(acao==='Classificar vínculo') {
+        const ctx=lerAtual();
+        exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
+        const p=ctx.dados.pessoas.find(x=>x.id===corpo.id);
+        exigir(p && Array.isArray(corpo.tipos) && corpo.tipos.length>0 &&
+          corpo.tipos.every(t=>['Colaboradores','Clientes'].includes(t)),422,'Informe um vínculo válido.');
+        const mapa=new Map(ctx.estado.anteriores);
+        let atualizados=0;
+        for(const k of p.chaves) {
+          const r=mapa.get(k);
+          if(r) {
+            mapa.set(k,{...r,tipos:[...new Set(corpo.tipos)]});
+            atualizados++;
+          }
+        }
+        exigir(atualizados>0,409,'Importe o registro antes de classificar o vínculo.');
+        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
+        db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
+          pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Vínculo classificado',
+          eventoDados:{id:p.id,tipos:corpo.tipos}});
+        return 'Vínculo definido como '+corpo.tipos.join(', ')+' no cadastro de homologação.';
+      }
+      return db.atomico(()=>{
+        const {dados}=validar();
+        if(acao==='Reverter lote') {
+          exigir(dados.lote && corpo.lote===dados.lote,409,'Lote desatualizado.');
+          db.reverter(empresa,autor,corpo.lote);
+          return 'Lote revertido. Histórico preservado.';
+        }
+        const p=dados.pessoas.find(p=>p.id===corpo.id);
+        if(acao==='Registrar proposta') {
+          exigir(corpo.id===undefined || p);
+          const {proposta,tipo,alteracoes=[]}=corpo;
+          exigir((p?p.tipos:['Colaboradores','Clientes']).includes(tipo));
+          exigir(proposta && Object.keys(proposta).length===2 &&
+            ['Nome','Telefone'].every(k=>typeof proposta[k]==='string' && proposta[k].trim() && proposta[k].length<=100)
+            && /^[+() 0-9.-]+$/.test(proposta.Telefone),422,'Revise nome e telefone.');
+          exigir(Array.isArray(alteracoes) && alteracoes.length<=40);
+          const campos={};
+          for(const item of alteracoes) {
+            const {sistema,grupo,campo,valor}=item || {};
+            const modelo=p?.sistemas || dados.modelo;
+            exigir([sistema,grupo,campo,valor].every(v=>typeof v==='string' && v.trim() && v.length<=100));
+            exigir(Object.hasOwn(modelo,sistema) && Object.hasOwn(modelo[sistema],grupo)
+              && Object.hasOwn(modelo[sistema][grupo],campo));
+            campos[[sistema,grupo,campo].join(' · ')]=valor.trim();
+          }
+          db.evento(empresa,autor,acao,p?.id || randomUUID(),{Nome:proposta.Nome,Telefone:proposta.Telefone,tipo,novo:!p,campos});
+          return 'Proposta registrada sem alterar a origem.';
+        }
+        const par=p?.pares?.find(x=>x.par===(corpo.par ?? p.par));
+        exigir(p?.motivo && (par || (!p.par && acao==='Deixar pendente')) &&
+          !!par?.separado===(acao==='Desfazer separação'));
+        db.evento(empresa,autor,acao,par?.par || p.id);
+        return 'Decisão registrada.';
+      });
+    } finally {emUso.delete(empresa);}
+  }
+  return {executar,db,bases,fechar:()=>db.fechar()};
+}
+module.exports={central};

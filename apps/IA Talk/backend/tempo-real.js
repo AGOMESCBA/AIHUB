@@ -24,8 +24,14 @@ function configurarTempoReal(ns, { db, supervisor, atendimento = null }) {
   const S = EVENTOS_SOCKET.servidor;
 
   ns.use((socket, next) => {
-    const s = sessoes.validar(db, lerCookieDoHandshake(socket));
-    if (!s) return next(new Error('nao_autenticado'));
+    const daSessao = sessoes.validar(db, lerCookieDoHandshake(socket));
+    if (!daSessao) return next(new Error('nao_autenticado'));
+    // Empresa da aba: mesma conferência da API; sem acesso, o socket não conecta.
+    const empresaDaAba = String(socket.handshake.auth?.empresa || '');
+    const s = sessoes.paraEmpresa(db, daSessao, empresaDaAba);
+    if (!s) return next(new Error('sem_permissao'));
+    socket.data.empresaDaAba = empresaDaAba && empresaDaAba !== daSessao.empresa_id ? empresaDaAba : null;
+    socket.data.papel = s.papel;
     socket.data.sessaoId = s.id;
     socket.data.empresaId = s.empresa_id;
     socket.data.rotinas = rotinasDaSessao(s);
@@ -66,8 +72,13 @@ function configurarTempoReal(ns, { db, supervisor, atendimento = null }) {
 
   const t = setInterval(async () => {
     for (const socket of await ns.fetchSockets()) {
-      const s = db.prepare('SELECT revogada_em, expira_em FROM sessoes WHERE id = ?').get(socket.data.sessaoId);
-      if (!s || s.revogada_em || Date.parse(s.expira_em) <= Date.now()) socket.disconnect(true);
+      const s = db.prepare('SELECT s.*, u.administrador_plataforma FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id WHERE s.id = ?').get(socket.data.sessaoId);
+      if (!s || s.revogada_em || Date.parse(s.expira_em) <= Date.now()) { socket.disconnect(true); continue; }
+      // Aba em outra empresa: perder o vínculo (ou mudar de papel) lá não encerra a sessão, só este socket.
+      if (socket.data.empresaDaAba && socket.data.empresaDaAba !== s.empresa_id) {
+        const la = sessoes.paraEmpresa(db, s, socket.data.empresaDaAba);
+        if (!la || la.papel !== socket.data.papel) socket.disconnect(true);
+      }
     }
   }, REVALIDAR_MS);
   t.unref?.();

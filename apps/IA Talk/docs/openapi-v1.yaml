@@ -36,6 +36,10 @@ tags:
     description: Recuperação de eventos por cursor opaco (complemento aos webhooks)
   - name: Lotes
     description: Mensageria — lotes por modelo ou texto pronto, para telefone ou grupo (contratos §17)
+  - name: Mídias
+    description: Download autenticado de mídias vinculadas às mensagens da empresa
+  - name: Atendimento (Uso restrito)
+    description: Rotas de uso restrito para sistemas de origem e automação de atendimento (Jaade)
 paths:
   /modelos-noticias:
     get:
@@ -210,7 +214,8 @@ paths:
       summary: Consultar estado de uma mensagem
       description: |
         Retorna o estado atual e a linha do tempo de estados de uma mensagem de saída
-        criada pela mesma empresa. Exige escopo `mensagens:ler`.
+        criada pela mesma empresa. Exige escopo `mensagens:ler`. Se a empresa ligar a proteção
+        "Leitura entre aplicações", a mensagem de outra aplicação responde 404.
       operationId: consultarMensagem
       parameters:
         - name: id
@@ -416,6 +421,303 @@ paths:
               schema: { $ref: '#/components/schemas/LoteDetalhe' }
         '401': { $ref: '#/components/responses/Erro' }
         '404': { $ref: '#/components/responses/Erro' }
+  /midias/{id}:
+    get:
+      tags: [Mídias]
+      summary: Baixar conteúdo de mídia em base64
+      description: |
+        Exige escopo `mensagens:ler`. Retorna `{ id, nome, mime, bytes, dados_base64 }` da mídia da empresa.
+        Se a empresa ligar a proteção "Leitura entre aplicações", o arquivo que não foi enviado
+        nem entregue à aplicação responde 404.
+      operationId: baixarMidia
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Conteúdo da mídia em base64
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+  /conversas:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Abrir ou vincular conversa a partir de chamado (uso restrito)
+      description: Uso restrito ao sistema de origem. Exige escopo `conversas:criar`.
+      operationId: abrirConversaPorChamado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [canal, contato, referencia]
+              properties:
+                canal: { type: string }
+                contato:
+                  type: object
+                  required: [telefone]
+                  properties:
+                    telefone: { type: string }
+                    nome: { type: string, maxLength: 80 }
+                referencia:
+                  type: object
+                  required: [sistema, id]
+                  properties:
+                    sistema: { type: string }
+                    id: { type: string, maxLength: 64 }
+                    titulo: { type: string, maxLength: 200 }
+                    link: { type: string, format: uri }
+                setor: { type: string }
+                contexto: { type: string }
+                prioridade: { type: string, enum: [normal, alta] }
+                mensagem_inicial: { type: string }
+      responses:
+        '200':
+          description: Conversa já existente vinculada à referência
+        '201':
+          description: Nova conversa criada
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Listar conversas vinculadas à aplicação (uso restrito)
+      description: Uso restrito ao sistema de origem e automação. Exige escopo `conversas:ler`.
+      operationId: listarConversasAplicacao
+      parameters:
+        - { name: referencia, in: query, required: false, schema: { type: string } }
+        - { name: situacao, in: query, required: false, schema: { type: string, enum: [aberta, encerrada] } }
+        - { name: limite, in: query, required: false, schema: { type: integer } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Lista paginada de conversas da aplicação
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /conversas/{id}:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Consultar detalhe da conversa vinculada à aplicação (uso restrito)
+      description: Uso restrito ao sistema de origem e automação. Exige escopo `conversas:ler`.
+      operationId: consultarConversaAplicacao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Detalhe da conversa
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+  /conversas/{id}/mensagens:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Enviar resposta da automação na conversa (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar` e `Idempotency-Key`.
+      operationId: responderConversaAutomacao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [texto, responsavel_versao]
+              properties:
+                texto: { type: string }
+                responsavel_versao: { type: integer }
+      responses:
+        '202':
+          description: Resposta aceita para envio
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
+  /conversas/{id}/encerrar:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Encerrar conversa pela automação (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar`.
+      operationId: encerrarConversaAutomacao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [responsavel_versao]
+              properties:
+                responsavel_versao: { type: integer }
+                motivo: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Conversa encerrada ou já encerrada
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
+  /conversas/{id}/transferir:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Transferir conversa da automação para atendimento humano (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir` e `Idempotency-Key`.
+      operationId: transferirConversaAutomacao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setor, motivo, responsavel_versao]
+              properties:
+                setor: { type: string }
+                consultor: { type: string }
+                motivo: { type: string, maxLength: 500 }
+                responsavel_versao: { type: integer }
+      responses:
+        '200':
+          description: Repetição idempotente com a transferência original
+        '202':
+          description: Transferência registrada aguardando atendimento humano
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+        '409': { $ref: '#/components/responses/Erro' }
+  /consultores:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Listar consultores da empresa para transferência (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.
+      operationId: listarConsultoresAutomacao
+      parameters:
+        - { name: setor, in: query, required: false, schema: { type: string } }
+        - { name: nome, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Lista de consultores elegíveis (telefone mascarado)
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /consultores/sessao/encerrar:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Encerrar sessão de abertura emergencial do consultor (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar`.
+      operationId: encerrarSessaoConsultor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [canal, consultor]
+              properties:
+                canal: { type: string }
+                consultor: { type: string }
+      responses:
+        '200':
+          description: Sessão encerrada e estado do IA Command informado
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+  /setores:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Listar setores humanos elegíveis da empresa (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.
+      operationId: listarSetoresAutomacao
+      responses:
+        '200':
+          description: Lista de setores ativos sem automação
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /transferencias/indicadores:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Consultar indicadores de transferências da aplicação (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.
+      operationId: consultarIndicadoresTransferencias
+      parameters:
+        - { name: de, in: query, required: false, schema: { type: string, format: date } }
+        - { name: ate, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Totais por situação e tempo médio de aceite
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /transferencias/{id}:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Consultar detalhe de uma transferência da aplicação (uso restrito)
+      description: Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.
+      operationId: consultarTransferenciaAutomacao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Dados da transferência
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+        '404': { $ref: '#/components/responses/Erro' }
+  /retornos:
+    get:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Buscar retornos pendentes de confirmação (uso restrito)
+      description: Uso restrito ao sistema de origem. Exige escopo `conversas:ler`.
+      operationId: listarRetornos
+      parameters:
+        - { name: limite, in: query, required: false, schema: { type: integer } }
+        - { name: tipo, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Lista de retornos não confirmados
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
+  /retornos/confirmar:
+    post:
+      tags: [Atendimento (Uso restrito)]
+      x-uso-restrito: true
+      summary: Confirmar recebimento de retornos (uso restrito)
+      description: Uso restrito ao sistema de origem. Exige escopo `conversas:ler`.
+      operationId: confirmarRetornos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { type: string }
+      responses:
+        '200':
+          description: IDs confirmados e desconhecidos
+        '400': { $ref: '#/components/responses/Erro' }
+        '401': { $ref: '#/components/responses/Erro' }
+        '403': { $ref: '#/components/responses/Erro' }
 webhooks:
   evento:
     post:

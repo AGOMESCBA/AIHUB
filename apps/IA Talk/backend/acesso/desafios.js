@@ -12,6 +12,7 @@ const { hashSecreto } = require('../seguranca/cifra');
 const telefone = require('../seguranca/telefone');
 const { enviarCodigo } = require('./envio-codigo');
 const { erro } = require('../erros');
+const { PAPEIS_DO_TELEFONE } = require('./papeis');
 
 const VALIDADE_CODIGO_MS = 5 * 60 * 1000;
 const MAX_TENTATIVAS = 5;
@@ -29,17 +30,22 @@ function empresaPorApelido(db, apelido) {
   return e;
 }
 
-// Usuário ativo que pode entrar nesta empresa (vínculo ativo ou administração da plataforma).
+// Quem entra por telefone, para usar o chat: Atendente e Supervisor com vínculo ativo.
+// O mesmo vínculo precisa continuar válido ao confirmar um código já emitido.
+const VINCULO_TELEFONE = `
+  FROM usuarios u
+  JOIN membros m ON m.usuario_id = u.id
+  JOIN empresas e ON e.id = m.empresa_id
+  WHERE e.id = ? AND e.situacao = 'ativa'
+    AND m.situacao = 'ativo' AND m.papel IN (${PAPEIS_DO_TELEFONE.map(p => `'${p}'`).join(', ')})
+    AND u.situacao = 'ativo' AND u.administrador_plataforma = 0`;
+
 function usuarioDoTelefone(db, empresaId, tel) {
   const variantes = telefone.variantesBrasil(tel);
   if (!variantes.length) return null;
   const marcas = variantes.map(() => '?').join(',');
   return db.prepare(`
-    SELECT u.* FROM usuarios u
-      LEFT JOIN membros m ON m.usuario_id = u.id AND m.empresa_id = ? AND m.situacao = 'ativo'
-     WHERE u.telefone IN (${marcas}) AND u.situacao = 'ativo'
-       AND (m.id IS NOT NULL OR u.administrador_plataforma = 1)
-     LIMIT 1`).get(empresaId, ...variantes) || null;
+    SELECT u.* ${VINCULO_TELEFONE} AND u.telefone IN (${marcas}) LIMIT 1`).get(empresaId, ...variantes) || null;
 }
 
 function conferirLimites(db, { telHash, ip, agoraMs }) {
@@ -104,6 +110,10 @@ function confirmarCodigo(db, { desafioId, codigo, agoraMs = Date.now() }) {
     throw erro('requisicao_invalida', 'Código incorreto.', { campos: { codigo: 'Código incorreto.' }, detalhe: { tentativas_restantes: MAX_TENTATIVAS - tentativas } });
   }
   db.prepare('UPDATE desafios_login SET tentativas = ?, consumido_em = ? WHERE id = ?').run(tentativas, agora(), d.id);
+  const atual = db.prepare(`SELECT u.telefone ${VINCULO_TELEFONE} AND u.id = ?`).get(d.empresa_id, d.usuario_id);
+  if (!atual || !telefone.variantesBrasil(atual.telefone).some(t => hashTelefone(t) === d.telefone_hash)) {
+    throw erro('nao_encontrado', 'O código expirou. Peça um novo.');
+  }
   return { usuario_id: d.usuario_id, empresa_id: d.empresa_id };
 }
 

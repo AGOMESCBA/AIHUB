@@ -68,7 +68,7 @@ module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
 
   app.post('/api/integracoes/se/config', requireAuth, requireEmpresa, (req, res) => {
     const eid = _resolverEid(req);
-    const { se_url, se_token, campo_empresa_id, campo_empresa_nome, integration_source, se_api_flow_id, se_api_grid_config_id } = req.body;
+    const { se_url, se_token, campo_empresa_id, campo_empresa_nome, campo_vaga, integration_source, se_api_flow_id, se_api_grid_config_id } = req.body;
     const source = integration_source || 'legacy';
     if (source === 'legacy' && (!se_url || !se_token))
       return res.status(400).json({ error: 'se_url e se_token são obrigatórios para integração padrão' });
@@ -81,6 +81,7 @@ module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
       se_token:              (se_token || '').trim(),
       campo_empresa_id:      (campo_empresa_id   || '').trim(),
       campo_empresa_nome:    (campo_empresa_nome || '').trim(),
+      ...(campo_vaga === undefined ? {} : { campo_vaga: String(campo_vaga || '').trim() }),
       integration_source:    source,
       se_api_flow_id:        source === 'flow' ? Number(se_api_flow_id) : null,
       se_api_grid_flow_id:   source === 'grid' ? Number(se_api_grid_config_id) : null,
@@ -255,7 +256,7 @@ module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
 
     for (const cid of idsParaEnviar) {
       const curriculo = curriculos.find(c => c.id === cid);
-      if (curriculo) { curriculo.empresa_id = String(eid); curriculo.empresa_nome = empresaNome; }
+      if (curriculo) { curriculo.empresa_id = String(eid); curriculo.empresa_nome = empresaNome; curriculo.vaga_texto = service.textoVaga(analise.vaga_id, analise.funcao_nome); }
 
       if (!curriculo) {
         db.saveLog(eid, {
@@ -461,6 +462,7 @@ module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
       vagaNome = logExist?.vaga_nome ?? null;
     }
 
+    curriculo.vaga_texto = service.textoVaga(vagaId, vagaNome);
     if (db.jaIntegrado(eid, Number(curriculo_id), analise_id)) {
       return res.status(409).json({ error: 'Este currículo já foi integrado com sucesso nesta análise. Use "Reverter" antes de reenviar.' });
     }

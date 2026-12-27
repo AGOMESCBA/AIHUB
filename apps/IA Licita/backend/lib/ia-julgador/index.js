@@ -113,38 +113,86 @@ function extrairJsonDeTexto(bruto) {
 
 /**
  * Cliente LLM multi-provider (Gemini / Groq) reaproveitando dependências do IAHub.
+ * Gemini primeiro; se ele falhar e houver chave da Groq, a Groq responde.
  */
-async function chamarLLMJson({ sistema, usuario }) {
+async function chamarLLMJson({ sistema, usuario }, { gemini = chamarGemini, groq = chamarGroq } = {}) {
   const groqKey = process.env.GROQ_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
 
   if (geminiKey) {
-    const { GoogleGenerativeAI } = require('@google/generative-ai');
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    const model = genAI.getGenerativeModel({
-      model: process.env.IA_LICITA_GEMINI_MODEL || 'gemini-2.0-flash',
-      generationConfig: { responseMimeType: 'application/json' },
-    });
-    const resp = await model.generateContent(`${sistema}\n\n${usuario}`);
-    return extrairJsonDeTexto(resp.response.text());
+    try { return await gemini(geminiKey, sistema, usuario); }
+    catch (e) {
+      if (!groqKey) throw e;
+      console.warn(`[IA Licita] Gemini falhou (${e.status || e.name}); usando a Groq.`);
+    }
   }
-
-  if (groqKey) {
-    const Groq = require('groq-sdk');
-    const groq = new Groq({ apiKey: groqKey });
-    const resp = await groq.chat.completions.create({
-      model: process.env.IA_LICITA_GROQ_MODEL || 'llama-3.3-70b-versatile',
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: sistema },
-        { role: 'user', content: usuario },
-      ],
-      temperature: 0.1,
-    });
-    return extrairJsonDeTexto(resp.choices?.[0]?.message?.content || '{}');
-  }
+  if (groqKey) return groq(groqKey, sistema, usuario);
 
   throw new Error('Nenhum provedor de IA configurado (GEMINI_API_KEY ou GROQ_API_KEY).');
+}
+
+const AVISO_PARCIAL = 'Leitura parcial: o documento passou do limite da conta de IA e só o início dele foi analisado. Confira o restante no edital.';
+
+/**
+ * Quando a Groq recusa por tamanho (413), corta o documento na proporção que ela mesma informa.
+ * Devolve null se não houver o que cortar.
+ */
+function reduzirAoLimite(usuario, mensagemErro) {
+  const m = String(mensagemErro || '').match(/Limit (\d+), Requested (\d+)/i);
+  const abre = '<document_content>\n';
+  const fecha = '\n</document_content>';
+  const ini = usuario.indexOf(abre);
+  const fim = usuario.lastIndexOf(fecha);
+  if (!m || ini < 0 || fim < ini) return null;
+  const inicioDoc = ini + abre.length;
+  // Folga de 15%: a contagem de tokens varia com o trecho.
+  const cabe = Math.floor(usuario.length * (Number(m[1]) / Number(m[2])) * 0.85);
+  const tamanho = cabe - (usuario.length - (fim - inicioDoc));
+  if (tamanho <= 0 || tamanho >= fim - inicioDoc) return null;
+  return usuario.slice(0, inicioDoc + tamanho) + usuario.slice(fim);
+}
+
+function marcarParcial(obj) {
+  if (obj?.resposta) return { ...obj, resposta: `${obj.resposta}\n\n${AVISO_PARCIAL}` };
+  return { ...obj, riscos_e_alertas: [AVISO_PARCIAL, ...(Array.isArray(obj?.riscos_e_alertas) ? obj.riscos_e_alertas : [])] };
+}
+
+async function chamarGroq(groqKey, sistema, usuario, enviar = enviarGroq) {
+  try { return await enviar(groqKey, sistema, usuario); }
+  catch (e) {
+    const menor = e.status === 413 ? reduzirAoLimite(usuario, e.message) : null;
+    if (!menor) throw e;
+    console.warn('[IA Licita] Documento maior que o limite da Groq; analisando só o início.');
+    return marcarParcial(await enviar(groqKey, sistema, menor));
+  }
+}
+
+async function chamarGemini(geminiKey, sistema, usuario) {
+  const { GoogleGenerativeAI } = require('@google/generative-ai');
+  const genAI = new GoogleGenerativeAI(geminiKey);
+  const model = genAI.getGenerativeModel({
+    model: process.env.IA_LICITA_GEMINI_MODEL || 'gemini-3.5-flash',
+    generationConfig: { responseMimeType: 'application/json' },
+  });
+  const resp = await model.generateContent(`${sistema}\n\n${usuario}`);
+  return extrairJsonDeTexto(resp.response.text());
+}
+
+async function enviarGroq(groqKey, sistema, usuario) {
+  const Groq = require('groq-sdk');
+  const groq = new Groq({ apiKey: groqKey });
+  const model = process.env.IA_LICITA_GROQ_MODEL || 'openai/gpt-oss-120b';
+  const resp = await groq.chat.completions.create({
+    model,
+    ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: sistema },
+      { role: 'user', content: usuario },
+    ],
+    temperature: 0.1,
+  });
+  return extrairJsonDeTexto(resp.choices?.[0]?.message?.content || '{}');
 }
 
 module.exports = {
@@ -155,4 +203,5 @@ module.exports = {
   validarRespostaQa,
   extrairJsonDeTexto,
   chamarLLMJson,
+  chamarGroq,
 };

@@ -57,7 +57,8 @@
   const frame = document.createElement('iframe');
   frame.className = 'jobs-frame';
   frame.title = 'Jobs do IA Service';
-  frame.src = `/iahub/jobs?embedded=1&sistema=ia-service${tema ? `&tema=${tema}` : ''}`;
+  const empresaDaAba = Number(window._iahubEmpresa?.id) || 0;
+  frame.src = `/iahub/jobs?embedded=1&sistema=ia-service&empresa_id=${empresaDaAba}${tema ? `&tema=${tema}` : ''}`;
   conteudo.appendChild(frame);
 })();
 </script>

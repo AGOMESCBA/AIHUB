@@ -64,7 +64,7 @@ function pessoa(empresaId, nome, papel, { rotinasHub = null } = {}) {
   const id = novoId('usuario'); const t = agora();
   db.prepare('INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)').run(id, nome, String(telSeq++), t, t);
   db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, id, papel, t, t);
-  const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: rotinasHub ? 'hub' : 'telefone', rotinasHub });
+  const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: rotinasHub || papel !== 'atendente' ? 'hub' : 'telefone', rotinasHub });
   return { id, nome, ir: navegador(token) };
 }
 function setor(empresaId, nome, membros = []) {

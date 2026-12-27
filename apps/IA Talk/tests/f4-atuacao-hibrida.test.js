@@ -62,7 +62,7 @@ function usuario(nome) {
 function membro(empresaId, usuarioId, papel) {
   const t = agora();
   db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, usuarioId, papel, t, t);
-  const token = sessoes.criar(db, { usuarioId, empresaId, origem: 'telefone' });
+  const token = sessoes.criar(db, { usuarioId, empresaId, origem: papel === 'atendente' ? 'telefone' : 'hub' });
   return { id: usuarioId, empresaId, ir: ir(token), acesso: { empresaId, usuarioId, veTudo: ['admin_empresa', 'supervisor'].includes(papel), rotinas: rotinasDe({ papel }) } };
 }
 function setor(empresaId, nome, pessoas = []) {

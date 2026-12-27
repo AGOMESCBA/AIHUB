@@ -19,7 +19,7 @@
     if (anexo.status_download === 'baixado') {
       aviso.hidden = true;
       iframe.hidden = false;
-      iframe.src = `${API}/anexos/${encodeURIComponent(anexo.id)}/download`;
+      iframe.src = window.LicitaUI.comEmpresa(`${API}/anexos/${encodeURIComponent(anexo.id)}/download`);
     } else {
       iframe.hidden = true;
       iframe.src = 'about:blank';

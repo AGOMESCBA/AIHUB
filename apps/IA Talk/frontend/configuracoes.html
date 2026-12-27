@@ -33,6 +33,9 @@
         <button class="btn btn-ghost tlk-btn-enviar" type="button" id="btn-testar-email" title="Testar envio (SMTP): salva e valida DNS, porta, autenticação e envio de teste" aria-label="Testar envio (SMTP): salva e valida DNS, porta, autenticação e envio de teste"><span data-ico="enviar"></span> Testar envio (SMTP)</button>
         <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-email" id="btn-salvar-email" title="Salvar configuração: grava os dados do servidor de e-mail de envio" aria-label="Salvar configuração: grava os dados do servidor de e-mail de envio"><span data-ico="salvar"></span> Salvar configuração</button>
       </div>
+      <div class="editor-acoes-grupo" id="acoes-aba-protecoes" hidden>
+        <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-protecoes" id="btn-salvar-protecoes" title="Salvar proteção: define se uma aplicação pode ler mensagens e arquivos de outra" aria-label="Salvar proteção: define se uma aplicação pode ler mensagens e arquivos de outra"><span data-ico="salvar"></span> Salvar proteção</button>
+      </div>
       <div class="editor-acoes-grupo" id="acoes-aba-transcricao" hidden>
         <button class="btn btn-primary tlk-btn-salvar" type="submit" form="form-transcricao" id="btn-salvar-transcricao" title="Salvar transcrição: grava a configuração de transcrição de áudio da empresa" aria-label="Salvar transcrição: grava a configuração de transcrição de áudio da empresa"><span data-ico="salvar"></span> Salvar transcrição</button>
       </div>
@@ -48,6 +51,7 @@
       <button class="tlk-aba" type="button" role="tab" id="aba-sites" aria-controls="painel-sites" aria-selected="false">Sites autorizados</button>
       <button class="tlk-aba" type="button" role="tab" id="aba-email" aria-controls="painel-email" aria-selected="false">E-mail de envio</button>
       <button class="tlk-aba" type="button" role="tab" id="aba-transcricao" aria-controls="painel-transcricao" aria-selected="false">Transcrição de áudio</button>
+      <button class="tlk-aba" type="button" role="tab" id="aba-protecoes" aria-controls="painel-protecoes" aria-selected="false">Proteções</button>
     </div>
 
     <!-- ── Aba 1: Link de entrada ────────────────────────────────────── -->
@@ -249,6 +253,36 @@
         • Se nenhum provedor responder, a Jaade pede ao cliente para repetir ou digitar. A mensagem nunca fica presa.
       </div>
     </div>
+
+    <!-- Proteções (CENTRAL-V5, F13/N5) -->
+    <div class="tlk-painel-aba" id="painel-protecoes" role="tabpanel" aria-labelledby="aba-protecoes" hidden>
+      <div class="tlk-secao-cab">
+        <div>
+          <h2>Leitura entre aplicações</h2>
+          <p>Hoje uma aplicação da empresa consegue consultar mensagens e baixar arquivos de outra, se souber o identificador. Aqui você decide se cada uma lê só o que é dela.</p>
+        </div>
+        <span id="protecoes-pill"></span>
+      </div>
+      <div class="tlk-alerta tlk-alerta--erro" id="alerta-protecoes" role="alert" hidden></div>
+      <form id="form-protecoes" novalidate>
+        <div class="tlk-campo" style="max-width:420px">
+          <label for="c-protecao-estado">Proteção</label>
+          <select class="form-control" id="c-protecao-estado" name="estado">
+            <option value="desligado">Desligada: como sempre</option>
+            <option value="observar">Observar: não recusa, só conta</option>
+            <option value="ligado">Ligada: cada aplicação lê só o que é dela</option>
+          </select>
+        </div>
+      </form>
+      <div class="tlk-alerta" id="protecoes-aviso" role="status" hidden></div>
+      <div id="protecoes-ocorrencias" style="margin-top:12px"></div>
+      <div class="tlk-box-ajuda">
+        <strong>Como funciona:</strong><br>
+        • É da aplicação: a mensagem que ela enviou, a conversa que atende ou atendeu por último e o arquivo que recebeu.<br>
+        • Comece por Observar e confira a lista por alguns dias antes de ligar.<br>
+        • O IA Service pode usar duas aplicações e tentar uma depois da outra. Nesse caso, a primeira aparece na lista mesmo com o arquivo baixado certo pela segunda.
+      </div>
+    </div>
   </div>
 
 </main>
@@ -292,6 +326,32 @@
     trSemChave = !PROVEDORES_TR.some((p) => cfg.chaves?.[p]);
     trAtivaMexida = false;
   }
+
+  function renderizarProtecoes(p) {
+    $('alerta-protecoes').hidden = true;
+    $('c-protecao-estado').value = p.estado;
+    $('protecoes-pill').innerHTML = p.estado === 'ligado' ? '<span class="tlk-pill tlk-pill--ok">Ligada</span>'
+      : '<span class="tlk-pill">' + (p.estado === 'observar' ? 'Observando' : 'Desligada') + '</span>';
+    $('protecoes-aviso').hidden = !p.sem_leitura.length;
+    $('protecoes-aviso').textContent = p.sem_leitura.length ? 'Antes de ligar: dê a permissão "mensagens:ler" em Aplicações para ' + p.sem_leitura.join(', ') + '. Sem ela, os arquivos recebidos podem deixar de ser baixados.' : '';
+    $('protecoes-ocorrencias').innerHTML = p.estado === 'desligado' && !p.ocorrencias.length ? '' : '<h3 style="font-size:14px;margin:0 0 6px">Últimos 30 dias</h3>' + (p.ocorrencias.length
+      ? '<ul style="margin:0;padding-left:18px;overflow-wrap:anywhere">' + p.ocorrencias.map((o) => '<li>' + esc(o.aplicacao) + ': ' + o.total + (o.operacao === 'arquivo' ? ' arquivo(s)' : ' mensagem(ns)')
+        + ' de outra aplicação ' + (o.estado === 'ligado' ? 'recusado(s)' : 'seriam recusados') + '. Última: ' + esc(dataHora(o.ultima_em)) + '</li>').join('') + '</ul>'
+      : '<p style="margin:0">Nenhuma leitura de outra aplicação.</p>');
+  }
+
+  $('form-protecoes').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('btn-salvar-protecoes');
+    btn.disabled = true;
+    try {
+      renderizarProtecoes(await TalkApi.put('/protecao-leitura', { estado: $('c-protecao-estado').value }));
+      TalkUI.toast('Proteção salva.', 'ok');
+    } catch (err) {
+      $('alerta-protecoes').textContent = err.message;
+      $('alerta-protecoes').hidden = false;
+    } finally { btn.disabled = false; }
+  });
 
   $('c-tr-ativa').addEventListener('change', () => { trAtivaMexida = true; });
   PROVEDORES_TR.forEach((p) => $('c-tr-' + p).addEventListener('input', (ev) => {
@@ -594,11 +654,12 @@
     $('cartao-config').hidden = true;
     TalkUI.estado(estado, 'carregando', { titulo: 'Carregando configurações…' });
     try {
-      const [sessao, sites, email, transcricao] = await Promise.all([
+      const [sessao, sites, email, transcricao, protecoes] = await Promise.all([
         TalkApi.get('/sessao'),
         TalkApi.get('/sites-autorizados'),
         TalkApi.get('/email-envio'),
         TalkApi.get('/transcricao'),
+        TalkApi.get('/protecao-leitura'),
       ]);
       sessaoAtual = sessao;
       sitesOriginais = sites;
@@ -608,6 +669,7 @@
       renderizarSites();
       renderizarEmail(email);
       renderizarTranscricao(transcricao);
+      renderizarProtecoes(protecoes);
 
       estado.hidden = true;
       $('cartao-config').hidden = false;
@@ -623,7 +685,9 @@
     const abaTranscricao = $('aba-transcricao').getAttribute('aria-selected') === 'true';
     $('acoes-aba-email').hidden = !abaEmail;
     $('acoes-aba-transcricao').hidden = !abaTranscricao;
-    $('sep-acoes-cfg').hidden = !abaSites && !abaEmail && !abaTranscricao;
+    const abaProtecoes = $('aba-protecoes').getAttribute('aria-selected') === 'true';
+    $('acoes-aba-protecoes').hidden = !abaProtecoes;
+    $('sep-acoes-cfg').hidden = !abaSites && !abaEmail && !abaTranscricao && !abaProtecoes;
   }
 
   $('btn-atualizar').addEventListener('click', () => carregarTudo());

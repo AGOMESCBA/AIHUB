@@ -675,16 +675,6 @@
     notificarSeEmSegundoPlano(alerta);
   }
 
-  // ── Sair ─────────────────────────────────────────────────────────────
-  async function sairDoPortal() {
-    try {
-      const res = await (central ? central.api.post('/sair', {}) : TalkApi.post('/sair', {}));
-      location.href = res?.redirecionar || (apelidoEmpresa ? `/app/ia-talk/${encodeURIComponent(apelidoEmpresa)}` : '/app/ia-talk/');
-    } catch (_) {
-      location.href = apelidoEmpresa ? `/app/ia-talk/${encodeURIComponent(apelidoEmpresa)}` : '/app/ia-talk/';
-    }
-  }
-
   // ── Popovers do cabeçalho ────────────────────────────────────────────
   function fecharPopoverAlertas() {
     $('popover-alertas').hidden = true;
@@ -719,7 +709,7 @@
   $('btn-ativar-notif').addEventListener('click', pedirPermissaoNotif);
   $('btn-som-portal').addEventListener('click', alternarSom);
   $('btn-som-popover').addEventListener('click', alternarSom);
-  $('btn-sair-portal').addEventListener('click', sairDoPortal);
+  $('btn-sair-portal').addEventListener('click', TalkApi.sair);
 
   $('btn-tema-portal').addEventListener('click', () => {
     const escuro = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -821,7 +811,7 @@
         TalkUI.estado($('estado-global'), 'sem_permissao', {
           titulo: 'Sem acesso ao atendimento',
           texto: 'Peça ao administrador da empresa para liberar o atendimento para você.',
-          acao: { rotulo: 'Sair', aoClicar: sairDoPortal },
+          acao: { rotulo: 'Sair', aoClicar: TalkApi.sair },
         });
         return false;
       }

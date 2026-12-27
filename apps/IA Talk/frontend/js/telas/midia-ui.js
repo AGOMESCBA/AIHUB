@@ -119,7 +119,7 @@
   async function abrirOuBaixar(id, nome, { baixar = false, simular = '' } = {}) {
     if (!id) return;
     const url = urlMidia(id, { baixar, simular });
-    const headers = {};
+    const headers = window.TalkApi.cabecalhos();
     try {
       const sim = sessionStorage.getItem('talk_simular');
       if (sim) headers['X-Talk-Simular'] = sim;

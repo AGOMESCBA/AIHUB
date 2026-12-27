@@ -1231,4 +1231,86 @@ module.exports = [
     `,
   },
 
+  {
+    // N8 (CENTRAL-V5, J2A Consultoria): chaves de mensagens pendentes excluídas manualmente na grade
+    // "Mensagens sem decisão", sem depender de limpeza_id (limpezas). Só acrescenta estrutura.
+    versao: 200,
+    descricao: 'N8: registro de pendências excluídas para evitar reentrega na reconexão',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pendentes_apagadas (
+        empresa_id  TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        chave       TEXT NOT NULL,
+        apagada_em  TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, chave)
+      );
+    `,
+  },
+  {
+    // CENTRAL-V5, F13/N5 (números da CENTRAL-V5 a partir de 200). Só tabelas novas. A versão anterior as ignora.
+    // Arquivos já recebidos: valem os eventos ainda guardados (7 dias). Os sem conversa e sem evento (anexos do
+    // consultor mais antigos) ficam liberados às aplicações com webhook do mesmo canal, que já os liam.
+    versao: 201,
+    descricao: 'Proteção: cada aplicação lê só as próprias mensagens e arquivos (desligada por padrão)',
+    sql: `
+      CREATE TABLE protecao_leitura (
+        empresa_id     TEXT PRIMARY KEY REFERENCES empresas(id) ON DELETE CASCADE,
+        estado         TEXT NOT NULL DEFAULT 'desligado' CHECK (estado IN ('desligado', 'observar', 'ligado')),
+        atualizado_em  TEXT NOT NULL,
+        atualizado_por TEXT REFERENCES usuarios(id) ON DELETE SET NULL
+      );
+      CREATE TABLE protecao_leitura_contagem (
+        empresa_id   TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+        aplicacao_id TEXT NOT NULL REFERENCES aplicacoes(id) ON DELETE CASCADE,
+        operacao     TEXT NOT NULL,
+        estado       TEXT NOT NULL,
+        dia          TEXT NOT NULL,
+        total        INTEGER NOT NULL DEFAULT 0,
+        ultima_em    TEXT NOT NULL,
+        PRIMARY KEY (empresa_id, aplicacao_id, operacao, estado, dia)
+      );
+      CREATE TABLE midia_entregas (
+        midia_id     TEXT NOT NULL REFERENCES midias(id) ON DELETE CASCADE,
+        aplicacao_id TEXT NOT NULL REFERENCES aplicacoes(id) ON DELETE CASCADE,
+        PRIMARY KEY (midia_id, aplicacao_id)
+      ) WITHOUT ROWID;
+      INSERT OR IGNORE INTO midia_entregas (midia_id, aplicacao_id)
+        SELECT md.id, e.aplicacao_id FROM webhook_eventos e
+          JOIN midias md ON md.id = json_extract(CASE WHEN json_valid(e.corpo) THEN e.corpo ELSE '{}' END, '$.dados.mensagem.midia.id') AND md.empresa_id = e.empresa_id;
+      INSERT OR IGNORE INTO midia_entregas (midia_id, aplicacao_id)
+        SELECT md.id, a.id FROM midias md JOIN aplicacao_canais ac ON ac.canal_id = md.canal_id
+          JOIN aplicacoes a ON a.id = ac.aplicacao_id AND a.empresa_id = md.empresa_id AND a.webhook_url IS NOT NULL
+        WHERE md.direcao = 'entrada' AND md.conversa_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM conversa_itens i WHERE i.midia_id = md.id)
+          AND NOT EXISTS (SELECT 1 FROM conversa_mensagens cm WHERE cm.midia_id = md.id)
+          AND NOT EXISTS (SELECT 1 FROM midia_entregas me WHERE me.midia_id = md.id);
+    `,
+  },
+
+  {
+    versao: 202,
+    descricao: 'Vínculo da pendência com a empresa de atendimento e referência pública sem remetente',
+    sql: `
+      ALTER TABLE atendimento_entradas_pendentes ADD COLUMN empresa_entrada TEXT;
+      ALTER TABLE atendimento_entradas_pendentes ADD COLUMN referencia TEXT;
+      -- Antes desta versão, só existe a empresa do canal no instante da migração.
+      UPDATE atendimento_entradas_pendentes
+        SET empresa_entrada = (SELECT atendimento_empresa_id FROM canais WHERE id = canal_id),
+            referencia = lower(hex(randomblob(16)));
+      CREATE UNIQUE INDEX idx_pendentes_referencia ON atendimento_entradas_pendentes(referencia);
+      CREATE TRIGGER pendentes_identificar AFTER INSERT ON atendimento_entradas_pendentes
+      BEGIN
+        UPDATE atendimento_entradas_pendentes
+           SET empresa_entrada = (SELECT atendimento_empresa_id FROM canais WHERE id = NEW.canal_id),
+               referencia = lower(hex(randomblob(16)))
+         WHERE canal_id = NEW.canal_id AND mensagem_id = NEW.mensagem_id;
+      END;
+      CREATE TRIGGER pendentes_proteger_canal BEFORE UPDATE OF atendimento_empresa_id, uso ON canais
+      WHEN (NEW.atendimento_empresa_id IS NOT OLD.atendimento_empresa_id OR NEW.uso IS NOT OLD.uso)
+        -- Pendência sem empresa (canal já em integração ao migrar) não aparece na grade: não pode travar o canal.
+        AND EXISTS (SELECT 1 FROM atendimento_entradas_pendentes WHERE canal_id = OLD.id AND empresa_entrada IS NOT NULL)
+      BEGIN
+        SELECT RAISE(ABORT, 'Canal com mensagens pendentes de decisão ou gravação.');
+      END;
+    `,
+  },
 ];

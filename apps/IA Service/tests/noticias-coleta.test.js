@@ -1772,3 +1772,22 @@ test('migration 133 desliga apenas TDN e os 4 feeds conhecidos do rss.app, sem c
   assert.equal(db.prepare('SELECT count(*) AS total FROM noticias_fontes WHERE empresa_id=?').get(empresa).total, 4);
   assert.match(db.prepare('SELECT ultimo_erro FROM noticias_fila WHERE empresa_id=?').get(empresa).ultimo_erro, /Timeout/);
 });
+
+test('fonte interna avulso.iahub.local é ignorada na coleta sem erro de rede', async () => {
+  const empresa = 403;
+  const f = fontes.criar(empresa, {
+    sistema: 'TOTVS Protheus',
+    nome: 'Publicação Avulsa (Marketing)',
+    url: 'https://avulso.iahub.local/protheus',
+    ativa: true,
+  });
+  let buscou = false;
+  const res = await coleta.executar(empresa, f.id, {
+    buscar: async () => { buscou = true; throw new Error('Destino local/interno bloqueado.'); },
+  });
+  assert.equal(buscou, false);
+  assert.equal(res.situacao, 'concluida');
+  assert.equal(res.total, 0);
+  assert.deepEqual(res.erros, []);
+  assert.equal(res.interna, true);
+});

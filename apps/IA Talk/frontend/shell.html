@@ -26,6 +26,16 @@
     .mdi-tab-close:hover { background:var(--accent-glow); color:var(--accent); }
     .mdi-scroll-btn { display:none; align-items:center; justify-content:center; width:30px; flex-shrink:0; background:var(--bg-card); border:none; border-bottom:1px solid var(--border); cursor:pointer; font-size:12px; color:var(--text-md); }
     .mdi-scroll-btn:hover { color:var(--accent); }
+    /* Empresa da aba: mesma faixa do IA Command e do IA Service. */
+    .mdi-emp-bar { position:relative; display:flex; align-items:center; padding:5px 16px; background:var(--bg-base); border-bottom:1px solid var(--border); flex-shrink:0; }
+    .mdi-emp-bar[hidden] { display:none; }
+    .mdi-emp-btn { display:inline-flex; align-items:center; gap:7px; max-width:100%; padding:3px 8px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--text-lo); font:inherit; font-size:12px; font-weight:600; cursor:pointer; }
+    .mdi-emp-btn:not(:disabled):hover { color:var(--accent); background:var(--bg-hover); border-color:var(--border); }
+    .mdi-emp-btn:disabled { cursor:default; }
+    .mdi-emp-nome { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .mdi-emp-seta { font-size:10px; opacity:.7; flex-shrink:0; }
+    .mdi-emp-menu { position:absolute; left:16px; top:calc(100% + 4px); z-index:50; min-width:220px; max-width:min(320px, calc(100vw - 32px)); max-height:min(400px, 60vh); overflow:auto; border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 32px rgba(0,0,0,.2); font-size:13px; }
+    .mdi-emp-menu[hidden] { display:none; }
     .mdi-content { flex:1; position:relative; overflow:hidden; background:var(--bg-base); }
     .mdi-iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:none; background:var(--bg-base); }
     .mdi-iframe.active { display:block; }
@@ -108,6 +118,11 @@
       <button class="mdi-scroll-btn" id="mdi-scroll-right" type="button" title="Rolar abas para a direita">▶</button>
     </div>
 
+    <div class="mdi-emp-bar" id="mdi-emp-bar" hidden>
+      <button class="mdi-emp-btn" type="button" id="mdi-emp-btn" aria-controls="mdi-emp-menu" aria-expanded="false"></button>
+      <div class="mdi-emp-menu seletor-empresa-painel" id="mdi-emp-menu" role="region" aria-label="Empresas disponíveis para esta aba" hidden></div>
+    </div>
+
     <div class="mdi-content" id="mdi-content">
       <div class="mdi-empty" id="mdi-empty">
         <div class="mdi-empty-title" id="vazio-titulo">Carregando o IA Talk…</div>
@@ -119,6 +134,7 @@
 
 <script src="/app/ia-talk/js/talk-api.js"></script>
 <script src="/app/ia-talk/js/talk-sidebar.js"></script>
+<script src="/app/ia-talk/ui/js/empresa-aba.js"></script>
 <script src="/app/ia-talk/js/talk-abas.js"></script>
 <script src="/app/ia-talk/ui/js/inicio-sistemas.js"></script>
 <script src="/app/ia-talk/ui/js/seletor-sistemas.js"></script>
@@ -166,6 +182,7 @@
       if (!id) return;
       try {
         await TalkApi.post('/sessao/empresa', { empresa_id: id });
+        TalkAbas.trocarTodas(id);
         location.reload(); // nova empresa = todas as abas recarregadas com o novo contexto
       } catch (err) { TalkUI.toast(err.message, 'erro'); }
     });
@@ -234,12 +251,7 @@
     window.open('/minha-conta.html?tema=' + tema, '_blank');
   });
 
-  $('btn-sair').addEventListener('click', async () => {
-    try {
-      const r = await TalkApi.post('/sair');
-      location.href = r?.redirecionar || '/app/ia-talk/';
-    } catch (_) { location.href = '/app/ia-talk/'; }
-  });
+  $('btn-sair').addEventListener('click', TalkApi.sair);
 
   window.addEventListener('talk:sessao-expirada', (ev) => {
     $('vazio-titulo').textContent = 'Sua sessão terminou';
@@ -251,8 +263,9 @@
     try { simulado = sessionStorage.getItem('talk_simular') || ''; } catch (_) { /* sem sessionStorage */ }
     if (simulado) { $('faixa-simulado').hidden = false; $('faixa-simulado').textContent = `Cenário simulado ativo: ${simulado}`; }
     try {
-      const sessao = await TalkApi.get('/sessao');
+      const [sessao, empresasHub] = await Promise.all([TalkApi.get('/sessao'), IAHEmpresaAba.doHub()]);
       window._talkSessao = sessao;
+      window._empresasHub = sessao.origem === 'hub' ? empresasHub : []; // todas da pessoa, para a faixa da aba
       TalkMenu.iniciar(sessao.rotinas, !!sessao.usuario?.administrador_plataforma);
       montarEmpresa(sessao);
       $('shell-usuario').textContent = sessao.usuario?.nome ? ` - ${sessao.usuario.nome}` : '';

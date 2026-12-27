@@ -1,0 +1,1265 @@
+[
+ {
+  "id": "iatalk-get-modelos-noticias",
+  "fornecedor": "iatalk",
+  "nome": "Listar modelos de notícias autorizados à aplicação",
+  "metodo": "GET",
+  "endereco": "/modelos-noticias",
+  "restrito": false,
+  "objetivo": "Exige token de aplicação e escopo mensagens:enviar. Retorna modelos ativos com as variáveis sistema, titulo e url.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "itens": [
+     {
+      "codigo": "msg_iaservice_noticia",
+      "nome": "Notícia de sistema"
+     }
+    ]
+   }
+  },
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-get-listas-destinatarios",
+  "fornecedor": "iatalk",
+  "nome": "Listar listas ativas da empresa",
+  "metodo": "GET",
+  "endereco": "/listas-destinatarios",
+  "restrito": false,
+  "objetivo": "Exige token de aplicação e escopo mensagens:enviar; não retorna telefones.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "itens": [
+     {
+      "id": "lst_exemplo",
+      "nome": "Suporte",
+      "membros_count": 2
+     }
+    ]
+   }
+  },
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-post-listas-destinatarios-id-enviar",
+  "fornecedor": "iatalk",
+  "nome": "Enviar modelo individualmente aos integrantes de uma lista",
+  "metodo": "POST",
+  "endereco": "/listas-destinatarios/{id}/enviar",
+  "restrito": false,
+  "objetivo": "Exige token de aplicação e escopo mensagens:enviar. A lista e todos os seus integrantes devem estar ativos. Cada item pode ser aceito ou recusado; aceite não confirma entrega.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "Idempotency-Key",
+    "tipo": "cabeçalho",
+    "obrigatorio": true,
+    "descricao": "Chave única gerada pelo integrador para cada envio (ex.: UUID v4), válida por 24 h.\nMesma chave + mesmo corpo devolve a mesma resposta com `Idempotent-Replayed: true`.\nMesma chave + corpo diferente devolve HTTP 409 (`idempotencia_conflito`)."
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "modelo": "msg_iaservice_noticia",
+     "referencia": "noticia-123",
+     "variaveis": {
+      "sistema": "Sistema",
+      "titulo": "Atualização",
+      "url": "https://exemplo.com/noticia"
+     }
+    }
+   }
+  ],
+  "resposta": {
+   "codigo": 202,
+   "corpo": {
+    "lote_id": "lt_exemplo",
+    "itens": [
+     {
+      "usuario_id": "usr_exemplo",
+      "nome": "Ana",
+      "situacao": "aceito",
+      "mensagem_id": "msg_exemplo",
+      "erro": null
+     }
+    ]
+   }
+  },
+  "erros": [
+   400,
+   401,
+   403,
+   404,
+   409,
+   422
+  ]
+ },
+ {
+  "id": "iatalk-post-mensagens",
+  "fornecedor": "iatalk",
+  "nome": "Enviar mensagem",
+  "metodo": "POST",
+  "endereco": "/mensagens",
+  "restrito": false,
+  "objetivo": "Enfileira uma mensagem para envio no canal especificado. Exige escopo `mensagens:enviar`\ne que o canal esteja listado em `canais_autorizados` da aplicação.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "Idempotency-Key",
+    "tipo": "cabeçalho",
+    "obrigatorio": true,
+    "descricao": "Chave única gerada pelo integrador para cada envio (ex.: UUID v4), válida por 24 h.\nMesma chave + mesmo corpo devolve a mesma resposta com `Idempotent-Replayed: true`.\nMesma chave + corpo diferente devolve HTTP 409 (`idempotencia_conflito`)."
+   },
+   {
+    "nome": "X-Correlation-Id",
+    "tipo": "cabeçalho",
+    "obrigatorio": false,
+    "descricao": "Identificador de rastreio do sistema integrador (ex.: número do chamado ou pedido); ecoa nas consultas e eventos."
+   },
+   {
+    "nome": "canal",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": "ID de um canal listado em `canais_autorizados` da aplicação."
+   },
+   {
+    "nome": "para",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": "Número de destino com DDI e DDD (12 ou 13 dígitos), ex. `+5565999990000`."
+   },
+   {
+    "nome": "tipo",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "texto",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": "Obrigatório quando `tipo` = `texto`. Suporta marcação do WhatsApp (`*negrito*`, `_itálico_`, `~riscado~`, ```` ```mono``` ````)."
+   },
+   {
+    "nome": "legenda",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": "Texto opcional acompanhando `imagem`, `documento` ou `video`."
+   },
+   {
+    "nome": "arquivo",
+    "tipo": "object",
+    "obrigatorio": false,
+    "descricao": "Obrigatório quando `tipo` ≠ `texto`. Informe exatamente um entre `base64`, `url` (apenas HTTPS público) ou `midia_id`."
+   },
+   {
+    "nome": "metadados",
+    "tipo": "object",
+    "obrigatorio": false,
+    "descricao": "Pares chave/valor livres para rastreamento interno (máximo 20 propriedades)."
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Mensagem de texto com formatação WhatsApp",
+    "corpo": {
+     "canal": "cn_suporte",
+     "para": "+5565999990000",
+     "tipo": "texto",
+     "texto": "*Resumo do dia:* 14 pedidos aprovados no ERP.",
+     "metadados": {
+      "origem": "erp-faturamento",
+      "filial": "01"
+     }
+    }
+   },
+   {
+    "titulo": "Envio de documento PDF em Base64",
+    "corpo": {
+     "canal": "cn_suporte",
+     "para": "+5565999990000",
+     "tipo": "documento",
+     "legenda": "Relatório de novembro",
+     "arquivo": {
+      "nome": "relatorio-novembro.pdf",
+      "mime": "application/pdf",
+      "base64": "JVBERi0xLjcKJSBFeGVtcGxvIGZpY3RpY2lvCg=="
+     }
+    }
+   },
+   {
+    "titulo": "Envio de imagem via URL HTTPS pública",
+    "corpo": {
+     "canal": "cn_suporte",
+     "para": "+5565999990000",
+     "tipo": "imagem",
+     "legenda": "Gráfico de acompanhamento semanal",
+     "arquivo": {
+      "nome": "grafico-semanal.png",
+      "mime": "image/png",
+      "url": "https://arquivos.exemplo.com.br/relatorios/grafico-semanal.png"
+     }
+    }
+   }
+  ],
+  "resposta": {
+   "codigo": 202,
+   "corpo": {
+    "id": "msg_ex001",
+    "estado": "aceita",
+    "canal": "cn_suporte",
+    "criada_em": "2026-11-26T14:00:00.000Z",
+    "correlacao_id": "chamado-36901",
+    "aviso": "Aceita para envio. Isto não confirma a entrega: acompanhe pelo estado ou pelo webhook."
+   }
+  },
+  "erros": [
+   400,
+   401,
+   403,
+   409,
+   413,
+   422,
+   429,
+   500,
+   503
+  ]
+ },
+ {
+  "id": "iatalk-post-mensagens-id-cancelar",
+  "fornecedor": "iatalk",
+  "nome": "Cancelar mensagem pendente da própria aplicação",
+  "metodo": "POST",
+  "endereco": "/mensagens/{id}/cancelar",
+  "restrito": false,
+  "objetivo": "Exige mensagens:enviar. Cancela somente quando todas as partes ainda estão em aceita ou aguardando; mensagens encaminhadas não podem ser canceladas.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "id": "msg_exemplo",
+    "estado": "cancelada",
+    "partes_canceladas": [
+     "msg_exemplo"
+    ]
+   }
+  },
+  "erros": [
+   401,
+   403,
+   404,
+   409
+  ]
+ },
+ {
+  "id": "iatalk-get-mensagens-id",
+  "fornecedor": "iatalk",
+  "nome": "Consultar estado de uma mensagem",
+  "metodo": "GET",
+  "endereco": "/mensagens/{id}",
+  "restrito": false,
+  "objetivo": "Retorna o estado atual e a linha do tempo de estados de uma mensagem de saída\ncriada pela mesma empresa. Exige escopo `mensagens:ler`. Se a empresa ligar a proteção\n\"Leitura entre aplicações\", a mensagem de outra aplicação responde 404.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": "Identificador da mensagem retornado no POST /mensagens"
+   }
+  ],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "id": "msg_ex001",
+    "estado": "lida",
+    "canal": "cn_suporte",
+    "para_mascarado": "+55 65 9••••-0000",
+    "tipo": "texto",
+    "correlacao_id": "chamado-36901",
+    "criada_em": "2026-11-26T14:00:00.000Z",
+    "atualizada_em": "2026-11-26T14:00:04.200Z",
+    "historico_estados": [
+     {
+      "estado": "aceita",
+      "em": "2026-11-26T14:00:00.000Z",
+      "detalhe": null
+     },
+     {
+      "estado": "encaminhada",
+      "em": "2026-11-26T14:00:00.900Z",
+      "detalhe": null
+     },
+     {
+      "estado": "enviada",
+      "em": "2026-11-26T14:00:01.800Z",
+      "detalhe": null
+     },
+     {
+      "estado": "entregue",
+      "em": "2026-11-26T14:00:02.700Z",
+      "detalhe": null
+     },
+     {
+      "estado": "lida",
+      "em": "2026-11-26T14:00:04.200Z",
+      "detalhe": null
+     }
+    ]
+   }
+  },
+  "erros": [
+   401,
+   403,
+   404,
+   429
+  ]
+ },
+ {
+  "id": "iatalk-get-canais",
+  "fornecedor": "iatalk",
+  "nome": "Listar os canais que a aplicação pode usar",
+  "metodo": "GET",
+  "endereco": "/canais",
+  "restrito": false,
+  "objetivo": "Canais institucionais autorizados para a aplicação e usados pela empresa dela,\ncom o número mascarado. Exige escopo `canais:ler`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "itens": [
+     {
+      "id": "cn_suporte",
+      "nome": "Suporte",
+      "numero_mascarado": "+55 65 9••••-1752",
+      "estado": "conectado",
+      "envio_habilitado": true,
+      "envio_modo": "qualquer"
+     }
+    ]
+   }
+  },
+  "erros": []
+ },
+ {
+  "id": "iatalk-get-canais-id-estado",
+  "fornecedor": "iatalk",
+  "nome": "Consultar estado e capacidades de um canal autorizado",
+  "metodo": "GET",
+  "endereco": "/canais/{id}/estado",
+  "restrito": false,
+  "objetivo": "Informa conectividade atual e capacidades comprovadas pelo provedor do canal\n(tipos de mídia aceitos, limite em bytes e recibos). Exige escopo `canais:ler`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": "Identificador do canal autorizado para a aplicação"
+   }
+  ],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "id": "cn_suporte",
+    "estado": "conectado",
+    "estado_desde": "2026-11-23T14:00:00.000Z",
+    "capacidades": {
+     "texto": true,
+     "formatacao": "whatsapp",
+     "imagem": true,
+     "documento": true,
+     "audio": true,
+     "video": false,
+     "grupos": true,
+     "modelos": false,
+     "janela_24h": false,
+     "recibos": {
+      "enviada": true,
+      "entregue": true,
+      "lida": true
+     },
+     "qr": true,
+     "max_midia_bytes": 16777216,
+     "mimes_aceitos": [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "application/pdf"
+     ]
+    }
+   }
+  },
+  "erros": [
+   401,
+   403,
+   404,
+   429
+  ]
+ },
+ {
+  "id": "iatalk-get-lotes",
+  "fornecedor": "iatalk",
+  "nome": "Achar lotes pela referência do lote",
+  "metodo": "GET",
+  "endereco": "/lotes",
+  "restrito": false,
+  "objetivo": "Até 50 lotes deste token com a `desc_lote`, mais recentes primeiro. Exige `mensagens:ler` (token geral).",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "desc_lote",
+    "tipo": "na busca",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "itens": [
+     {
+      "lote_id": "texto",
+      "desc_lote": "texto",
+      "criado_em": "texto",
+      "resumo": {
+       "itens": 1,
+       "aceitos": 1,
+       "recusados": 1
+      }
+     }
+    ]
+   }
+  },
+  "erros": [
+   400,
+   401
+  ]
+ },
+ {
+  "id": "iatalk-post-lotes",
+  "fornecedor": "iatalk",
+  "nome": "Enviar lote de mensagens (modelo ou texto pronto)",
+  "metodo": "POST",
+  "endereco": "/lotes",
+  "restrito": false,
+  "objetivo": "Mensageria (contratos.md §17). De 1 a 50 mensagens, cada uma por **modelo** (`modelo` + `variaveis`,\ncanal do modelo) ou por **texto pronto** (`texto` + `canal`), para telefone ou grupo corporativo.\nAceita o token **geral** da aplicação (escopo `mensagens:enviar`) e o token **do modelo**\n(só o próprio modelo). Cada item é aceito ou recusado sozinho: com pelo menos um aceito → 202;\nnenhum aceito → 422 `lote_recusado`, nada gravado.\n\n**Grupo:** exige grupo corporativo ativo, liberado para a API, com a aplicação (token geral) ou o\nmodelo (token do modelo) autorizado no grupo, número do canal no grupo e canal com envio\n\"qualquer número\". Em canal de teste, grupo não recebe pela API.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "Idempotency-Key",
+    "tipo": "cabeçalho",
+    "obrigatorio": true,
+    "descricao": "Chave única gerada pelo integrador para cada envio (ex.: UUID v4), válida por 24 h.\nMesma chave + mesmo corpo devolve a mesma resposta com `Idempotent-Replayed: true`.\nMesma chave + corpo diferente devolve HTTP 409 (`idempotencia_conflito`)."
+   },
+   {
+    "nome": "desc_lote",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "mensagens",
+    "tipo": "array",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Modelo para uma pessoa (token do modelo ou geral)",
+    "corpo": {
+     "desc_lote": "SE-RODADA-0930",
+     "mensagens": [
+      {
+       "id_mensagem": "SE-36901-1",
+       "modelo": "msg_se_chamado",
+       "destino": {
+        "tipo": "telefone",
+        "numero": "+5565999990000"
+       },
+       "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "titulo": "Modelo para um grupo corporativo autorizado",
+    "corpo": {
+     "mensagens": [
+      {
+       "id_mensagem": "SE-36901-2",
+       "modelo": "msg_se_chamado",
+       "destino": {
+        "tipo": "grupo",
+        "codigo": "suporte_cliente_alfa"
+       },
+       "variaveis": {
+        "chamado": "36901",
+        "cliente": "Empresa Exemplo",
+        "usuario": "Maria Silva",
+        "descricao": "Erro ao acessar o sistema",
+        "retorno": "Acesso restabelecido."
+       }
+      }
+     ]
+    }
+   },
+   {
+    "titulo": "Texto pronto com PDF (só token geral)",
+    "corpo": {
+     "mensagens": [
+      {
+       "id_mensagem": "ERP-77",
+       "canal": "cn_suporte",
+       "destino": {
+        "tipo": "telefone",
+        "numero": "+5565999990000"
+       },
+       "texto": "Pedido 77 faturado. Segue a nota.",
+       "arquivos": [
+        {
+         "nome": "nota.pdf",
+         "base64": "CONTEUDO_BASE64_DO_ARQUIVO"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "resposta": {
+   "codigo": 202,
+   "corpo": {
+    "ok": true,
+    "lote_id": "texto",
+    "desc_lote": "texto",
+    "criado_em": "texto",
+    "resumo": {
+     "itens": 1,
+     "aceitos": 1,
+     "recusados": 1
+    },
+    "itens": [
+     {
+      "indice": 1,
+      "id_mensagem": "texto",
+      "situacao": "aceito",
+      "item_id": "texto",
+      "mensagem": "texto",
+      "envios": [
+       {
+        "id": "texto",
+        "parte": 1,
+        "tipo": "texto",
+        "estado": "aceita"
+       }
+      ],
+      "erro": {
+       "codigo": "texto",
+       "mensagem": "texto",
+       "campos": {},
+       "repetir": "corrigir"
+      }
+     }
+    ],
+    "aviso": "texto",
+    "erro": "texto"
+   }
+  },
+  "erros": [
+   400,
+   401,
+   403,
+   409,
+   422,
+   429
+  ]
+ },
+ {
+  "id": "iatalk-get-lotes-id",
+  "fornecedor": "iatalk",
+  "nome": "Consultar lote, itens e estados de cada envio",
+  "metodo": "GET",
+  "endereco": "/lotes/{id}",
+  "restrito": false,
+  "objetivo": "Cada token só vê os lotes que ele enviou. O conteúdo da mensagem não é devolvido.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": {
+   "codigo": 200,
+   "corpo": {
+    "id": "texto",
+    "desc_lote": "texto",
+    "criado_em": "texto",
+    "resumo": {
+     "itens": 1,
+     "aceitos": 1,
+     "recusados": 1,
+     "por_resultado": {}
+    },
+    "itens": [
+     {
+      "indice": 1,
+      "id_mensagem": "texto",
+      "situacao": "aceito",
+      "resultado": "em_andamento",
+      "mensagem": "texto",
+      "canal": "texto",
+      "destino": {},
+      "modelo": {
+       "codigo": "texto",
+       "versao": 1
+      },
+      "partes": 1,
+      "erro": {
+       "codigo": "texto",
+       "mensagem": "texto",
+       "campos": {},
+       "repetir": "corrigir"
+      },
+      "envios": [
+       {
+        "id": "texto",
+        "parte": 1,
+        "tipo": "texto",
+        "estado": "aceita",
+        "atualizada_em": "texto",
+        "ultimo_erro": "texto",
+        "historico_estados": [
+         {
+          "estado": null,
+          "em": null,
+          "detalhe": null
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "erros": [
+   401,
+   404
+  ]
+ },
+ {
+  "id": "iatalk-get-midias-id",
+  "fornecedor": "iatalk",
+  "nome": "Baixar conteúdo de mídia em base64",
+  "metodo": "GET",
+  "endereco": "/midias/{id}",
+  "restrito": false,
+  "objetivo": "Exige escopo `mensagens:ler`. Retorna `{ id, nome, mime, bytes, dados_base64 }` da mídia da empresa.\nSe a empresa ligar a proteção \"Leitura entre aplicações\", o arquivo que não foi enviado\nnem entregue à aplicação responde 404.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403,
+   404
+  ]
+ },
+ {
+  "id": "iatalk-get-conversas",
+  "fornecedor": "iatalk",
+  "nome": "Listar conversas vinculadas à aplicação (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/conversas",
+  "restrito": true,
+  "objetivo": "Uso restrito ao sistema de origem e automação. Exige escopo `conversas:ler`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "referencia",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "situacao",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "limite",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "cursor",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-post-conversas",
+  "fornecedor": "iatalk",
+  "nome": "Abrir ou vincular conversa a partir de chamado (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/conversas",
+  "restrito": true,
+  "objetivo": "Uso restrito ao sistema de origem. Exige escopo `conversas:criar`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "canal",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "contato",
+    "tipo": "object",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "referencia",
+    "tipo": "object",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "setor",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "contexto",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "prioridade",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "mensagem_inicial",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "canal": "texto",
+     "contato": {
+      "telefone": "texto",
+      "nome": "texto"
+     },
+     "referencia": {
+      "sistema": "texto",
+      "id": "texto",
+      "titulo": "texto",
+      "link": "texto"
+     },
+     "setor": "texto",
+     "contexto": "texto",
+     "prioridade": "normal",
+     "mensagem_inicial": "texto"
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   400,
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-get-conversas-id",
+  "fornecedor": "iatalk",
+  "nome": "Consultar detalhe da conversa vinculada à aplicação (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/conversas/{id}",
+  "restrito": true,
+  "objetivo": "Uso restrito ao sistema de origem e automação. Exige escopo `conversas:ler`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403,
+   404
+  ]
+ },
+ {
+  "id": "iatalk-post-conversas-id-mensagens",
+  "fornecedor": "iatalk",
+  "nome": "Enviar resposta da automação na conversa (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/conversas/{id}/mensagens",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar` e `Idempotency-Key`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "Idempotency-Key",
+    "tipo": "cabeçalho",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "texto",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "responsavel_versao",
+    "tipo": "integer",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "texto": "texto",
+     "responsavel_versao": 1
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   400,
+   401,
+   403,
+   404,
+   409
+  ]
+ },
+ {
+  "id": "iatalk-post-conversas-id-encerrar",
+  "fornecedor": "iatalk",
+  "nome": "Encerrar conversa pela automação (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/conversas/{id}/encerrar",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "responsavel_versao",
+    "tipo": "integer",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "motivo",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "responsavel_versao": 1,
+     "motivo": "texto"
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   401,
+   403,
+   404,
+   409
+  ]
+ },
+ {
+  "id": "iatalk-post-conversas-id-transferir",
+  "fornecedor": "iatalk",
+  "nome": "Transferir conversa da automação para atendimento humano (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/conversas/{id}/transferir",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir` e `Idempotency-Key`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "Idempotency-Key",
+    "tipo": "cabeçalho",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "setor",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "consultor",
+    "tipo": "string",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "motivo",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "responsavel_versao",
+    "tipo": "integer",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "setor": "texto",
+     "consultor": "texto",
+     "motivo": "texto",
+     "responsavel_versao": 1
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   400,
+   401,
+   403,
+   404,
+   409
+  ]
+ },
+ {
+  "id": "iatalk-get-consultores",
+  "fornecedor": "iatalk",
+  "nome": "Listar consultores da empresa para transferência (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/consultores",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "setor",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "nome",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-post-consultores-sessao-encerrar",
+  "fornecedor": "iatalk",
+  "nome": "Encerrar sessão de abertura emergencial do consultor (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/consultores/sessao/encerrar",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `mensagens:enviar`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "canal",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   },
+   {
+    "nome": "consultor",
+    "tipo": "string",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "canal": "texto",
+     "consultor": "texto"
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   401,
+   403,
+   404
+  ]
+ },
+ {
+  "id": "iatalk-get-setores",
+  "fornecedor": "iatalk",
+  "nome": "Listar setores humanos elegíveis da empresa (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/setores",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-get-transferencias-indicadores",
+  "fornecedor": "iatalk",
+  "nome": "Consultar indicadores de transferências da aplicação (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/transferencias/indicadores",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "de",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "ate",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-get-transferencias-id",
+  "fornecedor": "iatalk",
+  "nome": "Consultar detalhe de uma transferência da aplicação (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/transferencias/{id}",
+  "restrito": true,
+  "objetivo": "Uso restrito à automação de atendimento (Jaade). Exige escopo `atendimento:transferir`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "id",
+    "tipo": "no endereço",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403,
+   404
+  ]
+ },
+ {
+  "id": "iatalk-get-retornos",
+  "fornecedor": "iatalk",
+  "nome": "Buscar retornos pendentes de confirmação (uso restrito)",
+  "metodo": "GET",
+  "endereco": "/retornos",
+  "restrito": true,
+  "objetivo": "Uso restrito ao sistema de origem. Exige escopo `conversas:ler`.",
+  "leitura": true,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "limite",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   },
+   {
+    "nome": "tipo",
+    "tipo": "na busca",
+    "obrigatorio": false,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [],
+  "resposta": null,
+  "erros": [
+   401,
+   403
+  ]
+ },
+ {
+  "id": "iatalk-post-retornos-confirmar",
+  "fornecedor": "iatalk",
+  "nome": "Confirmar recebimento de retornos (uso restrito)",
+  "metodo": "POST",
+  "endereco": "/retornos/confirmar",
+  "restrito": true,
+  "objetivo": "Uso restrito ao sistema de origem. Exige escopo `conversas:ler`.",
+  "leitura": false,
+  "formato": "json",
+  "campos": [
+   {
+    "nome": "ids",
+    "tipo": "array",
+    "obrigatorio": true,
+    "descricao": ""
+   }
+  ],
+  "exemplos": [
+   {
+    "titulo": "Exemplo",
+    "corpo": {
+     "ids": [
+      "texto"
+     ]
+    }
+   }
+  ],
+  "resposta": null,
+  "erros": [
+   400,
+   401,
+   403
+  ]
+ }
+]

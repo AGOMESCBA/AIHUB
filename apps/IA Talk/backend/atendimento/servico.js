@@ -1093,8 +1093,31 @@ class Atendimento {
   // ponto de controle. Se nem a fila de nova tentativa grava (banco fora), lança.
   receber(canalId, m) {
     const canal = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id, setor_padrao_id FROM canais WHERE id = ?').get(canalId);
-    if (!canal || !['atendimento', 'compartilhado'].includes(canal.uso) || !canal.atendimento_empresa_id || !canal.setor_padrao_id) return null;
+    if (!canal || !['atendimento', 'compartilhado'].includes(canal.uso) || !canal.atendimento_empresa_id) return null;
+    if (!canal.setor_padrao_id) {
+      const chaveSemSetor = m?.id_provedor
+        ? recebimento.chaves.individual(canal.id, m.id_provedor)
+        : recebimento.chaves.semId(canal.id, m);
+      recebimento.registrar(this.db, {
+        empresaId: canal.atendimento_empresa_id,
+        canalId: canal.id,
+        escopo: 'individual',
+        tipo: 'falha_gravacao',
+        motivo: 'sem_setor_padrao',
+        detalhe: 'Canal em atendimento sem setor padrão configurado: a mensagem não foi encaminhada.',
+        chave: chaveSemSetor,
+        periodoDe: m?.em || null,
+        periodoAte: m?.em || null,
+      });
+      this.aoAviso(canal.id, 'Canal em atendimento sem setor padrão definido: mensagem não foi encaminhada.');
+      return null;
+    }
     if (m?.de?.tipo !== 'telefone' || !telefone.valido(m.de.valor)) return null;
+    const chave = m.id_provedor ? recebimento.chaves.individual(canal.id, m.id_provedor) : null;
+    if (chave && recebimento.foiApagada(this.db, canal.atendimento_empresa_id, [chave])) {
+      recebimento.resolver(this.db, canal.id, chave, 'apagada');
+      return null;
+    }
     if (canal.uso === 'atendimento') {
       try {
         return this._gravarEntrada(canal, m);
@@ -1113,6 +1136,20 @@ class Atendimento {
     // Sem o ID final da mensagem não há como decidir com o IA Command: não grava (o IA Command,
     // sem decisão, responde como sempre). Nunca usar o _serialized como plano B.
     if (!m.id_provedor || !m.id_decisao) {
+      const chaveSemId = m.id_provedor
+        ? recebimento.chaves.individual(canal.id, m.id_provedor)
+        : recebimento.chaves.semId(canal.id, m);
+      recebimento.registrar(this.db, {
+        empresaId: canal.atendimento_empresa_id,
+        canalId: canal.id,
+        escopo: 'individual',
+        tipo: 'falha_gravacao',
+        motivo: 'sem_identificador_decisao',
+        detalhe: 'Mensagem compartilhada sem identificador final: não foi possível consultar o IA Command.',
+        chave: chaveSemId,
+        periodoDe: m.em || null,
+        periodoAte: m.em || null,
+      });
       this.aoAviso(canal.id, 'Mensagem compartilhada sem identificador: não foi possível decidir com segurança.');
       return null;
     }
@@ -1131,6 +1168,7 @@ class Atendimento {
     const pendente = this.db.prepare('SELECT * FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').get(canalId, mensagemId);
     if (!pendente) return null;
     const canal = this.db.prepare('SELECT id, uso, numero, atendimento_empresa_id, setor_padrao_id FROM canais WHERE id = ?').get(canalId);
+    if (!canal?.atendimento_empresa_id || canal.atendimento_empresa_id !== pendente.empresa_entrada) return null;
     const m = JSON.parse(pendente.dados);
     // Canal de atendimento: é a fila de nova tentativa de uma gravação que falhou (receber()).
     if (canal?.uso === 'atendimento' && canal.atendimento_empresa_id && canal.setor_padrao_id) {
@@ -1146,6 +1184,11 @@ class Atendimento {
     // verificação (6 dígitos) nunca é uma delas e não sai do Talk para lá.
     const textoDecisao = m.tipo === 'texto' && !ehCodigoVerificacao(m.texto) ? m.texto : '';
     try { decisao = await this.iaCommand.decisao(canal.numero, m.de.valor, m.id_decisao, textoDecisao); } catch (_) { decisao = null; }
+    // N8: o registro pode ter sido excluído da grade enquanto aguardava a resposta do IA Command.
+    const aindaExiste = this.db.prepare(`SELECT 1 FROM atendimento_entradas_pendentes
+      WHERE canal_id = ? AND mensagem_id = ? AND referencia = ? AND empresa_entrada = ?`)
+      .get(canalId, mensagemId, pendente.referencia, canal.atendimento_empresa_id);
+    if (!aindaExiste) return null;
     if (decisao?.canal_encontrado && decisao.repassar_ligado === false) {
       this.db.prepare('DELETE FROM atendimento_entradas_pendentes WHERE canal_id = ? AND mensagem_id = ?').run(canalId, mensagemId);
       this._avisarUmaVez(canalId, 'chave_desligada');

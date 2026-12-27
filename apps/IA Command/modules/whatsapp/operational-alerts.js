@@ -70,6 +70,20 @@ async function alertarOperacionalTelegram(mensagem, opts = {}) {
   const chave = opts.chave ? String(opts.chave) : '';
   if (chave && !podeAlertar(chave)) return { ok: false, skipped: 'cooldown' };
 
+  return require('../../../IAHUB/backend/central-apis/chaves').usar({ rotina: 'cmd-telegram', empresaId: 0, api: 'telegram' }, {
+    novo: () => _telegramNovo(mensagem),
+    antigo: () => _telegramAntigo(mensagem),
+  });
+}
+
+async function _telegramNovo(mensagem) {
+  const env = await require('../../../IAHUB/backend/parametros/alertas-reserva').enviarEnv(mensagem);
+  if (env.enviado) return { ok: true };
+  process.stdout.write(`[${new Date().toISOString()}] [WARN] Alerta Telegram falhou: ${env.motivo}\n`);
+  return { ok: false, error: env.motivo };
+}
+
+async function _telegramAntigo(mensagem) {
   try {
     const resp = await fetch(`https://api.telegram.org/bot${TELEGRAM_ALERT_BOT_TOKEN}/sendMessage`, {
       method: 'POST',

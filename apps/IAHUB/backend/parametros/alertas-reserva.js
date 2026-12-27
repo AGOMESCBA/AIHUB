@@ -27,7 +27,7 @@ async function _enviarEmail(c, assunto, texto) {
     connectionTimeout: TIMEOUT_MS, greetingTimeout: TIMEOUT_MS, socketTimeout: TIMEOUT_MS,
   });
   try {
-    await transporte.sendMail({ from: c.remetente, to: c.destinos.join(', '), subject: assunto, text: texto });
+    return await transporte.sendMail({ from: c.remetente, to: c.destinos.join(', '), subject: assunto, text: texto });
   } finally {
     transporte.close();
   }
@@ -130,4 +130,8 @@ async function enviarEnv(texto) {
   }
 }
 
-module.exports = { enviar, enviarEnv, testar };
+// Central de APIs: destino informado pelo pedido (já conferido na lista do sistema), conta da empresa.
+const enviarEmail = (empresaId, { para, assunto, texto }) => _enviarEmail({ ..._cfgEmail(store.valores(empresaId)), destinos: para }, assunto, texto);
+const enviarTelegram = (empresaId, { conversa, texto }) => _enviarTelegram(store.valores(empresaId)['alertas.telegram.token'], conversa, texto);
+
+module.exports = { enviar, enviarEnv, testar, enviarEmail, enviarTelegram };

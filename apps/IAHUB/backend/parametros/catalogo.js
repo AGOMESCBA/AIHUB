@@ -40,6 +40,15 @@ const GRUPOS = [
       { id: 'envio', titulo: 'Aplicação no IA Talk', descricao: 'Token e canal de uma aplicação cadastrada no IA Talk desta empresa.' },
     ],
   },
+  {
+    id: 'softexpert',
+    titulo: 'SoftExpert',
+    icone: '🗂',
+    descricao: 'Endereço e chave do SoftExpert desta empresa, usados pelas APIs do SoftExpert na Central de APIs. Em branco, vale o que a Jaade ou o IA Recruit desta empresa já usam. As rotinas atuais deles continuam com a configuração delas.',
+    secoes: [
+      { id: 'conexao', titulo: 'Conexão', descricao: 'Uma conexão só, para todas as operações do SoftExpert na Central.' },
+    ],
+  },
 ];
 
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -270,6 +279,31 @@ const PARAMETROS = [
       'Com mais de um canal, a tela da Jaade mostra os canais da aplicação com o identificador de cada um.',
     ],
     validar: (v) => (/^cn_[A-Za-z0-9_-]{3,64}$/.test(v) ? null : 'Identificador do canal começa com "cn_".'),
+  },
+  // ── SoftExpert na Central de APIs ──────────────────────────────────────
+  {
+    chave: 'softexpert.conexao.endereco', grupo: 'softexpert', secao: 'conexao', titulo: 'Endereço do SoftExpert', tipo: 'texto', padrao: '',
+    descricao: 'Só o começo do endereço que você usa para entrar no SoftExpert, com https:// e sem o que vem depois.',
+    exemplos: ['https://empresa.softexpert.com'],
+    validar: (v) => { try { require('../../../../packages/softexpert').conferirOrigem(v); return null; } catch (e) { return e.message; } },
+  },
+  {
+    chave: 'softexpert.conexao.chave', grupo: 'softexpert', secao: 'conexao', titulo: 'Chave de acesso', tipo: 'segredo', padrao: '', maxTexto: 8000,
+    descricao: 'Chave de API de um usuário do SoftExpert. O que a Central consegue ler e gravar é o que esse usuário pode. Fica cifrada e não aparece de novo.',
+    ajuda: ['No SoftExpert, use um usuário só para integração, com acesso apenas aos processos necessários.', 'Gere a chave de API desse usuário, copie e cole aqui.', 'Se trocar o endereço do SoftExpert, cadastre também a chave do servidor novo.'],
+    validar: (v) => (/^[\x21-\x7e]{10,}$/.test(v) ? null : 'A chave não pode ter espaço, acento ou quebra de linha. Cole só a chave, sem a palavra Bearer.'),
+  },
+  {
+    chave: 'softexpert.conexao.autenticacao', grupo: 'softexpert', secao: 'conexao', titulo: 'Como a chave é enviada', tipo: 'opcoes', padrao: 'jwt',
+    descricao: 'Depende da configuração do SoftExpert. Se a consulta voltar com o código 401, tente a outra opção.',
+    opcoes: [
+      { valor: 'jwt', rotulo: 'Só a chave', significado: 'O normal. A chave vai sozinha no cabeçalho Authorization.' },
+      { valor: 'bearer', rotulo: 'Bearer e a chave', significado: 'A palavra Bearer vai antes da chave.' },
+    ],
+  },
+  {
+    chave: 'softexpert.conexao.gravacao', grupo: 'softexpert', secao: 'conexao', titulo: 'Permitir gravação pela Central', tipo: 'booleano', padrao: false,
+    descricao: 'Desligado, a Central só consulta o SoftExpert. Ligado, os sistemas podem abrir e alterar chamados de verdade pela Central. Não muda a Jaade nem o IA Recruit.',
   },
 ];
 

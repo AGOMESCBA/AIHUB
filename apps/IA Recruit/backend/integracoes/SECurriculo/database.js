@@ -28,6 +28,7 @@ module.exports = {
       se_token:            '',
       campo_empresa_id:    '',
       campo_empresa_nome:  '',
+      campo_vaga:          '',
       integration_source:  'legacy',
       se_api_flow_id:      null,
       ...(load(empresaId).se_config || {}),

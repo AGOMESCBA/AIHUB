@@ -45,7 +45,7 @@ function criarTransporter(cfg) {
 }
 
 async function enviarEmailNotificacao(cfg, vaga, dados, pdf_base64, pdf_nome, logFn, empresaId) {
-  const t = criarTransporter({ ...cfg, senha: db.getSenhaReal(empresaId) });
+  const senha = db.getSenhaReal(empresaId), t = criarTransporter({ ...cfg, senha });
   const funcaoNome = vaga.funcao?.nome || `Vaga #${vaga.id}`;
 
   const exps = (dados.experiencias || []).slice(0, 3)
@@ -55,7 +55,7 @@ async function enviarEmailNotificacao(cfg, vaga, dados, pdf_base64, pdf_nome, lo
   const servidor = cfg.tipo === 'gmail' ? `Gmail (${cfg.email})` : `SMTP ${cfg.smtp_host}:${cfg.smtp_port}`;
   logFn(`[Email] Conectando ao servidor — ${servidor}`, 'info');
 
-  await t.sendMail({
+  await require('./envio-email').enviar(empresaId, cfg, senha, t, {
     from:    `"IAHub Recrutamento" <${cfg.email}>`,
     to:      cfg.email,
     subject: `[IAHUB] - ${dados.nome || 'Candidato'}`,
@@ -123,7 +123,7 @@ module.exports = function registerRoutes(app, { requireAuth, requireEmpresa, reg
       await t.verify();
       log(`[Email] Conexão verificada com sucesso — ${servidor}`, 'success');
       const empNome = crud.buscarPorId('empresas', eid)?.razao_social || req.session.empresa_nome || 'IAHub';
-      await t.sendMail({
+      await require('./envio-email').enviar(eid, cfg, senha, t, {
         from:    `"${empNome} Recrutamento" <${cfg.email}>`,
         to:      cfg.email,
         subject: `[${empNome}] Teste de configuração de e-mail ✅`,
@@ -253,7 +253,7 @@ module.exports = function registerRoutes(app, { requireAuth, requireEmpresa, reg
       await t.verify();
       log(`[Email Geral] Conexão verificada com sucesso — ${servidor}`, 'success');
       const empNomeGeral = crud.buscarPorId('empresas', eid)?.razao_social || req.session.empresa_nome || 'IAHub';
-      await t.sendMail({
+      await require('./envio-email').enviar(eid, cfg, senha, t, {
         from:    `"${empNomeGeral}" <${cfg.email}>`,
         to:      cfg.email,
         subject: `[${empNomeGeral}] Teste de configuração de e-mail (Geral) ✅`,

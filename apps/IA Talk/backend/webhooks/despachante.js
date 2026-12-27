@@ -45,11 +45,12 @@ class DespachanteWebhooks {
    * @param {number} [p.tickMs] intervalo da varredura
    * @param {{error: Function}} [p.log]
    */
-  constructor({ db, fetchFn = fetch, tickMs = 5000, log = console }) {
+  constructor({ db, fetchFn = fetch, tickMs = 5000, log = console, agoraFn = Date.now }) {
     this.db = db;
     this.fetchFn = fetchFn;
     this.tickMs = tickMs;
     this.log = log;
+    this.agoraFn = typeof agoraFn === 'function' ? agoraFn : Date.now;
     this._timer = null;
     this._rodando = false;
   }
@@ -75,12 +76,14 @@ class DespachanteWebhooks {
    * @param {number} [agoraMs]
    * @returns {Promise<number>} quantos eventos foram tentados
    */
-  async processar(agoraMs = Date.now()) {
+  async processar(agoraMs) {
     if (this._rodando) return 0;
     this._rodando = true;
     try {
-      this._apagarAntigos(agoraMs);
-      const ate = new Date(agoraMs).toISOString();
+      const usarAgoraFn = agoraMs === undefined;
+      const inicioMs = usarAgoraFn ? this.agoraFn() : agoraMs;
+      this._apagarAntigos(inicioMs);
+      const ate = new Date(inicioMs).toISOString();
       const vencidos = this.db.prepare(`SELECT e.* FROM webhook_eventos e
           WHERE e.situacao IN ('pendente', 'falhando') AND e.proxima_em <= ?
             AND NOT EXISTS (SELECT 1 FROM webhook_eventos a WHERE a.aplicacao_id = e.aplicacao_id AND e.conversa_id IS NOT NULL
@@ -93,18 +96,19 @@ class DespachanteWebhooks {
               AND json_extract(b.corpo, '$.dados.consultor.id') = json_extract(e.corpo, '$.dados.consultor.id')
               AND (b.criado_em < e.criado_em OR (b.criado_em = e.criado_em AND b.rowid < e.rowid))))
           ORDER BY e.criado_em, e.rowid LIMIT ${LOTE}`).all(ate);
-      for (const ev of vencidos) await this._entregar(ev, agoraMs);
+      for (const ev of vencidos) await this._entregar(ev, usarAgoraFn ? null : inicioMs);
       return vencidos.length;
     } finally {
       this._rodando = false;
     }
   }
 
-  async _entregar(ev, agoraMs) {
+  async _entregar(ev, agoraFixoMs) {
+    const agoraAtual = () => (agoraFixoMs == null ? this.agoraFn() : agoraFixoMs);
     const app = this.db.prepare('SELECT empresa_id, situacao, webhook_url, webhook_ativo, webhook_segredo_cifrado FROM aplicacoes WHERE id = ?').get(ev.aplicacao_id);
     // Desligado depois de enfileirar: não entrega e não gasta tentativa; volta quando ligar (até 24 h).
     if (!app || app.situacao !== 'ativa' || !app.webhook_ativo || !app.webhook_url || !app.webhook_segredo_cifrado) {
-      return this._reagendar(ev, agoraMs, { status: null, erro: 'webhook_desligado', contar: false });
+      return this._reagendar(ev, agoraAtual(), { status: null, erro: 'webhook_desligado', contar: false });
     }
     // Contrato v1.1: a cada tentativa (inclusive reentrega), antes de transmitir dado pessoal, a aplicação
     // ainda precisa ser da empresa do evento e estar autorizada no canal da conversa. Sem isso não sai nada.
@@ -119,7 +123,7 @@ class DespachanteWebhooks {
     }
     if (!canalId || app.empresa_id !== ev.empresa_id || empresaAlvo !== ev.empresa_id
         || !aplicacaoPronta(this.db, { aplicacaoId: ev.aplicacao_id, empresaId: ev.empresa_id, canalId })) {
-      return this._reagendar(ev, agoraMs, { status: null, erro: 'nao_autorizado', contar: false });
+      return this._reagendar(ev, agoraAtual(), { status: null, erro: 'nao_autorizado', contar: false });
     }
     // Piloto restrito (17/12): mensagem do cliente só vai à aplicação enquanto a conversa está com ela e o
     // contato está na lista do setor. Fora disso (contato removido, conversa devolvida à fila, contingência)
@@ -131,9 +135,10 @@ class DespachanteWebhooks {
     }
     let segredo;
     try { segredo = decifrar(app.webhook_segredo_cifrado); } catch (_) {
-      return this._reagendar(ev, agoraMs, { status: null, erro: 'segredo_ilegivel', contar: false });
+      return this._reagendar(ev, agoraAtual(), { status: null, erro: 'segredo_ilegivel', contar: false });
     }
-    const timestamp = Math.floor(agoraMs / 1000);
+    const agoraEnvioMs = agoraAtual();
+    const timestamp = Math.floor(agoraEnvioMs / 1000);
     const assinatura = assinar({ segredo, timestamp, corpo: ev.corpo });
     const inicio = Date.now();
     let status = null;
@@ -153,14 +158,14 @@ class DespachanteWebhooks {
     const veredito = classificarResposta({ status, duracaoMs: Date.now() - inicio, erroRede });
     if (veredito === 'entregue') {
       this.db.prepare(`UPDATE webhook_eventos SET situacao = 'entregue', tentativas = tentativas + 1, ultimo_status = ?, ultimo_erro = NULL, entregue_em = ?, corpo = ? WHERE id = ?`)
-        .run(status, agora(), corpoFinal(ev.corpo), ev.id);
+        .run(status, new Date(agoraAtual()).toISOString(), corpoFinal(ev.corpo), ev.id);
       return;
     }
     if (veredito === 'falha_definitiva') {
       this.db.prepare(`UPDATE webhook_eventos SET situacao = 'esgotado', tentativas = tentativas + 1, ultimo_status = ?, ultimo_erro = 'http_410', corpo = ? WHERE id = ?`).run(status, corpoFinal(ev.corpo), ev.id);
       return;
     }
-    return this._reagendar(ev, agoraMs, { status, erro: erroRede ? 'erro_rede' : status ? `http_${status}` : 'sem_resposta', contar: true });
+    return this._reagendar(ev, agoraAtual(), { status, erro: erroRede ? 'erro_rede' : status ? `http_${status}` : 'sem_resposta', contar: true });
   }
 
   _reagendar(ev, agoraMs, { status, erro, contar }) {

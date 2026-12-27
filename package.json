@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
+    "talk:local": "node scripts/ia-talk-local.cjs",
     "dev": "node --watch --watch-path=index.js --watch-path=modules --watch-path=packages index.js",
     "postinstall": "patch-package",
     "repomix": "repomix --config repomix.config.json"

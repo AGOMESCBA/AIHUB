@@ -1029,7 +1029,8 @@ function _contratoEscrita(empresaId, fonteId, cdUser) {
   if (contrato.mainEntityId.toLowerCase() !== 'itsm' || contrato.childRelationshipId.toLowerCase() !== 'relagridregistr') {
     throw new Error('O contrato de escrita não aponta para a grade de posicionamentos do ITSM.');
   }
-  return config;
+  // Caminho Antigo/Novo decidido uma vez por operação (abrir e executar o workflow usam o mesmo).
+  return { ...config, transporte: { ...config.transporte, modo: require('../../../IAHUB/backend/central-apis/chaves').modoAtual('svc-jaade-pa', empresaId) } };
 }
 
 function _horaMeiaHora(data) {
@@ -1136,7 +1137,7 @@ async function _publicar(cfg, fonte, exec) {
   const gravado = { usuario: `${jade.nome} (CDUSER ${jade.codigo}, matrícula ${jade.matricula})`, campos: atributos };
   let resposta;
   try {
-    resposta = await soapClient.enviarOperacao({ ...config.transporte, xml, operacao: 'newChildEntityRecord' });
+    resposta = await soapClient.enviarOperacao({ ...config.transporte, rotina: 'svc-jaade-pa', empresaId, xml, operacao: 'newChildEntityRecord' });
   } catch (err) {
     _evento(exec, 'envio', 'erro', `${tentativaEnvio}: o SoftExpert não confirmou a gravação (${err.message}). Será conferido no próximo ciclo antes de qualquer reenvio.`,
       { ...gravado, resposta: _respostaSe({ httpStatus: err.httpStatus, Detail: err.codigoTransporte }), erroTecnico: _erroTecnico(err, { operacao: 'newChildEntityRecord' }) });
@@ -1220,7 +1221,7 @@ async function _encaminhar(cfg, fonte, exec) {
   if (!workflowId) {
     const abertura = { usuario, processo: processId, titulo, status: STATUS_DECISAO[exec.decisao], campos };
     try {
-      resposta = await soapClient.enviarOperacao({ ...config.transporte, xml: xmlAbertura, operacao: 'newWorkflowEditData' });
+      resposta = await soapClient.enviarOperacao({ ...config.transporte, rotina: 'svc-jaade-pa', empresaId: exec.empresaId, xml: xmlAbertura, operacao: 'newWorkflowEditData' });
     } catch (err) {
       return falhou(`o SoftExpert não confirmou a abertura do workflow da Jaade (${err.message}). Será conferido no próximo ciclo antes de abrir outro.`,
         { ...abertura, resposta: _respostaSe({ httpStatus: err.httpStatus, Detail: err.codigoTransporte }), erroTecnico: _erroTecnico(err, { operacao: 'newWorkflowEditData' }) },
@@ -1240,7 +1241,7 @@ async function _encaminhar(cfg, fonte, exec) {
     // Entre abrir o workflow e executá-lo: se a trava mudou de dono, quem a
     // tem acha este workflow pelo título e executa a ATV-01 (nunca abre outro).
     _verificarPosse();
-    resposta = await soapClient.enviarOperacao({ ...config.transporte, xml: soapClient.montarExecucaoWorkflowJade({ workflowId, userId: jade.matricula }), operacao: 'executeActivity' });
+    resposta = await soapClient.enviarOperacao({ ...config.transporte, rotina: 'svc-jaade-pa', empresaId: exec.empresaId, xml: soapClient.montarExecucaoWorkflowJade({ workflowId, userId: jade.matricula }), operacao: 'executeActivity' });
   } catch (err) {
     if (err instanceof ErroPosse) throw err;
     return falhou(`o SoftExpert não confirmou a execução da ${activityId} no workflow da Jaade ${workflowId} (${err.message}). Será conferida no próximo ciclo.`,
@@ -1291,7 +1292,7 @@ async function _movimentarPa(cfg, fonte, exec) {
   if (!repo.reservarMovimentoPa(exec.id)) return null;
   let resposta;
   try {
-    resposta = await soapClient.enviarOperacao({ ...config.transporte, xml, operacao: 'executeActivity' });
+    resposta = await soapClient.enviarOperacao({ ...config.transporte, rotina: 'svc-jaade-pa', empresaId: cfg.empresaId, xml, operacao: 'executeActivity' });
   } catch (err) {
     const mensagem = 'Resposta da ATV-JAADE não confirmada. A próxima leitura conferirá o ITSM-02 sem repetir o envio.';
     _evento(exec, 'workflow', 'erro', mensagem, { ...detalhes, erroTecnico: _erroTecnico(err, { operacao: 'executeActivity' }) });

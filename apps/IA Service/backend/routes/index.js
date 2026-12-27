@@ -903,7 +903,7 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.get('/api/ia-service/base-historica/jade-pa/talk-suporte', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      res.json({ disponivel: true, ...(await require('../services/jade-pa-aviso-service').canaisSuporteTalk()) });
+      res.json({ disponivel: true, ...(await require('../services/jade-pa-aviso-service').canaisSuporteTalk(req.svcEmpresaId)) });
     } catch (_) {
       res.json({ disponivel: false, itens: [] });
     }

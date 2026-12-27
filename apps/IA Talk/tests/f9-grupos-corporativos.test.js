@@ -56,7 +56,7 @@ function pessoa(empresaId, nome, papel) {
   const id = novoId('usuario'); const t = agora();
   db.prepare('INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)').run(id, nome, String(seq++), t, t);
   db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, id, papel, t, t);
-  return { id, nome, ir: ir(sessoes.criar(db, { usuarioId: id, empresaId, origem: 'telefone' })) };
+  return { id, nome, ir: ir(sessoes.criar(db, { usuarioId: id, empresaId, origem: papel === 'atendente' ? 'telefone' : 'hub' })) };
 }
 function setor(empresaId, nome) {
   const id = novoId('setor'); const t = agora();

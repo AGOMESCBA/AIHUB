@@ -47,16 +47,15 @@
     {
       id: 'configuracao', label: 'Configuração', icon: '⚙', defaultOpen: false,
       items: [
-        { id: 'iac-config-conexoes',  label: 'Conexões ERP',            href: '/app/ia-command/config-conexoes.html',            icon: '🔌' },
         { id: 'iac-admin-datasets',   label: 'Datasets ERP',            href: '/app/ia-command/admin-datasets.html',             icon: '📊' },
         { id: 'iac-config-ia',        label: 'Configuração de IA',       href: '/app/ia-command/config-ia.html',                  icon: '🤖' },
-        { id: 'iac-config-middleware', label: 'Middleware SQL Protheus', href: '/app/ia-command/config-middleware-protheus.html', icon: '🛡' },
         { id: 'iac-migrar-dados',     label: 'Migrar Dados',             href: '/app/ia-command/migrar-dados.html',               icon: '⇄' },
       ],
     },
     {
-      id: 'integracao', label: 'Integração', icon: '🔗', defaultOpen: false,
+      id: 'integracao', label: 'Integrações', icon: '🔗', defaultOpen: false,
       items: [
+        { id: 'iac-config-conexoes',  label: 'Conexões ERP',            href: '/app/ia-command/config-conexoes.html',            icon: '🔌' },
         {
           type: 'group', id: 'erp-protheus', label: 'ERP Protheus', icon: '🏭',
           items: [
@@ -65,14 +64,18 @@
             { id: 'iac-admin-protheus-sys-company',     label: 'Empresas Protheus',                    href: '/app/ia-command/admin-protheus-sys-company.html',     icon: '🏢' },
             { id: 'iac-admin-protheus-sys-company-cfg', label: 'Configuração de Empresas Protheus',     href: '/app/ia-command/admin-protheus-sys-company-cfg.html', icon: '🧭' },
             { id: 'iac-admin-usuarios-protheus-web',    label: 'Usuários Protheus',                    href: '/app/ia-command/admin-protheus-web-users.html',       icon: '🏭' },
+            { id: 'iac-config-middleware', label: 'Middleware SQL Protheus', href: '/app/ia-command/config-middleware-protheus.html', icon: '🛡' },
           ],
         },
         {
           type: 'group', id: 'agente-local', label: 'Agente Local', icon: '🤖',
           items: [
             { id: 'iac-agente-local-cargas', label: 'Cargas', href: '/app/ia-command/admin-agente-local-cargas.html', icon: '📤' },
+            { id: 'iac-admin-instalador-agente',  label: 'Instalador do Agente Local', href: '/app/ia-command/admin-instalador-agente.html', icon: '📦' },
           ],
         },
+        // Mesma tela da IA Gestão, igual em todos os sistemas. Só administrador do IAHub.
+        { id: 'iac-central-apis', somenteAdmin: true, label: 'Central de APIs', href: '/iahub/central-apis?embedded=1', icon: '🔌' },
       ],
     },
     {
@@ -98,7 +101,6 @@
       id: 'administracao', label: 'Administração', icon: '🛠', defaultOpen: false,
       items: [
         { id: 'iac-admin-dialogos',           label: 'Diálogos Conversacionais', href: '/app/ia-command/admin-dialogos.html',            icon: '💬' },
-        { id: 'iac-admin-instalador-agente',  label: 'Instalador do Agente Local', href: '/app/ia-command/admin-instalador-agente.html', icon: '📦' },
       ],
     },
   ];
@@ -118,11 +120,13 @@
   }
 
   function filtrarMenu(rotinas) {
-    if (rotinas === null) return MENU;
+    const admin = window._iahubUser?.role === 'admin';
     return MENU.map(section => ({
       ...section,
       items: section.items
         .map(item => {
+          if (item.somenteAdmin) return admin ? item : null;
+          if (rotinas === null) return item;
           if (item.type === 'group') {
             const filteredItems = item.items.filter(gi =>
               rotinas.includes(gi.id) || (gi.aliases || []).some(a => rotinas.includes(a))

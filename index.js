@@ -143,10 +143,11 @@ app.use(require('./apps/IAHUB/backend/platform-access-routes').middlewareIncorpo
   empresaPorLoginPath: embedResolvers.empresaPorLoginPath,
 }));
 
-// ── Segurança: rate limit global (500 req/min por IP) ────────────────────────
+// ── Segurança: rate limit global por IP (padrão 500/min; Central de APIs › Acessos) ──
+const limitesUso = require('./apps/IAHUB/backend/central-apis/limites');
 app.use(rateLimit({
   windowMs: 60 * 1000,
-  max:      500,
+  limit:    () => limitesUso.valor('iahub_minuto'),
   standardHeaders: true,
   legacyHeaders:   false,
   message: { error: 'Muitas requisições. Tente novamente em instantes.' },
@@ -158,6 +159,9 @@ app.use('/api/login', rateLimit({
   max:      20,
   message: { error: 'Muitas tentativas de login. Tente novamente mais tarde.' },
 }));
+
+// Porta de entrada da Central de APIs (token próprio, sem sessão). Desligada por padrão.
+require('./apps/IAHUB/backend/central-apis/porta').registrar(app);
 
 // C4 assina os bytes originais. Somente esta rota usa o parser bruto.
 require('./apps/IA Service/backend/routes/jaade-talk-webhook')(app);
@@ -643,6 +647,7 @@ require('./modules/seguranca/routes')(app, { requireAuth });
 
 // IAHub Platform - configuracao central inspirada no IA Command
 require('./apps/IAHUB/backend/platform-routes')(app, { requireAuth, requireAdmin, contextoEmpresa: embedResolvers.contextoEmpresa });
+require('./apps/IAHUB/backend/pessoas/rotas').registrar(app, { requireAuth, requireAdmin });
 
 // ── IA Command ────────────────────────────────────────────────────────────────
 require('./apps/IA Command/modules/database').inicializarDB();
@@ -698,6 +703,8 @@ app.get('/iahub/console-servidor', requireAdminPage, (_req, res) => {
   res.sendFile(path.join(__dirname, 'apps', 'IA Administracao', 'frontend', 'console-servidor.html'));
 });
 require('./apps/IAHUB/backend/parametros/routes').registrar(app, { requireAuth, requireAdmin });
+// Central de APIs (IA Gestão): catálogo, cadastro, testes e mapa de uso.
+require('./apps/IAHUB/backend/central-apis/rotas').registrar(app, { requireAuth, requireAdmin, requireAdminPage });
 require('./modules/jobs/vigia').iniciar();
 
 // ── Master Crypto AI ─────────────────────────────────────────────────────────

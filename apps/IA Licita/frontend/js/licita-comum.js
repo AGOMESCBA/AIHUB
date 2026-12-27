@@ -29,10 +29,18 @@ window.LicitaUI = (() => {
     return d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
   }
 
+  // Empresa da aba (o shell grava no iframe). Lida uma vez: se a aba trocar de empresa, ela recarrega.
+  let empresaDaAba = '';
+  try { empresaDaAba = window.frameElement?.dataset.empresa || ''; } catch (_) { /* fora do shell */ }
+  /** Endereço de arquivo aberto direto pelo navegador (link, iframe), com a empresa da aba. */
+  const comEmpresa = (url) => (empresaDaAba ? `${url}${url.includes('?') ? '&' : '?'}empresa_aba=${encodeURIComponent(empresaDaAba)}` : url);
+  /** Opções do socket com a empresa da aba. */
+  const opcoesSocket = (extra = {}) => ({ path: '/app/ia-licita/socket.io', forceNew: true, auth: { empresa: empresaDaAba }, ...extra });
+
   async function requisitar(caminho, opcoes = {}) {
     const resp = await fetch(`${API}${caminho}`, {
-      headers: { 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
       ...opcoes,
+      headers: { 'Content-Type': 'application/json', ...(opcoes.headers || {}), ...(empresaDaAba ? { 'X-Licita-Empresa': empresaDaAba } : {}) },
     });
     const dados = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -44,7 +52,10 @@ window.LicitaUI = (() => {
   // Multiempresa / multiusuário: preferências de tela (seções recolhidas, agrupamentos) ficam
   // separadas por empresa + usuário. O shell grava o escopo ao carregar a sessão.
   function escopoPreferencias() {
-    try { return sessionStorage.getItem('licita_escopo') || 'sem-escopo'; } catch (_) { return 'sem-escopo'; }
+    try {
+      const escopo = sessionStorage.getItem('licita_escopo') || 'sem-escopo';
+      return empresaDaAba && escopo.includes(':') ? `${empresaDaAba}:${escopo.slice(escopo.indexOf(':') + 1)}` : escopo;
+    } catch (_) { return 'sem-escopo'; }
   }
 
   function chavePreferencia(base) {
@@ -544,7 +555,7 @@ window.LicitaUI = (() => {
   });
 
   return {
-    API, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarExpandirGrades,
+    API, comEmpresa, opcoesSocket, escaparHtml, formatarMoeda, formatarData, requisitar, iniciarColapsaveis, iniciarExpandirGrades,
     iniciarAgrupamentoGrid, agrupamentoNaGrade, filtroCampos, filtroLista, filtroAtivo, cabecalhoGrupo, comGiro, chavePreferencia,
     iniciarAjudaCampos, abrirCaixaInfo, ehCelular, colunasParaTela,
   };

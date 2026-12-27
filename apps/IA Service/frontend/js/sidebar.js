@@ -75,9 +75,16 @@
       ],
     },
     {
-      id: 'configuracao', label: 'Configuração', icon: '⚙', defaultOpen: false,
+      id: 'integracoes', label: 'Integrações', icon: '🔗', defaultOpen: false,
       items: [
         { id: 'svc-base-historica', label: 'Base Histórica', href: '/app/ia-service/base-historica.html', icon: '🗂' },
+        // Mesma tela da IA Gestão, igual em todos os sistemas. Só administrador do IAHub.
+        { id: 'svc-central-apis', somenteAdmin: true, label: 'Central de APIs', href: '/iahub/central-apis?embedded=1', icon: '🔌' },
+      ],
+    },
+    {
+      id: 'configuracao', label: 'Configuração', icon: '⚙', defaultOpen: false,
+      items: [
         // Mesma permissão do Monitor (a API exige svc-monitor-acessos).
         { id: 'svc-limpeza-anexos', rotina: 'svc-monitor-acessos', label: 'Limpeza de Anexos (LGPD)', href: '/app/ia-service/limpeza-anexos.html', icon: '🧹' },
         { id: 'svc-config-ia',   label: 'Configuração de IA', href: '/app/ia-service/config-ia.html', icon: '🤖' },

@@ -10,6 +10,7 @@
 // Sem isso nada é gravado (o recurso nasce desligado: webhook_ativo = 0 por padrão).
 
 const { novoId, agora } = require('../ids');
+const leituraAplicacoes = require('../acesso/leitura-aplicacoes');
 
 /**
  * A aplicação pode receber eventos deste canal agora?
@@ -39,6 +40,7 @@ function enfileirar(db, { aplicacaoId, empresaId, tipo, chave, conversaId = null
   const corpo = JSON.stringify({ id, tipo, em: t, dados });
   const r = db.prepare(`INSERT OR IGNORE INTO webhook_eventos (id, aplicacao_id, empresa_id, tipo, chave, conversa_id, corpo, proxima_em, criado_em)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, aplicacaoId, empresaId, tipo, String(chave).slice(0, 300), conversaId, corpo, t, t);
+  if (r.changes && dados?.mensagem?.midia?.id) leituraAplicacoes.registrarEntrega(db, dados.mensagem.midia.id, aplicacaoId);
   return r.changes ? id : null;
 }
 

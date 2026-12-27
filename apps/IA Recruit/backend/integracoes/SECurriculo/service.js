@@ -65,6 +65,14 @@ function montarSoap(curriculo, config = {}) {
   if (campoEmpId)   campos.push([campoEmpId,   String(curriculo.empresa_id   || '')]);
   if (campoEmpNome) campos.push([campoEmpNome, curriculo.empresa_nome || '']);
 
+  // Vaga da análise no campo escolhido em Configurações. Campo que já tem conteúdo recebe a vaga na frente.
+  const campoVaga = (config.campo_vaga || '').trim();
+  if (campoVaga && curriculo.vaga_texto) {
+    const existente = campos.find(([id]) => id.toUpperCase() === campoVaga.toUpperCase());
+    if (existente) existente[1] = [curriculo.vaga_texto, existente[1]].filter(Boolean).join('\n');
+    else campos.push([campoVaga, curriculo.vaga_texto]);
+  }
+
   const fields = campos.map(([id, val]) =>
     `            <urn:TableField>\n               <urn:TableFieldID>${id}</urn:TableFieldID>\n               <urn:TableFieldValue>${esc(val)}</urn:TableFieldValue>\n            </urn:TableField>`
   ).join('\n');
@@ -122,7 +130,23 @@ function parseSEResponse(xml) {
   };
 }
 
+/** Envia pelo caminho da chave (Central de APIs, aba Chaves). Mesmo retorno e mesmos erros nos dois. */
 function enviarParaSE(curriculo, config) {
+  return require('../../../../IAHUB/backend/central-apis/chaves').usar({ rotina: 'rec-se-curriculo', empresaId: curriculo.empresa_id, api: 'se-newTableRecord' },
+    { antigo: () => _enviarAntigo(curriculo, config), novo: () => _enviarNovo(curriculo, config) });
+}
+
+async function _enviarNovo(curriculo, config) {
+  const r = await require('../../../../../packages/softexpert').enviar({ url: config.se_url, metodo: 'POST', corpo: montarSoap(curriculo, config), faltando: [],
+    cabecalhos: { 'Content-Type': 'text/xml; charset=UTF-8', SOAPAction: 'newTableRecord', Authorization: config.se_token } }, { redeInterna: true });
+  const se = parseSEResponse(r.corpo);
+  if (r.ok) return { http_status: r.status, resposta_api: r.corpo, duracao_ms: r.ms, ...se };
+  const aviso = r.indeterminado ? ' Confira no SoftExpert antes de reenviar.' : '';
+  throw Object.assign(new Error((se.se_status === 'FAILURE' && se.se_detail) || `${r.motivo}${aviso}`), { http_status: r.status || null, resposta_api: r.corpo || null, duracao_ms: r.ms, indeterminado: r.indeterminado,
+    ...(se.se_status === 'FAILURE' ? se : {}) });
+}
+
+function _enviarAntigo(curriculo, config) {
   const xml      = montarSoap(curriculo, config);
   const parsed   = new URL(config.se_url);
   const isSsl    = parsed.protocol === 'https:';
@@ -210,4 +234,6 @@ function enviarParaSE(curriculo, config) {
   });
 }
 
-module.exports = { enviarParaSE, montarSoap, montarSoapResumido, parseSEResponse };
+const textoVaga = (vagaId, vagaNome) => (vagaId || vagaNome ? `Vaga ${[vagaId, vagaNome].filter(Boolean).join(' - ')}` : '');
+
+module.exports = { textoVaga, enviarParaSE, montarSoap, montarSoapResumido, parseSEResponse };

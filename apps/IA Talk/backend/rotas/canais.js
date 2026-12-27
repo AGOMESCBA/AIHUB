@@ -126,6 +126,11 @@ function criarRotasCanais({ db, supervisor, despachante = null, log = console, i
   // enquanto a chave do canal estiver desligada lá, nada é gravado e o Terminal avisa.
   function aplicarUso(c, b) {
     const uso = b.uso ?? c.uso;
+    const atendimento = uso === 'integracao' ? null : (b.atendimento_empresa_id ?? c.atendimento_empresa_id ?? c.empresa_dona_id);
+    if ((uso !== c.uso || atendimento !== c.atendimento_empresa_id) &&
+        db.prepare('SELECT 1 FROM atendimento_entradas_pendentes WHERE canal_id = ? AND empresa_entrada IS NOT NULL LIMIT 1').get(c.id)) {
+      throw erro('conflito', 'Resolva as mensagens pendentes do canal antes de mudar o uso ou a empresa de atendimento.');
+    }
     if (!USOS_CANAL.includes(uso)) throw erro('requisicao_invalida', 'Confira os campos destacados.', { campos: { uso: `Use ${USOS_CANAL.join(', ')}.` } });
     if (uso === 'integracao') {
       db.prepare("UPDATE canais SET uso = 'integracao', atendimento_empresa_id = NULL, setor_padrao_id = NULL WHERE id = ?").run(c.id);

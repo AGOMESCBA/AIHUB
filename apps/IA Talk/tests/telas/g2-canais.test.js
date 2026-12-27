@@ -27,6 +27,8 @@ test.after(async () => {
 async function novaPagina() {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  // Endereços do IAHub, que o simulado do Talk não atende.
+  await page.route(/\/api\/(empresas\/minhas|iahub\/pessoas)$/, (r) => r.fulfill({ json: [] }));
   const erros = [];
   page.on('pageerror', (err) => erros.push(err.message));
   page.on('console', (msg) => {

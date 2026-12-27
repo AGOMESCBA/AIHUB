@@ -39,7 +39,8 @@ function secoesDoMenu(arquivo) {
   // somenteAdmin (ex.: Jobs): tela só de administrador do IAHub, não é rotina
   // liberável por empresa — não entra na tela de permissões.
   const rotinas = (itens) => itens.flatMap(i => (i.items ? rotinas(i.items) : i.somenteAdmin ? [] : [i.rotina || i.id]));
-  return menu.map(sec => rotinas(sec.items || []));
+  // Seção só com telas de administrador não vira grupo na tela de permissões.
+  return menu.map(sec => rotinas(sec.items || [])).filter(r => r.length);
 }
 
 const adm = fs.readFileSync(path.join(RAIZ, 'apps/IA Administracao/frontend/administracao.html'), 'utf8');

@@ -11,6 +11,7 @@ const { erro, middlewareErros } = require('../erros');
 const { agora } = require('../ids');
 const tokensAplicacao = require('../acesso/tokens-aplicacao');
 const tokensModelo = require('../acesso/tokens-modelo');
+const leitura = require('../acesso/leitura-aplicacoes');
 const idempotencia = require('../lib/idempotencia');
 const repo = require('../mensagens/repositorio');
 const { aceitarEnvio } = require('../mensagens/servico');
@@ -25,7 +26,7 @@ const lotes = require('../mensageria/lotes');
 const listasDestinatarios = require('../mensageria/listas-destinatarios');
 const { Contexto } = require('../repositorios/base');
 
-const LIMITE_POR_MINUTO = 120;
+const LIMITE_POR_MINUTO = 120; // padrão; em produção vem de Central de APIs › Acessos (servidor.js)
 // Sem "webhook" até a C4 entregar os avisos: hoje o estado se acompanha por GET /mensagens/:id.
 const AVISO_ACEITA = 'Aceita para envio. Isto não confirma a entrega: acompanhe o estado em GET /mensagens/{id}.';
 
@@ -64,7 +65,7 @@ async function arquivoDoPedido(corpo) {
   return { dados: r.dados, nome: armazem.nomeSeguro(a.nome || r.nome) };
 }
 
-function criarRotasV1({ db, despachante = null, atendimento = null, log = console }) {
+function criarRotasV1({ db, despachante = null, atendimento = null, log = console, limitePorMinuto = () => LIMITE_POR_MINUTO }) {
   const r = express.Router();
 
   r.use((req, _res, next) => {
@@ -86,12 +87,12 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
   // cabeçalhos X-RateLimit-* e Retry-After no 429.
   r.use(rateLimit({
     windowMs: 60 * 1000,
-    limit: LIMITE_POR_MINUTO,
+    limit: () => limitePorMinuto(),
     standardHeaders: false,
     legacyHeaders: true,
     keyGenerator: (req) => req.aplicacao.quem,
     validate: false,
-    handler: (req, res) => res.status(429).json(lotes.formatarErroDoLote(req, { erro: { codigo: 'limite_excedido', mensagem: `Limite de ${LIMITE_POR_MINUTO} pedidos por minuto. Aguarde o tempo indicado em Retry-After.`, repetir: 'tentar_depois' } })),
+    handler: (req, res) => res.status(429).json(lotes.formatarErroDoLote(req, { erro: { codigo: 'limite_excedido', mensagem: `Limite de ${limitePorMinuto()} pedidos por minuto. Aguarde o tempo indicado em Retry-After.`, repetir: 'tentar_depois' } })),
   }));
 
   const exigirEscopo = (escopo) => (req, _res, next) => (req.aplicacao.escopos.includes(escopo)
@@ -223,7 +224,8 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
 
   r.get('/mensagens/:id', exigirEscopo('mensagens:ler'), (req, res) => {
     const m = repo.buscar(db, req.params.id);
-    if (!m || m.empresa_id !== req.aplicacao.empresaId || m.direcao !== 'saida') throw erro('nao_encontrado', 'Mensagem não encontrada.');
+    if (!m || m.empresa_id !== req.aplicacao.empresaId || m.direcao !== 'saida'
+      || leitura.recusar(db, req.aplicacao, 'mensagem', () => leitura.mensagemEhDaAplicacao(db, req.aplicacao, m))) throw erro('nao_encontrado', 'Mensagem não encontrada.');
     const resposta=repo.paraV1(db, m);
     // Conteudo opcional somente para mensagens originadas pela propria aplicacao.
     if (req.query.incluir_conteudo === '1' && req.aplicacao.aplicacaoId && m.aplicacao_id === req.aplicacao.aplicacaoId) resposta.texto = m.conteudo || null;
@@ -232,7 +234,7 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
 
   r.get('/midias/:id', exigirEscopo('mensagens:ler'), (req, res) => {
     const m = armazem.buscar(db, req.aplicacao.empresaId, req.params.id);
-    if (!m) throw erro('nao_encontrado', 'Mídia não encontrada.');
+    if (!m || leitura.recusar(db, req.aplicacao, 'arquivo', () => leitura.midiaEhDaAplicacao(db, req.aplicacao, m))) throw erro('nao_encontrado', 'Mídia não encontrada.');
     const buf = armazem.ler(m);
     if (!buf) throw erro('nao_encontrado', 'Arquivo da mídia indisponível.');
     res.set('Cache-Control', 'no-store').json({
@@ -283,9 +285,7 @@ function criarRotasV1({ db, despachante = null, atendimento = null, log = consol
     const conversaDaAplicacao = (req, id) => {
       const cv = repoAtd.buscarConversa(db, req.aplicacao.empresaId, id);
       // Também a conversa que a aplicação atende agora como automação (Jaade, migração 26).
-      const deles = cv && (cv.automacao_aplicacao_id === req.aplicacao.aplicacaoId || cv.automacao_ultima_aplicacao_id === req.aplicacao.aplicacaoId
-        || db.prepare('SELECT 1 FROM conversa_referencias WHERE conversa_id = ? AND aplicacao_id = ?').get(cv.id, req.aplicacao.aplicacaoId));
-      if (!deles) throw erro('nao_encontrado', 'Conversa não encontrada.');
+      if (!leitura.conversaEhDaAplicacao(db, cv, req.aplicacao.aplicacaoId)) throw erro('nao_encontrado', 'Conversa não encontrada.');
       return cv;
     };
 

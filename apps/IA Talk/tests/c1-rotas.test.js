@@ -80,7 +80,7 @@ test('primeiro acesso: link de uso único cria a sessão e não serve duas vezes
 test('login por código: pedido, confirmação, erros e limites', async () => {
   const navAdmin = navegador();
   await entrarComLink(navAdmin, { nome: 'Ana Admin', telefone: '5565999990001', apelido: 'j2a' });
-  const novo = await navAdmin.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Bruno Supervisor', telefone: '55 65 99999-0002', papel: 'supervisor' } });
+  const novo = await navAdmin.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Bruno Atendente', telefone: '55 65 99999-0002', papel: 'atendente' } });
   assert.equal(novo.status, 201);
   forma('usuario', novo.corpo);
   // Cadastro de usuários (rotina Usuários): devolve o celular completo para a tela poder editá-lo
@@ -107,7 +107,7 @@ test('login por código: pedido, confirmação, erros e limites', async () => {
   assert.equal(certo.status, 200);
   assert.ok(nav.temCookie());
   const s = await nav.ir('/api/admin/sessao');
-  assert.equal(s.corpo.papel, 'supervisor');
+  assert.equal(s.corpo.papel, 'atendente');
   assert.equal(s.corpo.usuario.administrador_plataforma, false);
   assert.ok(!s.corpo.rotinas.includes('talk-usuarios'));
   const reuso = await nav.ir('/api/publico/login/confirmar', { metodo: 'POST', corpo: { desafio_id: pedido.corpo.desafio_id, codigo } });
@@ -130,8 +130,8 @@ test('login por código: pedido, confirmação, erros e limites', async () => {
 test('login: WhatsApp falhou → e-mail de reserva; sem nenhum → aviso claro', async () => {
   const nav = navegador();
   await entrarComLink(nav, { nome: 'Ana Admin', telefone: '5565999990001', apelido: 'j2a' });
-  await nav.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Com Email', telefone: '5565988889999', papel: 'auditor', email: 'com@exemplo.com.br' } });
-  await nav.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Sem Email', telefone: '5565977779999', papel: 'auditor' } });
+  await nav.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Com Email', telefone: '5565988889999', papel: 'atendente', email: 'com@exemplo.com.br' } });
+  await nav.ir('/api/admin/usuarios', { metodo: 'POST', corpo: { nome: 'Sem Email', telefone: '5565977779999', papel: 'atendente' } });
   const r1 = await navegador().ir('/api/publico/login/codigo', { metodo: 'POST', corpo: { apelido: 'j2a', telefone: '5565988889999' } });
   assert.equal(r1.corpo.enviado_por, 'email');
   assert.equal(r1.corpo.destino_mascarado, 'c••@exemplo.com.br');
@@ -259,6 +259,8 @@ test('entrada pelo IAHub: ticket válido cria empresa e sessão; replay, vencido
   assert.equal(s.empresa.nome, 'Plantivo Agro');
   assert.equal(s.empresa.apelido, 'plantivo-agro');
   assert.equal(s.origem, 'hub');
+  assert.equal((await nav.ir('/api/admin/sair', { metodo: 'POST' })).corpo.redirecionar, '/login.html');
+  assert.equal((await nav.ir('/api/admin/sessao')).status, 401);
   assert.equal(s.usuario.administrador_plataforma, true);
   assert.equal(db.prepare('SELECT hub_empresa_id FROM empresas WHERE apelido = ?').get('plantivo-agro').hub_empresa_id, 9);
 

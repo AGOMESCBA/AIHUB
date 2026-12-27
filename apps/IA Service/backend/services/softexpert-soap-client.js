@@ -292,7 +292,7 @@ function validarEnvelopeOperacao(xml, operacao) {
   if (operacao === 'newAttachment' && (!ATIVIDADES_ANEXO_ABERTURA.includes(movimentacao.ActivityID?.trim()) || !ARQUIVO_ABERTURA.test(movimentacao.FileName?.trim() || ''))) throw new Error('Anexo de workflow não permitido.');
 }
 
-async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml, anexosSoap = [], timeoutMs = 30000, operacao = 'newChildEntityRecord' }) {
+async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml, anexosSoap = [], timeoutMs = 30000, operacao = 'newChildEntityRecord', rotina, empresaId, modo }) {
   const contrato = OPERACOES[operacao];
   if (!contrato) throw new Error('Operação SOAP não permitida.');
   const url = new URL(origem);
@@ -303,8 +303,9 @@ async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml
   const { body, contentType } = montarCorpoRequisicao(xml, encoding, anexosSoap);
   if (body.length > 36 * 1024 * 1024) throw new Error('Requisição SOAP excede o limite.');
   const endpoint = new URL(`/apigateway/se/ws/${contrato.ws}`, url);
-  return new Promise((resolve, reject) => {
-    const fail = (err, httpStatus) => reject(Object.assign(new Error('Não foi possível confirmar o resultado no SoftExpert. Não repita o envio sem verificar o registro.'), { resultadoIndeterminado: true, ...(httpStatus ? { httpStatus } : {}), ...(err?.code ? { codigoTransporte: err.code } : {}) }));
+  const naoConfirmado = (err, httpStatus) => Object.assign(new Error('Não foi possível confirmar o resultado no SoftExpert. Não repita o envio sem verificar o registro.'), { resultadoIndeterminado: true, ...(httpStatus ? { httpStatus } : {}), ...(err?.code ? { codigoTransporte: err.code } : {}) });
+  const antigo = () => new Promise((resolve, reject) => {
+    const fail = (err, httpStatus) => reject(naoConfirmado(err, httpStatus));
     const req = https.request(endpoint, { method: 'POST', rejectUnauthorized: true, ca: autoridadesConfiaveis(), headers: {
       Authorization: authorizationMode === 'bearer' ? `Bearer ${apiKey}` : apiKey,
       'Content-Type': contentType,
@@ -329,6 +330,15 @@ async function enviarOperacao({ origem, apiKey, authorizationMode, encoding, xml
     req.on('error', fail);
     req.end(body);
   });
+  if (!rotina) return antigo();
+  // Caminho novo: o componente comum só envia. Regras de processo e leitura rigorosa da resposta seguem aqui.
+  const novo = async () => {
+    const r = await require('../../../../packages/softexpert').enviar({ url: endpoint.href, metodo: 'POST', corpo: body, faltando: [], cabecalhos: {
+      Authorization: authorizationMode === 'bearer' ? `Bearer ${apiKey}` : apiKey, 'Content-Type': contentType, SOAPAction: '""' } }, { leitura: !!contrato.leitura, timeoutMs, redeInterna: true });
+    if (r.status < 200 || r.status >= 300) throw naoConfirmado(r.codigo ? { code: r.codigo } : null, r.status || undefined);
+    try { return { ...interpretarResposta(r.corpo, operacao), httpStatus: r.status }; } catch (_) { throw naoConfirmado(null, r.status); }
+  };
+  return require('../../../IAHUB/backend/central-apis/chaves').usar({ rotina, empresaId, modo, api: `se-${operacao}`, falha: (r) => (r.Status === 'SUCCESS' ? null : `O SoftExpert recusou (código ${r.Code}).`) }, { antigo, novo });
 }
 
 const enviarInclusaoGrid = (config) => enviarOperacao({ ...config, operacao: 'newChildEntityRecord' });

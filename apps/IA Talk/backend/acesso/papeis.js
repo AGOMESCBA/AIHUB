@@ -47,7 +47,11 @@ function rotinasDe({ papel, plataforma = false }) {
 // Rotinas que valem para a sessão. Entrada pelo IAHub de usuário comum: vale o
 // que a IA Gestão liberou (Usuários › Permissões, por usuário e empresa);
 // nas demais, o papel do Talk.
+// Entrada por telefone (decisão de 27/12/2026): só o chat, para estes papéis. O sistema abre pelo IAHub.
+const PAPEIS_DO_TELEFONE = Object.freeze(['atendente', 'supervisor']);
+
 function rotinasDaSessao(s) {
+  if (s.origem === 'telefone') return PAPEIS_DO_TELEFONE.includes(s.papel) && !s.administrador_plataforma ? [ROTINAS.atendimento] : [];
   const plataforma = !!s.administrador_plataforma;
   if (s.rotinas_hub && !plataforma) {
     const validas = new Set(Object.values(ROTINAS).filter(r => r !== ROTINAS.empresas));
@@ -59,4 +63,4 @@ function rotinasDaSessao(s) {
 // Só o atendimento (papel Atendente): o lugar dessa pessoa é o portal, nunca a administração.
 const soAtendimento = (rotinas) => Array.isArray(rotinas) && rotinas.length > 0 && rotinas.every(r => r === ROTINAS.atendimento);
 
-module.exports = { ROTINAS, PAPEIS, rotinasDe, rotinasDaSessao, soAtendimento };
+module.exports = { ROTINAS, PAPEIS, PAPEIS_DO_TELEFONE, rotinasDe, rotinasDaSessao, soAtendimento };

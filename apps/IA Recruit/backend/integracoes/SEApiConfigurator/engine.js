@@ -114,7 +114,10 @@ function extractWorkflowId(body) {
 // O motor envolve os atributos em:
 //   <urn:ChildEntity><urn:EntityAttributeList>...</urn:EntityAttributeList></urn:ChildEntity>
 
-function buildGridRowsBlock(mappings, rows, attrTpl) {
+// No caminho novo, "$&" e "$1" dentro de um valor saem como texto; no antigo, saíam corrompidos.
+const comoTexto = (v, literal) => (literal ? () => v : v);
+
+function buildGridRowsBlock(mappings, rows, attrTpl, literal = false) {
   if (!Array.isArray(rows) || !rows.length) return '';
   const tpl      = (attrTpl || DEFAULT_GRID_ATTR_TPL).trim();
   const camposSE = mappings.filter(m => m.se_field_id && m.se_field_id.trim());
@@ -123,8 +126,8 @@ function buildGridRowsBlock(mappings, rows, attrTpl) {
     const attrs = camposSE.map(m => {
       const val = row[m.source_field] ?? m.default_value ?? '';
       return tpl
-        .replace(/\{SE_FIELD_ID\}/g,    escapeXml(m.se_field_id.trim()))
-        .replace(/\{SE_FIELD_VALUE\}/g,  escapeXml(String(val)));
+        .replace(/\{SE_FIELD_ID\}/g,    comoTexto(escapeXml(m.se_field_id.trim()), literal))
+        .replace(/\{SE_FIELD_VALUE\}/g,  comoTexto(escapeXml(String(val)), literal));
     }).join('\n');
     return `        <urn:ChildEntity>\n          <urn:EntityAttributeList>\n${attrs}\n          </urn:EntityAttributeList>\n        </urn:ChildEntity>`;
   }).join('\n');
@@ -142,15 +145,15 @@ function buildGridRowsBlock(mappings, rows, attrTpl) {
 //      <urn:EntityAttributeValue>{SE_FIELD_VALUE}</urn:EntityAttributeValue>
 //   </urn:EntityAttribute>
 
-function buildFormFieldsBlock(mappings, data, blockTpl) {
+function buildFormFieldsBlock(mappings, data, blockTpl, literal = false) {
   const tpl      = (blockTpl || DEFAULT_BLOCK_TPL).trim();
   const camposSE = mappings.filter(m => m.se_field_id && m.se_field_id.trim());
   if (!camposSE.length) return '';
   return camposSE.map(m => {
     const val = data[m.source_field] ?? m.default_value ?? '';
     return tpl
-      .replace(/\{SE_FIELD_ID\}/g,    escapeXml(m.se_field_id.trim()))
-      .replace(/\{SE_FIELD_VALUE\}/g,  escapeXml(String(val)));
+      .replace(/\{SE_FIELD_ID\}/g,    comoTexto(escapeXml(m.se_field_id.trim()), literal))
+      .replace(/\{SE_FIELD_VALUE\}/g,  comoTexto(escapeXml(String(val)), literal));
   }).join('\n');
 }
 
@@ -204,6 +207,33 @@ function httpRequest(endpoint, method, headers, body) {
   });
 }
 
+// ── Envio pela chave Antigo/Novo (Central de APIs, aba Chaves) ────────────────
+
+const ROTINA = 'rec-se-flow';
+const caminhoNovo = (empresaId) => require('../../../../IAHUB/backend/central-apis/chaves').novo(ROTINA, empresaId);
+
+// O servidor só aceita EntityRecordList/EntityRecord (WSDL do wf_ws.php, conferido em 27/12/2026). O molde
+// antigo usa ChildEntityList/ChildEntity, que ele recusa (código -4). Valor vem escapado: só muda etiqueta.
+const corrigirLista = (xml) => (/<urn:newChildEntityRecordList[\s>]/.test(xml || '')
+  ? xml.replace(/(<\/?urn:)ChildEntityList\b/g, '$1EntityRecordList').replace(/(<\/?urn:)ChildEntity\b/g, '$1EntityRecord') : xml);
+
+async function enviarNovo(endpoint, method, headers, body) {
+  body = corrigirLista(body);
+  const cabecalhos = { ...headers };
+  if (!Object.keys(cabecalhos).some(k => /^content-type$/i.test(k))) cabecalhos['Content-Type'] = 'text/xml; charset=utf-8';
+  for (const k of Object.keys(cabecalhos)) if (/^(content-length|host|connection|transfer-encoding)$/i.test(k)) delete cabecalhos[k];
+  const r = await require('../../../../../packages/softexpert').enviar({ url: endpoint, metodo: (method || 'POST').toUpperCase(), cabecalhos, corpo: Buffer.from(body, 'utf8'), faltando: [] }, { redeInterna: true });
+  if (!r.status) throw Object.assign(new Error(`${r.motivo}${r.indeterminado ? ' Confira no SoftExpert antes de reenviar.' : ''}`), { duracao_ms: r.ms, indeterminado: r.indeterminado });
+  return { status_code: r.status, body: r.corpo, duracao_ms: r.ms, recusa: r.ok ? null : r.motivo };
+}
+
+function enviar(empresaId, endpoint, method, headers, body, modo) {
+  const op = /<urn:(new\w+|edit\w+|execute\w+|get\w+)[\s>]/.exec(body || '')?.[1];
+  const falha = (r) => { try { checkSoapBody(r.body); } catch { return 'O SoftExpert recusou.'; } return r.recusa || (r.status_code >= 200 && r.status_code < 300 ? null : `O servidor respondeu com o código ${r.status_code}.`); };
+  return require('../../../../IAHUB/backend/central-apis/chaves').usar({ rotina: ROTINA, empresaId, api: op ? `se-${op}` : 'se-newWorkflowEditData', modo, falha },
+    { antigo: () => httpRequest(endpoint, method, headers, body), novo: () => enviarNovo(endpoint, method, headers, body) });
+}
+
 // ── Pipeline de execução de uma config ───────────────────────────────────────
 
 async function executeConfig(db, empresaId, configId, data = {}) {
@@ -224,6 +254,7 @@ async function executeConfig(db, empresaId, configId, data = {}) {
     dadosFinais = { ...registro, ...data }; // data explícita tem prioridade
   }
 
+  const novo         = caminhoNovo(empresaId);
   const placeholders = extractPlaceholders(template.xml_template);
   const mappings     = db.listMappings(empresaId, configId);
   const headers      = db.listHeaders(empresaId, configId);
@@ -235,7 +266,7 @@ async function executeConfig(db, empresaId, configId, data = {}) {
   for (const ph of placeholders) {
     // Placeholder especial: gera bloco de campos SE usando o formato do template
     if (ph === FORM_FIELDS_PLACEHOLDER) {
-      values[FORM_FIELDS_PLACEHOLDER] = buildFormFieldsBlock(mappings, dadosFinais, template.block_xml_template);
+      values[FORM_FIELDS_PLACEHOLDER] = buildFormFieldsBlock(mappings, dadosFinais, template.block_xml_template, novo);
       rawSet.add(FORM_FIELDS_PLACEHOLDER);
       continue;
     }
@@ -243,7 +274,7 @@ async function executeConfig(db, empresaId, configId, data = {}) {
     // Placeholder especial: gera linhas EntityRecord para grids (newChildEntityRecordList)
     if (ph === GRID_ROWS_PLACEHOLDER) {
       const rows = Array.isArray(dadosFinais.grid_rows) ? dadosFinais.grid_rows : [];
-      values[GRID_ROWS_PLACEHOLDER] = buildGridRowsBlock(mappings, rows, template.block_xml_template);
+      values[GRID_ROWS_PLACEHOLDER] = buildGridRowsBlock(mappings, rows, template.block_xml_template, novo);
       rawSet.add(GRID_ROWS_PLACEHOLDER);
       continue;
     }
@@ -269,10 +300,11 @@ async function executeConfig(db, empresaId, configId, data = {}) {
   const headersObj = {};
   for (const h of headers) headersObj[h.key] = h.value;
 
-  const resultado = await httpRequest(config.endpoint, config.method, headersObj, xmlFinal);
+  const { recusa, ...resultado } = await enviar(empresaId, config.endpoint, config.method, headersObj, xmlFinal, novo ? 'novo' : 'antigo');
 
   try {
     checkSoapBody(resultado.body);
+    if (recusa) throw new Error(`${recusa} Confira no SoftExpert antes de reenviar.`);
   } catch (err) {
     err.duracao_ms  = resultado.duracao_ms;
     err.status_code = resultado.status_code;
@@ -354,6 +386,7 @@ module.exports = {
   buildGridRowsBlock,
   extractWorkflowId,
   httpRequest,
+  enviar,
   executeConfig,
   executeFlow,
 };

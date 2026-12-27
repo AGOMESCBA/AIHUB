@@ -5,12 +5,21 @@
 
 const sessoes = require('./sessoes');
 const { rotinasDaSessao } = require('./papeis');
-const { erro } = require('../erros');
+const { erro, corpoErro } = require('../erros');
+const config = require('../config');
+
+const CABECALHO_EMPRESA = 'x-talk-empresa'; // empresa da aba (telas); sem ele vale a do cabeçalho
+const SEM_ACESSO = 'Você não tem acesso à empresa escolhida nesta aba. Escolha outra empresa.';
 
 function carregarSessao(db) {
-  return (req, _res, next) => {
+  return (req, res, next) => {
     const token = sessoes.lerCookie(req);
-    const s = token ? sessoes.validar(db, token) : null;
+    let s = token ? sessoes.validar(db, token) : null;
+    const daAba = String(req.headers[CABECALHO_EMPRESA] || '');
+    if (s && daAba && req.path.startsWith(`${config.API_ADMIN}/`)) {
+      s = sessoes.paraEmpresa(db, s, daAba);
+      if (!s) return res.status(403).json(corpoErro(erro('sem_permissao', SEM_ACESSO)));
+    }
     if (s) {
       req.sessao = s;
       req.contexto = sessoes.contextoDaSessao(s);

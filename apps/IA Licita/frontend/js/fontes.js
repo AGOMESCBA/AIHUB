@@ -1436,7 +1436,7 @@
   });
 
   if (typeof io === 'function') {
-    const socket = io('/licita', { path: '/app/ia-licita/socket.io', transports: ['websocket', 'polling'], tryAllTransports: true });
+    const socket = io('/licita', window.LicitaUI.opcoesSocket({ transports: ['websocket', 'polling'], tryAllTransports: true }));
     socket.on('conector:status', (ev) => {
       if (!ev || !ev.source_id) return;
       if (ev.fase === 'iniciando' || ev.fase === 'processando') {

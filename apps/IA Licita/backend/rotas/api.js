@@ -5,7 +5,7 @@
 const fs = require('fs');
 const express = require('express');
 const { erro } = require('../erros');
-const { exigirAutenticacao, exigirPapel, exigirRotina } = require('../acesso/middleware');
+const { ctxDaEmpresa, exigirAutenticacao, exigirPapel, exigirRotina } = require('../acesso/middleware');
 const { verificarTicketHub, assinarSessaoCookie } = require('../acesso/ticket-hub');
 const config = require('../config');
 const { avaliarPerfil } = require('../lib/motor-lexico');
@@ -69,23 +69,10 @@ function criarRotasApi({ db, versao, onEnfileirar = null }) {
 
   router.post('/sessao/empresa', (req, res, next) => {
     try {
-      const novaId = String(req.body?.empresa_id || '');
-      const disponiveis = Array.isArray(req.ctx.empresas_disponiveis) ? req.ctx.empresas_disponiveis : [];
-      const destino = disponiveis.find((e) => String(e.id) === novaId);
-      if (!destino) {
+      if (!(req.ctx.empresas_disponiveis || []).some((e) => String(e.id) === String(req.body?.empresa_id))) {
         throw erro('nao_encontrado', 'Empresa não disponível para o seu usuário.');
       }
-      // As rotinas são as do usuário na empresa de DESTINO (assinadas pelo IAHub no ticket).
-      // Admin continua sem restrição (null). Sessão antiga sem essa informação: pede nova entrada
-      // pelo card em vez de levar as permissões da empresa anterior.
-      let rotinas = null;
-      if (req.ctx.papel !== 'admin') {
-        if (!Array.isArray(destino.rotinas)) {
-          throw erro('sem_permissao', 'Para trocar de empresa, entre novamente no IA Licita pelo card do IAHub.');
-        }
-        rotinas = destino.rotinas;
-      }
-      const novoCtx = { ...req.ctx, empresa_id: String(destino.id), nome_empresa: String(destino.nome || ''), rotinas };
+      const novoCtx = ctxDaEmpresa(req.ctx, req.body?.empresa_id);
       const cookieVal = encodeURIComponent(assinarSessaoCookie(novoCtx));
       res.setHeader(
         'Set-Cookie',

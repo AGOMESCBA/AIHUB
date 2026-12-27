@@ -51,10 +51,24 @@ function empresasParaCanais(usuario) {
     .map(e => ({ id: Number(e.id), nome: e.razao_social || e.nome || '' }));
 }
 
+// Rotinas talk-* da pessoa em cada empresa liberada: ao trocar de empresa dentro do Talk valem as de lá.
+// Empresas com a mesma lista vão juntas e sem o prefixo, porque o ticket viaja na URL (limite do IIS).
+function rotinasPorEmpresa(usuario) {
+  if (usuario.role === 'admin') return null;
+  const grupos = new Map();
+  for (const e of empresasDb.listar().filter(e => sistemasDb.hasUserSystem(usuario.id, e.id, 'ia-talk'))) {
+    const lista = (permissoesDb.getRotinas(usuario.id, e.id) || []).filter(r => String(r).startsWith('talk-')).map(r => r.slice(5)).sort().join(',');
+    if (lista) grupos.set(lista, [...(grupos.get(lista) || []), Number(e.id)]);
+  }
+  // Com a rotina de canais, os nomes já vão em empresas_canais; sem ela vão aqui (n), para o Talk conhecer a empresa.
+  const nome = (id) => { const e = empresasDb.buscarPorId(id); return e?.razao_social || e?.nome || ''; };
+  return [...grupos].map(([r, e]) => (r.split(',').includes('canais') ? { r, e } : { r, e, n: e.map(nome) }));
+}
+
 // rotinas: as rotinas talk-* liberadas na IA Gestão (Usuários › Permissões) para
 // este usuário nesta empresa; null = administrador do IAHub (todas).
 // empresasCanais: ver empresasParaCanais (o Talk só vincula empresas desta lista).
-function assinarTicket({ usuario, empresa, rotinas = null, empresasCanais = [] }, { chavePrivada, agoraSeg = Math.floor(Date.now() / 1000) }) {
+function assinarTicket({ usuario, empresa, rotinas = null, empresasCanais = [], rotinasEmpresas = null }, { chavePrivada, agoraSeg = Math.floor(Date.now() / 1000) }) {
   const payload = {
     v: 1,
     jti: crypto.randomBytes(16).toString('base64url'),
@@ -63,6 +77,7 @@ function assinarTicket({ usuario, empresa, rotinas = null, empresasCanais = [] }
     usuario: { id: String(usuario.id), nome: usuario.nome || usuario.usuario || '', email: usuario.email || null, celular: usuario.celular || null, admin: usuario.role === 'admin' },
     empresa: { id: Number(empresa.id), nome: empresa.razao_social || empresa.nome || '' },
     rotinas: usuario.role === 'admin' ? null : (Array.isArray(rotinas) ? rotinas.filter(r => String(r).startsWith('talk-')) : []),
+    ...(Array.isArray(rotinasEmpresas) && usuario.role !== 'admin' ? { rotinas_empresas: rotinasEmpresas } : {}),
     empresas_canais: (Array.isArray(empresasCanais) ? empresasCanais : []).map(e => ({ id: Number(e.id), nome: String(e.nome || '') })),
   };
   const corpo = Buffer.from(JSON.stringify(payload), 'utf8');
@@ -71,11 +86,32 @@ function assinarTicket({ usuario, empresa, rotinas = null, empresasCanais = [] }
 
 // Endereço do IA Talk: em produção o nginx encaminha /app/ia-talk/; em
 // desenvolvimento IA_TALK_URL aponta o processo local (ex.: http://127.0.0.1:3050/app/ia-talk/).
-function baseTalk() {
-  return String(process.env.IA_TALK_URL || '/app/ia-talk/').replace(/\/+$/, '');
+function baseLocalTalk(req) {
+  const base = String(process.env.IA_TALK_URL || '/app/ia-talk/').replace(/\/+$/, '');
+  // Cookies são compartilhados entre portas do mesmo host, mas não entre
+  // localhost e 127.0.0.1. Limitar a adaptação aos dois destinos locais.
+  if (process.env.NODE_ENV !== 'production' &&
+      ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress) &&
+      ['http://localhost:3050/app/ia-talk', 'http://127.0.0.1:3050/app/ia-talk'].includes(base) &&
+      ['localhost:3000', '127.0.0.1:3000'].includes(req.headers?.host)) {
+    return req.headers.host === 'localhost:3000' ? 'http://localhost:3050/app/ia-talk' : 'http://127.0.0.1:3050/app/ia-talk';
+  }
+  return null;
+}
+
+function baseTalk(req) {
+  return baseLocalTalk(req) || String(process.env.IA_TALK_URL || '/app/ia-talk/').replace(/\/+$/, '');
 }
 
 function registrar(app, { requireAuth }) {
+  // Abrir o endereço do Talk pela porta do Hub usa o mesmo serviço local.
+  // Não redirecionar APIs, tickets de entrada ou destinos externos.
+  app.get(/^\/app\/ia-talk(?:\/(?:shell\.html|[a-z0-9-]+(?:\/atendimento)?)?)?$/, (req, res, next) => {
+    const local = baseLocalTalk(req);
+    if (!local) return next();
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(local + req.originalUrl.slice('/app/ia-talk'.length));
+  });
   app.get('/api/ia-talk/entrar', requireAuth, (req, res) => {
     const empresaId = Number(req.session.empresa_id || 0);
     const embutido = req.query.embutido === '1';
@@ -101,11 +137,11 @@ function registrar(app, { requireAuth }) {
     if (destino === 'atendimento' && pessoa.role !== 'admin' && !rotinas.includes('talk-atendimento')) {
       return voltar('Você não possui permissão na rotina de Atendimento do IA Talk nesta empresa.');
     }
-    const ticket = assinarTicket({ usuario: pessoa, empresa, rotinas, empresasCanais: empresasParaCanais(pessoa) }, { chavePrivada: carregarOuCriarChaves() });
+    const ticket = assinarTicket({ usuario: pessoa, empresa, rotinas, empresasCanais: empresasParaCanais(pessoa), rotinasEmpresas: rotinasPorEmpresa(pessoa) }, { chavePrivada: carregarOuCriarChaves() });
     res.set('Cache-Control', 'no-store');
     const qsDestino = destino ? `&destino=${encodeURIComponent(destino)}` : '';
-    res.redirect(`${baseTalk()}/api/publico/entrar-hub?ticket=${encodeURIComponent(ticket)}${qsDestino}`);
+    res.redirect(`${baseTalk(req)}/api/publico/entrar-hub?ticket=${encodeURIComponent(ticket)}${qsDestino}`);
   });
 }
 
-module.exports = { registrar, assinarTicket, carregarOuCriarChaves, empresasParaCanais, VALIDADE_SEG };
+module.exports = { registrar, assinarTicket, carregarOuCriarChaves, empresasParaCanais, rotinasPorEmpresa, VALIDADE_SEG };

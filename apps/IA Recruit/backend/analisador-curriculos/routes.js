@@ -3,6 +3,7 @@ const Groq     = require('groq-sdk');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const configDb = require('../configuracoes/database');
 const usageDb  = require('../ia/usage-db');
+const { COMPLETO, parametros } = require('../ia/modelos');
 
 const RICH_TEXT_FIELDS_FUNCAO = ['descricao', 'requisitos_obrigatorios', 'requisitos_desejaveis'];
 const RICH_TEXT_FIELDS_VAGA = ['observacoes'];
@@ -75,7 +76,7 @@ async function chamarIA(systemPrompt, userPrompt, maxTokens = 2000, empresaId) {
   const groq = _getGroq(empresaId);
   try {
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile', temperature: 0.1, max_tokens: maxTokens,
+      ...parametros(COMPLETO, maxTokens), temperature: 0.1,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user',   content: userPrompt   },
@@ -83,7 +84,7 @@ async function chamarIA(systemPrompt, userPrompt, maxTokens = 2000, empresaId) {
     });
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.3-70b-versatile',
+      model: COMPLETO,
       usage: res.usage,
       ok: true,
     });
@@ -91,7 +92,7 @@ async function chamarIA(systemPrompt, userPrompt, maxTokens = 2000, empresaId) {
   } catch (e) {
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.3-70b-versatile',
+      model: COMPLETO,
       usage: null,
       ok: false,
       error: e.message,
@@ -101,8 +102,8 @@ async function chamarIA(systemPrompt, userPrompt, maxTokens = 2000, empresaId) {
   }
   const gemini = _getGemini(empresaId);
   if (!gemini) throw new Error('Limite Groq atingido e chave Gemini não configurada.');
+  const modelName = require('../ia/modelos').gemini();
   try {
-    const modelName = 'gemini-2.0-flash';
     const model  = gemini.getGenerativeModel({ model: modelName });
     const result = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`);
     usageDb.recordUsage(empresaId, {
@@ -115,7 +116,7 @@ async function chamarIA(systemPrompt, userPrompt, maxTokens = 2000, empresaId) {
   } catch (e) {
     usageDb.recordUsage(empresaId, {
       provider: 'gemini',
-      model: 'gemini-2.0-flash',
+      model: modelName,
       usage: null,
       ok: false,
       error: e.message,

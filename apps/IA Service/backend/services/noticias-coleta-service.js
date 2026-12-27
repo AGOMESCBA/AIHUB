@@ -357,6 +357,20 @@ function artigo(html, url) {
 async function executar(empresaId, fonteId, { buscar = web.fetchTextoSeguro, pesquisar, classificarIA, consultarInstagram = social.listarPublicacoesInstagram } = {}) {
   const fonte = fontes.listar(empresaId).find(f => f.id === Number(fonteId));
   if (!fonte) throw Object.assign(new Error('Fonte não encontrada.'), { status: 404 });
+  if (/^https:\/\/avulso\.iahub\.local\//i.test(String(fonte.url || ''))) {
+    return {
+      id: null,
+      situacao: 'concluida',
+      total: 0,
+      erros: [],
+      limitePaginas: LIMITE_PAGINAS,
+      filaRestante: 0,
+      periodoDias: politica.obter(empresaId).periodoDias,
+      antigasIgnoradas: 0,
+      semDataAguardando: 0,
+      interna: true,
+    };
+  }
   const db = database.getDB();
   const dono = crypto.randomUUID();
   const inicio = new Date();

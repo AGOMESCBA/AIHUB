@@ -30,8 +30,7 @@ test.before(async () => {
 });
 test.after(() => new Promise(r => servidor.close(r)));
 
-function navegador() {
-  let cookie = '';
+function navegador(cookie = '') {
   const ir = async (caminho, { metodo = 'GET', corpo } = {}) => {
     const r = await fetch(`${base}${caminho}`, {
       method: metodo, redirect: 'manual',
@@ -72,9 +71,7 @@ test('preparação: empresa com atendente e auditor', async () => {
 
 test('login com destino atendimento volta ao portal da empresa; outro valor é ignorado', async () => {
   assert.equal((await entrarComCodigo('5565999990003', { destino: 'atendimento' })).redirecionar, '/app/ia-talk/j2a/atendimento');
-  // Limite de 3 códigos por celular em 10 min: os outros casos usam a administradora.
-  assert.equal((await entrarComCodigo('5565999990001')).redirecionar, '/app/ia-talk/shell.html');
-  assert.equal((await entrarComCodigo('5565999990001', { destino: 'https://exemplo.com' })).redirecionar, '/app/ia-talk/shell.html', 'nunca um endereço livre');
+  assert.equal((await entrarComCodigo('5565999990003', { destino: 'https://exemplo.com' })).redirecionar, '/app/ia-talk/j2a/atendimento');
 });
 
 test('portal sem sessão leva ao login da empresa com destino; apelido desconhecido é 404', async () => {
@@ -97,7 +94,10 @@ test('portal: atendente entra; quem não tem o atendimento vê o aviso; sessão 
     assert.match(r.corpo, /G15/, 'página ainda não entregue, mas a pessoa passou pelas conferências');
   }
 
-  const { nav: davi } = await entrarComCodigo('5565999990004', { destino: 'atendimento' });
+  const sessoes = require('../backend/acesso/sessoes');
+  const membro = db.prepare("SELECT usuario_id, empresa_id FROM membros WHERE papel = 'auditor'").get();
+  const token = sessoes.criar(db, { usuarioId: membro.usuario_id, empresaId: membro.empresa_id, origem: 'hub' });
+  const davi = navegador(sessoes.COOKIE + '=' + token);
   const negado = await davi.ir('/j2a/atendimento');
   assert.equal(negado.status, 403);
   assert.match(negado.corpo, /acesso ao atendimento/);

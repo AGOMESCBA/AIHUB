@@ -20,6 +20,12 @@ const hash = (texto) => crypto.createHash('sha256').update(String(texto)).digest
 
 // Chaves de identificação, separadas por forma, para nunca colidirem entre conversa individual e grupo.
 const chaves = Object.freeze({
+  // Sem ID do provedor, distinguir conteúdos sem persistir texto nem um resumo público dele.
+  semId(canalId, m) {
+    const { hashSecreto } = require('../seguranca/cifra');
+    return hashSecreto(JSON.stringify([canalId, m?.em, m?.de?.valor, m?.tipo,
+      m?.id_decisao, m?.texto, m?.arquivo?.midia_id, m?.arquivo?.base64]), 'ocorrencia-sem-id');
+  },
   /** Mensagem individual vista por um canal (entrada, envio do Talk ou resposta pelo celular). */
   individual: (canalId, idProvedor) => hash(`i|${canalId}|${idProvedor}`),
   /** Observação de grupo por um canal (identificador completo da sessão). */
@@ -124,12 +130,27 @@ function listar(db, empresaId, { canalId = null, situacao = 'abertas', tipo = nu
     WHERE ${onde.join(' AND ')} ORDER BY o.criada_em DESC, o.id DESC LIMIT @limite`).all(p);
 }
 
-/** true se alguma das chaves foi apagada pela limpeza manual nesta empresa. */
+/** true se alguma das chaves foi apagada pela limpeza manual ou pela exclusão de pendências nesta empresa. */
 function foiApagada(db, empresaId, lista) {
   const validas = (lista || []).filter(Boolean);
-  if (!empresaId || !validas.length || !tabelaExiste(db, 'mensagens_apagadas')) return false;
-  return !!db.prepare(`SELECT 1 FROM mensagens_apagadas WHERE empresa_id = ? AND chave IN (${validas.map(() => '?').join(', ')}) LIMIT 1`)
-    .get(empresaId, ...validas);
+  if (!empresaId || !validas.length) return false;
+  const placeholders = validas.map(() => '?').join(', ');
+  if (tabelaExiste(db, 'mensagens_apagadas') &&
+      db.prepare(`SELECT 1 FROM mensagens_apagadas WHERE empresa_id = ? AND chave IN (${placeholders}) LIMIT 1`).get(empresaId, ...validas)) {
+    return true;
+  }
+  if (tabelaExiste(db, 'pendentes_apagadas') &&
+      db.prepare(`SELECT 1 FROM pendentes_apagadas WHERE empresa_id = ? AND chave IN (${placeholders}) LIMIT 1`).get(empresaId, ...validas)) {
+    return true;
+  }
+  return false;
 }
 
-module.exports = { chaves, hash, ativo, registrar, resolver, falhaMaisAntiga, falhaMaisAntigaDoGrupo, encerrarForaDaJanela, listar, foiApagada };
+/** Registra a chave de uma pendência excluída manualmente para impedir reentrega após reconexão. */
+function registrarPendenteApagada(db, empresaId, chave, apagadaEm = agora()) {
+  if (!empresaId || !chave || !tabelaExiste(db, 'pendentes_apagadas')) return false;
+  db.prepare('INSERT OR IGNORE INTO pendentes_apagadas (empresa_id, chave, apagada_em) VALUES (?, ?, ?)').run(empresaId, chave, apagadaEm);
+  return true;
+}
+
+module.exports = { chaves, hash, ativo, registrar, resolver, falhaMaisAntiga, falhaMaisAntigaDoGrupo, encerrarForaDaJanela, listar, foiApagada, registrarPendenteApagada };

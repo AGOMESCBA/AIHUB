@@ -2,6 +2,7 @@ const Groq = require('groq-sdk');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const configDb = require('../configuracoes/database');
 const usageDb = require('./usage-db');
+const { COMPLETO, RAPIDO, parametros } = require('./modelos');
 
 function _getGroq(empresaId) {
   const key = configDb.getApiKey('groq_api_key', empresaId) || process.env.GROQ_API_KEY;
@@ -16,7 +17,7 @@ function _getGemini(empresaId) {
 }
 
 function _getGeminiModel(empresaId) {
-  return configDb.getApiKey('gemini_model', empresaId) || process.env.GEMINI_MODEL || 'gemini-1.5-flash';
+  return require('./modelos').gemini(configDb.getApiKey('gemini_model', empresaId) || process.env.GEMINI_MODEL);
 }
 
 function isRateLimit(err) {
@@ -26,10 +27,10 @@ function isRateLimit(err) {
 const noop = () => {};
 
 // ── Chamada base Groq → Gemini ─────────────────────────────────────────────────
-async function chamarIA({ systemPrompt, userPrompt, maxTokens = 1000, temperatura = 0.1, modeloGroq = 'llama-3.1-8b-instant', empresaId }, logFn = noop) {
+async function chamarIA({ systemPrompt, userPrompt, maxTokens = 1000, temperatura = 0.1, modeloGroq = RAPIDO, empresaId }, logFn = noop) {
   try {
     const res = await _getGroq(empresaId).chat.completions.create({
-      model: modeloGroq, temperature: temperatura, max_tokens: maxTokens,
+      ...parametros(modeloGroq, maxTokens), temperature: temperatura,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user',   content: userPrompt   },
@@ -115,7 +116,7 @@ async function traduzirSeNecessario(texto, logFn = noop, empresaId) {
       userPrompt:   texto.slice(0, 20000),
       maxTokens:    8000,
       temperatura:  0.1,
-      modeloGroq:   'llama-3.3-70b-versatile',
+      modeloGroq:   COMPLETO,
       empresaId,
     }, logFn);
     return { texto: traduzido, idioma };
@@ -146,7 +147,7 @@ Use esta estrutura:
   try {
     logFn('Tentativa 1/3: Groq (modelo completo)…', 'info');
     const res = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile', temperature: 0.1, max_tokens: 8000,
+      ...parametros(COMPLETO, 8000), temperature: 0.1,
       messages: [
         { role: 'system', content: SYSTEM_COMPLETO },
         { role: 'user',   content: `Currículo:\n\n${texto.slice(0, 20000)}` },
@@ -154,7 +155,7 @@ Use esta estrutura:
     });
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.3-70b-versatile',
+      model: COMPLETO,
       usage: res.usage,
       ok: true,
     });
@@ -162,7 +163,7 @@ Use esta estrutura:
   } catch (e1) {
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.3-70b-versatile',
+      model: COMPLETO,
       usage: null,
       ok: false,
       error: e1.message,
@@ -173,7 +174,7 @@ Use esta estrutura:
   try {
     logFn('Tentativa 2/3: Groq (modelo rápido)…', 'info');
     const res = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant', temperature: 0.1, max_tokens: 2500,
+      ...parametros(RAPIDO, 2500), temperature: 0.1,
       messages: [
         { role: 'system', content: SYSTEM_SIMPLES },
         { role: 'user',   content: `Currículo:\n\n${texto.slice(0, 9000)}` },
@@ -181,7 +182,7 @@ Use esta estrutura:
     });
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.1-8b-instant',
+      model: RAPIDO,
       usage: res.usage,
       ok: true,
     });
@@ -189,7 +190,7 @@ Use esta estrutura:
   } catch (e2) {
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.1-8b-instant',
+      model: RAPIDO,
       usage: null,
       ok: false,
       error: e2.message,
@@ -226,7 +227,7 @@ Use esta estrutura:
   try {
     logFn('Tentativa 4/4: extração JSON mínima (campos-chave)…', 'warning');
     const res = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant', temperature: 0.3, max_tokens: 2200,
+      ...parametros(RAPIDO, 2200), temperature: 0.3,
       messages: [
         { role: 'system', content: `Extraia os dados do currículo abaixo. O texto pode estar desorganizado (PDF multi-coluna). Identifique e preencha cada campo.\nResponda SOMENTE com JSON válido, sem markdown:\n{"nome":null,"telefone":null,"email":null,"endereco":null,"linkedin":null,"descricao":null,"experiencias":[{"empresa":"","cargo":"","periodo":"","descricao":"","atividades":[]}],"formacao":[{"curso":"","instituicao":"","periodo":""}],"capacitacoes":[],"habilidades":[]}` },
         { role: 'user',   content: `Currículo:\n\n${texto.slice(0, 8000)}` },
@@ -234,7 +235,7 @@ Use esta estrutura:
     });
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.1-8b-instant',
+      model: RAPIDO,
       usage: res.usage,
       ok: true,
     });
@@ -242,7 +243,7 @@ Use esta estrutura:
   } catch (e4) {
     usageDb.recordUsage(empresaId, {
       provider: 'groq',
-      model: 'llama-3.1-8b-instant',
+      model: RAPIDO,
       usage: null,
       ok: false,
       error: e4.message,
@@ -252,7 +253,7 @@ Use esta estrutura:
 
   logFn('Tentativa 5/5: salvando texto livre como último recurso…', 'warning');
   const res = await groq.chat.completions.create({
-    model: 'llama-3.1-8b-instant', temperature: 0.2, max_tokens: 2000,
+    ...parametros(RAPIDO, 2000), temperature: 0.2,
     messages: [
       { role: 'system', content: 'Organize as informações do currículo em formato legível em português. Inclua todos os dados: nome, contato, experiências, formação e habilidades.' },
       { role: 'user',   content: `Currículo:\n\n${texto.slice(0, 6000)}` },
@@ -260,7 +261,7 @@ Use esta estrutura:
   });
   usageDb.recordUsage(empresaId, {
     provider: 'groq',
-    model: 'llama-3.1-8b-instant',
+    model: RAPIDO,
     usage: res.usage,
     ok: true,
   });

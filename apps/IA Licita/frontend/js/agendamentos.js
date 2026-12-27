@@ -484,7 +484,7 @@
   carregar();
 
   if (typeof io === 'function') {
-    const socket = io('/licita', { path: '/app/ia-licita/socket.io' });
+    const socket = io('/licita', window.LicitaUI.opcoesSocket());
     socket.on('agendamento:status', (ev) => {
       banner(ev.status === 'erro' ? 'erro' : 'ok', `Agendamento concluído (${ev.status}): ${ev.total_lidos} edital(is) lido(s), ${ev.total_novos} novo(s).`);
       carregar();

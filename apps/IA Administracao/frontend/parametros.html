@@ -28,7 +28,6 @@
     .topo-ctrl { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
     .rot-campo { display:block; font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--text-md); margin-bottom:4px; }
     .topo select, .topo input { height:36px; font-size:13px; }
-    #empresa { min-width:240px; font-weight:700; }
     #busca { min-width:230px; }
     .topo-ctrl .btn { height:36px; padding:0 12px; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; }
     .filtros-linha { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--border); }
@@ -190,7 +189,7 @@
     }
     @media (max-width:760px) {
       .pagina { padding:12px 16px 120px; }
-      #empresa, #busca { min-width:0; width:100%; }
+      #busca { min-width:0; width:100%; }
       .topo-ctrl > div { flex:1 1 100%; }
     }
   </style>
@@ -201,10 +200,9 @@
     <div class="topo-linha">
       <div>
         <h1>⚙️ Parâmetros por Empresa</h1>
-        <p>Configurações globais de cada empresa. Clique em <strong>? Ajuda</strong> em qualquer item para ver dependências, exemplos e passo a passo.</p>
+        <p>Configurações da empresa <strong id="empresa-nome">…</strong>. Para ver outra, troque a empresa na aba ou no cabeçalho. Clique em <strong>? Ajuda</strong> em qualquer item para ver dependências, exemplos e passo a passo.</p>
       </div>
       <div class="topo-ctrl">
-        <div><label class="rot-campo" for="empresa">Empresa</label><select id="empresa" class="form-control"></select></div>
         <div><label class="rot-campo" for="busca">Buscar</label><input id="busca" class="form-control" type="search" placeholder="Nome, descrição ou chave…" autocomplete="off"></div>
         <div><label class="rot-campo">&nbsp;</label><button class="btn btn-ghost" type="button" id="btn-historico">🕘 Histórico</button></div>
         <div><label class="rot-campo">&nbsp;</label><button class="btn btn-primary" type="button" id="btn-salvar-topo">Salvar alterações</button></div>
@@ -255,6 +253,7 @@
   const SETA = '<svg class="seta" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
   let dados = null;
   let empresaId = null;
+  let empresaNome = '';
   let filtro = 'todos';
   const rascunho = new Map();
   const restaurar = new Set();
@@ -428,8 +427,8 @@
       sujo(p) ? '<span class="pill info">Não salvo</span>' : '',
       obrigatorio(p) ? '<span class="pill atencao">Obrigatório</span>' : '',
       p.tipo === 'segredo'
-        ? (segredoDefinido(p) ? '<span class="pill ok">Definido</span>' : '<span class="pill">Vazio</span>')
-        : (p.personalizado && !restaurar.has(p.chave) ? '<span class="pill ok">Personalizado</span>' : '<span class="pill">Padrão</span>'),
+        ? (segredoDefinido(p) ? '<span class="pill ok">Definido</span>' : p.herdado ? `<span class="pill ok">Em uso: ${esc(p.herdado.de)}</span>` : '<span class="pill">Vazio</span>')
+        : (p.personalizado && !restaurar.has(p.chave) ? '<span class="pill ok">Personalizado</span>' : p.herdado ? `<span class="pill ok">Em uso: ${esc(p.herdado.de)}</span>` : '<span class="pill">Padrão</span>'),
     ].filter(Boolean).join('');
     const cheio = p.tipo === 'opcoes' || p.tipo === 'emails';
 
@@ -442,6 +441,7 @@
             <button type="button" class="btn-ajuda ${aberta ? 'aberto' : ''}" data-ajuda="${esc(p.chave)}" aria-expanded="${aberta}">${aberta ? '✕ Fechar ajuda' : '? Ajuda'}</button>
           </div>
           <p class="param-desc">${marcar(p.descricao)}${inativo ? ` <em>(usado só com "${esc(porChave(p.exigeQuando).titulo)}" ligado)</em>` : ''}</p>
+          ${p.herdado ? `<p class="param-desc"><strong>Já funciona sem preencher:</strong> usa ${p.herdado.valor ? `<b>${esc(rotuloValor(p, p.herdado.valor))}</b>, ` : 'a chave '}de ${esc(p.herdado.de)}. Preencha só para trocar.</p>` : ''}
           <div class="param-rodape">
             <span>Padrão: <b>${esc(rotuloValor(p, p.padrao))}</b></span>
             ${p.atualizadoPor ? `<span>· alterado por ${esc(p.atualizadoPor)} em ${dataHora(p.atualizadoEm)}</span>` : ''}
@@ -745,7 +745,6 @@
   // ── Empresa ─────────────────────────────────────────────────────────────
   async function carregarEmpresa(id) {
     empresaId = Number(id);
-    try { localStorage.setItem('iahub-param-empresa', String(empresaId)); } catch (_) { /* conveniência */ }
     $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
     try {
       dados = await api(`?empresa_id=${empresaId}`);
@@ -758,17 +757,25 @@
       erro(err.message);
     }
   }
-  $('empresa').addEventListener('change', (ev) => {
-    if (dados?.parametros.some(sujo) && !confirm('Há alterações não salvas nesta empresa. Trocar e descartar?')) { ev.target.value = String(empresaId); return; }
-    carregarEmpresa(ev.target.value);
-  });
+  // Chamado pela faixa da empresa da aba antes de trocar.
+  window._podeTrocarEmpresa = () => !dados?.parametros.some(sujo) || confirm('Há alterações não salvas nesta empresa. Trocar e descartar?');
+  // Empresa da aba (?empresa_id=) ou, sem abas, a do cabeçalho. Nunca escolhe outra sozinha.
+  async function empresaDaTela() {
+    const daAba = new URLSearchParams(location.search).get('empresa_id');
+    if (daAba !== null) return Number(daAba) || null;
+    let doPai;
+    try { if (window.parent !== window) doPai = window.parent._iahubEmpresa?.id; } catch (_) { /* fora do IAHub */ }
+    if (doPai !== undefined) return Number(doPai) || null;
+    const r = await fetch('/api/session/empresa', { cache: 'no-store' }).catch(() => null);
+    return r?.ok ? Number((await r.json()).empresa_id) || null : null;
+  }
 
   // ── Histórico (grade) ───────────────────────────────────────────────────
   async function abrirHistorico(chave) {
     $('modal-hist').classList.add('aberto');
     $('modal-hist').setAttribute('aria-hidden', 'false');
     const p = chave ? porChave(chave) : null;
-    $('hist-tit').textContent = p ? `Histórico · ${p.titulo}` : `Histórico de alterações · ${$('empresa').selectedOptions[0]?.text || ''}`;
+    $('hist-tit').textContent = p ? `Histórico · ${p.titulo}` : `Histórico de alterações · ${empresaNome}`;
     try {
       const { historico } = await api(`/historico?empresa_id=${empresaId}${chave ? `&chave=${encodeURIComponent(chave)}` : ''}&limite=300`);
       const linhas = historico.map(h => ({ ...h, quando: dataHora(h.momento) }));
@@ -800,13 +807,14 @@
   // ── Início ──────────────────────────────────────────────────────────────
   (async () => {
     try {
-      const { empresas } = await api('/empresas');
-      $('empresa').innerHTML = empresas.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
-      let inicial = new URLSearchParams(location.search).get('empresa_id');
-      try { inicial = inicial || localStorage.getItem('iahub-param-empresa'); } catch (_) { /* conveniência */ }
-      if (inicial && empresas.some(e => String(e.id) === String(inicial))) $('empresa').value = String(inicial);
-      if (empresas.length) await carregarEmpresa($('empresa').value);
-      else $('conteudo').innerHTML = '<div class="vazio">Nenhuma empresa cadastrada.</div>';
+      const [{ empresas }, id] = await Promise.all([api('/empresas'), empresaDaTela()]);
+      const atual = empresas.find(e => Number(e.id) === id);
+      $('empresa-nome').textContent = empresaNome = atual?.nome || 'não escolhida';
+      if (atual) await carregarEmpresa(atual.id);
+      else {
+        $('conteudo').innerHTML = '<div class="vazio">Escolha a empresa na aba ou no cabeçalho.</div>';
+        for (const b of ['btn-historico', 'btn-salvar-topo']) $(b).disabled = true;
+      }
     } catch (err) {
       erro(err.message);
     }

@@ -75,7 +75,7 @@ function pessoa(empresaId, nome, tel, papel) {
   const t = agora();
   db.prepare('INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)').run(id, nome, tel, t, t);
   db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, id, papel, t, t);
-  const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: 'telefone' });
+  const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: papel === 'atendente' ? 'telefone' : 'hub' });
   return { id, nome, ir: navegador(`talk.sid=${token}`) };
 }
 

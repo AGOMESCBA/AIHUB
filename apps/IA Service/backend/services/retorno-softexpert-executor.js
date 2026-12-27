@@ -14,6 +14,8 @@ function criarExecutor({ repo = repository, soap = soapClient, resolverResponsav
     try {
       repo.atualizar(tentativaId, { fonte_id: chamado.fonteId, numero_chamado: chamado.numero });
       const contrato = config.contrato;
+      // Caminho Antigo/Novo decidido uma vez: posicionamento, anexo e comentário usam o mesmo.
+      const modo = require('../../../IAHUB/backend/central-apis/chaves').modoAtual('svc-retorno-se', chamado.empresaId);
       if (contrato.historico?.modo === 'comentario_validado' && state.status_historico === 'desabilitado') repo.atualizar(tentativaId, { status_historico: 'pendente' });
       if (['enviando', 'indeterminado'].includes(state.status_posicionamento)) return snapshot();
       if (state.status_posicionamento !== 'registrado') {
@@ -35,7 +37,7 @@ function criarExecutor({ repo = repository, soap = soapClient, resolverResponsav
         repo.atualizar(tentativaId, { status_posicionamento: 'enviando' });
         repo.evento(tentativaId, 'posicionamento', 'enviando');
         let resposta;
-        try { resposta = await soap.enviarOperacao({ ...config.transporte, xml: xmlGrid, operacao: 'newChildEntityRecord' }); }
+        try { resposta = await soap.enviarOperacao({ ...config.transporte, rotina: 'svc-retorno-se', empresaId: chamado.empresaId, modo, xml: xmlGrid, operacao: 'newChildEntityRecord' }); }
         catch (_) {
           repo.atualizar(tentativaId, { status_posicionamento: 'indeterminado' });
           repo.evento(tentativaId, 'posicionamento', 'indeterminado');
@@ -71,7 +73,7 @@ function criarExecutor({ repo = repository, soap = soapClient, resolverResponsav
         repo.atualizarAnexo(anexo.id, 'enviando');
         repo.evento(tentativaId, `anexo:${anexo.indice}`, 'enviando');
         try {
-          const response = await soap.enviarOperacao({ ...config.transporte, xml, operacao, anexosSoap: !campoGrid && contentId ? [{ contentId, conteudo: file.buffer }] : [] });
+          const response = await soap.enviarOperacao({ ...config.transporte, rotina: 'svc-retorno-se', empresaId: chamado.empresaId, modo, xml, operacao, anexosSoap: !campoGrid && contentId ? [{ contentId, conteudo: file.buffer }] : [] });
           const ok = response.Status === 'SUCCESS' && response.Code === '1';
           // Documentação pública usa RecordID; o WSDL instalado do fm_ws retorna RecordKey.
           const registroId = campoGrid ? state.posicionamento_oid : response.RecordID || response.RecordKey || null;
@@ -99,7 +101,7 @@ function criarExecutor({ repo = repository, soap = soapClient, resolverResponsav
         repo.atualizar(tentativaId, { status_historico: 'enviando' });
         repo.evento(tentativaId, 'historico', 'enviando');
         try {
-          const response = await soap.enviarOperacao({ ...config.transporte, xml, operacao: 'newComment' });
+          const response = await soap.enviarOperacao({ ...config.transporte, rotina: 'svc-retorno-se', empresaId: chamado.empresaId, modo, xml, operacao: 'newComment' });
           const status = response.Status === 'SUCCESS' && response.Code === '1' ? 'registrado' : 'falhou';
           repo.atualizar(tentativaId, { status_historico: status });
           repo.evento(tentativaId, 'historico', status);

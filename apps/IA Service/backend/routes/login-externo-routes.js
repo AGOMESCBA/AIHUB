@@ -17,6 +17,8 @@ const loginExternoService = require('../services/login-externo-service');
 const crud = require('../../../IAHUB/backend/crud');
 const platformStore = require('../../../IAHUB/backend/platform-store');
 const historicoAcessos = require('../services/acesso-historico-service');
+const chaves = require('../../../IAHUB/backend/central-apis/chaves');
+const iaCommand = require('../../../../packages/ia-command-cliente');
 
 // Histórico de Acessos (2026-10-28): tentativa que não terminou em sessão.
 // A falha vai para cada empresa em que o telefone tem acesso; número que não
@@ -53,8 +55,9 @@ const rateLimitLoginExterno = rateLimit({
 });
 
 async function _enviarCodigoViaWhatsApp({ empresaId, numero, codigo }) {
+  const novo = chaves.novo('svc-login-chat', empresaId);
   const secret = process.env.SVC_WHATSAPP_OTP_SECRET;
-  if (!secret) throw new Error('Envio de código não configurado (SVC_WHATSAPP_OTP_SECRET ausente).');
+  if (!novo && !secret) throw new Error('Envio de código não configurado (SVC_WHATSAPP_OTP_SECRET ausente).');
 
   const texto = [
     '🔐 Jaade IA - acesso ao chat',
@@ -63,7 +66,12 @@ async function _enviarCodigoViaWhatsApp({ empresaId, numero, codigo }) {
 
   const base = process.env.IA_COMMAND_INTERNAL_URL || 'http://127.0.0.1:' + (process.env.PORT || 3000);
 
-  const enviar = async (corpo, finalidadeEnvio) => {
+  // As duas mensagens saem pelo mesmo caminho, mesmo que a chave mude entre elas.
+  const enviar = (corpo, finalidadeEnvio) => chaves.usar({ rotina: 'svc-login-chat', empresaId, api: 'cmd-enviar', modo: novo ? 'novo' : 'antigo' }, {
+    novo: async () => { await iaCommand.chamar(iaCommand.CAMINHOS.pessoa, { corpo: { empresaId, numero, texto: corpo, finalidadeEnvio } }); },
+    antigo: () => enviarAntigo(corpo, finalidadeEnvio),
+  });
+  const enviarAntigo = async (corpo, finalidadeEnvio) => {
     const r = await fetch(`${base}/api/ia-command/whatsapp/enviar-servico-externo`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-servico-externo-secret': secret },

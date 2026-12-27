@@ -204,7 +204,9 @@ function _transporte(empresaId, fonteId) {
   if (!cfg?.usuarioSoftexpert) erro('Configure o usuário da Jaade no SoftExpert (Primeiro Atendimento) antes de abrir chamados.');
   const config = retornoConfig.resolver({ empresaId, fonteId, consultor: { idSoftexpert: String(cfg.usuarioSoftexpert) } });
   if (!config.disponivel) erro('Escrita no SoftExpert indisponível: ' + config.motivo);
-  return { transporte: config.transporte, userId: String(config.userId) };
+  // Caminho Antigo/Novo decidido uma vez: trocar a chave no meio não mistura os dois no mesmo chamado.
+  const modo = require('../../../IAHUB/backend/central-apis/chaves').modoAtual('svc-jaade-abertura', empresaId);
+  return { transporte: { ...config.transporte, rotina: 'svc-jaade-abertura', empresaId, modo }, userId: String(config.userId) };
 }
 
 // DYNITSM.IDPROCESS só é preenchido depois de "Abrir Chamado" (ATV-SISTEMS01): enquanto o

@@ -1422,6 +1422,7 @@
         xhr.withCredentials = true;
         xhr.setRequestHeader('Content-Type', 'application/octet-stream');
         xhr.setRequestHeader('Accept', 'application/json');
+        for (const [nome, valor] of Object.entries(TalkApi.cabecalhos())) xhr.setRequestHeader(nome, valor);
         try {
           const sim = sessionStorage.getItem('talk_simular');
           if (sim) xhr.setRequestHeader('X-Talk-Simular', sim);
@@ -1540,7 +1541,7 @@
     async function abrirImagemAmpliada(id, nome) {
       if (!id || !window.TalkMidia) return;
       const url = window.TalkMidia.urlMidia(id, { baixar: false, simular: simularUrl });
-      const headers = {};
+      const headers = TalkApi.cabecalhos();
       try {
         const sim = sessionStorage.getItem('talk_simular');
         if (sim) headers['X-Talk-Simular'] = sim;

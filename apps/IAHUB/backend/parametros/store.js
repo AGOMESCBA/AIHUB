@@ -103,10 +103,12 @@ function valores(empresaId) {
 /** Para a tela: catálogo + valor atual; segredo só diz se está definido. */
 function paraTela(empresaId) {
   const linhas = _linhas(empresaId);
+  let herdados = {};
+  try { herdados = require('../central-apis/softexpert-conexao').paraTela(empresaId); } catch (e) { console.warn('[Parâmetros] Conexão herdada não lida:', e.message); }
   const parametros = catalogo.PARAMETROS.map((def) => {
     const linha = linhas.get(def.chave);
     const { validar, ...semFuncao } = def;
-    const base = { ...semFuncao, personalizado: !!linha, atualizadoEm: linha?.atualizado_em ?? null, atualizadoPor: linha?.atualizado_por ?? null };
+    const base = { ...semFuncao, personalizado: !!linha, atualizadoEm: linha?.atualizado_em ?? null, atualizadoPor: linha?.atualizado_por ?? null, ...(herdados[def.chave] ? { herdado: herdados[def.chave] } : {}) };
     if (def.tipo === 'segredo') return { ...base, valor: null, definido: !!(linha && linha.valor) };
     return { ...base, valor: _ler(def, linha) };
   });
@@ -139,7 +141,8 @@ function _normalizar(def, bruto) {
     }
     default: {
       const texto = String(bruto ?? '').trim();
-      if (texto.length > 500) return { erro: 'Texto longo demais (máx. 500 caracteres).' };
+      const maximo = def.maxTexto || 500;
+      if (texto.length > maximo) return { erro: `Texto longo demais (máx. ${maximo} caracteres).` };
       if (texto && def.validar) {
         const msg = def.validar(texto);
         if (msg) return { erro: msg };

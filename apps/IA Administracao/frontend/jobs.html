@@ -479,7 +479,7 @@
             <div class="campo">
               <label class="rot" for="cfg-al-empresa">Empresa do canal de WhatsApp</label>
               <select id="cfg-al-empresa" class="form-control"><option value="">— sem alerta —</option></select>
-              <div class="dica">O alerta sai pelo canal desta empresa, aos grupos dela no IA Command.</div>
+              <div class="dica">O alerta sai pelo canal desta empresa, aos grupos dela no IA Command. É uma configuração única do servidor: não muda com a empresa da aba.</div>
             </div>
             <div class="linha-campos">
               <div class="campo">
@@ -545,6 +545,16 @@
   const ORIGENS = { agendado: 'Agendada', manual: 'Executar agora' };
   let painel = null;
   let empresas = [];
+  // Empresa da aba (?empresa_id=) ou, sem abas, a do cabeçalho. Nunca escolhe outra sozinha.
+  async function empresaDaTela() {
+    const daAba = params.get('empresa_id');
+    if (daAba !== null) return Number(daAba) || null;
+    let doPai;
+    try { if (window.parent !== window) doPai = window.parent._iahubEmpresa?.id; } catch (_) { /* fora do IAHub */ }
+    if (doPai !== undefined) return Number(doPai) || null;
+    const r = await fetch('/api/session/empresa', { cache: 'no-store' }).catch(() => null);
+    return r?.ok ? Number((await r.json()).empresa_id) || null : null;
+  }
   let exCursor = null;
   let evCursor = null;
   let detalheId = null;
@@ -968,7 +978,10 @@
     try {
       empresas = (await api('/empresas')).empresas;
       const opcoes = empresas.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
-      $('f-ex-empresa').innerHTML = '<option value="">Todas as empresas</option>' + opcoes;
+      // Execuções começam na empresa da aba. "Todas" continua disponível: a tela cuida do servidor inteiro.
+      const daAba = await empresaDaTela(), atual = empresas.find(e => Number(e.id) === daAba);
+      $('f-ex-empresa').innerHTML = (atual ? `<option value="${atual.id}" selected>${esc(atual.nome)}</option>` : '') + '<option value="">Todas as empresas</option>';
+      resumirFiltros();
       $('cfg-al-empresa').innerHTML = '<option value="">— sem alerta —</option>' + opcoes;
     } catch (err) {
       erro(err.message);

@@ -14,7 +14,6 @@ const auditoria = require('../repositorios/auditoria');
 const { Contexto } = require('../repositorios/base');
 const telefone = require('../seguranca/telefone');
 const { ipDe } = require('../acesso/middleware');
-const { rotinasDe, soAtendimento } = require('../acesso/papeis');
 
 function iniciarSessao(db, req, res, { usuarioId, empresaId, origem, rotinasHub = null, empresasCanaisHub = null }) {
   const token = sessoes.criar(db, { usuarioId, empresaId, origem, ip: ipDe(req), rotinasHub, empresasCanaisHub });
@@ -59,6 +58,41 @@ function empresasCanaisDoTicket(dados) {
     .map(e => ({ id: Number(e.id), nome: String(e.nome || '') }));
 }
 
+// Rotinas por empresa do ticket → { "<id da empresa no IAHub>": ['talk-…'] }. A da entrada vale pelo campo próprio.
+function rotinasDoTicket(dados, daEntrada) {
+  const mapa = {};
+  for (const g of Array.isArray(dados.rotinas_empresas) ? dados.rotinas_empresas : []) {
+    const lista = String(g?.r || '').split(',').filter(Boolean).map(r => `talk-${r}`);
+    for (const id of Array.isArray(g?.e) ? g.e : []) if (Number.isInteger(id) && id > 0) mapa[id] = lista;
+  }
+  mapa[Number(dados.empresa.id)] = daEntrada;
+  return mapa;
+}
+
+// As demais empresas liberadas para a pessoa no IAHub passam a existir no Talk já na entrada: é o que
+// permite trocar a empresa da aba sem ter entrado antes por cada uma. Mesma regra da entrada pelo card.
+function conhecerOutrasEmpresas(db, dados, usuarioId, empresasCanaisHub) {
+  const nomes = new Map(empresasCanaisHub.map(e => [e.id, e.nome]));
+  let ids = [...nomes.keys()];
+  if (!dados.usuario.admin) {
+    ids = [];
+    for (const g of Array.isArray(dados.rotinas_empresas) ? dados.rotinas_empresas : []) {
+      if (!g?.r || !Array.isArray(g.e)) continue;
+      g.e.forEach((id, i) => { if (!Number.isInteger(id) || id <= 0) return; ids.push(id); if (g.n?.[i]) nomes.set(id, String(g.n[i])); });
+    }
+  }
+  const t = agora();
+  for (const id of ids) {
+    if (id === Number(dados.empresa.id) || !nomes.get(id)) continue;
+    const e = empresaDoHub(db, { id, nome: nomes.get(id) });
+    if (dados.usuario.admin || e.situacao !== 'ativa') continue;
+    if (!db.prepare('SELECT 1 FROM membros WHERE empresa_id = ? AND usuario_id = ?').get(e.id, usuarioId)) {
+      db.prepare(`INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, 'atendente', ?, ?)`)
+        .run(novoId('membro'), e.id, usuarioId, t, t);
+    }
+  }
+}
+
 // Primeira entrada de uma empresa/usuário do IAHub: cria o vínculo. A empresa só
 // chega aqui se a IA Gestão ligou o IA Talk para ela (o IAHub confere antes de assinar).
 function provisionarDoHub(db, dados) {
@@ -90,6 +124,7 @@ function provisionarDoHub(db, dados) {
       db.prepare(`INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, 'admin_empresa', ?, ?)`)
         .run(novoId('membro'), empresa.id, usuario.id, t, t);
     }
+    conhecerOutrasEmpresas(db, dados, usuario.id, empresasCanaisHub);
     return { usuarioId: usuario.id, empresaId: empresa.id, rotinasHub: null, empresasCanaisHub };
   }
   // Usuário comum: valem as rotinas talk-* liberadas na IA Gestão (por usuário e empresa).
@@ -101,7 +136,8 @@ function provisionarDoHub(db, dados) {
     db.prepare(`INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, 'atendente', ?, ?)`)
       .run(novoId('membro'), empresa.id, usuario.id, t, t);
   }
-  return { usuarioId: usuario.id, empresaId: empresa.id, rotinasHub, empresasCanaisHub };
+  conhecerOutrasEmpresas(db, dados, usuario.id, empresasCanaisHub);
+  return { usuarioId: usuario.id, empresaId: empresa.id, rotinasHub: rotinasDoTicket(dados, rotinasHub), empresasCanaisHub };
 }
 
 // Erro numa rota aberta pelo navegador (link, card): página simples em vez de JSON.
@@ -141,13 +177,8 @@ function criarRotasPublicas({ db, transportes = {}, chavePublicaHub = () => tick
   r.post('/login/confirmar', (req, res) => {
     const { usuario_id, empresa_id } = desafios.confirmarCodigo(db, { desafioId: req.body?.desafio_id, codigo: req.body?.codigo });
     iniciarSessao(db, req, res, { usuarioId: usuario_id, empresaId: empresa_id, origem: 'telefone' });
-    // Portal do atendente (§9.1): destino 'atendimento' (único valor aceito) ou quem só tem o atendimento
-    // (papel Atendente, P3). O apelido é sempre o da empresa do login, nunca um endereço vindo do pedido.
-    const quem = db.prepare(`SELECT u.administrador_plataforma, m.papel FROM usuarios u
-        LEFT JOIN membros m ON m.usuario_id = u.id AND m.empresa_id = ? WHERE u.id = ?`).get(empresa_id, usuario_id);
-    const soAtende = !!quem && !quem.administrador_plataforma && soAtendimento(rotinasDe({ papel: quem.papel }));
-    const apelido = req.body?.destino === 'atendimento' || soAtende ? db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(empresa_id)?.apelido : null;
-    res.json({ ok: true, redirecionar: apelido ? `${config.BASE_PATH}/${apelido}/atendimento` : `${config.BASE_PATH}/shell.html` });
+    const { apelido } = db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(empresa_id);
+    res.json({ ok: true, redirecionar: `${config.BASE_PATH}/${apelido}/atendimento` });
   });
 
   r.get('/link/:token', (req, res) => {

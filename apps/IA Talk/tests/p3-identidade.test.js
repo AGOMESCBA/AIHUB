@@ -68,9 +68,45 @@ test('atendente: login vai ao portal sem pedir; administração leva ao portal; 
   assert.equal((await carla.ir('/api/admin/canais')).corpo.erro.codigo, 'sem_permissao');
   assert.equal((await carla.ir('/api/admin/conversas')).status, 200, 'o atendimento funciona');
 
+  const antes = codigos.length;
   const ana = await entrar('5565999990001');
-  assert.equal(ana.redirecionar, '/app/ia-talk/shell.html', 'administrador vai à administração');
-  assert.equal((await ana.ir('/shell.html')).status, 200);
+  assert.equal(codigos.length, antes);
+  assert.equal(ana.redirecionar, undefined);
+  assert.equal((await ana.ir('/api/admin/sessao')).status, 401);
+  assert.equal((await admin('/shell.html')).status, 200);
+  assert.equal((await carla.ir('/api/admin/sair', { metodo: 'POST' })).corpo.redirecionar, '/app/ia-talk/j2a');
+  assert.equal((await carla.ir('/api/admin/sessao')).status, 401);
+});
+
+test('só atendente e supervisor recebem código e o vínculo é conferido novamente na confirmação', async () => {
+  const ir = navegador();
+  const telefone = '5565999990003';
+  const pedir = () => ir('/api/publico/login/codigo', { metodo: 'POST', corpo: { apelido: 'j2a', telefone } });
+  const pedido = await pedir();
+  const codigo = codigos.at(-1);
+  const antes = codigos.length;
+  const papel = db.prepare('UPDATE membros SET papel = ? WHERE usuario_id = (SELECT id FROM usuarios WHERE telefone = ?)');
+  papel.run('auditor', telefone);
+  const negado = await ir('/api/publico/login/confirmar', { metodo: 'POST', corpo: { desafio_id: pedido.corpo.desafio_id, codigo } });
+  assert.equal(negado.status, 404);
+  assert.equal((await pedir()).status, 200);
+  assert.equal(codigos.length, antes);
+  assert.equal((await ir('/api/admin/sessao')).status, 401);
+  papel.run('atendente', telefone);
+});
+
+test('supervisor por telefone usa só o chat; o sistema continua pelo IAHub', async () => {
+  const telefone = '5565999990077', t = new Date().toISOString(), id = novoId('usuario');
+  db.prepare('INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)').run(id, 'Sueli', telefone, t, t);
+  db.prepare("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, (SELECT id FROM empresas WHERE apelido = 'j2a'), ?, 'supervisor', ?, ?)").run(novoId('membro'), id, t, t);
+  const sup = await entrar(telefone);
+  assert.equal(sup.redirecionar, '/app/ia-talk/j2a/atendimento');
+  const s = (await sup.ir('/api/admin/sessao')).corpo;
+  assert.equal(s.papel, 'supervisor'); assert.deepEqual(s.rotinas, ['talk-atendimento']);
+  assert.equal((await sup.ir('/api/admin/conversas')).status, 200, 'o chat funciona');
+  for (const rota of ['/canais', '/usuarios']) assert.equal((await sup.ir(`/api/admin${rota}`)).status, 403, rota);
+  const r = await sup.ir('/shell.html');
+  assert.equal(r.status, 302); assert.equal(r.local, '/app/ia-talk/j2a/atendimento');
 });
 
 test('número não cadastrado: mesma resposta na tela, registro mascarado na Auditoria', async () => {

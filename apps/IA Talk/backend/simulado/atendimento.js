@@ -477,13 +477,17 @@ function criarAtendimentoSimulado({ dados, sessao, novo, agora, auditar, listar,
     dados.mensagens.unshift(m);
     const it = adicionarItem(cv, { categoria: 'mensagem', direcao: 'saida', autor, tipo, texto, estado: 'aceita', mensagem_id: m.id, midia });
     const passos = /falha/i.test(texto || '') ? ['aguardando', 'encaminhada', 'falhou'] : ['aguardando', 'encaminhada', 'enviada', 'entregue', 'lida'];
-    passos.forEach((estado, i) => setTimeout(() => {
+    // Um passo agenda o seguinte: com a máquina ocupada, temporizadores separados podiam trocar a ordem.
+    const avancar = (i) => setTimeout(() => {
+      const estado = passos[i];
       it.estado = m.estado = estado;
       m.atualizada_em = agora();
       m.historico_estados.push({ estado, em: m.atualizada_em, detalhe: estado === 'falhou' ? 'Número não encontrado no WhatsApp.' : null });
       emitir(S.estadoItemConversa, { conversa_id: cv.id, item_id: it.id, estado, em: m.atualizada_em }, salaConversa(cv.id));
       emitir(S.estadoMensagem, { id: m.id, estado, em: m.atualizada_em }, 'painel');
-    }, (i + 1) * 1200).unref?.());
+      if (i + 1 < passos.length) avancar(i + 1);
+    }, 1200).unref?.();
+    avancar(0);
     return it;
   }
 

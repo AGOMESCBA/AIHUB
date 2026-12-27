@@ -18,6 +18,16 @@
     .mdi-tab-label { flex:1; overflow:hidden; text-overflow:ellipsis; min-width:0; }
     .mdi-tab-close { flex-shrink:0; width:20px; height:20px; display:flex; align-items:center; justify-content:center; border-radius:4px; font-size:16px; line-height:1; color:var(--text-lo); }
     .mdi-tab-close:hover { background:var(--accent-glow); color:var(--accent); }
+    /* Empresa da aba: mesma faixa do IA Command e do IA Service. */
+    .mdi-emp-bar { position:relative; display:flex; align-items:center; padding:5px 16px; background:var(--bg-base); border-bottom:1px solid var(--border); flex-shrink:0; }
+    .mdi-emp-bar[hidden] { display:none; }
+    .mdi-emp-btn { display:inline-flex; align-items:center; gap:7px; max-width:100%; padding:3px 8px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--text-lo); font:inherit; font-size:12px; font-weight:600; cursor:pointer; }
+    .mdi-emp-btn:not(:disabled):hover { color:var(--accent); background:var(--bg-hover); border-color:var(--border); }
+    .mdi-emp-btn:disabled { cursor:default; }
+    .mdi-emp-nome { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .mdi-emp-seta { font-size:10px; opacity:.7; flex-shrink:0; }
+    .mdi-emp-menu { position:absolute; left:16px; top:calc(100% + 4px); z-index:50; min-width:220px; max-width:min(320px, calc(100vw - 32px)); max-height:min(400px, 60vh); overflow:auto; border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 32px rgba(0,0,0,.2); font-size:13px; }
+    .mdi-emp-menu[hidden] { display:none; }
     .mdi-content { flex:1; position:relative; overflow:hidden; background:var(--bg-base); }
     .mdi-iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:none; background:var(--bg-base); }
     .mdi-iframe.active { display:block; }
@@ -73,6 +83,23 @@
         </a>
       </div>
 
+      <div class="nav-section-hdr open" role="button" tabindex="0" aria-expanded="true" data-secao="integracoes">
+        <span class="nav-icon" aria-hidden="true">🔗</span>
+        <span class="nav-label">Integrações</span>
+        <span class="nav-chevron">▾</span>
+      </div>
+      <div class="nav-section-body open" id="sec-integracoes">
+        <a href="/app/ia-licita/fontes.html" class="nav-item sub" data-rotina="licita-fontes" data-desc="2. Portais, APIs, Descoberta Automática de sites e coleta manual.">
+          <span class="nav-icon" aria-hidden="true">🌐</span>
+          <span class="nav-label">Fontes e Conectores</span>
+        </a>
+        <!-- Mesma tela da IA Gestão, igual em todos os sistemas. Só administrador do IAHub. -->
+        <a href="/iahub/central-apis?embedded=1" class="nav-item sub" data-rotina="iahub-central-apis" data-tab-id="iahub-central-apis" data-somente-admin="1" data-desc="O que cada API faz, exemplos, quem usa e cadastro de novas.">
+          <span class="nav-icon" aria-hidden="true">🔌</span>
+          <span class="nav-label">Central de APIs</span>
+        </a>
+      </div>
+
       <div class="nav-section-hdr open" role="button" tabindex="0" aria-expanded="true" data-secao="configuracao">
         <span class="nav-icon" aria-hidden="true">⚙</span>
         <span class="nav-label">Configuração da Captação</span>
@@ -82,10 +109,6 @@
         <a href="/app/ia-licita/segmentos.html" class="nav-item sub" data-rotina="licita-segmentos" data-desc="1. Organize verticais de negócio para agrupar suas fontes (Sistema S, Agro, Governo).">
           <span class="nav-icon" aria-hidden="true">🏷️</span>
           <span class="nav-label">Segmentos</span>
-        </a>
-        <a href="/app/ia-licita/fontes.html" class="nav-item sub" data-rotina="licita-fontes" data-desc="2. Portais, APIs, Descoberta Automática de sites e coleta manual.">
-          <span class="nav-icon" aria-hidden="true">🔌</span>
-          <span class="nav-label">Fontes e Conectores</span>
         </a>
         <a href="/app/ia-licita/perfis.html" class="nav-item sub" data-rotina="licita-perfis" data-desc="3. Regras de busca por palavras-chave, exclusões, UFs e critérios da IA.">
           <span class="nav-icon" aria-hidden="true">🎯</span>
@@ -141,6 +164,11 @@
       <div class="mdi-tabbar" id="mdi-tabbar" role="tablist"></div>
     </div>
 
+    <div class="mdi-emp-bar" id="mdi-emp-bar" hidden>
+      <button class="mdi-emp-btn" type="button" id="mdi-emp-btn" aria-controls="mdi-emp-menu" aria-expanded="false"></button>
+      <div class="mdi-emp-menu seletor-empresa-painel" id="mdi-emp-menu" role="region" aria-label="Empresas disponíveis para esta aba" hidden></div>
+    </div>
+
     <div class="mdi-content" id="mdi-content">
       <div class="mdi-empty" id="mdi-empty"></div>
     </div>
@@ -148,6 +176,7 @@
 </div>
 
 <script src="/app/ia-licita/ui/js/inicio-sistemas.js"></script>
+<script src="/app/ia-licita/ui/js/empresa-aba.js"></script>
 <script src="/app/ia-licita/ui/js/seletor-sistemas.js"></script>
 <script>window.IAHSeletorSistemas?.montarSeletorSistemas({ container: document.getElementById('lic-seletor-sistemas'), semSessao: 'esconder' });</script>
 <script>
@@ -207,6 +236,8 @@
   });
 
   window.mostrarInicio = function () {
+    abaAtiva = null;
+    atualizarFaixaEmpresa();
     abas.forEach((v) => {
       v.tab.classList.remove('active');
       v.iframe.classList.remove('active');
@@ -216,18 +247,91 @@
     document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => a.classList.remove('active'));
   };
 
-  window.abrirAbaLicita = function (id, titulo, url) {
+  // ── Empresa por aba, como no IA Command, IA Service e IA Talk ───────────────
+  // A mesma tela pode ficar aberta em duas empresas: a chave da aba é tela + empresa. O iframe leva a
+  // empresa em data-empresa; licita-comum.js a envia em toda chamada e o servidor confere o acesso.
+  const SEGUE_CABECALHO = ['/iahub/pessoas']; // o IAHub decide a empresa pela sessão: não troca na aba
+  let abaAtiva = null;
+  const barraEmp = document.getElementById('mdi-emp-bar');
+  const btnEmpAba = document.getElementById('mdi-emp-btn');
+  const menuEmpAba = document.getElementById('mdi-emp-menu');
+  const doCabecalho = () => String(window._licitaSessao?.empresa_id || '');
+  const empresasSessao = () => {
+    const s = window._licitaSessao;
+    const lista = Array.isArray(s?.empresas_disponiveis) ? s.empresas_disponiveis : [];
+    const daqui = !s || lista.some((e) => String(e.id) === doCabecalho()) ? lista : [{ id: s.empresa_id, nome: s.nome_empresa || s.empresa_id }, ...lista];
+    // As demais empresas da pessoa no IAHub só abrem tela do IAHub.
+    const ids = new Set(daqui.map((e) => String(e.id)));
+    return [...daqui, ...(window._empresasHub || []).filter((e) => !ids.has(String(e.id))).map((e) => ({ ...e, soHub: true }))];
+  };
+  const podeAbrir = (url, empresa) => url.startsWith('/iahub/') || !empresasSessao().find((e) => String(e.id) === String(empresa))?.soHub;
+  const chaveAba = (tela, empresa) => `${tela}@${empresa}`;
+
+  function carregarAba(info) {
+    info.iframe.dataset.empresa = info.empresa;
+    const doHub = info.url.startsWith('/iahub/') && !SEGUE_CABECALHO.includes(info.url);
+    info.iframe.src = doHub ? `${info.url}${info.url.includes('?') ? '&' : '?'}empresa_id=${encodeURIComponent(info.empresa)}` : info.url;
+  }
+
+  function menuEmpresaAba(aberto, devolverFoco = false) {
+    menuEmpAba.hidden = !aberto;
+    btnEmpAba.setAttribute('aria-expanded', String(aberto));
+    if (aberto) menuEmpAba.querySelector('button')?.focus();
+    else if (devolverFoco) btnEmpAba.focus();
+  }
+
+  function atualizarFaixaEmpresa() {
+    menuEmpresaAba(false);
+    const info = abas.get(abaAtiva);
+    const atual = info && empresasSessao().find((e) => String(e.id) === info.empresa);
+    barraEmp.hidden = !atual;
+    if (!atual) return;
+    const fixa = SEGUE_CABECALHO.includes(info.url);
+    btnEmpAba.disabled = fixa;
+    btnEmpAba.title = !fixa ? `${atual.nome}: clique para trocar a empresa desta aba` : `Empresa desta aba: ${atual.nome}`;
+    btnEmpAba.innerHTML = `<span aria-hidden="true">🏢</span><span class="mdi-emp-nome">${escHtml(atual.nome)}</span>${!fixa ? '<span class="mdi-emp-seta" aria-hidden="true">▼</span>' : ''}`;
+    menuEmpAba.innerHTML = window.IAHEmpresaAba.itens(empresasSessao().map((e) => ({ id: e.id, nome: e.nome, motivo: podeAbrir(info.url, e.id) ? '' : 'IA Licita não liberado para esta empresa' })), info.empresa);
+  }
+
+  function trocarEmpresaDaAba(chave, empresa) {
+    const info = abas.get(chave);
+    menuEmpresaAba(false);
+    if (!info || info.empresa === empresa || !podeAbrir(info.url, empresa)) return;
+    if (info.iframe.contentWindow?._podeTrocarEmpresa?.() === false) return; // tela com alteração não salva
+    const nova = chaveAba(info.tela, empresa);
+    const repetida = abas.get(nova);
+    if (repetida) { repetida.tab.remove(); repetida.iframe.remove(); }
+    abas.delete(chave);
+    info.empresa = empresa;
+    info.chave = nova;
+    abas.set(nova, info);
+    carregarAba(info);
+    ativarAba(nova);
+  }
+
+  btnEmpAba.addEventListener('click', () => menuEmpresaAba(menuEmpAba.hidden));
+  menuEmpAba.addEventListener('click', (e) => { const id = e.target.closest('button[data-id]')?.dataset.id; if (id) trocarEmpresaDaAba(abaAtiva, id); });
+  document.addEventListener('click', (e) => { if (!menuEmpAba.hidden && !e.target.closest('#mdi-emp-bar')) menuEmpresaAba(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menuEmpAba.hidden) menuEmpresaAba(false, true); });
+  window.addEventListener('blur', () => menuEmpresaAba(false)); // clique dentro da tela (iframe)
+
+  // Sem empresa informada: a da aba ativa (uma tela abrindo outra). O menu informa a do cabeçalho.
+  window.abrirAbaLicita = function (tela, titulo, url, empresaPedida) {
     empty.hidden = true;
+    const pedida = String(empresaPedida || abas.get(abaAtiva)?.empresa || doCabecalho());
+    const empresa = SEGUE_CABECALHO.includes(url) || !podeAbrir(url, pedida) ? doCabecalho() : pedida;
+    const id = chaveAba(tela, empresa);
     if (!abas.has(id)) {
+      const info = { tela, titulo, url, empresa, chave: id };
       const tab = document.createElement('div');
       tab.className = 'mdi-tab';
-      tab.dataset.tab = id;
+      tab.dataset.tab = tela;
       tab.innerHTML = `<span class="mdi-tab-label">${titulo}</span><span class="mdi-tab-close" title="Fechar aba">×</span>`;
       tab.addEventListener('click', (e) => {
         if (e.target.classList.contains('mdi-tab-close')) {
-          fecharAba(id);
+          fecharAba(info.chave);
         } else {
-          ativarAba(id);
+          ativarAba(info.chave);
         }
       });
 
@@ -235,18 +339,21 @@
       iframe.className = 'mdi-iframe';
       iframe.setAttribute('allow', 'fullscreen');
       iframe.setAttribute('allowfullscreen', '');
-      iframe.src = url;
       iframe.addEventListener('load', propagarTema);
 
       tabbar.appendChild(tab);
+      Object.assign(info, { tab, iframe });
+      carregarAba(info);
       content.appendChild(iframe);
-      abas.set(id, { tab, iframe, titulo });
+      abas.set(id, info);
     }
     ativarAba(id);
   };
 
   function ativarAba(id) {
     empty.hidden = true;
+    abaAtiva = id;
+    atualizarFaixaEmpresa();
     abas.forEach((v, k) => {
       v.tab.classList.toggle('active', k === id);
       v.iframe.classList.toggle('active', k === id);
@@ -254,7 +361,7 @@
     const info = abas.get(id);
     if (info) document.getElementById('shell-title').textContent = info.titulo;
     document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
-      a.classList.toggle('active', (a.dataset.tabId || a.dataset.rotina) === id);
+      a.classList.toggle('active', (a.dataset.tabId || a.dataset.rotina) === info?.tela);
     });
   }
 
@@ -264,6 +371,7 @@
     info.tab.remove();
     info.iframe.remove();
     abas.delete(id);
+    if (id !== abaAtiva) return;
     const ultimo = Array.from(abas.keys()).pop();
     if (ultimo) ativarAba(ultimo);
     else window.mostrarInicio();
@@ -283,7 +391,7 @@
     link.addEventListener('click', (ev) => {
       ev.preventDefault();
       const titulo = link.querySelector('.nav-label')?.textContent || 'Tela';
-      window.abrirAbaLicita(link.dataset.tabId || link.dataset.rotina, titulo, link.getAttribute('href'));
+      window.abrirAbaLicita(link.dataset.tabId || link.dataset.rotina, titulo, link.getAttribute('href'), doCabecalho());
       window.closeSidebarDrawer();
     });
   });
@@ -299,7 +407,7 @@
     location.href = '/iahub.html';
   });
 
-  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function escHtml(v) { return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   fetch('/app/ia-licita/api/sessao')
     .then((r) => r.ok ? r.json() : Promise.reject(new Error('Sessão expirada')))
@@ -316,8 +424,17 @@
         document.querySelectorAll('#sidebar-nav a.nav-item').forEach((a) => {
           if (a.dataset.somenteAdmin === '1' || !sessao.rotinas.includes(a.dataset.rotina)) a.remove();
         });
+        // Seção que ficou sem nenhum item não aparece.
+        document.querySelectorAll('#sidebar-nav .nav-section-body').forEach((sec) => {
+          if (sec.querySelector('a.nav-item')) return;
+          document.querySelector(`.nav-section-hdr[data-secao="${sec.id.slice(4)}"]`)?.remove();
+          sec.remove();
+        });
       }
 
+      window._licitaSessao = sessao;
+      IAHEmpresaAba.doHub().then((lista) => { window._empresasHub = lista; if (menuEmpAba.hidden) atualizarFaixaEmpresa(); });
+      document.dispatchEvent(new Event('licita:sessao'));
       // Troca de empresa (multiempresa, padrão visual unificado)
       const disponiveis = Array.isArray(sessao.empresas_disponiveis) ? sessao.empresas_disponiveis : [];
       const ativaEmp = disponiveis.find((e) => e.id === sessao.empresa_id) || { id: sessao.empresa_id, nome: sessao.nome_empresa || sessao.empresa_id };

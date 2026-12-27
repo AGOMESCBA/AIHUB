@@ -5,6 +5,8 @@ const fontes = require('../repositories/noticias-fontes-repository');
 const iatalk = require('./iatalk-envio-service');
 const horarios = require('./noticias-horarios');
 const crypto = require('crypto');
+const chaves = require('../../../IAHUB/backend/central-apis/chaves');
+const iaCommand = require('../../../../packages/ia-command-cliente');
 
 const { formatarPublicacao } = require('./noticias-data-publicacao');
 
@@ -112,7 +114,13 @@ function recuperarPessoasOrfas(empresaId) {
   return database.getDB().prepare("UPDATE noticias_envios SET situacao='incerto', erro='Envio interrompido; confira no IA Talk antes de qualquer novo envio.', atualizado_em=? WHERE empresa_id=? AND situacao='enviando' AND atualizado_em<?")
     .run(new Date().toISOString(), empresaId, new Date(Date.now() - 5 * 60000).toISOString()).changes;
 }
-async function enviarGrupo(empresaId, grupos, texto, referencia) {
+function enviarGrupo(empresaId, grupos, texto, referencia) {
+  return chaves.usar({ rotina: 'svc-noticias-grupos', empresaId, api: 'cmd-enviar-grupo' }, {
+    novo: () => iaCommand.chamar(iaCommand.CAMINHOS.grupo, { corpo: { empresaId, grupoIds: grupos, texto, finalidadeEnvio: 'iaservice_noticias', referencia }, timeoutMs: 120000 }),
+    antigo: () => enviarGrupoAntigo(empresaId, grupos, texto, referencia),
+  });
+}
+async function enviarGrupoAntigo(empresaId, grupos, texto, referencia) {
   const segredo = String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET || process.env.SVC_WHATSAPP_OTP_SECRET || '').trim();
   if (!segredo) throw new Error('Envio a grupos não configurado no IA Command.');
   const base = process.env.IA_COMMAND_INTERNAL_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
@@ -211,4 +219,4 @@ async function executar(empresaId, { somenteFonteId } = {}) {
   }
   return { resultados, envios };
 }
-module.exports = { obter, salvar, executar, enviarPendentes, enviarGruposPendentes, enviarGruposTalkPendentes, sincronizarEntregas };
+module.exports = { obter, salvar, executar, enviarGrupo, enviarPendentes, enviarGruposPendentes, enviarGruposTalkPendentes, sincronizarEntregas };

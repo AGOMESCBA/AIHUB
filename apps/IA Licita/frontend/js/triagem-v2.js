@@ -719,7 +719,7 @@
       const anexosHtml = (item.anexos || []).length
         ? (item.anexos || []).map((a) => {
           const href = a.status_download === 'baixado'
-            ? `/app/ia-licita/api/anexos/${encodeURIComponent(a.id)}/download`
+            ? window.LicitaUI.comEmpresa(`/app/ia-licita/api/anexos/${encodeURIComponent(a.id)}/download`)
             : a.url_origem;
           return `
             <div class="lic-anexo-item">
@@ -1018,7 +1018,7 @@
   carregarLista();
 
   if (typeof io === 'function') {
-    const socket = io('/licita', { path: '/app/ia-licita/socket.io' });
+    const socket = io('/licita', window.LicitaUI.opcoesSocket());
     socket.on('edital:qualificado', () => carregarLista());
     socket.on('edital:retificado', () => carregarLista());
   }

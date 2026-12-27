@@ -51,7 +51,7 @@ test.before(async () => {
     db.prepare('INSERT INTO usuarios (id, nome, telefone, administrador_plataforma, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, `Pessoa ${chave}`, `55659${String(Object.keys(pessoas).length).padStart(8, '1')}`, plataforma ? 1 : 0, t, t);
     if (papel) db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, id, papel, t, t);
-    const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: 'telefone' });
+    const token = sessoes.criar(db, { usuarioId: id, empresaId, origem: !plataforma && papel === 'atendente' ? 'telefone' : 'hub' });
     pessoas[chave] = { id, cookie: `talk.sid=${token}` };
   };
   pessoa('adminA', 'emp_a', 'admin_empresa');

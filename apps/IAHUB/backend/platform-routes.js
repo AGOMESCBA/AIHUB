@@ -356,7 +356,7 @@ module.exports = function registrarPlatformRoutes(app, { requireAuth, requireAdm
     if (!apiKey) return res.status(400).json({ ok: false, erro: 'Informe uma chave ou salve uma chave do Serper.' });
     try {
       const https = require('https');
-      await new Promise((resolve, reject) => {
+      const antigo = () => new Promise((resolve, reject) => {
         const payload = JSON.stringify({ q: 'teste de conexao', num: 1 });
         const r = https.request({
           hostname: 'google.serper.dev',
@@ -381,6 +381,16 @@ module.exports = function registrarPlatformRoutes(app, { requireAuth, requireAdm
         r.write(payload);
         r.end();
       });
+      // Caminho novo: a mesma consulta pela biblioteca comum, com a chave digitada ou a salva.
+      const novo = async () => {
+        const lib = require('../../../packages/integracoes'), serper = require('./central-apis/apis-prontas').PRONTAS['busca-serper'];
+        const { dados, ...def } = serper.montar({ busca: 'teste de conexao', quantidade: 1 });
+        const r = await lib.enviar(lib.montar(def, { base: serper.base, dados, segredos: { chave: apiKey } }), { leitura: true, timeoutMs: 15000 });
+        if (r.ok) return;
+        let msg = ''; try { msg = JSON.parse(r.corpo)?.message; } catch (_) { /* resposta sem JSON */ }
+        throw new Error(msg || (r.status ? `HTTP ${r.status}` : r.motivo));
+      };
+      await require('./central-apis/chaves').usar({ rotina: 'gestao-teste-serper', empresaId: empresaId(req), api: 'busca-serper' }, { antigo, novo });
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ ok: false, erro: err.message || 'Falha ao testar conexão com o Serper.' });

@@ -222,7 +222,7 @@
                       </div>
                       <div class="lic-help-secao">
                         <b>Como coletar editais agora</b>
-                        <p>1. Abra <strong>Configuração › Fontes e Conectores</strong>.<br>2. Clique em <strong>Ligar</strong> na fonte desejada (ex.: <em>Sistema S — Portal da Indústria</em>).<br>3. Clique em <strong>Coletar</strong> e aguarde alguns segundos.<br>4. Volte aqui e clique em <strong>Testar</strong> novamente.</p>
+                        <p>1. Abra <strong>Integrações › Fontes e Conectores</strong>.<br>2. Clique em <strong>Ligar</strong> na fonte desejada (ex.: <em>Sistema S — Portal da Indústria</em>).<br>3. Clique em <strong>Coletar</strong> e aguarde alguns segundos.<br>4. Volte aqui e clique em <strong>Testar</strong> novamente.</p>
                       </div>
                     `,
                   });

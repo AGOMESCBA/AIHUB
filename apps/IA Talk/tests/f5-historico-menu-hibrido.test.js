@@ -71,7 +71,7 @@ function pessoa(empresaId, usuarioId, papel, { rotinasHub = null } = {}) {
   if (!db.prepare('SELECT 1 FROM membros WHERE empresa_id = ? AND usuario_id = ?').get(empresaId, usuarioId)) {
     db.prepare('INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)').run(novoId('membro'), empresaId, usuarioId, papel, t, t);
   }
-  const token = sessoes.criar(db, { usuarioId, empresaId, origem: rotinasHub ? 'hub' : 'telefone', rotinasHub });
+  const token = sessoes.criar(db, { usuarioId, empresaId, origem: rotinasHub || papel !== 'atendente' ? 'hub' : 'telefone', rotinasHub });
   // Acesso montado como nas rotas: da sessão de verdade (rotinas do IAHub ou do papel).
   const s = sessoes.validar(db, token);
   const acesso = Atendimento.acessoDe(sessoes.contextoDaSessao(s), rotinasDaSessao(s));

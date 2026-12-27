@@ -1,0 +1,156 @@
+'use strict';
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const SQLite=require('better-sqlite3');
+const {createHash}=require('node:crypto');
+const apps=join(__dirname,'../../..');
+const dados=join(apps,'IAHUB','data');
+const lista=nome=>{
+  const a=JSON.parse(readFileSync(join(dados,nome+'.json'),'utf8'));
+  if(!Array.isArray(a)) throw Error('Cadastro indisponível');
+  return a;
+};
+function consultar(app,arquivo,ler) {
+  const db=new SQLite(join(apps,app,'data',arquivo+'.db'),{readonly:true,fileMustExist:true,timeout:1200});
+  try {
+    db.pragma('query_only=ON');
+    return db.transaction(()=>ler((sql,...args)=>db.prepare(sql).all(...args)))();
+  } finally {db.close();}
+}
+const juntar=xs=>xs.filter(Boolean).join(' · ') || '—';
+const sim=v=>v?'Sim':'Não';
+const estado=v=>v?'Ativo':'Inativo';
+const papel=r=>juntar([r.sistema || r.erp,r.modulo,r.papel,r.codigo_identidade,r.liberado?'Liberado':'Bloqueado']);
+function tipos(papeis) {
+  const a=[];
+  if(papeis.some(p=>['gestor','vendedor','analista','aprovador','consultor'].includes(p))) a.push('Colaboradores');
+  if(papeis.includes('cliente')) a.push('Clientes');
+  return a;
+}
+function registro(entidade,r,vinculos,campos) {
+  const obj={entidade,id:String(r.id),nome:r.nome || 'Sem nome',telefone:r.numero || '',ativo:!!r.ativo,tipos:vinculos,campos};
+  obj.versao=parseInt(createHash('sha256').update(JSON.stringify([obj,r.atualizado_em])).digest('hex').slice(0,12),16)+1;
+  return obj;
+}
+function hub(eid,produtos) {
+  const contas=lista('usuarios').filter(u=>u.empresas==='all'||(Array.isArray(u.empresas)&&u.empresas.includes(eid)))
+    .map(u=>registro('usuarios',{id:u.id,nome:u.nome,numero:u.celular,ativo:u.ativo},['Colaboradores'],
+      {Conta:{Perfil:u.role,Situação:estado(u.ativo)}}));
+  const sistemas=produtos.includes('IA Command')?['protheus','softexpert','ia-command']:[];
+  const identidades=consultar('IAHUB','iahub-platform',q=>{
+    const roles=q('SELECT identity_id,sistema,modulo,papel,codigo_identidade,liberado FROM platform_identity_roles WHERE empresa_id=? ORDER BY id',eid)
+      .filter(r=>sistemas.includes(r.sistema));
+    return q('SELECT id,nome,numero,ativo,atualizado_em FROM platform_whatsapp_identities WHERE empresa_id=? ORDER BY id',eid)
+      .flatMap(i=>{
+        const rs=roles.filter(r=>r.identity_id===i.id);
+        if(!rs.length) return [];
+        return [registro('platform_whatsapp_identities',i,tipos(rs.map(r=>r.papel)),
+          {Conta:{Perfil:'Identidade da plataforma',Situação:estado(i.ativo),'Papéis de plataforma':juntar(rs.map(papel))}})];
+      });
+  });
+  return contas.concat(identidades);
+}
+
+function command(eid) {
+  return consultar('IA Command','ia-command',q=>{
+    const modulos=q('SELECT numero_id,erp,modulo,papel,codigo_identidade,liberado FROM whatsapp_numero_modulos WHERE empresa_id=? ORDER BY id',eid);
+    const destinatarios=q(`SELECT r.numero_id,COUNT(DISTINCT j.id) AS n FROM scheduled_question_recipients r
+      JOIN scheduled_question_jobs j ON j.id=r.job_id AND j.empresa_id=r.empresa_id
+      WHERE r.empresa_id=? AND r.ativo=1 AND j.ativo=1 GROUP BY r.numero_id`,eid);
+    const permissoes=q('SELECT celular,empresas_permitidas_json,filiais_permitidas_json FROM protheus_web_user_permissions WHERE empresa_id=? AND ativo=1',eid);
+    return q(`SELECT id,nome,numero,ativo,atualizado_em,erp_tipo,erp_id,cod_cliente_erp,cod_aprov_erp,
+      modulo_financeiro,modulo_compras,modulo_comissao,modulo_faturamento,modulo_estoque
+      FROM whatsapp_allowed_numbers WHERE empresa_id=? ORDER BY id`,eid).map(r=>{
+      const ms=modulos.filter(m=>m.numero_id===r.id);
+      const perfis=[...new Set([r.erp_tipo,...ms.map(m=>m.papel)].filter(Boolean))];
+      // Mesmo índice de consulta do cadastro legado. Não é evidência de identidade.
+      const candidatas=permissoes.filter(p=>p.celular && p.celular.replace(/\D/g,'')===r.numero.replace(/\D/g,''));
+      const escopo=candidatas.length===1?candidatas[0]:null;
+      const aviso=candidatas.length?'Ambíguo':'Não informado';
+      const listar=nome=>juntar(ms.filter(m=>m.modulo===nome).map(papel));
+      return registro('whatsapp_allowed_numbers',r,tipos(perfis),{
+        'Perfil e ERP':{Papéis:juntar(perfis),Cliente:r.cod_cliente_erp||'—',Loja:'Não informada na origem',
+          Vendedor:r.erp_id||'—',Aprovador:r.cod_aprov_erp||'—',Gestor:sim(r.erp_tipo==='gestor')},
+        Módulos:{Financeiro:listar('financeiro'),Compras:listar('compras'),'Por ERP':juntar(ms.map(papel)),
+          Legado:juntar(['financeiro','compras','comissao','faturamento','estoque'].map(m=>m+' '+sim(r['modulo_'+m])))},
+        'Empresas e filiais':{Empresa:escopo?.empresas_permitidas_json || aviso,Filiais:escopo?.filiais_permitidas_json || aviso},
+        Agendamentos:{Ativos:String(destinatarios.find(d=>d.numero_id===r.id)?.n || 0)}
+      });
+    });
+  });
+}
+
+function talk(eid) {
+  return consultar('IA Talk','ia-talk',q=>{
+    const empresas=q('SELECT id FROM empresas WHERE hub_empresa_id=?',eid);
+    if(empresas.length!==1) throw Error('Vínculo Talk não comprovado');
+    const id=empresas[0].id;
+    const canais=q(`SELECT DISTINCT sm.usuario_id,s.nome AS setor,c.nome AS canal
+      FROM setores s JOIN setor_membros sm ON s.id=sm.setor_id
+      LEFT JOIN canal_setores cs ON cs.setor_id=s.id AND cs.empresa_id=s.empresa_id
+      LEFT JOIN canais c ON c.id=cs.canal_id AND c.atendimento_empresa_id=s.empresa_id
+      WHERE s.empresa_id=? ORDER BY s.id,c.id`,id);
+    return q(`SELECT m.id,m.usuario_id,m.papel,u.nome,u.telefone numero,m.atualizado_em,
+      m.situacao='ativo' AND u.situacao='ativo' AS ativo FROM membros m
+      JOIN usuarios u ON u.id=m.usuario_id WHERE m.empresa_id=? ORDER BY m.id`,id).map(r=>{
+      const itens=canais.filter(c=>c.usuario_id===r.usuario_id);
+      return registro('membros',r,['Colaboradores'],{
+        Perfil:{Papel:r.papel,Administrador:sim(r.papel==='admin_empresa'),Consultor:'Sem inferência por telefone'},
+        Setores:{Equipes:juntar([...new Set(itens.map(x=>x.setor))])},
+        Canais:{Atendimento:juntar(itens.map(x=>x.canal)),'Empresa atendida':String(eid)}
+      });
+    });
+  });
+}
+
+function service(eid) {
+  const {grupos,consultores}=consultar('IA Service','ia-service',q=>({
+    grupos:q(`SELECT m.identidade_id,l.nome FROM svc_listas_destinatarios_membros m
+      JOIN svc_listas_destinatarios l ON l.empresa_id=m.empresa_id AND l.id=m.lista_id
+      WHERE m.empresa_id=? AND l.ativa=1 ORDER BY l.id`,eid),
+    consultores:q('SELECT id,usuario_id_iahub,telefone numero,ativo,id_softexpert,atualizado_em FROM consultores WHERE empresa_id=? ORDER BY id',eid)
+  }));
+  const usuarios=lista('usuarios');
+  const identidades=consultar('IAHUB','iahub-platform',q=>q('SELECT id,nome,numero FROM platform_whatsapp_identities WHERE empresa_id=?',eid));
+  const dig=v=>String(v||'').replace(/\D/g,'');
+  const nomeConsultor=r=>{
+    const u=r.usuario_id_iahub && usuarios.find(x=>x.id===r.usuario_id_iahub);
+    if(u?.nome) return u.nome;
+    const d=dig(r.numero);
+    const id=d && identidades.find(x=>dig(x.numero)===d);
+    if(id?.nome) return id.nome;
+    if(r.id_softexpert) return 'Consultor SE #'+r.id_softexpert;
+    return 'Consultor '+(r.numero || String(r.id).slice(0,8));
+  };
+  const chat=consultar('IAHUB','iahub-platform',q=>q(`SELECT r.id,i.id identidade,i.nome,i.numero,i.ativo AND r.liberado ativo,
+    r.papel,r.codigo_identidade,r.atualizado_em,json_extract(i.metadata_json,'$.iaService.estiloResposta') estilo,
+    json_extract(i.metadata_json,'$.iaService.idSoftexpert') se FROM platform_identity_roles r
+    JOIN platform_whatsapp_identities i ON i.id=r.identity_id AND i.empresa_id=r.empresa_id
+    WHERE r.empresa_id=? AND lower(r.sistema)='ia-service' AND lower(r.modulo)='chat-web' ORDER BY r.id`,eid));
+  return [...chat.map(r=>registro('platform_identity_roles',r,['Colaboradores'],{
+    'Analista e SoftExpert':{Papel:r.papel||'—','ID SoftExpert':String(r.se||r.codigo_identidade||'—'),'Chat web':estado(r.ativo)},
+    Grupos:{Participação:juntar(grupos.filter(g=>g.identidade_id===r.identidade).map(g=>g.nome))},
+    Preferências:{Resposta:r.estilo||'Original'}
+  })),...consultores.map(r=>registro('consultores',{...r,nome:nomeConsultor(r)},['Colaboradores'],{
+    'Analista e SoftExpert':{Papel:'Consultor','ID SoftExpert':String(r.id_softexpert||'—'),'Chat web':'Não inferido'}
+  }))];
+}
+
+function carregar(empresa) {
+  const eid=Number(empresa);
+  const emp=lista('empresas').find(e=>e.id===eid);
+  if(!emp || String(eid)!==empresa) throw Error('Empresa inválida');
+  const sistemas=lista('systems'), vinculos=lista('company_systems');
+  const ativos=code=>sistemas.find(s=>s.code===code)?.active===true &&
+    vinculos.find(v=>v.company_id===eid && v.system_code===code)?.active===true;
+  const adaptadores=[['IAHub',hub],['IA Command',command,'ia-command'],['IA Talk',talk,'ia-talk'],['IA Service',service,'ia-service']]
+    .filter(([,fn,code])=>!code || ativos(code));
+  const produtos=adaptadores.map(([s])=>s);
+  const registros=[],indisponiveis=[];
+  for(const [sistema,ler] of adaptadores) {
+    try {registros.push(...ler(eid,produtos).map(r=>({...r,empresa,sistema})));}
+    catch {indisponiveis.push(sistema);}
+  }
+  return {base:{empresa,nome:emp.razao_social,produtos,registros},provas:new Map(),indisponiveis};
+}
+module.exports={carregar,lista};

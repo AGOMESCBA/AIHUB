@@ -1,6 +1,10 @@
 ## Idioma
 Sempre responda em **português do Brasil (pt-BR)**. Toda UI e mensagens de usuário também devem estar em pt-BR.
 
+## Cadastro compartilhado de pessoas e acessos
+
+Antes de criar ou alterar cadastros de pessoas, usuários, acessos ou vínculos por celular, WhatsApp, e-mail ou outro identificador, leia o [padrão obrigatório de Pessoas e acessos](../docs/padrao-pessoas-acessos.md). Avalie e priorize o cadastro unificado. Estenda-o com abas e validações próprias do sistema ativo. Documente a justificativa técnica para qualquer cadastro separado.
+
 ## Proteção do IA COMMAND em produção
 O IA COMMAND está em produção e é usado por três empresas. Qualquer alteração nele ou em suas integrações exige avaliação prévia do impacto nas três empresas e nos fluxos existentes, revisão de segurança e isolamento, testes de regressão em ambiente isolado e plano de implantação e retorno. Preserve o funcionamento em produção; não publique, execute migrações ou alterar dados de produção sem autorização explícita. Funcionalidades novas devem permanecer desligadas por padrão quando aplicável.
 

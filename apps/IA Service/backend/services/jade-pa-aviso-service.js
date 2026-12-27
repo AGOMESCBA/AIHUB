@@ -21,6 +21,8 @@ const repo = require('../repositories/jade-pa-repository');
 const iatalk = require('./iatalk-envio-service');
 const chamadoRepo = require('../repositories/chamado-repository');
 const clienteRepo = require('../repositories/cliente-repository');
+const chaves = require('../../../IAHUB/backend/central-apis/chaves');
+const iaCommand = require('../../../../packages/ia-command-cliente');
 
 const MAX_LINHAS = 50;
 const TIMEOUT_MS = 120 * 1000;
@@ -34,7 +36,14 @@ function _segredo() {
   return String(process.env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET || process.env.SVC_WHATSAPP_OTP_SECRET || '').trim();
 }
 
-async function _iaCommand(caminho, { corpo = null, timeoutMs = TIMEOUT_MS } = {}) {
+function _iaCommand(caminho, { corpo = null, timeoutMs = TIMEOUT_MS, empresaId = corpo?.empresaId } = {}) {
+  return chaves.usar({ rotina: 'svc-jaade-avisos', empresaId, api: chaves.apiDoCaminho(caminho) }, {
+    novo: () => iaCommand.chamar(caminho, { corpo, timeoutMs }),
+    antigo: () => _iaCommandAntigo(caminho, corpo, timeoutMs),
+  });
+}
+
+async function _iaCommandAntigo(caminho, corpo, timeoutMs) {
   const segredo = _segredo();
   if (!segredo) throw new Error('Envio de WhatsApp não configurado (segredo do serviço externo ausente).');
   const r = await fetch(`${_base()}${caminho}`, {
@@ -50,7 +59,7 @@ async function _iaCommand(caminho, { corpo = null, timeoutMs = TIMEOUT_MS } = {}
 
 /** Grupos ativos da empresa no IA Command, para a tela escolher. */
 function listarGrupos(empresaId) {
-  return _iaCommand(`/api/ia-command/whatsapp/grupos-servico-externo?empresaId=${Number(empresaId)}`);
+  return _iaCommand(`/api/ia-command/whatsapp/grupos-servico-externo?empresaId=${Number(empresaId)}`, { empresaId });
 }
 
 function _enviarParaGrupos(empresaId, grupoIds, texto, tipo, loteId, simulacao = false) {
@@ -279,8 +288,8 @@ function enviarParaGruposIaCommand(empresaId, grupoIds, texto, { finalidade, ref
 }
 
 /** Só leitura: canais do IA Command em que "suporte" leva à Jaade (configurado no IA Talk › Canais). */
-function canaisSuporteTalk() {
-  return _iaCommand('/api/ia-command/whatsapp/talk/canais-suporte', { corpo: {}, timeoutMs: 5000 });
+function canaisSuporteTalk(empresaId) {
+  return _iaCommand('/api/ia-command/whatsapp/talk/canais-suporte', { corpo: {}, timeoutMs: 5000, empresaId });
 }
 
 module.exports = { canaisSuporteTalk, avisarLote, listarGrupos, classificar, montarMensagem, linhaDoChamado, enviarParaGruposIaCommand };

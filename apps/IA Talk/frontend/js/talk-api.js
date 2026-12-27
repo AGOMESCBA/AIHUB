@@ -34,6 +34,15 @@
     try { return sessionStorage.getItem('talk_simular') || ''; } catch (_) { return ''; }
   }
 
+  // Empresa da aba (talk-abas.js grava no iframe). Lida uma vez: se a aba trocar de empresa, ela recarrega.
+  let empresaDaAba = '';
+  try { empresaDaAba = window.frameElement?.dataset.empresa || ''; } catch (_) { /* fora do shell */ }
+
+  // Cabeçalhos de toda chamada administrativa, inclusive as feitas direto com fetch/XHR (arquivos, CSV).
+  function cabecalhos(base = {}) {
+    return empresaDaAba ? { ...base, 'X-Talk-Empresa': empresaDaAba } : base;
+  }
+
   function montarQuery(params) {
     if (!params) return '';
     const q = new URLSearchParams();
@@ -48,7 +57,7 @@
   // api: 'admin' (padrão, sessão) | 'publico' (página de entrada) | 'v1' (integradores, só no guia)
   async function chamar(metodo, caminho, { corpo, params, api = 'admin', sinal } = {}) {
     const url = `${BASE}/api/${api}${caminho}${montarQuery(params)}`;
-    const headers = { Accept: 'application/json' };
+    const headers = api === 'admin' ? cabecalhos({ Accept: 'application/json' }) : { Accept: 'application/json' };
     if (corpo !== undefined) headers['Content-Type'] = 'application/json';
     const sim = cenarioSimulado();
     if (sim) headers['X-Talk-Simular'] = sim;
@@ -81,13 +90,46 @@
     if (typeof window.io !== 'function') throw new Error('Cliente Socket.IO não carregado nesta tela.');
     // tryAllTransports: se o proxy recusar o WebSocket (visto no IIS da produção), cai para HTTP
     // em vez de ficar sem tempo real. Precisa do cliente Socket.IO 4.8+ (servido pelo próprio Talk).
-    return window.io('/talk', { path: `${BASE}/socket.io`, transports: ['websocket', 'polling'], tryAllTransports: true });
+    return window.io('/talk', { path: `${BASE}/socket.io`, transports: ['websocket', 'polling'], tryAllTransports: true, forceNew: true, auth: { empresa: empresaDaAba } });
+  }
+
+  // O servidor decide o destino pela origem autenticada. Se o Hub falhar,
+  // repetir apenas a segunda etapa, pois o cookie do Talk já foi removido.
+  let saindo = false;
+  let faltaHub = false;
+  async function sair() {
+    if (saindo) return;
+    saindo = true;
+    try {
+      if (!faltaHub) {
+        const resposta = await chamar('POST', '/sair', { corpo: {} });
+        if (!resposta?.ok) throw new Error();
+        faltaHub = resposta.redirecionar === '/login.html';
+        if (!faltaHub) {
+          location.replace(resposta.redirecionar || BASE + '/');
+          return;
+        }
+      }
+      const res = await fetch('/api/logout', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!res.ok || !(await res.json()).ok) throw new Error();
+      try {
+        for (const item of ['iahub_mdi_state', 'iac_mdi_state', 'iahub_browser_session_active']) sessionStorage.removeItem(item);
+        localStorage.removeItem('iahub_browser_session_active');
+      } catch (_) {}
+      location.replace('/login.html');
+    } catch (_) {
+      alert(faltaHub ? 'O IA Talk foi encerrado. Clique em Sair novamente para encerrar o IAHub.' : 'Não foi possível confirmar a saída. Tente novamente.');
+    } finally { saindo = false; }
   }
 
   window.TalkApi = {
+    sair,
     BASE,
     ErroApi,
     montarQuery,
+    cabecalhos,
     get: (caminho, params, opcoes = {}) => chamar('GET', caminho, { ...opcoes, params }),
     post: (caminho, corpo, opcoes = {}) => chamar('POST', caminho, { ...opcoes, corpo: corpo ?? {} }),
     put: (caminho, corpo, opcoes = {}) => chamar('PUT', caminho, { ...opcoes, corpo: corpo ?? {} }),

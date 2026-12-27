@@ -124,7 +124,7 @@ class SupervisorCanais {
   // Regra de recebimento: 'teste' = só os números da lista entram; das demais fica a contagem.
   _receber(canalId, m) {
     if (this.bloqueados.has(canalId)) return;
-    const canal = this.db.prepare('SELECT recebimento_modo, numeros_teste FROM canais WHERE id = ?').get(canalId);
+    const canal = this.db.prepare('SELECT recebimento_modo, numeros_teste, uso, atendimento_empresa_id FROM canais WHERE id = ?').get(canalId);
     if (!canal) return;
     const permitido = canal.recebimento_modo === 'todos' || (m.de?.tipo === 'telefone' && regras.naListaDeTeste(canal, m.de.valor));
     const agora = new Date().toISOString();
@@ -145,6 +145,22 @@ class SupervisorCanais {
     // C9: número em atendimento → a mensagem vira conversa (o atendimento confere o uso do canal).
     // Voltar sem lançar = destino gravado (conversa, fila de decisão ou de nova tentativa): o ponto avança.
     try {
+      const emAtendimento = ['atendimento', 'compartilhado'].includes(canal.uso) && !!canal.atendimento_empresa_id;
+      if (emAtendimento && typeof this.aoReceber !== 'function') {
+        if (m.em && (!this.pisos.get(canalId) || m.em < this.pisos.get(canalId))) this.pisos.set(canalId, m.em);
+        recebimento.registrar(this.db, {
+          empresaId: canal.atendimento_empresa_id,
+          canalId,
+          escopo: 'individual',
+          tipo: 'falha_gravacao',
+          motivo: 'entrada_ausente',
+          detalhe: 'Canal em atendimento sem função de entrada configurada; mensagem não processada.',
+          chave: m.id_provedor ? recebimento.chaves.individual(canalId, m.id_provedor) : null,
+          mensagemEm: m.em || null,
+        });
+        this._log(canalId, 'error', 'Canal em atendimento sem função de entrada: a mensagem não pôde ser processada.');
+        return;
+      }
       const entrada = this.aoReceber?.(canalId, m);
       if (entrada && typeof entrada.catch === 'function') entrada.catch(() => this._log(canalId, 'error', 'Falha ao registrar a conversa. Confira as mensagens pendentes.'));
       this._avancarPonto(canalId, m.em);

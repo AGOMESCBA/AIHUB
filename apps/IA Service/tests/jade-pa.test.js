@@ -38,6 +38,8 @@ const ETAPA_JADE = 'ATV-JAADE';
 function elegivel(c, etapa) {
   return c.aberto && c.ativas.includes(etapa) && !c.comResp && c.posJade + c.posOutros === 0;
 }
+// Chaves Antigo/Novo: aqui sempre Antigo, sem abrir o banco real (os dois caminhos: tests/chaves-rotinas.test.js).
+{ const f = require.resolve('../../IAHUB/backend/central-apis/chaves'); require.cache[f] = { id: f, filename: f, loaded: true, exports: { ROTINAS: [], novo: () => false, modoAtual: () => 'antigo', apiDoCaminho: () => '', usar: (_r, c) => c.antigo() } }; }
 stub('../backend/services/agente-local-service', {
   async executarSelectNaFonte(_empresaId, _fonteId, { sql, params }) {
     (origem.sqls ||= []).push(sql);

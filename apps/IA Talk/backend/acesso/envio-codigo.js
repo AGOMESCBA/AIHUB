@@ -10,29 +10,41 @@ const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const telefone = require('../seguranca/telefone');
 const { decifrar } = require('../seguranca/cifra');
+const iaCommand = require('../../../../packages/ia-command-cliente');
+const emailComum = require('../../../../packages/email');
+
+// Chave Antigo/Novo da Central de APIs. O servidor informa `chaves`; sem ela (testes), vale o Antigo.
+const porChave = (chaves, rotina, api, empresa, caminhos) => (chaves
+  ? chaves.usar({ rotina, api, empresaId: empresa.hub_empresa_id, falha: (r) => (r.ok ? null : r.motivo) }, caminhos) : caminhos.antigo());
 
 function textoDoCodigo(codigo, empresaNome) {
   return `*${empresaNome}* — IA Talk\nSeu código de acesso é *${codigo}*.\nVale por 5 minutos. Se não foi você, ignore esta mensagem.`;
 }
 
 // Transporte provisório (até a C2). Precisa de hub_empresa_id (empresa integrada ao IAHub).
-function criarTransporteIaCommand({ env = process.env, fetchFn = fetch } = {}) {
+function criarTransporteIaCommand({ env = process.env, fetchFn = fetch, chaves = null } = {}) {
   return async ({ empresa, telefone, codigo }) => {
     if (!empresa.hub_empresa_id) return { ok: false, motivo: 'empresa_sem_canal' };
     const segredo = String(env.IAC_WHATSAPP_SERVICO_EXTERNO_SECRET || env.SVC_WHATSAPP_OTP_SECRET || '').trim();
     if (!segredo) return { ok: false, motivo: 'transporte_nao_configurado' };
     const base = env.IA_COMMAND_INTERNAL_URL || 'http://127.0.0.1:3000';
-    try {
+    const corpo = { empresaId: empresa.hub_empresa_id, numero: telefone, texto: textoDoCodigo(codigo, empresa.nome), finalidadeEnvio: 'ia_talk_login' };
+    // PORT deste processo é a do IA Talk: o endereço do IA Command vai sempre informado.
+    const novo = async () => {
+      try { await iaCommand.chamar(iaCommand.CAMINHOS.pessoa, { corpo, timeoutMs: 30_000, env: { ...env, IA_COMMAND_INTERNAL_URL: base }, fetchFn }); return { ok: true }; } catch (_) { return { ok: false, motivo: 'falha_ia_command' }; }
+    };
+    const antigo = async () => { try {
       const r = await fetchFn(`${base}/api/ia-command/whatsapp/enviar-servico-externo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Servico-Externo-Secret': segredo },
-        body: JSON.stringify({ empresaId: empresa.hub_empresa_id, numero: telefone, texto: textoDoCodigo(codigo, empresa.nome), finalidadeEnvio: 'ia_talk_login' }),
+        body: JSON.stringify(corpo),
         signal: AbortSignal.timeout(30_000),
       });
       return r.ok ? { ok: true } : { ok: false, motivo: `http_${r.status}` };
     } catch (_) {
       return { ok: false, motivo: 'falha_rede' };
-    }
+    } };
+    return porChave(chaves, 'talk-login-whatsapp', 'cmd-enviar', empresa, { antigo, novo });
   };
 }
 
@@ -75,23 +87,23 @@ function criarTransporteSmtp(config, senha) {
       auth: { user: config.email, pass: senha }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 });
 }
 
-function criarTransporteEmail({ db, criarTransporte = criarTransporteSmtp } = {}) {
+function criarTransporteEmail({ db, criarTransporte = criarTransporteSmtp, chaves = null, enviarComum = emailComum.enviar } = {}) {
   return async ({ empresa, email, codigo }) => {
     if (!email) return { ok: false, motivo: 'usuario_sem_email' };
     const cfg = db.prepare('SELECT * FROM email_envio WHERE empresa_id = ?').get(empresa.id);
     if (!cfg || !cfg.senha_cifrada) return { ok: false, motivo: 'email_nao_configurado' };
-    try {
-      const t = criarTransporte(cfg, decifrar(cfg.senha_cifrada));
-      await t.sendMail({
+    const mensagem = {
         from: `"${(cfg.remetente_nome || empresa.nome).replace(/"/g, '')}" <${cfg.email}>`,
         to: email,
         subject: `${empresa.nome} — seu código de acesso ao IA Talk`,
         text: `Seu código de acesso é ${codigo}. Vale por 5 minutos. Se não foi você, ignore este e-mail.`,
-      });
-      return { ok: true };
-    } catch (_) {
-      return { ok: false, motivo: 'falha_email' };
-    }
+    };
+    const tentar = (envio) => async () => { try { await envio(decifrar(cfg.senha_cifrada)); return { ok: true }; } catch (_) { return { ok: false, motivo: 'falha_email' }; } };
+    return porChave(chaves, 'talk-login-email', 'email-smtp', empresa, {
+      antigo: tentar((senha) => criarTransporte(cfg, senha).sendMail(mensagem)),
+      novo: tentar((senha) => enviarComum({ gmail: cfg.tipo === 'gmail', servidor: cfg.smtp_host, porta: Number(cfg.smtp_porta) || 465, ssl: !!cfg.smtp_seguro,
+        usuario: cfg.email, senha, tempos: { conexao: 10_000, resposta: 15_000 } }, mensagem)),
+    });
   };
 }
 

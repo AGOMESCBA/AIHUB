@@ -87,7 +87,7 @@ async function testTcp(host, port, ip) {
   });
 }
 
-async function sendMailWithDiagnostics(cfg, senha, mail, logFn, contextLabel) {
+async function sendMailWithDiagnostics(cfg, senha, mail, logFn, contextLabel, empresaId) {
   const log = typeof logFn === 'function' ? logFn : () => {};
   const endpoint = getSmtpEndpoint(cfg);
   const target = mail.to || '(sem destino)';
@@ -125,7 +125,7 @@ async function sendMailWithDiagnostics(cfg, senha, mail, logFn, contextLabel) {
 
   try {
     log(`[SMTP] ${contextLabel}: enviando mensagem...`, 'info');
-    const info = await t.sendMail(mail);
+    const info = await require('./envio-email').enviar(empresaId, cfg, senha, t, mail, { ip: cfg.tipo === 'gmail' ? null : ip });
     log(`[SMTP] ${contextLabel}: mensagem aceita pelo servidor -> ${info.messageId || 'sem messageId'}`, 'success');
     return info;
   } catch (err) {
@@ -272,7 +272,7 @@ async function enviarConfirmacaoLivre(cfg, senha, toEmail, nomeCandidato, db, em
   const vars    = { nome: nomeCandidato, nomeEmpresa };
   const assunto = renderTpl(tpls.conf_livre_assunto || TPL_CONF_LIVRE_ASSUNTO_PADRAO, vars);
   const html    = renderTpl(tpls.conf_livre_html    || TPL_CONF_LIVRE_HTML_PADRAO,    vars);
-  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'confirmacao avulsa');
+  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'confirmacao avulsa', empresaId);
 }
 
 async function enviarRejeicaoLivre(cfg, senha, toEmail, nomeCandidato, motivo, db, empresaId, logFn) {
@@ -286,7 +286,7 @@ async function enviarRejeicaoLivre(cfg, senha, toEmail, nomeCandidato, motivo, d
   const vars    = { nome: nomeCandidato, motivo: motivoTexto, nomeEmpresa };
   const assunto = renderTpl(tpls.rej_livre_assunto || TPL_REJ_LIVRE_ASSUNTO_PADRAO, vars);
   const html    = renderTpl(tpls.rej_livre_html    || TPL_REJ_LIVRE_HTML_PADRAO,    vars);
-  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'rejeicao avulsa');
+  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'rejeicao avulsa', empresaId);
 }
 
 async function enviarConfirmacao(cfg, senha, toEmail, nomeCandidato, nomeVaga, db, empresaId, logFn) {
@@ -297,7 +297,7 @@ async function enviarConfirmacao(cfg, senha, toEmail, nomeCandidato, nomeVaga, d
   const vars   = { nome: nomeCandidato, vaga: nomeVaga, nomeEmpresa };
   const assunto = renderTpl(tpls.conf_assunto || TPL_CONF_ASSUNTO_PADRAO, vars);
   const html    = renderTpl(tpls.conf_html    || TPL_CONF_HTML_PADRAO,    vars);
-  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'confirmacao vaga');
+  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'confirmacao vaga', empresaId);
 }
 
 async function enviarRejeicao(cfg, senha, toEmail, nomeCandidato, nomeVaga, motivo, db, empresaId, logFn) {
@@ -313,7 +313,7 @@ async function enviarRejeicao(cfg, senha, toEmail, nomeCandidato, nomeVaga, moti
   const vars   = { nome: nomeCandidato, vaga: nomeVaga, motivo: motivoTexto, nomeEmpresa };
   const assunto = renderTpl(tpls.rej_assunto || TPL_REJ_ASSUNTO_PADRAO, vars);
   const html    = renderTpl(tpls.rej_html    || TPL_REJ_HTML_PADRAO,    vars);
-  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'rejeicao vaga');
+  await sendMailWithDiagnostics(cfg, senha, { from: `"${nomeEmpresa} Recrutamento" <${cfg.email}>`, to: toEmail, subject: assunto, html }, logFn, 'rejeicao vaga', empresaId);
 }
 
 // ── Processamento de e-mail avulso (PDF sem assunto formatado) ────────────────

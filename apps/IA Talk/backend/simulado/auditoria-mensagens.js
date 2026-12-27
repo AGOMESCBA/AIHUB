@@ -43,6 +43,74 @@ function criarAuditoriaMensagensSimulada({ sessao, novo, agora, ajudas, grupos, 
       mensagem_em: null, periodo_de: null, periodo_ate: null, quantidade: 3, criada_em: h(1), atualizada_em: h(1), resolvida_em: null, resolucao: null },
   ];
   const limpezas = [];
+  const min = (m) => new Date(Date.now() - m * 60_000).toISOString();
+  const pendentesDecisao = [
+    {
+      empresa_id: 'emp_j2a',
+      canal_id: 'cn_suporte',
+      canal_nome: 'Suporte J2A',
+      mensagem_id: 'sim_pend_01',
+      telefone_mascarado: '+55 65 9••••-1001',
+      tipo: 'texto',
+      recebida_em: min(75),
+      criada_em: min(75),
+      tentativas: 8,
+      ultima_tentativa_em: min(45),
+      situacao: 'sem_decisao',
+    },
+    {
+      empresa_id: 'emp_j2a',
+      canal_id: 'cn_suporte',
+      canal_nome: 'Suporte J2A',
+      mensagem_id: 'sim_pend_02',
+      telefone_mascarado: '+55 65 9••••-1002',
+      tipo: 'imagem',
+      recebida_em: min(42),
+      criada_em: min(42),
+      tentativas: 5,
+      ultima_tentativa_em: min(12),
+      situacao: 'sem_decisao',
+    },
+    {
+      empresa_id: 'emp_j2a',
+      canal_id: 'cn_suporte',
+      canal_nome: 'Suporte J2A',
+      mensagem_id: 'sim_pend_03',
+      telefone_mascarado: '+55 65 9••••-1003',
+      tipo: 'audio',
+      recebida_em: min(12),
+      criada_em: min(12),
+      tentativas: 2,
+      ultima_tentativa_em: min(2),
+      situacao: 'aguardando_decisao',
+    },
+    {
+      empresa_id: 'emp_j2a',
+      canal_id: 'cn_financeiro',
+      canal_nome: 'Financeiro',
+      mensagem_id: 'sim_pend_04',
+      telefone_mascarado: '+55 65 9••••-1004',
+      tipo: 'documento',
+      recebida_em: min(55),
+      criada_em: min(55),
+      tentativas: 14,
+      ultima_tentativa_em: min(1),
+      situacao: 'nova_tentativa',
+    },
+    {
+      empresa_id: 'emp_horizonte',
+      canal_id: 'cn_horizonte',
+      canal_nome: 'Obras Horizonte',
+      mensagem_id: 'sim_pend_h1',
+      telefone_mascarado: '+55 65 9••••-9999',
+      tipo: 'texto',
+      recebida_em: min(90),
+      criada_em: min(90),
+      tentativas: 10,
+      ultima_tentativa_em: min(60),
+      situacao: 'sem_decisao',
+    },
+  ];
 
   const podeLimpar = (req) => plataforma(req) || usuario(usuarioId(req))?.papel === 'admin_empresa';
   const exigirAdmin = (req) => {
@@ -141,6 +209,83 @@ function criarAuditoriaMensagensSimulada({ sessao, novo, agora, ajudas, grupos, 
       const itens = req.cenarios.has('vazio') ? [] : limpezas.filter(l => l.empresa_id === sessao.empresaId && l.situacao === 'executada').map(publica);
       res.set('Cache-Control', 'no-store');
       res.json({ itens });
+    });
+
+    // N8: grade "Mensagens sem decisão" no simulado
+    admin.get('/recebimento/pendentes-decisao', (req, res) => {
+      exigirRotina(req, 'talk-canais');
+      if (req.cenarios.has('vazio')) {
+        res.set('Cache-Control', 'no-store');
+        return res.json({ itens: [], total: 0, mais_antiga_em: null });
+      }
+      const agoraMs = Date.now();
+      const canalId = req.query.canal_id ? String(req.query.canal_id) : null;
+      const sitFiltro = req.query.situacao ? String(req.query.situacao) : null;
+      const de = req.query.de ? String(req.query.de) : null;
+      const ate = req.query.ate ? String(req.query.ate) : null;
+      let itens = pendentesDecisao.filter(p => p.empresa_id === sessao.empresaId);
+      if (canalId) itens = itens.filter(p => p.canal_id === canalId);
+      if (sitFiltro) itens = itens.filter(p => p.situacao === sitFiltro);
+      if (de) itens = itens.filter(p => p.recebida_em >= (de.length === 10 ? new Date(`${de}T00:00:00.000-03:00`).toISOString() : de));
+      if (ate) itens = itens.filter(p => p.recebida_em <= (ate.length === 10 ? new Date(`${ate}T23:59:59.999-03:00`).toISOString() : ate));
+      const saida = itens
+        .slice()
+        .sort((a, b) => a.recebida_em.localeCompare(b.recebida_em))
+        .map(({ empresa_id, ...p }) => {
+          const paradaMs = Math.max(0, agoraMs - Date.parse(p.criada_em));
+          return {
+            ...p,
+            tempo_parada_ms: paradaMs,
+            pode_marcar_lote: p.situacao === 'sem_decisao',
+            pode_excluir_individual: p.situacao === 'sem_decisao' || (p.situacao === 'nova_tentativa' && paradaMs >= 30 * 60_000),
+            pode_tentar_novamente: p.situacao === 'sem_decisao',
+          };
+        });
+      res.set('Cache-Control', 'no-store');
+      res.json({ itens: saida, total: saida.length, mais_antiga_em: saida.length ? saida[0].recebida_em : null });
+    });
+
+    admin.post('/recebimento/pendentes-decisao/excluir', (req, res) => {
+      exigirAdmin(req);
+      const listaItens = Array.isArray(req.body?.itens) ? req.body.itens : [];
+      if (!listaItens.length) throw erro('requisicao_invalida', 'Selecione pelo menos uma mensagem para excluir.');
+      const ehLote = listaItens.length > 1;
+      let excluidos = 0; let ignorados = 0; let recusados = 0;
+      const porCanal = new Map();
+      for (const reqIt of listaItens) {
+        const idx = pendentesDecisao.findIndex(p => p.empresa_id === sessao.empresaId && p.canal_id === reqIt.canal_id && p.mensagem_id === reqIt.mensagem_id);
+        if (idx === -1) { ignorados += 1; continue; }
+        const reg = pendentesDecisao[idx];
+        const paradaMs = Math.max(0, Date.now() - Date.parse(reg.criada_em));
+        if (reg.situacao === 'aguardando_decisao' || (reg.situacao === 'nova_tentativa' && (ehLote || paradaMs < 30 * 60_000))) {
+          recusados += 1;
+          continue;
+        }
+        pendentesDecisao.splice(idx, 1);
+        excluidos += 1;
+        porCanal.set(reg.canal_id, { nome: reg.canal_nome, qtd: (porCanal.get(reg.canal_id)?.qtd || 0) + 1 });
+      }
+      for (const [canalId, info] of porCanal) {
+        auditar('pendentes_decisao.excluida', `Excluiu ${info.qtd} mensagem(ns) sem decisão no canal ${info.nome || canalId}.`);
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ excluidos, ignorados, recusados, detalhes_recusados: [] });
+    });
+
+    admin.post('/recebimento/pendentes-decisao/tentar-novamente', (req, res) => {
+      exigirRotina(req, 'talk-canais');
+      const listaItens = Array.isArray(req.body?.itens) ? req.body.itens : [];
+      if (!listaItens.length) throw erro('requisicao_invalida', 'Selecione pelo menos uma mensagem para tentar novamente.');
+      let tentados = 0; let ignorados = 0;
+      for (const reqIt of listaItens) {
+        const reg = pendentesDecisao.find(p => p.empresa_id === sessao.empresaId && p.canal_id === reqIt.canal_id && p.mensagem_id === reqIt.mensagem_id);
+        if (!reg || reg.situacao !== 'sem_decisao') { ignorados += 1; continue; }
+        reg.tentativas += 1;
+        reg.ultima_tentativa_em = agora();
+        tentados += 1;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ tentados, ignorados });
     });
   }
 

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central de APIs · IAHub</title>
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search);
+      if (p.get('embedded') === '1') document.documentElement.classList.add('embedded');
+      if (p.get('tema') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/iahub.css">
+  <link rel="stylesheet" href="/vendor/tabulator/tabulator.min.css">
+  <link rel="stylesheet" href="/iahub/central-apis/tela.css">
+</head>
+<body>
+<div class="pagina">
+  <header class="topo">
+    <h1>Central de APIs</h1>
+    <div class="acoes">
+      <details class="listagem-ajuda"><summary>Ajuda</summary><div class="listagem-ajuda-texto">
+        <h3>O que é esta tela</h3><p>Reúne as APIs usadas pelos sistemas do IAHub: para que serve cada uma, o formato, exemplos e quem usa. Também é onde você cadastra uma API nova.</p>
+        <h3>Catálogo</h3><p>Clique em uma API para ver a explicação, os campos e os exemplos. O botão <strong>Usar como modelo</strong> abre um cadastro novo já preenchido.</p>
+        <h3>Pública</h3><p><strong>Sim</strong>: um sistema de fora já consegue usar, com credencial própria. <strong>Não</strong>: abra a API para ver o que falta. Pública não quer dizer sem senha.</p>
+        <h3>Onde é usada</h3><p>São dois grupos. <strong>Compartilhada</strong>: usa, ou vai usar, o componente comum. <strong>Específica</strong>: tem regra própria de um sistema. Outro sistema também pode usar, e a última coluna diz como. Escolha o <strong>Sistema</strong> no alto para ver só as dele.</p>
+        <h3>Chaves</h3><p><strong>Antigo</strong> usa o código de sempre. <strong>Novo</strong> usa o componente comum. Comece com uma empresa, confira o envio e depois ligue as outras.</p>
+        <h3>Acessos</h3><p>Cadastre aqui os sistemas de fora que podem usar as APIs. Cada um tem token, APIs permitidas e limites próprios. Em <strong>Teste</strong>, o pedido é conferido, mas nada vai ao destino. O token aparece uma vez só.</p>
+        <h3>Consultas</h3><p>Escreva o SELECT e use <strong>@campo</strong> onde o valor muda. Depois ligue a consulta e libere o código dela para o sistema em <strong>Acessos</strong>.</p>
+        <h3>Publicações</h3><p>Pedidos de post feitos por sistemas. Só saem depois que uma pessoa aprova.</p>
+        <h3>Cadastrar uma API</h3><p>Salve o rascunho, informe o endereço e os segredos da empresa em <strong>Conexão</strong>, teste e depois ative. Os sistemas só conseguem usar API ativa.</p>
+        <h3>Variáveis</h3><p>Escreva <code>{{nome}}</code> onde o valor muda a cada chamada. Para senha ou token, use <code>{{segredo.nome}}</code>. Para repetir um trecho de XML, use <code>{{#lista}} … {{/lista}}</code>.</p>
+        <h3>Empresa</h3><p>Conexão, testes, chaves, acessos, consultas, publicações e chamadas são da empresa desta aba. Para ver outra, troque a empresa na aba ou no cabeçalho.</p>
+        <h3>Segurança</h3><p>Segredo é gravado cifrado e não volta para a tela. O histórico de chamadas não guarda conteúdo.</p>
+      </div></details>
+      <button class="btn btn-ghost" type="button" id="btn-atualizar" title="Atualizar os dados da tela">↻ Atualizar</button>
+      <button class="btn btn-primary" type="button" id="btn-nova">Nova API</button>
+    </div>
+  </header>
+  <nav class="abas" role="tablist" aria-label="Partes da Central">
+    <button type="button" role="tab" data-aba="catalogo">Catálogo</button>
+    <button type="button" role="tab" data-aba="uso">Onde é usada</button>
+    <button type="button" role="tab" data-aba="chaves">Chaves</button>
+    <button type="button" role="tab" data-aba="acessos">Acessos</button>
+    <button type="button" role="tab" data-aba="consultas">Consultas</button>
+    <button type="button" role="tab" data-aba="publicacoes">Publicações</button>
+    <button type="button" role="tab" data-aba="chamadas">Chamadas</button>
+    <label class="empresa" id="f-sistema">Sistema <select id="sistema" class="form-control"></select></label>
+  </nav>
+  <div id="erro" class="aviso ruim" role="alert" hidden></div>
+
+  <section id="v-catalogo" hidden><div class="caixa" id="cx-catalogo"><div class="iasvc-grade-barra"><span class="contagem" id="n-catalogo"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-catalogo"></div></div></section>
+  <section id="v-uso" hidden>
+    <div id="resumo-uso" class="resumo"></div>
+    <div class="caixa matriz"><h2>Sistemas e integrações</h2><div id="matriz"></div></div>
+    <div class="caixa" id="cx-uso"><div class="iasvc-grade-barra"><span class="contagem" id="n-uso"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-uso"></div></div>
+    <div class="caixa interno"><h2>Componentes comuns que já existem</h2><div id="componentes"></div></div>
+  </section>
+  <section id="v-chaves" hidden>
+    <p class="aviso">Clique em <strong>Novo</strong> para a rotina usar a API unificada na empresa desta aba. Vale na próxima chamada, sem reiniciar. <strong>Último uso real</strong> mostra por onde ela de fato passou. Se der problema, clique em Antigo.</p>
+    <div class="caixa interno"><div class="tit-chaves"><h2>Rotinas em troca</h2><button type="button" class="btn btn-ghost abrir" id="abrirTodas" aria-expanded="false">Mostrar todas as APIs</button></div><div id="chaves"></div></div>
+  </section>
+  <section id="v-acessos" hidden>
+    <div id="porta"></div>
+    <div class="caixa" id="cx-acessos"><div class="iasvc-grade-barra"><button type="button" class="btn btn-primary" id="btn-sistema">Novo sistema</button><span class="contagem" id="n-acessos"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-acessos"></div></div>
+    <div class="caixa interno"><h2>Limites de uso</h2><div id="limites"></div></div>
+  </section>
+  <section id="v-sistema" hidden></section>
+  <section id="v-consultas" hidden>
+    <p class="aviso">Consultas ao banco do cliente que você escreve aqui. O sistema de fora só informa o código da consulta e os valores dos campos, nunca o SQL. Consulta nova nasce desligada.</p>
+    <div class="caixa" id="cx-consultas"><div class="iasvc-grade-barra"><button type="button" class="btn btn-primary" id="btn-consulta">Nova consulta</button><span class="contagem" id="n-consultas"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-consultas"></div></div>
+  </section>
+  <section id="v-consulta" hidden></section>
+  <section id="v-publicacoes" hidden>
+    <p class="aviso">Pedidos de publicação feitos por sistemas. Nada sai no Instagram ou no LinkedIn sem alguém aprovar aqui. Clique em um pedido para ver a imagem e decidir.</p>
+    <div class="caixa" id="cx-publicacoes"><div class="iasvc-grade-barra"><span class="contagem" id="n-publicacoes"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-publicacoes"></div></div>
+  </section>
+  <section id="v-publicacao" hidden></section>
+  <section id="v-chamadas" hidden>
+    <p class="aviso">Chamadas dos últimos 90 dias: as feitas pela Central e as das rotinas da aba Chaves. A coluna <strong>Caminho</strong> mostra se passou pelo Antigo ou pelo Novo. O conteúdo não é guardado.</p>
+    <div class="caixa" id="cx-chamadas"><div class="iasvc-grade-barra"><span class="contagem" id="n-chamadas"></span><button type="button" class="btn btn-ghost" data-tela-cheia-grade>Tela cheia</button></div><div id="g-chamadas"></div></div>
+  </section>
+  <section id="v-detalhe" hidden></section>
+  <section id="v-form" hidden></section>
+</div>
+<div class="aviso-flutuante" id="toast" role="status" hidden></div>
+<script src="/vendor/tabulator/tabulator.min.js"></script>
+<script src="/iahub/central-apis/grade.js"></script>
+<script src="/js/ajuda-tela.js"></script>
+<script src="/js/botao-atualizar.js"></script>
+<script src="/iahub/central-apis/tela.js"></script>
+</body>
+</html>

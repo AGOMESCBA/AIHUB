@@ -56,7 +56,8 @@ test('banco restaurado de antes da 19: nenhum anexo fica vencível, nem o gravad
     db.pragma('foreign_keys = ON');
     const aplicadas = aplicarMigracoes(db);
     assert.deepEqual(aplicadas.slice(0, 2), [19, 20]);
-    assert.ok(aplicadas.slice(2).every((v, i) => v === 21 + i), `posteriores em sequência: ${aplicadas}`);
+    const esperadas = MIGRACOES.map((m) => m.versao).filter((v) => v > 20).sort((a, b) => a - b);
+    assert.deepEqual(aplicadas.slice(2), esperadas, `posteriores em sequência: ${aplicadas}`);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'midias_sem_expiracao_%'").get().n, 2);
     db.close();
     assert.deepEqual(preservar(arquivo, Database), { tabela: true, protegidas: 0 }, 'idempotente');

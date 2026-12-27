@@ -17,15 +17,17 @@
         { id: 'talk-terminal', rotina: 'talk-canais', label: 'Monitor de WhatsApp', href: `${B}/canais.html?vista=terminal`, icon: '🖥', etapa: null },
         { id: 'talk-console-servidor', label: 'Console do Servidor', href: '/iahub/console-servidor?embedded=1', icon: '🖥', etapa: null, somenteAdmin: true },
         { id: 'talk-mensagens', label: 'Histórico de mensagens', href: `${B}/mensagens.html`, icon: '💬', etapa: null },
-        { id: 'talk-eventos', label: 'Eventos e webhooks', href: `${B}/eventos.html`, icon: '🔔', etapa: 'G3' },
       ],
     },
     {
-      id: 'integracoes', label: 'Integrações', icon: '🔌', defaultOpen: false,
+      id: 'integracoes', label: 'Integrações', icon: '🔗', defaultOpen: false,
       items: [
         { id: 'talk-aplicacoes', label: 'Aplicações e tokens', href: `${B}/aplicacoes.html`, icon: '🔑', etapa: null },
         { id: 'talk-modelos', label: 'Modelos de mensagem', href: `${B}/modelos.html`, icon: '📝', etapa: null },
         { id: 'talk-envios-api', label: 'Envios por API', href: `${B}/envios-api.html`, icon: '📤', etapa: null },
+        { id: 'talk-eventos', label: 'Eventos e webhooks', href: `${B}/eventos.html`, icon: '🔔', etapa: 'G3' },
+        // Mesma tela da IA Gestão, igual em todos os sistemas. Só administrador do IAHub.
+        { id: 'talk-central-apis', label: 'Central de APIs', href: '/iahub/central-apis?embedded=1', icon: '🔌', etapa: null, somenteAdmin: true },
       ],
     },
     {

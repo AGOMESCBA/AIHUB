@@ -33,7 +33,7 @@ Exemplos completos de cada resposta: rode o servidor simulado e chame a rota
 | `v1` | `Authorization: Bearer <token da aplicação>`. | Da **aplicação** dona do token; o canal precisa estar em `canais_autorizados`. |
 
 Não existe login por e-mail e senha (decisão de 25/11/2026). Entradas: telefone
-com código no WhatsApp (código pelo canal vinculado à empresa; e-mail
+para usar o chat: Atendente e Supervisor ativos da empresa (só o portal de atendimento; o sistema abre pelo IAHub), com código no WhatsApp (código pelo canal vinculado à empresa; e-mail
 cadastrado como reserva), card do IAHub (ticket assinado de 60 s) e
 sessão emitida servidor a servidor (padrão do chat Protheus, C1).
 
@@ -119,9 +119,11 @@ Página de entrada (G1): `frontend/entrar.html`, servida em `/app/ia-talk/<apeli
 
 | Rota | Resposta / efeito |
 |---|---|
-| `GET /sessao` | `{ usuario: { id, nome, telefone_mascarado, administrador_plataforma }, empresa: { id, nome, apelido, logo_url }, papel, rotinas: [...], empresas_disponiveis: [{ id, nome, apelido }], origem: 'telefone'\|'hub'\|'servidor', expira_em }` |
+| `GET /sessao` | `{ usuario: { id, nome, telefone_mascarado, administrador_plataforma }, empresa: { id, nome, apelido, logo_url }, papel, rotinas: [...], empresas_disponiveis: [{ id, nome, apelido, hub_empresa_id }], origem: 'telefone'\|'hub'\|'servidor', expira_em }` |
 | `POST /sessao/empresa` | `{ empresa_id }` → troca o contexto (só empresas em `empresas_disponiveis`). A tela recarrega todas as abas |
-| `POST /sair` | `{ ok, redirecionar }` |
+| `POST /sair` | `{ ok, redirecionar }`. Na entrada pelo IAHub, o cliente encerra também a sessão central com `POST /api/logout` antes de abrir `/login.html`. Por telefone, retorna ao login da empresa. |
+
+**Empresa por aba:** cada aba do shell tem a sua empresa. A tela envia `X-Talk-Empresa: <id>` em toda chamada de `/api/admin` (`TalkApi.cabecalhos()` para `fetch`/XHR diretos) e `auth.empresa` no socket. Vale só para aquele pedido, com o papel da pessoa naquela empresa. Sem vínculo ativo, ou empresa inativa: `403 sem_permissao`, nunca cai na empresa do cabeçalho. Sessão por telefone só aceita a própria empresa. Entrada pelo IAHub de usuário comum: em cada empresa valem as rotinas liberadas na IA Gestão para ela (`rotinas_empresas` no ticket); empresa não liberada não aparece nem abre, também ao trocar no cabeçalho. Tela nova não precisa fazer nada, desde que use `TalkApi`.
 
 Rotinas (menu): `talk-painel`, `talk-canais`, `talk-mensagens`, `talk-eventos`, `talk-aplicacoes`, `talk-usuarios`, `talk-listas-destinatarios`, `talk-configuracoes`, `talk-auditoria`, `talk-empresas` (só plataforma).
 
@@ -238,13 +240,34 @@ A prévia de mensagem já vem resumida e sem dado sensível; a tela não recebe 
 
 Especificação: `docs/openapi-v1.yaml`. Resumo:
 
-| Rota | |
+| Rota | Descrição |
 |---|---|
+| `GET /v1/modelos-noticias` | Modelos ativos de notícias autorizados para a aplicação (`mensagens:enviar`) |
+| `GET /v1/listas-destinatarios` | Listas de destinatários disponíveis para disparo (`mensagens:enviar`) |
+| `POST /v1/listas-destinatarios/:id/enviar` | Dispara lote para lista de destinatários (`mensagens:enviar`) |
 | `POST /v1/mensagens` | Cabeçalhos: `Authorization: Bearer`, **`Idempotency-Key` obrigatório** (24 h), `X-Correlation-Id` opcional. Corpo `{ canal, para, tipo, texto?, legenda?, arquivo?: { nome, mime, base64 \| url \| midia_id }, metadados? }`. Resposta **202** `{ id, estado: 'aceita', canal, criada_em, correlacao_id, aviso }` |
+| `POST /v1/mensagens/:id/cancelar` | Cancela mensagem ainda em `aceita` ou `aguardando` (`mensagens:enviar`) |
 | `GET /v1/mensagens/:id` | `{ id, estado, canal, para_mascarado, tipo, correlacao_id, criada_em, atualizada_em, historico_estados }` |
+| `GET /v1/midias/:id` | Baixa mídia da empresa em base64 (`mensagens:ler`). Com a proteção "Leitura entre aplicações" ligada, o arquivo que não foi enviado nem entregue à aplicação → 404 |
+| `POST /v1/lotes` | Envia lote de mensagens por modelo ou texto (`mensagens:enviar`, token de aplicação ou do modelo) |
+| `GET /v1/lotes` | Lista lotes enviados pelo token (`mensagens:ler`) |
+| `GET /v1/lotes/:id` | Consulta detalhe e itens do lote (`mensagens:ler`) |
 | `GET /v1/canais` | **30/11.** Canais que a aplicação pode usar (institucionais, em `canais_autorizados` e da empresa): `{ itens: [{ id, nome, numero_mascarado, estado, envio_habilitado, envio_modo }] }`. Escopo `canais:ler`. O integrador descobre o `id` sem vê-lo na tela (o IA Service usa o único canal quando houver só um) |
 | `GET /v1/canais/:id/estado` | `{ id, estado, estado_desde, capacidades }` |
-| `GET /v1/eventos?depois=<cursor>` | Recuperar o que o webhook não entregou: `{ itens, proximo_cursor, tem_mais }` |
+| `POST /v1/conversas` | **Uso restrito (sistema de origem).** Abre ou vincula conversa por chamado (`conversas:criar`) |
+| `GET /v1/conversas` | **Uso restrito (sistema de origem / automação).** Lista conversas vinculadas à aplicação (`conversas:ler`) |
+| `GET /v1/conversas/:id` | **Uso restrito (sistema de origem / automação).** Detalhe da conversa vinculada (`conversas:ler`) |
+| `POST /v1/conversas/:id/mensagens` | **Uso restrito (automação / Jaade).** Envia resposta da automação na conversa (`mensagens:enviar`, `Idempotency-Key`) |
+| `POST /v1/conversas/:id/encerrar` | **Uso restrito (automação / Jaade).** Encerra conversa atendida pela automação (`mensagens:enviar`) |
+| `POST /v1/conversas/:id/transferir` | **Uso restrito (automação / Jaade).** Transfere conversa para atendimento humano (`atendimento:transferir`, `Idempotency-Key`) |
+| `POST /v1/consultores/sessao/encerrar` | **Uso restrito (automação / Jaade).** Encerra sessão emergencial do consultor (`mensagens:enviar`) |
+| `GET /v1/consultores` | **Uso restrito (automação / Jaade).** Lista consultores elegíveis da empresa (`atendimento:transferir`) |
+| `GET /v1/setores` | **Uso restrito (automação / Jaade).** Lista setores humanos elegíveis da empresa (`atendimento:transferir`) |
+| `GET /v1/transferencias/indicadores` | **Uso restrito (automação / Jaade).** Indicadores de transferências da aplicação (`atendimento:transferir`) |
+| `GET /v1/transferencias/:id` | **Uso restrito (automação / Jaade).** Consulta detalhe da transferência (`atendimento:transferir`) |
+| `GET /v1/retornos` | **Uso restrito (sistema de origem).** Busca retornos pendentes de confirmação (`conversas:ler`) |
+| `POST /v1/retornos/confirmar` | **Uso restrito (sistema de origem).** Confirma recebimento de retornos (`conversas:ler`) |
+| `GET /v1/eventos?depois=<cursor>` | *(Planejada, ainda não implementada no código)* Recuperar o que o webhook não entregou: `{ itens, proximo_cursor, tem_mais }` |
 
 * Mesma chave + mesmo corpo → mesma resposta (`Idempotent-Replayed: true`). Mesma chave + outro corpo → 409 `idempotencia_conflito`.
 * **C3 (26/11), como está no servidor real:**
@@ -1173,6 +1196,14 @@ Migração 20 (só acrescenta), módulos `backend/recebimento` e `backend/limpez
 - No início do canal, a recuperação começa no menor entre o ponto e a falha aberta mais antiga.
 - O processo do canal trata as mensagens recebidas **uma de cada vez, na ordem de chegada** (mídia lenta não deixa a mais nova passar à frente).
 - Repetição (evento + recuperação, reinício, duas tentativas) é eliminada pelo identificador da mensagem no banco. Nada aparece em dobro.
+
+#### Pendências de decisão e de gravação (N8)
+
+A migração 202 fixa a empresa de atendimento na entrada e dá à pendência uma referência aleatória. Para a fila anterior, a única informação disponível é a empresa vinculada ao canal no momento da migração. Confira canais que mudaram de empresa antes da implantação. Enquanto houver pendências, a alteração de empresa de atendimento ou de uso do canal é recusada. Resolva a fila antes de reconfigurar o canal.
+
+Em **Canais → Mensagens sem decisão**, a consulta administrativa usa GET `/recebimento/pendentes-decisao`. O campo `mensagem_id` é uma referência opaca válida apenas para aquela pendência. Envie o par `canal_id` e `mensagem_id` da listagem nos POSTs de exclusão e nova tentativa. Após atualizar a versão, recarregue a lista. A API não devolve o identificador do provedor.
+
+O período e a indicação da mensagem mais antiga usam o recebimento, com a criação da pendência como alternativa quando o instante original não está disponível. Os 30 minutos de espera contam da entrada na fila. Ao excluir, a remoção física de mídia órfã usa a mesma fila durável da limpeza manual. A reentrega sem ID é identificada por assinatura privada dos campos disponíveis, sem guardar o conteúdo na ocorrência.
 
 ### 16.3 Resposta feita pelo celular (atendimento individual)
 

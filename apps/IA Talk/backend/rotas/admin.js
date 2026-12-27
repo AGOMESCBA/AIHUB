@@ -22,6 +22,7 @@ const { gerarSegredo } = require('../lib/assinatura');
 const { contarEmAndamento } = require('../atendimento/transferencia-lote');
 const atuacao = require('../atuacao');
 const transcricao = require('../transcricao');
+const leituraAplicacoes = require('../acesso/leitura-aplicacoes');
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const APELIDO = /^[a-z0-9-]{3,40}$/;
@@ -120,11 +121,15 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
 
   // ── Sessão ───────────────────────────────────────────────────────────────
   function empresasDisponiveis(req) {
-    if (req.contexto.plataforma) {
-      return db.prepare("SELECT id, nome, apelido FROM empresas WHERE situacao = 'ativa' ORDER BY nome").all();
+    if (req.sessao.origem === 'telefone') {
+      return db.prepare("SELECT id, nome, apelido, hub_empresa_id FROM empresas WHERE id = ? AND situacao = 'ativa'").all(req.sessao.empresa_id);
     }
-    return db.prepare(`SELECT e.id, e.nome, e.apelido FROM membros m JOIN empresas e ON e.id = m.empresa_id
-      WHERE m.usuario_id = ? AND m.situacao = 'ativo' AND e.situacao = 'ativa' ORDER BY e.nome`).all(req.contexto.usuarioId);
+    if (req.contexto.plataforma) {
+      return db.prepare("SELECT id, nome, apelido, hub_empresa_id FROM empresas WHERE situacao = 'ativa' ORDER BY nome").all();
+    }
+    return db.prepare(`SELECT e.id, e.nome, e.apelido, e.hub_empresa_id FROM membros m JOIN empresas e ON e.id = m.empresa_id
+      WHERE m.usuario_id = ? AND m.situacao = 'ativo' AND e.situacao = 'ativa' ORDER BY e.nome`).all(req.contexto.usuarioId)
+      .filter(e => sessoes.paraEmpresa(db, req.sessao, e.id)); // entrada pelo IAHub: só as liberadas lá
   }
 
   r.get('/sessao', exigirSessao, (req, res) => {
@@ -145,7 +150,7 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
   r.post('/sessao/empresa', exigirSessao, (req, res) => {
     const alvo = empresasDisponiveis(req).find(e => e.id === req.body?.empresa_id);
     if (!alvo) throw erro('sem_permissao', 'Você não tem acesso a esta empresa.');
-    sessoes.trocarEmpresa(db, req.sessao.id, alvo.id);
+    if (!sessoes.trocarEmpresa(db, req.sessao.id, alvo.id)) throw erro('sem_permissao', 'Você não tem acesso a esta empresa.');
     auditoria.registrar(db, new Contexto({ empresaId: alvo.id, usuarioId: req.contexto.usuarioId }),
       { acao: 'sessao.empresa_trocada', alvoTipo: 'sessao', resumo: `Passou a usar ${alvo.nome}`, ip: ipDe(req) });
     const e = db.prepare('SELECT id, nome, apelido, logo_url FROM empresas WHERE id = ?').get(alvo.id);
@@ -159,7 +164,8 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
       apelido = db.prepare('SELECT apelido FROM empresas WHERE id = ?').get(req.sessao.empresa_id)?.apelido || '';
     }
     res.clearCookie(sessoes.COOKIE, { path: config.BASE_PATH });
-    res.json({ ok: true, redirecionar: `${config.BASE_PATH}/${apelido}` });
+    const redirecionar = req.sessao?.origem === 'hub' ? '/login.html' : `${config.BASE_PATH}/${apelido}`;
+    res.json({ ok: true, redirecionar });
   });
 
   r.get('/papeis', exigirSessao, (_req, res) => res.json({ itens: PAPEIS, proximo_cursor: null }));
@@ -386,6 +392,21 @@ function criarRotasAdmin({ db, testarEmail = testarEmailPadrao, log = console })
     const trocadas = transcricao.PROVEDORES.filter(p => c.chaves && c.chaves[p] !== undefined && !/^•+$/.test(String(c.chaves[p] || 'x')));
     auditar(req, 'transcricao.alterada', { resumo: `Transcrição de áudio ${cfg.ativa ? 'ligada' : 'desligada'} (${cfg.ordem.join(' → ')})${trocadas.length ? '; chave alterada: ' + trocadas.join(', ') : ''}` });
     res.json(r2.ligadaAutomaticamente ? { ...cfg, ligada_automaticamente: true } : cfg);
+  });
+
+  // ── Proteções (CENTRAL-V5, F13/N5): leitura entre aplicações, desligada por padrão ─
+  r.get('/protecao-leitura', exigirRotina(ROTINAS.configuracoes), (req, res) => res.json(leituraAplicacoes.paraTela(db, req.contexto.empresaId)));
+  r.put('/protecao-leitura', exigirRotina(ROTINAS.configuracoes), (req, res) => {
+    const estado = req.body?.estado;
+    if (!leituraAplicacoes.ESTADOS.includes(estado)) throw erro('requisicao_invalida', 'Escolha uma das opções.', { campos: { estado: 'Escolha uma das opções.' } });
+    // Ligar assim faria os arquivos recebidos deixarem de chegar a essas aplicações.
+    const { sem_leitura: semLeitura } = leituraAplicacoes.paraTela(db, req.contexto.empresaId);
+    if (estado === 'ligado' && semLeitura.length) throw erro('conflito', `Antes de ligar, dê a permissão "mensagens:ler" em Aplicações para: ${semLeitura.join(', ')}.`);
+    db.transaction(() => {
+      leituraAplicacoes.salvar(db, req.contexto.empresaId, estado, req.contexto.usuarioId);
+      auditar(req, 'protecao_leitura.alterada', { resumo: `Leitura entre aplicações: ${estado}` });
+    }).immediate();
+    res.json(leituraAplicacoes.paraTela(db, req.contexto.empresaId));
   });
 
   // ── Aplicações e tokens ──────────────────────────────────────────────────

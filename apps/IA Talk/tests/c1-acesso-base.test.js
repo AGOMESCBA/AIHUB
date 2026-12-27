@@ -19,7 +19,7 @@ function banco() {
   db.prepare("INSERT INTO empresas (id, nome, apelido, criado_em, atualizado_em) VALUES ('emp_a', 'A', 'a-1', ?, ?)").run(t, t);
   db.prepare("INSERT INTO empresas (id, nome, apelido, criado_em, atualizado_em) VALUES ('emp_b', 'B', 'b-1', ?, ?)").run(t, t);
   db.prepare("INSERT INTO usuarios (id, nome, telefone, criado_em, atualizado_em) VALUES ('usr_1', 'Ana', '5565999990001', ?, ?)").run(t, t);
-  db.prepare("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES ('mbr_1', 'emp_a', 'usr_1', 'supervisor', ?, ?)").run(t, t);
+  db.prepare("INSERT INTO membros (id, empresa_id, usuario_id, papel, criado_em, atualizado_em) VALUES ('mbr_1', 'emp_a', 'usr_1', 'atendente', ?, ?)").run(t, t);
   return db;
 }
 
@@ -66,13 +66,23 @@ test('telefone: normaliza, valida, nono dígito e máscara', () => {
   assert.equal(telefone.mascararEmail('ana@exemplo.com.br'), 'a••@exemplo.com.br');
 });
 
+test('telefone: mudança de papel revoga a sessão inclusive se voltar a ser atendente', () => {
+  const db = banco();
+  const token = sessoes.criar(db, { usuarioId: 'usr_1', empresaId: 'emp_a', origem: 'telefone' });
+  db.prepare("UPDATE membros SET papel = 'auditor'").run();
+  assert.equal(sessoes.validar(db, token), null);
+  db.prepare("UPDATE membros SET papel = 'atendente'").run();
+  assert.equal(sessoes.validar(db, token), null);
+  db.close();
+});
+
 test('sessão: só o hash no banco; válida com vínculo ativo; renova a validade', () => {
   const db = banco();
   const token = sessoes.criar(db, { usuarioId: 'usr_1', empresaId: 'emp_a', origem: 'telefone' });
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sessoes WHERE token_hash = ?').get(token).n, 0, 'token puro nunca é gravado');
   const s = sessoes.validar(db, token);
   assert.equal(s.empresa_id, 'emp_a');
-  assert.equal(s.papel, 'supervisor');
+  assert.equal(s.papel, 'atendente');
   const ctx = sessoes.contextoDaSessao(s);
   assert.equal(ctx.empresaId, 'emp_a');
   assert.equal(ctx.plataforma, false);

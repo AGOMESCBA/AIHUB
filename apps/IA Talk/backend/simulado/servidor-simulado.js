@@ -16,6 +16,7 @@
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const express = require('express');
 const QRCode = require('qrcode');
 const { Server } = require('socket.io');
@@ -103,7 +104,11 @@ const APELIDO = /^[a-z0-9-]{3,40}$/;
 
 function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, intervaloConversaMs = 25000, log = console } = {}) {
   const dados = criarDados();
-  const sessao = { empresaId: 'emp_j2a', usuarioId: 'usr_ana', plataforma: true };
+  // Empresa da aba (X-Talk-Empresa) vale só para aquele pedido; sem ela, a do cabeçalho.
+  const doPedido = new AsyncLocalStorage();
+  let empresaDoCabecalho = 'emp_j2a';
+  const sessao = { usuarioId: 'usr_ana', plataforma: true,
+    get empresaId() { return doPedido.getStore() || empresaDoCabecalho; }, set empresaId(id) { empresaDoCabecalho = id; } };
   const idempotencia = new Map(); // Idempotency-Key -> { corpo, resposta }
   const desafios = new Map();     // desafio_id -> { apelido, telefone, tentativas }
   let seq = 0;
@@ -152,6 +157,12 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
 
   // ── API administrativa (sessão) ─────────────────────────────────────────────
   const admin = express.Router();
+  admin.use((req, _res, next) => {
+    const id = req.get('x-talk-empresa');
+    if (!id) return next();
+    if (!dados.empresas.some(e => e.id === id && e.situacao === 'ativa')) return next(erro('sem_permissao', 'Você não tem acesso à empresa escolhida nesta aba. Escolha outra empresa.'));
+    return doPedido.run(id, next);
+  });
   admin.use(middlewareCenarios);
   // §15: ?simular=grupos acrescenta os atendimentos do grupo "Obra Centro" à Central.
   admin.use((req, _res, next) => { gruposSimulados.aoCenario(req); next(); });
@@ -443,6 +454,14 @@ function criarServidorSimulado({ intervaloLogMs = 2000, intervaloQrMs = 20000, i
     acharOu404(dados.canais, req.params.id, 'Canal');
     res.json({ ativo: false, hub_empresa_id: null, aplicacao_id: null, aplicacao_nome: 'Jaade IA', setor_jaade_id: null,
       autorizada_no_canal: false, webhook_url: null, segredo_configurado: false, url_webhook_sugerida: null, ultimo_webhook: null });
+  });
+  let leituraSim = { estado: 'desligado', atualizado_em: null, ocorrencias: [], sem_leitura: [] };
+  admin.get('/protecao-leitura', (req, res) => res.json(leituraSim));
+  admin.put('/protecao-leitura', (req, res) => {
+    if (!['desligado', 'observar', 'ligado'].includes(req.body?.estado)) return res.status(400).json({ erro: { codigo: 'requisicao_invalida', mensagem: 'Escolha uma das opções.', campos: { estado: 'Escolha uma das opções.' } } });
+    leituraSim = { ...leituraSim, estado: req.body.estado, atualizado_em: new Date().toISOString(),
+      ocorrencias: req.body.estado === 'desligado' ? [] : [{ aplicacao: 'IA Service', operacao: 'arquivo', estado: req.body.estado, total: 3, ultima_em: new Date().toISOString() }], sem_leitura: ['Jaade'] };
+    res.json(leituraSim);
   });
   let transcricaoSim = { ativa: false, ordem: ['groq', 'openai', 'gemini'], idioma: 'pt', chaves: { groq: false, openai: false, gemini: false }, atualizado_em: null };
   admin.get('/transcricao', (req, res) => res.json(transcricaoSim));

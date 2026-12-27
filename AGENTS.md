@@ -4,6 +4,7 @@ Adaptado de `.claude/CLAUDE.md`. As regras globais de economia de contexto conti
 
 - Responder em português do Brasil (pt-BR); UI e mensagens ao usuário também em pt-BR.
 - Confirmar no código funções, arquivos, endpoints, tabelas e schemas antes de usá-los. Investigar informações ausentes; perguntar quando persistir ambiguidade que impeça uma decisão segura. Não inventar contratos.
+- Antes de criar ou alterar cadastros de pessoas, usuários, acessos ou vínculos por celular, WhatsApp, e-mail ou outro identificador, leia o [padrão obrigatório de Pessoas e acessos](docs/padrao-pessoas-acessos.md). Avalie e priorize o cadastro unificado. Estenda-o com abas e validações próprias do sistema ativo. Documente a justificativa técnica para qualquer cadastro separado.
 - Antes de alterar código, auditar contexto e impacto sistêmico, inclusive integração com `index.js`, padrões existentes e débito técnico. Questionar premissas perigosas ou subótimas e explicar alternativas.
 - Ajustes simples e isolados podem ser implementados diretamente. Para alterações em múltiplos arquivos, apresentar impacto antes de codificar. Para mudanças em persistência (`data/`), segurança ou IA-OWNER, pedir aprovação antes, salvo autorização já explícita para a ação na sessão. Interromper trabalho dependente de ambiguidade ou risco não resolvido e perguntar.
 - Organizar propostas de código em entendimento, análise técnica, sugestão, plano e implementação; comunicar de forma direta e proporcional, sem repetir informações.

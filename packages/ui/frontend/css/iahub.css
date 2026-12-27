@@ -787,6 +787,15 @@ a { text-decoration: none; color: inherit; }
   background: var(--bg-card); color: var(--text-hi); text-align: left; font: inherit; cursor: pointer;
 }
 .seletor-empresa-painel .seletor-empresa-opcao:hover { background: var(--bg-hover); }
+/* Lista da faixa de empresa da aba (packages/ui/frontend/js/empresa-aba.js), como no IA Command. */
+.empresa-aba-lista { display: grid; gap: 2px; }
+.empresa-aba-opcao { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text-hi); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.empresa-aba-opcao:not(:disabled):hover, .empresa-aba-opcao:focus-visible { background: var(--bg-hover); }
+.empresa-aba-opcao.atual { background: color-mix(in srgb, var(--accent) 8%, var(--bg-card)); font-weight: 700; }
+.empresa-aba-opcao:disabled { cursor: not-allowed; color: var(--text-lo); }
+.empresa-aba-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.empresa-aba-nome small { display: block; color: var(--text-md); font-size: 11.5px; font-weight: 500; }
+.empresa-aba-marca { color: var(--accent); font-size: 12px; }
 .seletor-sistema { position: relative; display: inline-flex; align-items: center; }
 .seletor-sistema-painel {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 10000;

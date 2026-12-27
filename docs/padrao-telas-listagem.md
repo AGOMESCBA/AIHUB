@@ -2,6 +2,8 @@
 
 Este é o padrão obrigatório de interface para novas telas de listagem com grade e para revisões de layout das existentes. Vale para todos os sistemas do IAHub, incluindo IA Service e IA Talk, e para qualquer pessoa ou agente que trabalhe no repositório. Consulte os [tokens de design do IAHub](../.claude/DESIGN.md) e os componentes disponíveis no sistema antes de implementar.
 
+Antes de criar ou alterar cadastros de pessoas, usuários, acessos ou vínculos por celular, WhatsApp, e-mail ou outro identificador, leia o [padrão obrigatório de Pessoas e acessos](../docs/padrao-pessoas-acessos.md). Avalie e priorize o cadastro unificado. Estenda-o com abas e validações próprias do sistema ativo. Documente a justificativa técnica para qualquer cadastro separado.
+
 ## Princípios
 
 - **Mesmo padrão em todas as telas.** Ao abrir qualquer listagem, o usuário encontra título, ações e grade sempre no mesmo lugar e se sente "em casa". Não crie organização própria para uma tela isolada.

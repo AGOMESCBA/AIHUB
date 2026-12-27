@@ -93,6 +93,11 @@
                   <label class="form-label">Campo Empresa Nome (opcional)</label>
                   <input id="cur-campo-emp-nome" class="form-control" placeholder="ex: EMP_NOME">
                 </div>
+                <div>
+                  <label class="form-label" for="cur-campo-vaga">Campo Vaga (opcional)</label>
+                  <input id="cur-campo-vaga" class="form-control" placeholder="ex: OUTR">
+                  <div style="font-size:11.5px;color:var(--text-lo);margin-top:6px">Recebe o número e o nome da vaga. Se for um campo já usado, como OUTR, a vaga entra na primeira linha.</div>
+                </div>
               </div>
             </div>
 
@@ -265,6 +270,7 @@ async function carregarCurriculos() {
   document.getElementById('cur-se-token').value       = cfg.se_token          || '';
   document.getElementById('cur-campo-emp-id').value   = cfg.campo_empresa_id  || '';
   document.getElementById('cur-campo-emp-nome').value = cfg.campo_empresa_nome|| '';
+  document.getElementById('cur-campo-vaga').value     = cfg.campo_vaga        || '';
   selecionarSourceCur(cfg.integration_source || 'legacy');
 }
 
@@ -275,6 +281,7 @@ async function salvarCurriculos() {
     se_token:            document.getElementById('cur-se-token').value.trim(),
     campo_empresa_id:    document.getElementById('cur-campo-emp-id').value.trim(),
     campo_empresa_nome:  document.getElementById('cur-campo-emp-nome').value.trim(),
+    campo_vaga:          document.getElementById('cur-campo-vaga').value.trim(),
     se_api_flow_id:      _curSource === 'flow' ? Number(document.getElementById('cur-flow-id').value) : null,
     se_api_grid_config_id: _curSource === 'grid' ? Number(document.getElementById('cur-grid-flow-id').value) : null,
   };

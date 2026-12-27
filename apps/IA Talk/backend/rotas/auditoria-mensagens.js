@@ -15,9 +15,10 @@ const { ROTINAS } = require('../acesso/papeis');
 const { exigirRotina, exigirSessao, ipDe } = require('../acesso/middleware');
 const recebimento = require('../recebimento');
 const limpeza = require('../limpeza');
+const pendentesDecisao = require('../atendimento/pendentes-decisao');
 
-/** @param {{db:object, log?:object}} deps */
-function criarRotasAuditoriaMensagens({ db, log = console }) {
+/** @param {{db:object, atendimento?:object, log?:object}} deps */
+function criarRotasAuditoriaMensagens({ db, atendimento = null, log = console }) {
   const r = express.Router();
   const disponivel = (_req, _res, next) => (recebimento.ativo(db) ? next() : next(erro('indisponivel', 'Recurso ainda não disponível neste servidor (migração 20 pendente).')));
 
@@ -48,6 +49,42 @@ function criarRotasAuditoriaMensagens({ db, log = console }) {
   r.get('/limpeza', exigirSessao, disponivel, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({ itens: limpeza.listar(db, req.contexto, { limite: req.query.limite }) });
+  });
+
+  // N8 (CENTRAL-V5): grade "Mensagens sem decisão" (rotina talk-canais; exclusão só admin).
+  r.get('/recebimento/pendentes-decisao', exigirRotina(ROTINAS.canais), (req, res) => {
+    const empresaId = req.contexto.exigirEmpresa();
+    const resLista = pendentesDecisao.listar(db, empresaId, {
+      canalId: req.query.canal_id || null,
+      situacao: req.query.situacao || null,
+      de: req.query.de || null,
+      ate: req.query.ate || null,
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json(resLista);
+  });
+
+  r.post('/recebimento/pendentes-decisao/excluir', exigirSessao, (req, res) => {
+    const auditar = (empresaId, resumo, alvoId) => auditoria.registrar(db, req.contexto, {
+      acao: 'pendentes_decisao.excluida',
+      alvoTipo: 'canal',
+      alvoId,
+      resumo,
+      ip: ipDe(req),
+    });
+    const resultado = pendentesDecisao.excluir(db, req.contexto, req.body?.itens, { auditar, porReferencia: true });
+    res.set('Cache-Control', 'no-store');
+    res.json(resultado);
+  });
+
+  r.post('/recebimento/pendentes-decisao/tentar-novamente', exigirRotina(ROTINAS.canais), async (req, res, next) => {
+    try {
+      const resultado = await pendentesDecisao.tentarNovamente(db, req.contexto, req.body?.itens, { atendimento, porReferencia: true });
+      res.set('Cache-Control', 'no-store');
+      res.json(resultado);
+    } catch (e) {
+      next(e);
+    }
   });
 
   r.use(middlewareErros(log));

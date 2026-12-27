@@ -11,6 +11,7 @@ function _resolverEid(req) {
 }
 
 module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
+  require('./ajuste-servidor').ajustar();
 
   const log = (msg, type = 'info', eid) =>
     registrarLog({ timestamp: new Date().toISOString(), type, message: `[SE API Config] ${msg}` }, eid);
@@ -71,7 +72,8 @@ module.exports = function (app, { requireAuth, requireEmpresa, registrarLog }) {
 
     const inicio = Date.now();
     try {
-      const resultado = await engine.httpRequest(endpoint, method || 'POST', headersObj, xmlEnviado);
+      // O teste usa o mesmo caminho (Antigo ou Novo) que o envio real desta empresa.
+      const { recusa, ...resultado } = await engine.enviar(eid, endpoint, method || 'POST', headersObj, xmlEnviado);
       const ok = resultado.status_code >= 200 && resultado.status_code < 300;
       log(`Teste de conexão ${endpoint}: HTTP ${resultado.status_code} (${resultado.duracao_ms}ms)`, ok ? 'info' : 'warn');
       res.json({ ok, ...resultado, xml_enviado: xmlEnviado });

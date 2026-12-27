@@ -139,12 +139,12 @@ function montarPaginaEntrada(app, db) {
   });
 }
 
-function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null, iaCommand = null } = {}) {
+function criarApp({ db = null, log = console, transportes = null, chavePublicaHub, testarEmail, supervisor = null, despachante = null, atendimento = null, iaCommand = null, limites = null, chaves = null } = {}) {
   const app = express();
   aplicarSegurancaHttp(app);
   app.use(rateLimit({
     windowMs: 60 * 1000,
-    limit: 600,
+    limit: () => limites?.valor('talk_ip_minuto') ?? 600,
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: (req) => ipDe(req) || 'sem-ip', // sem a porta que o IIS anexa
@@ -165,16 +165,16 @@ function criarApp({ db = null, log = console, transportes = null, chavePublicaHu
     const sup = supervisor || new SupervisorCanais({ db, log, grupos: new RegistroGrupos({ db }) });
     // Código de login (P3): WhatsApp do próprio Talk; reserva no IA Command; depois o e-mail.
     const trans = transportes || {
-      whatsapp: emSequencia(criarTransporteCanalTalk({ db, supervisor: sup }), criarTransporteIaCommand()),
-      email: criarTransporteEmail({ db }),
+      whatsapp: emSequencia(criarTransporteCanalTalk({ db, supervisor: sup }), criarTransporteIaCommand({ chaves })),
+      email: criarTransporteEmail({ db, chaves }),
     };
     app.use(config.API_PUBLICA, criarRotasPublicas({ db, transportes: trans, log, ...(chavePublicaHub ? { chavePublicaHub } : {}) }));
     // Sem despachante (testes de rotas): a fila só grava; ninguém envia.
     const atd = atendimento || new Atendimento({ db, despachante, log });
-    app.use(config.API_V1, criarRotasV1({ db, despachante, atendimento: atd, log }));
+    app.use(config.API_V1, criarRotasV1({ db, despachante, atendimento: atd, log, ...(limites ? { limitePorMinuto: () => limites.valor('talk_minuto') } : {}) }));
     app.use(config.API_ADMIN, criarRotasCanais({ db, supervisor: sup, despachante, log, iaCommand: iaCommand || require('./atendimento/ia-command').criarClienteIaCommand() }));
     app.use(config.API_ADMIN, criarRotasMensagens({ db, despachante, log }));
-    app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, log }));
+    app.use(config.API_ADMIN, criarRotasAuditoriaMensagens({ db, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasMensageria({ db, log, despachante }));
     app.use(config.API_ADMIN, criarRotasAtendimento({ db, atendimento: atd, log }));
     app.use(config.API_ADMIN, criarRotasAdmin({ db, log, ...(testarEmail ? { testarEmail } : {}) }));
@@ -228,13 +228,18 @@ function iniciar({ porta = config.porta(), host = '127.0.0.1' } = {}) {
   // F07 (desligada por padrão): o atendimento confere cada envio da intermediação antes de sair.
   despachante.conferirIntermediacao = (m, meta) => atendimento.conferirSaidaIntermediacao(m, meta);
   despachante.aoDescarteIntermediacao = (m, meta, motivo) => atendimento.aoDescarteIntermediacao(m, meta, motivo);
-  const app = criarApp({ db, supervisor, despachante, atendimento });
+  const app = criarApp({ db, supervisor, despachante, atendimento, limites: require('../../IAHUB/backend/central-apis/limites'), chaves: require('../../IAHUB/backend/central-apis/chaves') });
   const servidor = http.createServer(app);
   const { Server } = require('socket.io');
   const io = new Server(servidor, { path: config.SOCKET_PATH });
   const tempoReal = require('./tempo-real');
   emitir = tempoReal.configurarTempoReal(io.of(config.SOCKET_NAMESPACE), { db, supervisor, atendimento });
   avisosAtd = tempoReal.avisosDoAtendimento(io.of(config.SOCKET_NAMESPACE), { db, atendimento });
+  // Em homologação, o acesso direto precisa das rotas que o IIS separa em produção.
+  if (host === '127.0.0.1' && Number(porta) === 3050 && process.env.NODE_ENV !== 'production' &&
+      process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS === '1' && process.env.IA_SERVICE_BLOQUEAR_TDN === '1') {
+    require('../../../scripts/iahub-rotas-locais.cjs').conectarHub(servidor);
+  }
   servidor.listen(porta, host, () => {
     console.log(`[IA Talk] ${VERSAO} em http://${host}:${porta}${config.BASE_PATH}/`);
     supervisor.iniciarTodos(); // religa os canais que estavam conectados

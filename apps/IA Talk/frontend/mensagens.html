@@ -1230,7 +1230,7 @@
     });
     try {
       const url = `${TalkApi.BASE}/api/admin/mensagens/exportar${TalkApi.montarQuery(filtrosAtuais({ comLimite: false }))}`;
-      const headers = { Accept: 'text/csv' };
+      const headers = TalkApi.cabecalhos({ Accept: 'text/csv' });
       try {
         const sim = sessionStorage.getItem('talk_simular');
         if (sim) headers['X-Talk-Simular'] = sim;

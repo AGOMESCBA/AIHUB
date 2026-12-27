@@ -12,7 +12,7 @@ const { Server: SocketIOServer } = require('socket.io');
 const config = require('./config');
 const { middlewareErros } = require('./erros');
 const { abrirBanco } = require('./database');
-const { carregarSessao } = require('./acesso/middleware');
+const { carregarSessao, ctxDaEmpresa } = require('./acesso/middleware');
 const { lerSessaoCookie } = require('./acesso/ticket-hub');
 
 const SALA_AUTENTICADOS = 'autenticados';
@@ -34,12 +34,14 @@ function opcoesEstaticas() {
   };
 }
 
-// Socket.io: aceita só quem tem cookie de sessão válido; a empresa sai do cookie assinado.
+// Socket.io: aceita só quem tem cookie de sessão válido; a empresa sai do cookie assinado (a da aba, só se estiver na lista assinada).
 function autenticarSocket(socket, next) {
   const ctx = lerSessaoCookie(socket.handshake?.headers?.cookie);
   if (!ctx || !ctx.empresa_id || !ctx.usuario_id) return next(new Error('nao_autenticado'));
   socket.data = socket.data || {};
-  socket.data.ctx = ctx;
+  const daAba = String(socket.handshake?.auth?.empresa || '');
+  try { socket.data.ctx = daAba && daAba !== ctx.empresa_id ? ctxDaEmpresa(ctx, daAba) : ctx; }
+  catch (_) { return next(new Error('sem_permissao')); }
   return next();
 }
 
@@ -108,7 +110,7 @@ function iniciarServidor() {
   });
 
   const nsp = io.of(config.SOCKET_NAMESPACE);
-  // Multiempresa: a empresa vem SEMPRE do cookie assinado (licita.sid), nunca do navegador.
+  // Multiempresa: a empresa é a do cookie assinado (licita.sid) ou a da aba, conferida na lista assinada dele.
   // Sem sessão válida a conexão é recusada.
   nsp.use(autenticarSocket);
   nsp.on('connection', (socket) => {
@@ -132,6 +134,10 @@ function iniciarServidor() {
   }
 
   const porta = config.porta();
+  if (porta === 3060 && process.env.NODE_ENV !== 'production' &&
+      require('node:fs').existsSync(require('node:path').join(config.RAIZ_REPO, 'apps/IAHUB/data/pessoas-homologacao.local'))) {
+    require('../../../scripts/iahub-rotas-locais.cjs').conectarHub(server, 3000, { somentePessoas: true });
+  }
   server.listen(porta, '127.0.0.1', () => {
     console.log(`[IA Licita] Serviço IAHub-Licita ouvindo em http://127.0.0.1:${porta}${config.BASE_PATH}`);
   });

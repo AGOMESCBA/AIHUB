@@ -35,6 +35,8 @@
       items: [
         { id: 'se-integracoes',        label: 'SE Integrações',      href: '/se-integracoes.html',        icon: '🔗', aliases: ['se-curriculos', 'se-funcoes', 'se-vagas', 'se-integracoes-config'] },
         { id: 'se-api-configurador',   label: 'SE API Configurador', href: '/se-api-configurador.html',   icon: '⚡' },
+        // Mesma tela da IA Gestão, igual em todos os sistemas. Só administrador do IAHub.
+        { id: 'rec-central-apis', somenteAdmin: true, label: 'Central de APIs', href: '/iahub/central-apis?embedded=1', icon: '🔌' },
       ],
     },
     {

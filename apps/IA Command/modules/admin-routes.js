@@ -11,6 +11,9 @@ const empresasDb = require('../../../modules/empresas/database');
 const sistemasDb = require('../../../modules/sistemas/database');
 const permissoesDb = require('../../../modules/permissoes/database');
 
+// Sugestões de sinônimos e diálogos: o mesmo modelo da Groq usado no restante do IA Command.
+const GROQ_MODELO_SUGESTOES = 'openai/gpt-oss-20b';
+
 module.exports = function registrarRotasAdmin(app, { requireAuth, requireIaCommand }) {
 
   function eid(req) { return getEmpresaId(req); }
@@ -2091,10 +2094,10 @@ Responda SOMENTE com JSON válido, sem markdown:
 
     const _callGroq = (apiKey) => new Promise((resolve, reject) => {
       const body = JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: GROQ_MODELO_SUGESTOES, reasoning_effort: 'low',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.3,
-        max_tokens: 2048,
+        max_tokens: 2048 + 1000, // o raciocínio do modelo também consome este limite
         response_format: { type: 'json_object' },
       });
       const url = new URL('https://api.groq.com/openai/v1/chat/completions');
@@ -3865,9 +3868,9 @@ Responda SOMENTE com JSON válido, sem markdown:
 
     const _callGroq = (apiKey) => new Promise((resolve, reject) => {
       const body = JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: GROQ_MODELO_SUGESTOES, reasoning_effort: 'low',
         messages: [{ role: 'user', content: prompt }],
-        temperature: 0.4, max_tokens: 3000,
+        temperature: 0.4, max_tokens: 3000 + 1000, // o raciocínio do modelo também consome este limite
         response_format: { type: 'json_object' },
       });
       const url = new URL('https://api.groq.com/openai/v1/chat/completions');

@@ -4,6 +4,8 @@
 // batimento do serviço, poda do histórico, supervisor (tempo máximo, processo
 // que morre, concessão perdida, execução órfã, desligamento controlado) e
 // processos filhos reais.
+// Chaves Antigo/Novo: aqui sempre Antigo, sem abrir o banco real (os dois caminhos: tests/chaves-rotinas.test.js).
+{ const f = require.resolve('../apps/IAHUB/backend/central-apis/chaves'); require.cache[f] = { id: f, filename: f, loaded: true, exports: { ROTINAS: [], novo: () => false } }; }
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
