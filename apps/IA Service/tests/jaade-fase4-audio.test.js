@@ -153,3 +153,21 @@ test('27/12: cliente percorre o fluxo com a fala como a transcrição devolve (p
   assert.match(await a.voz(ok('Não.')), /confira/i);
   assert.match(await a.voz(ok('Um.')), /JA-\d{8}/);
 });
+
+test('parecer 27/12: repetir o pedido em qualquer etapa mantém a etapa e nunca entra no relato; "Sim." confirma', async t => {
+  const a = await ambiente(t, 'f4-repete');
+  const PEDIDO = 'Quero abrir um chamado, por favor.';
+  assert.match(await a.voz(ok(PEDIDO)), /Em qual \*sistema\*/);
+  assert.match(await a.voz(ok(PEDIDO)), /já está em andamento[\s\S]*Em qual \*sistema\*/);
+  await a.voz(ok('Um.'));
+  assert.match(await a.voz(ok(PEDIDO)), /já está em andamento[\s\S]*com suas palavras/i);
+  assert.match(await a.voz(ok(RELATO)), /gostaria de enviar um arquivo/);
+  assert.match(await a.voz(ok(PEDIDO)), /já está em andamento[\s\S]*arquivo/i);
+  assert.match(await a.voz(ok('Não.')), /confira/i);
+  const resumo = await a.voz(ok(PEDIDO));
+  assert.match(resumo, /já está em andamento/);
+  assert.doesNotMatch(resumo, /acrescente|abrir um chamado, por favor/i);
+  assert.match(JSON.stringify(a.ultimo()), /IREPORT aborta/);
+  assert.doesNotMatch(JSON.stringify(a.ultimo()), /abrir um chamado, por favor/i);
+  assert.match(await a.voz(ok('Sim.')), /JA-\d{8}/);
+});

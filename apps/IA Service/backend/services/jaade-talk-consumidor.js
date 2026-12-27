@@ -4,7 +4,7 @@ const fila=require('./jaade-talk-fila');
 const contatos=require('./jaade-talk-contatos');
 const {protegerTexto}=require('./jaade-protecao');
 const {textoFalado}=require('./jaade-voz');
-const {pedidoDeChamado}=require('../../../../packages/frases-chamado');
+const {pedidoDeChamado,parecePedidoDeChamado}=require('../../../../packages/frases-chamado');
 const {pedidoDeAtendimento,identificarIntencao,normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,soCitaSistema,INTENCOES}=require('./jaade-conversa/intencoes');
 
 // Anexo do chamado: 1 arquivo de QUALQUER tipo (decisão de 27/12/2026). O único limite é o tamanho, conferido
@@ -45,7 +45,8 @@ const ehCancelamento=texto=>{
 // Um relato que só cita um e-mail no meio do texto não é identificação e é guardado (protegido).
 const ehIdentificacao=texto=>/^[\w.+-]+@[\w.-]+\.[a-z]{2,63}$/i.test(String(texto||'').split('|')[0].trim());
 const ehPedidoChamado=texto=>{
-  if (pedidoDeChamado(texto)==='puro') return true; // com assunto junto, segue o caminho do relato
+  if (pedidoDeChamado(texto)==='com_assunto') return false; // com assunto junto, segue o caminho do relato
+  if (parecePedidoDeChamado(texto)) return true;
   const norm = normalizarTexto(texto);
   if (!norm || norm.length > 65) return false;
   return /^(?:1|(?:(?:oi|ola|bom dia|boa tarde|boa noite)\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade))$/.test(norm);

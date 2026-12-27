@@ -233,7 +233,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       if (escolha === '1') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
         iniciar(channelId, numero, agoraMs);
-        return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+        return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true, desfazer: true };
       }
       if (escolha === '2') {
         if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
@@ -249,7 +249,7 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
     if (pedeChamadoCanal(c, texto)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'abertura Jaade solicitada, mas o IA Talk está fora do ar' };
       iniciar(channelId, numero, agoraMs);
-      return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true };
+      return { resposta: null, motivo: 'abertura de chamado via IA Talk', aguardarRecibo: true, desfazer: true };
     }
     if (pedeAtendimentoCanal(c, texto) || pedeSuporte(c, t)) {
       if (!talkVivo(c, agoraMs)) return { resposta: TEXTOS.indisponivel, motivo: 'pediu atendimento, mas o IA Talk está fora do ar' };
@@ -463,7 +463,7 @@ function audioRoteamentoAtivo(channelId) {
 // chamado aberto/registrado/criado nem número de protocolo de chamado. Plural ('chamados abertos',
 // relatórios) não é anúncio e passa.
 const ANUNCIO_CHAMADO = [
-  /\bchamado (?:n[o0]? ?[0-9a-z-]+ )?(?:(?:ja |foi |ja foi |esta |sera )?)(?:aberto|registrado|criado|gerado|cadastrado)\b(?! (?:em|ha|no dia|por|pelo|pela|desde)\b)/,
+  /\bchamado (?:(?:numero|n[o0]?) )?(?:\d[0-9a-z]* |de [a-z]+ )?(?:(?:ja |foi |ja foi |esta |sera )?)(?:aberto|registrado|criado|gerado|cadastrado)\b(?! (?:em|ha|no dia|por|pelo|pela|desde)\b)/,
   /\b(?:abri|registrei|criei|gerei|cadastrei) (?:o |um |seu |novo )?chamado\b/,
   /\bprotocolo (?:do |de )?(?:chamado|atendimento|solicitacao)\b/,
   /\bnumero do (?:seu )?chamado (?:e|eh)\b/,
@@ -477,7 +477,7 @@ const CHAMADO_ALVO = '(?:(?:um|o|seu|este|esse|novo) )*chamado\\b';
 const OFERTA_CHAMADO = new RegExp('\\b(?:vou|irei|posso|consigo|podemos) (?:abrir|registrar|criar|cadastrar) ' + CHAMADO_ALVO +
   '|\\bque eu (?:abra|registre|crie|cadastre) ' + CHAMADO_ALVO + '|\\b(?:abrindo|registrando|criando) ' + CHAMADO_ALVO);
 const PEDE_DADOS_CHAMADO = new RegExp('\\b(?:abrir|abrirmos|registrar|criar|cadastrar|abertura do|abertura de) ' + CHAMADO_ALVO);
-const PEDIDO_DE_DADOS = /\b(?:preciso|precisamos|informe|informar|descreva|descrever|descricao|assunto|detalhe|detalhes|me diga|me conte|me passe|qual e o problema)\b/;
+const PEDIDO_DE_DADOS = /\b(?:preciso|precisamos|informe|informar|descreva|descrever|descricao|assunto|detalhe|detalhes|me diga|me conte|me passe|qual|quais|em que|o que)\b/;
 function conduzChamado(texto) {
   const t = normalizarTexto(texto);
   if (!t || t.length > 900) return false; // relatório longo não é diálogo de abertura

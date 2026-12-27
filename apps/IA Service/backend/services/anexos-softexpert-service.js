@@ -218,7 +218,8 @@ async function _abrirZip(bruto) {
     }
   };
   if (bruto?.FLDATA) await abrir(Buffer.from(bruto.FLDATA, 'base64'), '', 1);
-  if (lidos.length > 1) lidos.forEach((a, indice) => { a.OID = `${bruto.OID}#${indice + 1}/${lidos.length}`; });
+  // Com algo não lido no ZIP também usa "#1/1": o identificador do anexo segue baixando o ZIP completo.
+  if (lidos.length > 1 || (lidos.length && naoLidos.length)) lidos.forEach((a, indice) => { a.OID = `${bruto.OID}#${indice + 1}/${lidos.length}`; });
   if (!lidos.length && !naoLidos.length) naoLidos.push({ nome: '', motivo: 'zip_vazio' });
   return { lidos, naoLidos };
 }

@@ -4340,7 +4340,8 @@ class IACWhatsAppService extends EventEmitter {
     if ((desvioTalk?.aguardarRecibo || desvioTalk?.motivo === 'pediu atendimento') && !(idDecisao && await talkCompartilhado.aguardarRecibo(this._channelId, sender, idDecisao, { aoFalhar: (e) => this._falhaDecisaoTalk(e) }))) {
       this.log(`IA Talk sem recibo desta mensagem de quem está em atendimento: o assistente responde (${this._contatoParaLog(sender)}).`, 'warning');
       if (desvioTalk.desfazer) talkCompartilhado.desfazerPassagem(this._channelId, sender);
-      desvioTalk = desvioTalk.motivo === 'pediu atendimento' ? { resposta: talkCompartilhado.TEXTOS.indisponivel, motivo: 'IA Talk sem recibo' } : null;
+      // Pedido de chamado que o Talk não assumiu: texto recebe o aviso; áudio recebe o menu (_handleAudio). Nunca a IA do ERP.
+      desvioTalk = desvioTalk.motivo === 'pediu atendimento' || (desvioTalk.desfazer && !transcricaoPrevia) ? { resposta: talkCompartilhado.TEXTOS.indisponivel, motivo: 'IA Talk sem recibo' } : null;
     }
     if ((!desvioTalk || desvioTalk.resposta === talkCompartilhado.TEXTOS.indisponivel || desvioTalk.resposta === talkCompartilhado.TEXTOS.voltar) && idDecisao && talkCompartilhado.chaveAtiva(this._channelId)) {
       const r = await talkCompartilhado.registrarDono(this._channelId, sender, idDecisao, 'assistente');

@@ -305,3 +305,19 @@ test('ZIP: arquivo pequeno é lido, vazio é informado e tamanho declarado falso
   assert.deepEqual(anexoRepo.listarAnexos(EMPRESA, atendimentoId).map(a => [a.nomeOriginal, a.conteudoExtraido]), [['erro.txt', 'erro 42']]);
   assert.deepEqual(r.faltantes.map(f => [f.nome, f.motivo]).sort(), [['PEQUENO.ZIP › bomba.txt', 'arquivo_grande'], ['PEQUENO.ZIP › vazio.log', 'arquivo_vazio']]);
 });
+
+test('parecer 27/12: ZIP com só um arquivo legível entre outros continua baixando o ZIP completo', async () => {
+  const JSZip = require('jszip');
+  const z = new JSZip(); z.file('a.txt', 'texto técnico do arquivo a'); z.file('setup.exe', 'MZ');
+  const b = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  const { chamadoId, atendimentoId } = novoAtendimento();
+  origem = [bruto('M1', 'MISTO.ZIP', { IDEXTENSION: 'zip', FLDATA: b.toString('base64'), NRSIZE: b.length })];
+  for (let i = 0; i < 2; i++) {
+    const r = await servico.garantirAnexosParaIA(EMPRESA, chamadoId, atendimentoId, RAPIDO);
+    assert.deepEqual(r.faltantes.map(f => f.nome), ['MISTO.ZIP › setup.exe']);
+    assert.deepEqual(anexoRepo.listarAnexos(EMPRESA, atendimentoId).map(a => a.nomeOriginal), ['a.txt']);
+  }
+  const baixado = await servico.baixarAnexo(EMPRESA, chamadoId, 'M1');
+  assert.equal(baixado.nome, 'MISTO.ZIP');
+  assert.ok(baixado.buffer.equals(b));
+});

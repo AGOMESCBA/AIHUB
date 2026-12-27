@@ -98,6 +98,17 @@ test('erro de digitação ou de transcrição: IA Command e IA Talk decidem igua
   assert.equal(pedeAtendimento('preciso da lista de chamados abertos'), false);
 });
 
+test('parecer 27/12: palavra parecida ou chamado que já existe não abre; cliente e consultor decidem igual', () => {
+  for (const f of ['chamar', 'chamada', 'chama o suporte', 'falar do chamado', 'dois chamados']) {
+    assert.equal(parecePedidoDeChamado(f), false, f);
+    assert.equal(ehPedidoChamado(f), false, f);
+  }
+  for (const f of ['chamado urgente', 'quero abrir um tiket', 'abrir dois chamados', 'novo chamdo']) {
+    assert.equal(parecePedidoDeChamado(f), true, f);
+    assert.equal(ehPedidoChamado(f), true, 'cliente: ' + f);
+  }
+});
+
 test('texto muito longo não trava a regra', () => {
   const inicio = Date.now();
   for (const t of ['quero abrir um chamado '.repeat(5000), 'oi '.repeat(50000), 'preciso de '.repeat(20000)]) parecePedidoDeChamado(t);

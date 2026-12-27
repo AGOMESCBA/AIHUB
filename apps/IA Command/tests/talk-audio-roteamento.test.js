@@ -328,3 +328,39 @@ test('27/12: pedido falado com a chave de áudio desligada recebe o menu, nunca 
     assert.deepEqual((await falar('Quero abrir um chamado.')).svc.erp, ['Quero abrir um chamado.']);
   } finally { suporte(0); chaves({ repasse: 0, audio: 0 }); limparEstado(); }
 });
+
+test('parecer 27/12: anúncios com número por extenso ou tipo e pergunta de dados também são barrados', () => {
+  for (const s of ['O chamado número 12345 foi aberto.', 'Seu chamado de suporte foi aberto.', 'O chamado 12345 foi registrado.']) assert.equal(talk.anunciaChamado(s), true, s);
+  assert.equal(talk.conduzChamado('Para abrir um chamado, qual é o sistema e o erro?'), true);
+  for (const s of ['O chamado 037620 foi aberto em 27/12/2026', 'O chamado número 037620 foi aberto por Alessandro', 'Existem 12 chamados abertos neste mês']) assert.equal(talk.anunciaChamado(s), false, s);
+});
+
+test('parecer 27/12: Talk não assumiu o pedido (transcrição tardia ou sem recibo) — nada fica marcado e a IA do ERP não responde', async () => {
+  db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 1 WHERE id = ?').run(CANAL);
+  const NUM = '5565999995116';
+  const { _handleAudio } = WhatsAppService.prototype;
+  try {
+    chaves({ repasse: 1, audio: 1 });
+    limparEstado();
+    transcricoes.resposta = async () => 'Quero abrir um chamado.';
+    const svc = servico();
+    svc._handleAudio = _handleAudio;
+    svc.erp = [];
+    svc._pipeline = async (t) => { svc.erp.push(t); return 'x'; };
+    const a = audio();
+    // O Talk esperou 60 s e decidiu sem a transcrição: a mensagem ficou com o assistente.
+    assert.equal(talk.decidirMensagem(NUMERO_CANAL, NUM, a.msg.id.id, '').dono, 'assistente');
+    await svc._handleMessage(a.msg);
+    assert.equal(talk.estadoDoNumero(NUMERO_CANAL, NUM).em_atendimento, false, 'passagem desfeita');
+    assert.equal(a.enviados.at(-1), talk.TEXTOS.menuAutorizado);
+    assert.deepEqual(svc.erp, []);
+    // Texto sem recibo do Talk.
+    limparEstado();
+    const t = audio(); t.msg.type = 'chat'; t.msg.body = 'quero abrir um chamado';
+    const s2 = servico();
+    await s2._handleMessage(t.msg);
+    assert.deepEqual(t.enviados, [talk.TEXTOS.indisponivel]);
+    assert.deepEqual(s2.assistente, []);
+    assert.equal(talk.estadoDoNumero(NUMERO_CANAL, NUM).em_atendimento, false);
+  } finally { db.prepare('UPDATE whatsapp_channels SET talk_suporte_autorizados = 0 WHERE id = ?').run(CANAL); chaves({ repasse: 0, audio: 0 }); limparEstado(); }
+});

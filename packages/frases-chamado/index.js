@@ -37,6 +37,9 @@ function pedidoDeChamado(texto) {
 const PALAVRAS_DE_PEDIDO = new Set(('eu nos a o um uma dois duas outro outra mais novo nova quero queria preciso gostaria necessito vou vamos pode poderia ' +
   'abrir abri abra abre abertura registrar criar fazer falar conversar com de do da para pra no por favor mim aqui agora urgente suporte atendimento ' +
   'protheus totvs softexpert').split(' '));
+const PALAVRAS_COMUNS = /^(?:chama|chamar|chamas|chamada|chamadas|chamando|chamou|chamei|chamem|camada|camadas|jade[a-z]+)$/; // parecidas, mas outra coisa
+const VERBO_DE_ABERTURA = /^(?:abrir|abri|abra|abre|abertura|registrar|criar|fazer)$/;
+const INDICA_PEDIDO = /^(?:novo|nova|outro|outra|mais|quero|queria|preciso|gostaria|necessito|urgente)$/;
 function _distanciaMax(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return false;
   const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -68,8 +71,12 @@ function parecePedidoDeChamado(texto) {
   // cliente travou" é relato e "abrir o chamado 037620" é consulta.
   const palavras = norm.split(' ');
   if (palavras.length > 7) return false;
-  const alvo = palavras.findIndex(p => !PALAVRAS_DE_PEDIDO.has(p) && (_palavraProxima([p], 'chamado', 2) || _palavraProxima([p], 'ticket', 1) || _palavraProxima([p], 'jaade', 1)));
-  return alvo >= 0 && palavras.every((p, k) => k === alvo || PALAVRAS_DE_PEDIDO.has(p));
+  const alvo = palavras.findIndex(p => !PALAVRAS_DE_PEDIDO.has(p) && !PALAVRAS_COMUNS.test(p) && (_palavraProxima([p], 'chamado', 2) || _palavraProxima([p], 'ticket', 1) || _palavraProxima([p], 'jaade', 1)));
+  if (alvo < 0 || !palavras.every((p, k) => k === alvo || PALAVRAS_DE_PEDIDO.has(p))) return false;
+  if (_palavraProxima([palavras[alvo]], 'jaade', 1)) return true;
+  // "falar do chamado" e "dois chamados" citam chamado que já existe.
+  if (palavras.some(p => VERBO_DE_ABERTURA.test(p))) return true;
+  return palavras[alvo] !== 'chamados' && !palavras.some(p => /^(?:falar|conversar)$/.test(p)) && (palavras.length === 1 || palavras.some(p => INDICA_PEDIDO.test(p)));
 }
 
 module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar };
