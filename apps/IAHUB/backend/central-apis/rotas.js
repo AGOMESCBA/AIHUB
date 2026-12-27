@@ -47,6 +47,11 @@ function registrar(app, { requireAuth, requireAdmin, requireAdminPage }) {
   app.get(`${API}/conexao`, guarda, rota((req) => banco.conexaoParaTela(req.query.api, empresa(req.query.empresa_id))));
   app.get(`${API}/versoes`, guarda, rota((req) => ({ versoes: banco.versoes(req.query.api) })));
 
+  app.post(`${API}/chamadas/excluir`, gravar, rota((req) => {
+    const id = empresa(req.body.empresa_id), excluidas = banco.excluirChamadas(id, req.body.ids);
+    auditar(req, 'central_api_chamadas_excluir', `${excluidas} registro(s) do histórico de chamadas`, id);
+    return { excluidas };
+  }));
   app.post(`${API}/chave`, gravar, rota((req) => {
     const r = chaves.ROTINAS.find(x => x.id === req.body.rotina);
     if (!r) throw Object.assign(new Error('Rotina não encontrada.'), { status: 404 });

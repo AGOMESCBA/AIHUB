@@ -167,6 +167,12 @@ function registrarChamada(r) {
   d.prepare('DELETE FROM central_apis_chamadas WHERE em < ?').run(new Date(Date.now() - DIAS_CHAMADAS * 86400000).toISOString());
 }
 const chamadas = (empresaId) => db().prepare('SELECT * FROM central_apis_chamadas WHERE empresa_id IN (?, 0) ORDER BY id DESC LIMIT 500').all(Number(empresaId));
+/** Apaga do histórico só o que a empresa enxerga (as dela e as gerais). Devolve quantas saíram. */
+function excluirChamadas(empresaId, ids) {
+  const lista = Array.isArray(ids) ? [...new Set(ids)] : [];
+  if (!lista.length || lista.length > 500 || !lista.every(i => Number.isSafeInteger(i) && i > 0)) throw erro('Selecione de 1 a 500 chamadas.');
+  return db().prepare(`DELETE FROM central_apis_chamadas WHERE empresa_id IN (?, 0) AND id IN (${lista.map(() => '?').join(',')})`).run(Number(empresaId), ...lista).changes;
+}
 /** Último uso real de cada rotina em troca, por empresa: por qual caminho passou e se deu certo. */
 const ultimosUsos = () => db().prepare('SELECT rotina, empresa_id, caminho, em, api, ok, indeterminado, motivo FROM central_apis_chamadas WHERE id IN (SELECT MAX(id) FROM central_apis_chamadas WHERE rotina IS NOT NULL GROUP BY rotina, empresa_id)').all();
 
@@ -178,4 +184,4 @@ function mudarChave(rotina, empresaId, modo, usuario) {
     ON CONFLICT (rotina, empresa_id) DO UPDATE SET modo=excluded.modo, em=excluded.em, por=excluded.por`).run(rotina, empresaId, modo, agora(), usuario);
 }
 
-module.exports = { ultimosUsos, listarChaves, mudarChave, validar, listar, obter, criar, alterar, mudarSituacao, excluir, versoes, conexaoParaTela, salvarConexao, conexaoParaUso, registrarChamada, chamadas };
+module.exports = { ultimosUsos, listarChaves, mudarChave, validar, listar, obter, criar, alterar, mudarSituacao, excluir, versoes, conexaoParaTela, salvarConexao, conexaoParaUso, registrarChamada, chamadas, excluirChamadas };

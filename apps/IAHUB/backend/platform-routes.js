@@ -194,6 +194,13 @@ module.exports = function registrarPlatformRoutes(app, { requireAuth, requireAdm
     res.json(out);
   });
 
+  // O navegador pode preencher o campo com um valor mascarado de outra tela (caso real: chave do LinkedIn, 27/12/2026).
+  app.post(['/api/iahub/platform/ai-config', '/api/iahub/platform/ai-config/test', '/api/iahub/platform/search-config', '/api/iahub/platform/search-config/test'], (req, res, next) => {
+    const mascarada = Object.entries(req.body || {}).some(([campo, v]) => /api_key$/.test(campo) && /[^\x21-\x7e]/.test(String(v || '').trim()));
+    if (!mascarada) return next();
+    res.status(400).json({ ok: false, erro: 'O campo da chave tem um valor inválido, talvez preenchido pelo navegador. Apague o campo para manter a chave salva.' });
+  });
+
   app.post('/api/iahub/platform/ai-config', requireAuth, requireAdmin, requireEmpresa, (req, res) => {
     const eid = empresaId(req);
     const atual = getAiRow(eid);

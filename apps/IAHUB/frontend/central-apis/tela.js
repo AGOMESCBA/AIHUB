@@ -157,11 +157,11 @@
   const linhaApi = (id) => { const a = D.APIS.find(x => x.id === id); return `<button type="button" class="api-uso" data-api="${esc(id)}"><strong>${esc(a?.nome || id)}</strong><span>${esc(D.FORNECEDORES.find(x => x.id === a?.fornecedor)?.nome || '')}</span></button>`; };
   function desenharChaves({ rotinas, chaves, usos = [], pronto = { rotinas: {}, conexoes: [] } }) {
     const falta = (id) => pronto.rotinas[id];
-    const prontaTexto = (id) => (falta(id) === undefined ? '' : falta(id) === null ? '<small class="pronta">Pronta para ligar</small>' : `<small class="falta">${esc(falta(id))}</small>`);
+    const prontaTexto = (id, ligada) => (falta(id) === undefined ? '' : falta(id) === null ? `<small class="pronta">${ligada ? 'Ligada' : 'Pronta para ligar'}</small>` : `<small class="falta">${esc(falta(id))}</small>`);
     const de = (r, e) => chaves.find(c => c.rotina === r && c.empresa_id === e);
     const botao = (r, e, nome) => {
       const c = de(r.id, e), ligado = c?.modo === 'novo';
-      return `${seletor(`${r.nome}, ${nome}`, Object.entries(NOME_MODO), ligado ? 'novo' : 'antigo', `data-r="${r.id}" data-e="${e}"`)}${prontaTexto(r.id)}${c ? `<small>${esc(`${dataHora(c.em)}, ${c.por || 'desconhecido'}`)}</small>` : ''}`;
+      return `${seletor(`${r.nome}, ${nome}`, Object.entries(NOME_MODO), ligado ? 'novo' : 'antigo', `data-r="${r.id}" data-e="${e}"`)}${prontaTexto(r.id, ligado)}${c ? `<small>${esc(`${dataHora(c.em)}, ${c.por || 'desconhecido'}`)}</small>` : ''}`;
     };
     const uso = (r, e) => {
       const u = usos.find(x => x.rotina === r.id && x.empresa_id === e), c = de(r.id, e);
@@ -171,11 +171,14 @@
     };
     const outras = (r) => { const n = chaves.filter(c => c.rotina === r.id && c.modo === 'novo' && c.empresa_id && c.empresa_id !== empresa()).length; return n ? `Novo em ${plural(n, 'outra empresa', 'outras empresas')}` : 'Antigo em todas'; };
     $('chaves').innerHTML = `${empresaAtual ? '' : `<p class="aviso atencao">${SEM_EMPRESA}</p>`}<table class="tab-simples"><thead><tr><th>Rotina</th><th>${esc(empresaAtual?.nome || 'Empresa')}</th><th>Último uso real</th><th>Outras empresas</th></tr></thead><tbody>${rotinas.map(r => `<tr><td><div class="rot"><button type="button" class="mais" data-mais="${r.id}" aria-controls="apis-${r.id}" aria-expanded="${abertas.has(r.id)}" aria-label="APIs de ${esc(r.nome)}" title="Ver as APIs"></button><div><strong>${esc(r.nome)}</strong><br><small>${esc(r.sistema)}${r.nota ? `. ${esc(r.nota)}` : ''}</small></div></div></td>${r.global ? `<td>${botao(r, 0, 'geral')}</td><td>${uso(r, 0)}</td><td><small>Uma chave só, vale para todas</small></td>` : `<td>${empresaAtual ? botao(r, empresaAtual.id, empresaAtual.nome) : ''}</td><td>${empresaAtual ? uso(r, empresaAtual.id) : ''}</td><td><small>${outras(r)}</small></td>`}</tr><tr class="apis" id="apis-${r.id}" ${abertas.has(r.id) ? '' : 'hidden'}><td colspan="4">${r.apis.map(linhaApi).join('')}${r.apoio ? `<small>${esc(r.apoio)}</small>` : ''}</td></tr>`).join('')}</tbody></table>${pronto.conexoes.length ? `<h2 class="sub-conexoes">Conexões de ${esc(empresaAtual?.nome || 'empresa')} usadas pelas APIs</h2><table class="tab-simples conexoes"><tbody>${pronto.conexoes.map(c => `<tr><td><strong>${esc(c.nome)}</strong></td><td>${c.falta ? selo(['Falta cadastrar', 'atencao']) : selo(['Pronta', 'bom'])}</td><td><small>${esc(c.falta || `Vem de: ${c.de}${c.nota ? `. ${c.nota}` : ''}`)}</small></td></tr>`).join('')}</tbody></table>` : ''}`;
-    const marcarTodas = () => { const todas = rotinas.every(r => abertas.has(r.id)); $('abrirTodas').textContent = todas ? 'Recolher as APIs' : 'Mostrar todas as APIs'; $('abrirTodas').setAttribute('aria-expanded', todas); };
+    const marcarTodas = () => { const todas = rotinas.every(r => abertas.has(r.id)); const nome = todas ? 'Recolher as APIs das rotinas' : 'Mostrar as APIs de todas as rotinas'; IaServiceGrade.botaoIcone($('abrirTodas'), { icone: todas ? 'fechar_linhas' : 'abrir_linhas', nome, dica: nome }); $('abrirTodas').setAttribute('aria-expanded', todas); };
     const abrirApis = (id, sim) => { abertas[sim ? 'add' : 'delete'](id); $(`apis-${id}`).hidden = !sim; $('chaves').querySelector(`[data-mais="${id}"]`).setAttribute('aria-expanded', sim); marcarTodas(); };
     $('chaves').querySelectorAll('[data-mais]').forEach(b => { b.onclick = () => abrirApis(b.dataset.mais, !abertas.has(b.dataset.mais)); });
     $('abrirTodas').onclick = () => { const sim = !rotinas.every(r => abertas.has(r.id)); rotinas.forEach(r => abrirApis(r.id, sim)); };
     marcarTodas();
+    const noNovo = rotinas.filter(r => de(r.id, r.global ? 0 : empresa())?.modo === 'novo').length;
+    $('n-chaves').textContent = `${plural(rotinas.length, 'rotina', 'rotinas')}, ${noNovo} em Novo`;
+    IaServiceGrade.telaCheia($('cx-chaves'), $('cx-chaves').querySelector('[data-tela-cheia-grade]'));
     $('chaves').querySelectorAll('[data-api]').forEach(b => { b.onclick = () => ir(`#api/${encodeURIComponent(b.dataset.api)}`); });
     $('chaves').querySelectorAll('.seletor2 button').forEach(b => { b.onclick = seguro(async () => {
       const modo = b.dataset.v, cx = b.parentElement;
@@ -333,16 +336,38 @@
     $('p-aprovar').onclick = decidir(true); $('p-recusar').onclick = decidir(false);
   });
 
+  // Mesmo padrão das Solicitações WhatsApp da Jaade: filtrar desmarca tudo, então linha escondida nunca vai junto.
+  let marcarTodas;
+  function caixaMarcarTodas() {
+    marcarTodas = Object.assign(document.createElement('input'), { type: 'checkbox', title: 'Marcar todas as que aparecem no filtro' });
+    marcarTodas.setAttribute('aria-label', marcarTodas.title);
+    marcarTodas.onchange = (e) => (e.target.checked ? grades.chamadas.selectRow('active') : grades.chamadas.deselectRow());
+    return marcarTodas;
+  }
+  function ligarExclusao(t) {
+    const bt = $('excluir-chamadas'), marcadas = () => t.getSelectedData().map(c => c.id);
+    const atualizar = () => { const n = marcadas().length, visiveis = t.getDataCount('active'); marcarTodas.checked = n > 0 && n === visiveis; marcarTodas.indeterminate = n > 0 && n < visiveis; bt.disabled = !n; $('n-marcadas').textContent = n ? ` · ${plural(n, 'selecionada', 'selecionadas')}` : ''; };
+    t.on('rowSelectionChanged', atualizar);
+    t.on('dataFiltered', () => { t.deselectRow(); queueMicrotask(atualizar); });
+    bt.onclick = seguro(async () => {
+      const ids = marcadas();
+      if (!ids.length || !confirm(`Excluir ${plural(ids.length, 'chamada', 'chamadas')} do histórico? Não dá para desfazer.\n\nO "Último uso real" da aba Chaves vem deste histórico e pode voltar para "Ainda sem registro". As chaves não mudam.`)) return;
+      bt.disabled = true;
+      try { const { excluidas } = await api('/chamadas/excluir', { empresa_id: empresa(), ids }); t.deselectRow(); await telaChamadas(); toast(`${plural(excluidas, 'chamada excluída', 'chamadas excluídas')}.`); } finally { atualizar(); }
+    });
+  }
   const telaChamadas = seguro(async () => {
     mostrar('chamadas');
     const { chamadas } = empresa() ? await api(`/chamadas?empresa_id=${empresa()}`) : { chamadas: [] };
     const nomes = new Map(todas().map(a => [a.id, a.nome]));
-    grade('chamadas', chamadas.map(c => ({ ...c, por: NOME_MODO[c.caminho] || 'Central', quando: c.em, nome: nomes.get(c.api) || c.api, resultado: c.ok ? 'Certo' : c.indeterminado ? 'Conferir no destino' : 'Falhou' })), [
+    const nova = !grades.chamadas, t = grade('chamadas', chamadas.map(c => ({ ...c, por: NOME_MODO[c.caminho] || 'Central', quando: c.em, nome: nomes.get(c.api) || c.api, resultado: c.ok ? 'Certo' : c.indeterminado ? 'Conferir no destino' : 'Falhou' })), [
+      { formatter: 'rowSelection', titleFormatter: caixaMarcarTodas, width: 44, minWidth: 44, hozAlign: 'center', headerHozAlign: 'center', headerSort: false, headerFilter: false, headerTooltip: false },
       { title: 'Quando', field: 'quando', width: 140, formatter: (c) => esc(dataHora(c.getValue())), headerFilterFunc: (f, v) => dataHora(v).includes(f) },
       { title: 'API', field: 'nome', widthGrow: 2, minWidth: 180 }, { title: 'Origem', field: 'origem', widthGrow: 2 }, { title: 'Caminho', field: 'por', width: 120, formatter: (c) => selo([c.getValue(), c.getValue() === 'Antigo' ? '' : 'azul']) }, { title: 'Usuário', field: 'usuario', width: 120 },
       { title: 'Resultado', field: 'resultado', width: 160, formatter: (c) => selo([c.getValue(), c.getData().ok ? 'bom' : c.getData().indeterminado ? 'atencao' : 'ruim']) },
       { title: 'Código', field: 'status', width: 95 }, { title: 'Tempo (ms)', field: 'ms', width: 115 }, { title: 'Motivo', field: 'motivo', widthGrow: 2, formatter: (c) => `<div class="dois">${esc(c.getValue() || '')}</div>` },
     ], { grupos: [['nome', 'API'], ['por', 'Caminho'], ['resultado', 'Resultado'], ['origem', 'Origem']], singular: 'chamada', varios: 'chamadas', vazio: empresaAtual ? `Nenhuma chamada feita pela Central em ${esc(empresaAtual.nome)}.` : SEM_EMPRESA });
+    if (nova) ligarExclusao(t);
   });
 
   // ── Detalhe ────────────────────────────────────────────────────────────────

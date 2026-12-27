@@ -160,6 +160,13 @@ test('rotas: só administrador, com cabeçalho próprio e confirmação para gra
     assert.ok(auditoria.some(a => a.acao === 'central_api_chave' && a.empresa_id === 1));
     assert.ok(!JSON.stringify(auditoria).includes('nao-aparece'));
     assert.equal((await post('previa', { definicao: { metodo: 'GET', caminho: '/{{a}}' } })).status, 200);
+    for (const empresaId of [1, 1, 2]) banco.registrarChamada({ empresaId, api: 'x', origem: 't', ok: true });
+    const daUm = banco.chamadas(1).slice(0, 2).map(c => c.id), daDois = banco.chamadas(2)[0].id, restam = banco.chamadas(1).length - 2;
+    assert.equal((await post('chamadas/excluir', { empresa_id: 1, ids: daUm }, { ...admin, 'Content-Type': 'application/json' })).status, 403);
+    for (const ids of [undefined, [], ['1'], [0], [1.5], '1 OR 1=1']) assert.equal((await post('chamadas/excluir', { empresa_id: 1, ids })).status, 400);
+    assert.deepEqual(await (await post('chamadas/excluir', { empresa_id: 1, ids: [...daUm, daDois] })).json(), { excluidas: 2 }, 'a de outra empresa fica');
+    assert.equal(banco.chamadas(1).length, restam); assert.ok(banco.chamadas(2).some(c => c.id === daDois));
+    assert.ok(auditoria.some(a => a.acao === 'central_api_chamadas_excluir' && a.empresa_id === 1));
   } finally { s.closeAllConnections(); s.close(); }
 });
 

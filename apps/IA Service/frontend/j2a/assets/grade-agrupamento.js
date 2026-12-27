@@ -89,6 +89,8 @@
     sair_tela_cheia: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><path d="M14 10l7-7M3 21l7-7"/>',
     agrupar: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/>',
     seta: '<polyline points="9 18 15 12 9 6"/>',
+    abrir_linhas: '<path d="M4 4h16M4 20h16"/><path d="M12 7.5v9"/><polyline points="9 10 12 7 15 10"/><polyline points="9 14 12 17 15 14"/>',
+    fechar_linhas: '<path d="M4 12h16"/><path d="M12 2.5v6M12 21.5v-6"/><polyline points="9 6 12 9 15 6"/><polyline points="9 18 12 15 15 18"/>',
     filtro: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
     // Ações de linha das grades.
     editar: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',

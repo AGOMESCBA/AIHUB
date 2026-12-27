@@ -23,7 +23,7 @@ function _resolverEid(req, res) {
   return explicit;
 }
 
-function criarTransporter(cfg) {
+async function criarTransporter(cfg) {
   const senha  = cfg.senha;
   const family = Number(cfg.family) || 4;
   if (cfg.tipo === 'gmail') {
@@ -35,17 +35,17 @@ function criarTransporter(cfg) {
     });
   }
   return nodemailer.createTransport({
-    host:   cfg.smtp_host,
+    host:   await require('../../../../packages/email').resolver(cfg.smtp_host, family),
     port:   Number(cfg.smtp_port) || 587,
     secure: !!cfg.smtp_secure,
     auth:   { user: cfg.email, pass: senha },
     family,
-    tls:    { rejectUnauthorized: false },
+    tls:    { rejectUnauthorized: false, servername: cfg.smtp_host },
   });
 }
 
 async function enviarEmailNotificacao(cfg, vaga, dados, pdf_base64, pdf_nome, logFn, empresaId) {
-  const senha = db.getSenhaReal(empresaId), t = criarTransporter({ ...cfg, senha });
+  const senha = db.getSenhaReal(empresaId), t = await criarTransporter({ ...cfg, senha });
   const funcaoNome = vaga.funcao?.nome || `Vaga #${vaga.id}`;
 
   const exps = (dados.experiencias || []).slice(0, 3)
@@ -109,6 +109,19 @@ module.exports = function registerRoutes(app, { requireAuth, requireEmpresa, reg
     res.json({ ok: true });
   });
 
+  // Olhinho da tela: mostra a senha gravada a quem tem a tela Configurações na empresa, com registro na auditoria.
+  app.post('/api/ps/email-senha', requireAuth, requireEmpresa, (req, res) => {
+    const eid = _resolverEid(req, res);
+    if (eid === null) return;
+    const rotinas = req.session.role === 'admin' ? null : require('../../../IAHUB/backend/permissoes/database').getRotinas(req.session.user_id, eid) || [];
+    if (rotinas && !rotinas.includes('configuracoes')) return res.status(403).json({ error: 'Seu usuário não tem acesso à tela Configurações desta empresa.' });
+    const geral = req.body?.conta === 'geral';
+    const senha = geral ? db.getSenhaGeralReal(eid) : db.getSenhaReal(eid);
+    if (!senha) return res.status(404).json({ error: 'Nenhuma senha gravada.' });
+    require('../../../IAHUB/backend/auth/database').registrarAuditoria({ usuario: req.session.user || 'desconhecido', acao: 'email_senha_visualizada', ip: req.ip, empresa_id: eid, detalhes: geral ? 'E-mail geral' : 'E-mail do processo seletivo' });
+    res.set('Cache-Control', 'no-store').json({ senha });
+  });
+
   app.post('/api/ps/email-test', requireAuth, requireEmpresa, async (req, res) => {
     const eid  = _resolverEid(req, res);
     if (eid === null) return;
@@ -119,7 +132,7 @@ module.exports = function registerRoutes(app, { requireAuth, requireEmpresa, reg
     const servidor = cfg.tipo === 'gmail' ? `Gmail (${cfg.email})` : `SMTP ${cfg.smtp_host}:${cfg.smtp_port}`;
     log(`[Email] Iniciando teste de conexão — ${servidor}`, 'info');
     try {
-      const t = criarTransporter({ ...cfg, senha });
+      const t = await criarTransporter({ ...cfg, senha });
       await t.verify();
       log(`[Email] Conexão verificada com sucesso — ${servidor}`, 'success');
       const empNome = crud.buscarPorId('empresas', eid)?.razao_social || req.session.empresa_nome || 'IAHub';
@@ -249,7 +262,7 @@ module.exports = function registerRoutes(app, { requireAuth, requireEmpresa, reg
     }
 
     try {
-      const t = criarTransporter({ ...cfg, senha });
+      const t = await criarTransporter({ ...cfg, senha });
       await t.verify();
       log(`[Email Geral] Conexão verificada com sucesso — ${servidor}`, 'success');
       const empNomeGeral = crud.buscarPorId('empresas', eid)?.razao_social || req.session.empresa_nome || 'IAHub';

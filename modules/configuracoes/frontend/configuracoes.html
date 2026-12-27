@@ -996,10 +996,23 @@
 // ── Utilitário: toggle visibilidade de campos sensíveis ──────────────────────
 const SVG_EYE      = `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>`;
 const SVG_EYE_OFF  = `<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>`;
-function toggleSenha(inputId, btn) {
+const SENHA_GRAVADA = { 'email-senha': 'processo', 'egeral-senha': 'geral' };
+async function toggleSenha(inputId, btn) {
   const input = document.getElementById(inputId);
   const svg   = btn.querySelector('svg');
-  if (!input.value && input.dataset.passwordSaved === '1') {
+  if (!input.value && input.dataset.passwordSaved === '1' && SENHA_GRAVADA[inputId]) {
+    try {
+      const r = await fetch('/api/ps/email-senha', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conta: SENHA_GRAVADA[inputId] }) });
+      const dados = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(dados.error || 'Não foi possível mostrar a senha.');
+      input.value = dados.senha;
+      input.dataset.revelada = '1';
+    } catch (e) { alert(e.message); return; }
+  } else if (input.dataset.revelada === '1' && input.type === 'text') {
+    input.value = ''; // ao ocultar, a senha gravada sai da tela
+    input.dataset.revelada = '';
+  }
+  if (!input.value && input.dataset.passwordSaved === '1' && !SENHA_GRAVADA[inputId]) {
     input.focus();
     btn.title = 'Senha ja gravada. Digite uma nova senha para visualizar.';
     return;
@@ -1015,12 +1028,13 @@ function resetPasswordField(inputId, saved) {
   input.value = '';
   input.type = 'password';
   input.dataset.passwordSaved = saved ? '1' : '0';
+  input.dataset.revelada = '';
   input.placeholder = saved ? '(senha salva - digite para alterar)' : 'Nova senha...';
-  input.oninput = () => { input.dataset.passwordSaved = '0'; };
+  input.oninput = () => { input.dataset.passwordSaved = '0'; input.dataset.revelada = ''; };
   const eyeBtn = input.closest('.pass-wrap')?.querySelector('.btn-pass-toggle');
   if (eyeBtn) {
     eyeBtn.querySelector('svg').innerHTML = SVG_EYE;
-    eyeBtn.title = saved ? 'Senha ja gravada. Digite uma nova senha para visualizar.' : 'Mostrar/ocultar senha';
+    eyeBtn.title = saved && SENHA_GRAVADA[inputId] ? 'Mostrar a senha gravada' : 'Mostrar/ocultar senha';
   }
 }
 
