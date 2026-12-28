@@ -282,6 +282,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         confirmadoAgora:!emEtapaV2 && !!(id.confirmadoAgora || codigo),
         // Fase 3: IA no diálogo só com iatalk.jaade.dialogo_ia ligada (além da maquina_v2).
         ia:(()=>{ const dlg=require('./jaade-dialogo-ia'); return dlg.ligado(empresa) ? dlg : null; })(),
+        entendimento:(()=>{ const e=require('./jaade-entendimento-ia'); return e.ligado(empresa) ? e : null; })(),
         // Fase 5: no meio da abertura, a lista sai e a conversa volta para a mesma pergunta.
         consulta:consultaOn ? {pede:t=>consultaSvc.pedeConsulta(t),
           texto:()=>consultaSvc.responder({empresa,fonte:id.fonte,ctx,telefone,solicitante:id.solicitante,emAbertura:true})} : null});

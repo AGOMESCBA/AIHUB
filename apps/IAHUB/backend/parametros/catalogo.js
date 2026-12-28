@@ -241,6 +241,15 @@ const PARAMETROS = [
     ],
   },
   {
+    chave: 'iatalk.jaade.entendimento_ia', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Conversa livre com a Jaade (IA)', tipo: 'booleano', padrao: false,
+    descricao: 'Ligado, a IA interpreta tudo o que a pessoa fala ou escreve na abertura de chamado, do jeito dela: escolher as opções, contar tudo de uma vez ou corrigir depois. Cliente e usuário continuam conferidos no SoftExpert e o chamado só abre depois do resumo e da confirmação. Desligado, segue como hoje.',
+    ajuda: [
+      'Vale para clientes e consultores, por texto e por áudio (o áudio depende da transcrição ligada no IA Talk).',
+      'Usa a configuração de IA do IA Service da empresa. Cada resposta livre faz uma consulta à IA; número da opção e "sim" não fazem.',
+      'Se a IA não responder em 15 segundos (duas tentativas), a conversa segue pelas regras fixas.',
+    ],
+  },
+  {
     chave: 'iatalk.jaade.consulta', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Consulta de chamados pelo WhatsApp', tipo: 'booleano', padrao: true,
     descricao: 'Ligado, o cliente identificado pode perguntar "meus chamados", "cadê o número do chamado" ou "status do chamado" a qualquer momento e a Jaade lista os 5 chamados mais recentes dos últimos 30 dias, do mais antigo para o mais novo, com o número local, o número do SoftExpert, a data, o assunto e a situação. No meio de uma abertura, a lista sai e a conversa volta para a mesma pergunta, sem perder o que já foi preenchido.',
     ajuda: [

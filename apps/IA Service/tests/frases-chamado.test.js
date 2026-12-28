@@ -123,3 +123,11 @@ test('consultas do ERP e outros assuntos não são pedido de abertura', () => {
   for (const f of ['Quantos chamados foram abertos hoje?', 'Qual o status do meu chamado?', 'Quero o faturamento de hoje.', 'Quero abrir o pedido 123.', 'Listar chamados em aberto.', 'Não quero abrir chamado.', 'Total de chamados do mês'])
     assert.equal(pedeAtendimento(f), false, 'IA Command: ' + f);
 });
+
+test('pedido com tudo dito numa frase só chega à Jaade; consulta e relato que citam chamado não', () => {
+  const { parecePedidoDeChamado: pede } = require('../../../packages/frases-chamado');
+  for (const f of ['Oi Jaade, bom dia, abre um chamado aí pra Caieira, o usuário é o Elson, a nota não transmite', 'Preciso de um chamado pra Sementes Maná, a Ana, erro no workflow',
+    'chamado pra Julia da Plantivo, não gera o boleto', 'Oi Jade, a nota fiscal não transmite', 'O cliente me ligou, a nota não sai, abre um chamado pra Caieira']) assert.ok(pede(f), f);
+  for (const f of ['Quantos chamados foram abertos hoje?', 'me mostra o chamado aberto mais antigo', 'Quero ver o chamado da Caieira', 'Vendas da Jade em dezembro', 'Não preciso de chamado',
+    'novo chamado do cliente travou', 'quero o relatório de chamado por cliente', 'Quero abrir o chamado 037620', 'Clientes que mais compraram, abre por filial']) assert.ok(!pede(f), f);
+});

@@ -17,6 +17,11 @@ const PURO = new RegExp(`^(?:${VONTADE}?${ACAO}${ARTIGO}${ALVO}|${VONTADE}?(?:(?
 // "Quero abrir um chamado porque a nota não transmite": o pedido já vem com o assunto.
 const COM_ASSUNTO = new RegExp(`^${VONTADE}?${ACAO}${ARTIGO}${ALVO}${SISTEMA} (?:porque|por que|pois|que|sobre|para|pra|referente|relacionado|de|do|da|no|na|com|e|estou|esta|meu|minha|o|a|tenho|ele|deu|quando)\\b`);
 
+const ABERTURA_NA_FRASE = /\b(?:abre|abra|abrir|abrindo|registra|registre|registrar|cria|crie|criar|gera|gere|gerar|preciso(?: de)?|quero|queria|necessito(?: de)?)(?: (?:ai|la|aqui|pra mim|para mim|por favor|um|uma|outro|mais|novo|o|esse|este)){0,4} (?:chamado|ticket)\b(?! (?:numero |n |que |aberto|fechado|do dia)?\d)/;
+const CHAMADO_PARA = /^(?:(?:um|outro|mais um|novo) )*(?:chamado|ticket) (?:ai |novo |urgente )?(?:para|pra|pro)\b/;
+const CHAMOU_A_JAADE = /^(?:(?:oi|ola|opa|ei|e ai|bom dia|boa tarde|boa noite) )+ja{1,2}de\b|^jaade\b/;
+const NEGA_OU_CONSULTA = /\bnao (?:quer|prec|abr|registr|cri|ger|consig|da|e |foi|tem|era)|\b(?:nem|quantos?|quais|qual|listar?|mostr[ae]r?|ver|consultar?|status|cancelar?|fechar?|encerrar?|relatorio)\b/;
+
 function _miolo(texto) {
   let t = normalizar(texto);
   for (let i = 0; i < 6 && ABERTURA.test(t); i++) t = t.replace(ABERTURA, '');
@@ -31,7 +36,12 @@ function pedidoDeChamado(texto) {
   if (t.length <= 90 && PURO.test(t)) return 'puro';
   // "abrir o chamado 037620" ou "abrir a chamada de estoque" não é abertura nova.
   if (/\b(?:chamado|ticket) (?:numero |n )?\d/.test(t) || /\bchamada\b/.test(t)) return null;
-  return COM_ASSUNTO.test(t) ? 'com_assunto' : null;
+  if (COM_ASSUNTO.test(t)) return 'com_assunto';
+  // Tudo dito de uma vez ("abre um chamado aí pra Caieira, o usuário é o Elson..."): quem detalha é a Jaade.
+  if (CHAMOU_A_JAADE.test(normalizar(texto))) return 'com_assunto';
+  const antes = t.split(/\b(?:chamado|ticket)\b/)[0].trim().split(' ').slice(-5).join(' ');
+  if (NEGA_OU_CONSULTA.test(antes)) return null;
+  return ABERTURA_NA_FRASE.test(t) || CHAMADO_PARA.test(t) ? 'com_assunto' : null;
 }
 
 const PALAVRAS_DE_PEDIDO = new Set(('eu nos a o um uma dois duas outro outra mais novo nova quero queria preciso gostaria necessito vou vamos pode poderia ' +

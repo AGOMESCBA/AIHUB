@@ -134,6 +134,91 @@ function fonteUnicaOuPadrao(empresa) {
   return { fonte: lista[0].id };
 }
 
+// ── Entendimento por IA (chave iatalk.jaade.entendimento_ia) ──
+const CURTA_RE = /^\s*(?:\d{1,3}|sim|s|ok|cancelar|sair|parar)\s*[.!]?\s*$/i;
+const PERGUNTA_ABERTURA = 'Como posso ajudar? (a pessoa pode pedir para abrir um chamado, já contando tudo ou não)';
+function opcoesDaEtapa(salvo) {
+  if (salvo.etapa === 'escolher_destino' && salvo.proprio) return [`${salvo.proprio.cliente} (empresa da própria pessoa)`, 'Outro cliente'];
+  if (salvo.etapa === 'escolher_pessoa') return (salvo.opcoesPessoa || []).map(p => `${p.solicitante} (${p.cliente})`);
+  if (salvo.etapa === 'escolher_cliente') return (salvo.opcoesCliente || []).map(d => d.cliente);
+  if (salvo.etapa === 'sistema') return ['TOTVS Protheus', 'SoftExpert'];
+  if (salvo.etapa === 'confirmar') return ['Confirmar abertura', 'Cancelar', 'Corrigir'];
+  return [];
+}
+// Na conversa livre a pergunta não ensina comando nem formato: a pessoa responde do jeito dela.
+const TEXTOS_LIVRES = [
+  [/^Perfeito, (.+?)! Identifiquei que você é consultor\.\n\n/, 'Oi, $1! 😊 Vamos abrir o chamado.\n\n'],
+  [/^Perfeito! Identifiquei que você é consultor\.\n\n/, 'Vamos abrir o chamado. 😊\n\n'],
+  [PERGUNTA_CLIENTE, 'Para qual *cliente* é o chamado? Se quiser, já me diga também o usuário e o que está acontecendo.'],
+  [/Responda com o \*número\*(?: desejado)?(?=[:,])/, 'Pode responder com o número ou com o nome'],
+  [/É algum desses\? Responda com o \*número\*, ou digite/, 'É algum desses? Pode dizer o número ou o nome. Se não for, me diga'],
+  [/\n\nOu digite parte do nome do usuário\./, ''],
+  [/Digite (?=(?:outro|parte)\b)/g, 'Me diga '],
+  [/, digite (?=um trecho)/g, ', me diga '],
+  [/ ou `cancelar`\./g, '.'], [/, ou tente outro trecho dos nomes \(ex\.:.*?\)\./, '.'],
+  [/\n1 - \*Confirmar abertura\*\n2 - \*Cancelar\*(?:\n3 - \*Corrigir\*)?/, '\nEstá tudo certo? Posso abrir o chamado?\n1 - *Sim, pode abrir*\n2 - *Cancelar*\n\nSe quiser mudar ou acrescentar algo, é só me dizer.'],
+  [TEXTO_CORRIGIR, 'O que você quer mudar? Pode me dizer direto, do seu jeito.'],
+  ['Abertura emergencial cancelada.', 'Tudo bem, cancelei. Nenhum chamado foi aberto. Quando precisar, é só me chamar. 😊'],
+  ['Solicitação emergencial registrada!', 'Pronto, chamado registrado! ✅'],
+];
+const textoLivre = (t) => TEXTOS_LIVRES.reduce((s, [de, para]) => s.replace(de, para), String(t || ''));
+
+// Aplica no rascunho o que a pessoa disse e devolve como a conversa segue:
+// { texto } = responde no lugar dela às etapas de sempre; { repetir } = refaz a pergunta em aberto.
+function aplicarEntendimento(salvo, u, original = '') {
+  const etapa = salvo.etapa;
+  if (etapa === 'confirmar' && !u.trouxeDado && u.acao === 'confirmar') return u.certeza === 'alta' ? { texto: 'confirmar' } : { repetir: true };
+  if (u.acao === 'cancelar' && !u.relato) return u.certeza === 'alta' ? { texto: 'cancelar' } : { repetir: true };
+  if (u.acao === 'voltar') return { comando: 'voltar' };
+  // Opção das perguntas que são o próprio dado.
+  if (etapa === 'sistema' && u.opcao && !u.sistema) u.sistema = u.opcao === 1 ? 'TOTVS Protheus' : 'SoftExpert';
+  if (etapa === 'confirmar' && u.opcao && !u.sistema && !u.relato && !u.cliente && !u.usuario) {
+    return u.certeza !== 'alta' ? { repetir: true } : u.opcao === 1 ? { texto: 'confirmar' } : u.opcao === 2 ? { texto: 'cancelar' } : { comando: 'corrigir' };
+  }
+
+  let mudou = false;
+  if (u.sistema && u.sistema !== salvo.dados.sistema) { salvo.dados.sistema = u.sistema; mudou = true; }
+  if (u.relato) {
+    const novo = protegerTexto(u.relato);
+    const atual = salvo.dados.relato;
+    if (atual) salvo.relatosAnteriores = [...(salvo.relatosAnteriores || []), atual].slice(-5);
+    salvo.dados.relato = atual && u.modoRelato !== 'substituir' ? `${atual}\n${novo}` : novo;
+    mudou = true;
+  }
+  if (u.anexo === 'remover' && salvo.anexos?.length) { salvo.anexos = []; mudou = true; }
+
+  // Cliente e usuário: sempre procurados no SoftExpert pela mesma busca do passo a passo.
+  const limparPessoa = () => {
+    Object.assign(salvo, { cliente: null, solicitante: null, opcoesPessoa: null, opcoesCliente: null, clienteEscolhido: null, voltarPara: null, etapa: 'identificar_pessoa', destinoPerguntado: true });
+  };
+  const naLista = /^escolher_/.test(etapa || '');
+  // "É o Marcos, da Caieira" respondendo "para quem?": o nome vale mais que a opção "outro cliente".
+  if (etapa === 'escolher_destino' && u.destino === 'proprio' && !u.usuario) return { texto: '1', mudou };
+  if (etapa === 'escolher_cliente' && u.opcao && u.usuario) u.cliente = salvo.opcoesCliente[u.opcao - 1].cliente;
+  else if (naLista && u.opcao && !(etapa === 'escolher_destino' && u.opcao === 2 && (u.cliente || u.usuario))) return { texto: String(u.opcao), mudou };
+  if (u.cliente || u.usuario) {
+    const clienteAtual = salvo.cliente || salvo.clienteEscolhido?.cliente || null;
+    if (!u.cliente && salvo.clienteEscolhido && !salvo.solicitante) {
+      salvo.opcoesPessoa = null;
+      salvo.etapa = 'escolher_usuario';
+      return { texto: u.usuario, mudou };
+    }
+    const cliente = u.cliente || clienteAtual;
+    // Só o nome da pessoa, sem cliente: guardado para usar assim que o cliente for conhecido.
+    limparPessoa();
+    return { texto: cliente && u.usuario ? `${cliente} | ${u.usuario}` : cliente || u.usuario, mudou, soUsuario: !cliente };
+  }
+  if (u.destino && salvo.proprio && !salvo.solicitante && etapa === 'escolher_destino') return { texto: u.destino === 'proprio' ? '1' : '2', mudou };
+  if (u.destino && etapa === 'identificar_pessoa') { salvo.destinoFalado = u.destino; mudou = true; }
+  const refazer = u.corrigir.filter(c => c !== 'anexo' || salvo.anexos?.length);
+  if (refazer.length) return { comando: refazer[0], mudou };
+  if (u.acao === 'corrigir' && etapa === 'confirmar') return { comando: 'corrigir', mudou };
+  if (mudou && salvo.solicitante) { if (etapa === 'confirmar') salvo.etapa = 'revisar'; return { seguir: true, mudou }; }
+  // Respondeu, mas a IA não separou o dado: a etapa trata o texto como sempre.
+  if (u.acao === 'responder' && !u.trouxeDado && ['relato', 'sistema', 'identificar_pessoa', 'escolher_usuario'].includes(etapa)) return { texto: original };
+  return { repetir: true, mudou };
+}
+
 async function responderConsultor(empresa, consultor, evento, texto, envioFn) {
   if (!texto) return true;
   const tel = String(consultor?.telefone || '').replace(/^\+/, '').replace(/\D/g, '');
@@ -168,7 +253,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   }
   let textoBruto = String(mensagem?.texto || '').trim();
   // Frase natural ("abre um chamado pra mim"): mesmo efeito do comando sem complemento.
-  const cmdMatch = textoBruto.match(CMD_RE) || (parecePedidoDeChamado(textoBruto) ? [textoBruto] : null);
+  let cmdMatch = textoBruto.match(CMD_RE) || (parecePedidoDeChamado(textoBruto) ? [textoBruto] : null);
   const ehComandoExplicito = Boolean(cmdMatch && /^\s*\/(chamado|itsm)(?:\s|$)/i.test(textoBruto));
   const fRes = fonteUnicaOuPadrao(empresa);
   if (fRes.erro) return responderConsultor(empresa, consultor, evento, fRes.erro, envioFn);
@@ -197,13 +282,55 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     r = null;
   }
 
+  // Entendimento livre: a IA lê a mensagem com a pergunta em aberto. Número solto, "sim" e o comando
+  // com barra são diretos; com a chave desligada ou a IA fora do ar (null), valem as regras de sempre.
+  const ia = require('./jaade-entendimento-ia');
+  const livre = ia.ligado(empresa);
+  const textoDito = textoBruto;
+  let entendido = null;
+  let naoLida = false;
+  // Na conversa livre o arquivo pode chegar a qualquer momento, com ou sem texto: fica guardado no chamado
+  // e a conversa segue de onde estava (o texto junto é interpretado como qualquer outra mensagem).
+  let arquivo = null;
+  if (livre && !ehVoz && mensagem?.midia?.id && require('./jaade-talk-consumidor').classificarMidia({ midia: mensagem.midia, tipo: mensagem.tipo }) !== 'indisponivel') {
+    arquivo = { id: mensagem.midia.id, nome: mensagem.midia.nome || 'anexo', mime: mensagem.midia.mime || null };
+    mensagem = { ...mensagem, tipo: 'texto', midia: null };
+  }
+  if (livre && textoBruto && !mensagem?.midia && !ehComandoExplicito && !CURTA_RE.test(textoBruto)) {
+    const s = r ? ler(r) : null;
+    entendido = await ia.entender({
+      empresa, etapa: s?.etapa || 'inicio', pergunta: s ? (s.pergunta || s.resposta || '') : PERGUNTA_ABERTURA,
+      opcoes: s ? opcoesDaEtapa(s) : [], mensagem: ehVoz ? String(ctx.mensagem.transcricao.texto) : textoBruto, porAudio: ehVoz,
+      dados: s ? { cliente: s.cliente || s.clienteEscolhido?.cliente || null, usuario: s.solicitante?.nome || null, sistema: s.dados.sistema || null, relato: s.dados.relato || null, anexo: s.anexos?.[0]?.nome || null } : {},
+      naoLidas: s?.naoLidas || [],
+      conversa: (s?.historico || []).map(h => ({ pessoa: h.texto, jaade: String(h.resposta || '').slice(0, 300) })),
+    });
+    naoLida = !entendido;
+    if (!r && entendido) cmdMatch = cmdMatch || (entendido.acao === 'abrir' || entendido.relato || entendido.cliente ? [textoBruto] : null);
+    if (r && entendido?.acao === 'cancelar' && entendido.certeza === 'alta' && !entendido.relato) textoBruto = 'cancelar';
+  }
+
+  // Sem abertura em andamento: conversa solta ou um complemento logo depois de registrar o chamado.
+  if (!r && entendido) {
+    const recente = db.prepare("SELECT id, estado FROM jaade_solicitacoes WHERE empresa=? AND fonte=? AND escopo=? AND estado='confirmada' AND atualizado>? ORDER BY id DESC LIMIT 1")
+      .get(empresa, fonte, esc, agora - TTL_MS);
+    if (recente && entendido.acao !== 'abrir' && !parecePedidoDeChamado(textoBruto)) {
+      return responderConsultor(empresa, consultor, evento, (entendido.acao === 'conversa' && entendido.comentario ? entendido.comentario + '\n\n' : '') +
+        `O chamado *${protocolo(recente)}* já foi registrado. Para acrescentar algo nele, responda pelo próprio chamado. Se for outro problema, é só dizer que quer abrir um novo. 😊`, envioFn);
+    }
+    if (!cmdMatch) {
+      return responderConsultor(empresa, consultor, evento, (entendido.comentario ? entendido.comentario + '\n\n' : '') +
+        'Se quiser abrir um chamado, é só me contar para quem é e o que está acontecendo. 😊', envioFn);
+    }
+  }
+
   if (!r && !cmdMatch) {
     return responderConsultor(empresa, consultor, evento,
       'Nenhuma abertura emergencial em andamento. Para iniciar uma, envie `/itsm` ou `/chamado`.', envioFn);
   }
 
   // Voz: a resposta é entendida conforme a pergunta em aberto (confirmação, destino ou nome).
-  if (r && ehVoz) {
+  if (r && ehVoz && !entendido) {
     const atual = ler(r).etapa;
     if (atual === 'confirmar' && confirmaAbertura(textoBruto)) textoBruto = 'confirmar';
     else if (/^(?:identificar_pessoa|escolher_)/.test(atual || '') && !/^\d+$/.test(textoBruto) && pedidoDeChamado(textoBruto) !== 'puro') {
@@ -213,7 +340,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
 
   if (r && CANCELAR_RE.test(textoBruto)) {
     const antigo = ler(r);
-    const resp = 'Abertura emergencial cancelada.';
+    const resp = livre ? textoLivre('Abertura emergencial cancelada.') : 'Abertura emergencial cancelada.';
     antigo.historico = [...(antigo.historico || []), { em: agora, texto: protegerTexto(textoBruto), resposta: resp, versao: r.versao }];
     antigo.resposta = resp;
     db.prepare("UPDATE jaade_solicitacoes SET evento=?, estado='cancelada', atualizado=?, conteudo=? WHERE id=? AND estado='rascunho'")
@@ -225,7 +352,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
 
   // Repetiu o pedido com a abertura em andamento: repete a pergunta atual (antes a frase era pesquisada
   // como nome de cliente). "Jade" sozinha pode ser nome de pessoa e segue normal.
-  if (r && !ehComandoExplicito && !mensagem?.midia && pedidoDeChamado(textoBruto) === 'puro' && /ch(?:a)?ma?d|ticket/i.test(textoBruto) && ler(r).resposta) {
+  if (r && !entendido && !ehComandoExplicito && !mensagem?.midia && pedidoDeChamado(textoBruto) === 'puro' && /ch(?:a)?ma?d|ticket/i.test(textoBruto) && ler(r).resposta) {
     return responderConsultor(empresa, consultor, evento, ler(r).resposta, envioFn);
   }
 
@@ -255,13 +382,41 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   };
 
   const ehNovoComando = Boolean((!r && cmdMatch) || ehComandoExplicito);
+  // A IA não respondeu e o pedido inicial trazia mais que o pedido: o que a pessoa disse fica guardado e
+  // entra na próxima leitura (nada do que ela contou se perde).
+  if (naoLida && ehNovoComando && pedidoDeChamado(textoBruto) !== 'puro') salvo.naoLidas = [protegerTexto(textoBruto)];
+  else if (entendido) delete salvo.naoLidas;
   let entrada = ehNovoComando ? String(cmdMatch[2] || '').trim() : textoBruto;
   let resposta = '';
   let novoEstado = 'rascunho';
   let prefixo = '';
 
   // Fase 2 (chave ligada): voltar, corrigir, mudar cliente/sistema, alterar relato, trocar anexo.
-  const comandoV2 = v2 && r && !ehNovoComando ? comandoConsultorV2(textoBruto, salvo.etapa) : null;
+  let comentario = '';
+  let conduzido = null;
+  if (entendido && textoBruto !== 'cancelar') {
+    comentario = entendido.comentario;
+    if (ehNovoComando) {
+      // Pedido inicial que já conta tudo ("chamado para a Caieira, usuário Elson, a nota não transmite").
+      const c = aplicarEntendimento(salvo, { ...entendido, acao: 'abrir', opcao: null, corrigir: [] });
+      entrada = c.texto || '';
+      conduzido = c;
+    } else {
+      conduzido = aplicarEntendimento(salvo, entendido, textoBruto);
+      entrada = conduzido.texto || '';
+      if (conduzido.repetir) resposta = salvo.etapa === 'confirmar' ? resumoPrevia(salvo, v2) : salvo.pergunta || salvo.resposta || '';
+    }
+    // Só pediu para abrir: a saudação da pergunta já responde.
+    if (ehNovoComando && !entendido.trouxeDado) comentario = '';
+  }
+  if (arquivo) {
+    const tinha = salvo.anexos?.length > 0;
+    salvo.anexos = [arquivo];
+    prefixo = `${tinha ? 'Troquei o arquivo por' : 'Recebi o arquivo'}: *${arquivo.nome}*. Ele vai junto no chamado. 😊\n\n`;
+    if (!ehNovoComando && !textoBruto) resposta = salvo.etapa === 'confirmar' ? resumoPrevia(salvo, v2) : salvo.pergunta || salvo.resposta || '';
+  }
+  const comandoV2 = conduzido ? (conduzido.comando || null)
+    : v2 && r && !ehNovoComando ? comandoConsultorV2(textoBruto, salvo.etapa) : null;
   if (comandoV2) {
     entrada = '';
     let alvo = comandoV2;
@@ -367,6 +522,17 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     const deps = await clientes.buscarDepartamentos(empresa, fonte, t);
     if (!deps.length) {
       if (silencioso) return null;
+      // Conversa livre: cliente e usuário ditos juntos, sem separação ("plantivo julia", "julia da plantivo").
+      const juntas = livre ? t.split(/\s+/).filter(p => !/^(?:d[aeo]s?|e|na|no)$/i.test(p)) : [];
+      for (let i = 1; i < juntas.length && juntas.length <= 5; i++) {
+        const [a, b] = [juntas.slice(0, i).join(' '), juntas.slice(i).join(' ')];
+        for (const [cli, usu] of [[a, b], [b, a]]) {
+          if (!clientes.palavrasBusca(cli).length || !clientes.palavrasBusca(usu).length) continue;
+          const achados = await clientes.buscarPorClienteEUsuario(empresa, fonte, cli, usu, { aberturaRadar: true });
+          if (achados.length === 1) return escolherPessoa(achados[0]);
+          if (achados.length) return listaPessoas(achados, 'Encontrei mais de um cadastro. Responda com o *número* desejado:');
+        }
+      }
       const pessoas = await clientes.buscarUsuarioEmTodos(empresa, fonte, t, { aberturaRadar: true }).catch(() => []);
       if (pessoas.length) {
         return listaPessoas(pessoas, `Não encontrei cliente com *"${t}"*, mas encontrei estes usuários. Responda com o *número*:`,
@@ -483,7 +649,14 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         // 24/12: com o cadastro do consultor no SoftExpert, pergunta antes para quem é o chamado.
         const proprio = salvo.destinoPerguntado ? null : await cadastroDoConsultor(empresa, fonte, consultor?.telefone);
         salvo.destinoPerguntado = true;
-        if (proprio) {
+        if (proprio && salvo.destinoFalado === 'proprio') {
+          salvo.proprio = proprio;
+          salvo.cliente = proprio.cliente;
+          salvo.solicitante = { ...proprio.solicitante };
+        } else if (proprio && salvo.destinoFalado === 'outro') {
+          salvo.proprio = proprio;
+          resposta = 'Certo. ' + PERGUNTA_CLIENTE;
+        } else if (proprio) {
           salvo.proprio = proprio;
           salvo.etapa = 'escolher_destino';
           resposta = `${saud}Identifiquei que você é consultor.\n\nPara quem é o chamado?\n1 - *${proprio.cliente}* (seu cadastro)\n2 - *Outro cliente*`;
@@ -570,11 +743,18 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       resposta = resumoPrevia(salvo, v2);
     }
   }
+  if (livre) resposta = textoLivre(resposta);
+  const pergunta = resposta;
   if (prefixo && resposta) resposta = prefixo + resposta;
+  if (novoEstado === 'rascunho') {
+    // A pergunta fica guardada sem o comentário: é ela que volta quando a pessoa pergunta outra coisa.
+    salvo.pergunta = pergunta.replace(/^Oi, .+? Vamos abrir o chamado\.\n\n/, '');
+    if (comentario && resposta) resposta = comentario + '\n\n' + resposta;
+  }
 
   const versao = (r?.versao || 0) + 1;
   salvo.expiraEmMs = agora + TTL_MS;
-  salvo.historico = [...(salvo.historico || []), { em: agora, texto: protegerTexto(textoBruto), resposta, versao }].slice(-12);
+  salvo.historico = [...(salvo.historico || []), { em: agora, texto: protegerTexto(textoDito), resposta, versao }].slice(-12);
 
   const intervalo = require('./jaade-whatsapp-se').intervalo(empresa, fonte);
   let idRegistro = r?.id || null;
@@ -613,6 +793,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       (intervalo
         ? `\nEntrou na fila de abertura. Em instantes o chamado é criado no SoftExpert e você e o cliente (${salvo.solicitante.nome}) receberão o número por aqui.`
         : '\nAbertura automática está desligada; o chamado pode ser integrado manualmente na tela Solicitações WhatsApp.');
+    if (livre) resposta = textoLivre(resposta);
     salvo.resposta = resposta;
     salvo.historico[salvo.historico.length - 1].resposta = resposta;
     db.prepare('UPDATE jaade_solicitacoes SET conteudo=? WHERE id=?').run(encryptSecret(JSON.stringify(salvo)), idRegistro);
@@ -640,4 +821,4 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   return respondido;
 }
 
-module.exports = { tratarEvento, CMD_RE };
+module.exports = { tratarEvento, aplicarEntendimento, CMD_RE };

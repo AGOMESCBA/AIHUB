@@ -89,6 +89,17 @@ const ehComplemento=texto=>relatoValido(texto) && !/\?\s*$/.test(String(texto||'
 // Só o arquivo que o IA Talk não conseguiu guardar: nenhum tipo é recusado.
 function recusaMidia() { return 'Não consegui receber esse arquivo pelo WhatsApp.'; }
 
+// Conversa livre: as perguntas não ensinam comando nem formato (a pessoa responde do jeito dela).
+const TEXTOS_LIVRES=[
+  [/Entendi! 😊\n\nAntes de eu montar o resumo, você gostaria/,'Antes de eu montar o resumo, você gostaria'],
+  ['Envie o arquivo por aqui ou responda *1* (ou *não*) para seguir direto para a confirmação.','Pode mandar por aqui, ou me diga que seguimos sem arquivo.'],
+  ['Envie o novo arquivo (ele substitui o atual) ou responda *1* para ficar sem anexo.\nPara manter como está, digite *voltar*.','Pode mandar o novo arquivo, que ele substitui o atual. Se preferir, me diga para tirar o anexo ou deixar como está.'],
+  [DICA,''],
+  ['é só mandar *1* para abrir um novo chamado','é só me chamar'],
+  [/\n1 - \*Confirmar abertura\*\n2 - \*Cancelar\*(?:\n3 - \*Corrigir\*)?/,'\nEstá tudo certo? Posso abrir o chamado?\n1 - *Sim, pode abrir*\n2 - *Cancelar*\n\nSe quiser mudar ou acrescentar algo, é só me dizer.'],
+];
+const textoLivre=t=>TEXTOS_LIVRES.reduce((s,[de,para])=>s.replace(de,para),String(t||''));
+
 /**
  * Trata uma mensagem com a identidade já confirmada.
  * @param {object} p
@@ -102,7 +113,8 @@ function recusaMidia() { return 'Não consegui receber esse arquivo pelo WhatsAp
  * @param {boolean} p.confirmadoAgora identidade confirmada nesta mensagem (código)
  */
 // consulta (Fase 5, chave iatalk.jaade.consulta): {pede(texto), texto()} — lista real no lugar do texto fixo.
-async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,confirmadoAgora=false,ia=null,consulta=null}) {
+async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,confirmadoAgora=false,ia=null,entendimento=null,consulta=null}) {
+  if (entendimento) { const enviar=entregar; entregar=t=>enviar(textoLivre(t)); }
   const agora=Date.now();
   const lido=estadoRepo.ler(ctx,agora);
   const identidade=JSON.stringify([id.fonte,id.solicitante.id,id.solicitante.cddepartment]);
@@ -115,7 +127,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
   let prefixo='';
   if (!vigente && lido?.expirou && lido.etapa!=='MENU') prefixo=EXPIRADO;
   const entradaCtx={...ctx,telefone};
-  const textoBruto=String(ctx.texto||'');
+  let textoBruto=String(ctx.texto||'');
   const texto=protegerTexto(textoBruto);
 
   const ir=(nova)=>{ if (etapa && etapa!==nova) d.pilha=[...(d.pilha||[]),etapa].slice(-10); etapa=nova; };
@@ -185,6 +197,57 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
     return {resposta,fim:true};
   }
 
+  // Entendimento livre (chave iatalk.jaade.entendimento_ia): a IA lê a mensagem com a pergunta em aberto.
+  // null = chave desligada, resposta direta (número, "sim") ou IA fora do ar: regras de sempre.
+  const OPCOES={SISTEMA:['TOTVS Protheus','SoftExpert'],CONFIRMACAO:['Confirmar abertura','Cancelar','Corrigir'],
+    CORRIGIR_CAMPO:['Sistema','Relato','Anexo'],ANEXO_FALHOU:['Seguir sem anexo','Encerrar']};
+  const NOME_ETAPA={CONFIRMACAO:'confirmar'};
+  async function entender() {
+    if (!entendimento || tipoMidia || !textoBruto.trim() || /^\s*(?:\d{1,3}|sim|s|ok|cancelar|voltar)\s*[.!]?\s*$/i.test(textoBruto)) return null;
+    return entendimento.entender({empresa:ctx.empresa,etapa:etapa?(NOME_ETAPA[etapa]||etapa.toLowerCase()):'inicio',
+      pergunta:!etapa ? 'Como posso ajudar? (a pessoa pode pedir um chamado, já contando tudo ou não)'
+        : d.complementoPendente ? 'Quer que eu acrescente isto ao relato do chamado? '+d.complementoPendente : pergunta(etapa),
+      opcoes:d.complementoPendente ? [] : (OPCOES[etapa]||[]),mensagem:textoBruto,porAudio:!!ctx.viaVoz,
+      dados:{cliente:id.cliente||null,usuario:id.solicitante?.nome||null,sistema:d.sistema||null,relato:d.relato||null,anexo:d.anexo?.nome||null},
+      conversa:d.ultimaResposta?[{jaade:String(d.ultimaResposta).slice(0,400)}]:[]}).catch(()=>null);
+  }
+  function guardarDados(u) {
+    let mudou=false;
+    if (u.sistema && u.sistema!==d.sistema) { d.sistema=u.sistema; mudou=true; }
+    if (u.relato) {
+      const novo=protegerTexto(u.relato).trim();
+      if (d.relato) d.relatosAnteriores=[...(d.relatosAnteriores||[]),d.relato].slice(-5);
+      d.relato=(d.relato && !d.substituirRelato && u.modoRelato!=='substituir' ? d.relato+'\n'+novo : novo).slice(0,6000);
+      delete d.substituirRelato; mudou=true;
+    }
+    if (u.anexo==='remover' && d.anexo) { delete d.anexo; mudou=true; }
+    return mudou;
+  }
+  // Devolve a resposta pronta, {cmd} ou {texto} para o caminho de sempre, ou null.
+  async function conduzir(u) {
+    const com=(t)=>(u.comentario?u.comentario+'\n\n':'')+t;
+    if (u.acao==='cancelar' && !u.relato) return u.certeza==='alta' ? {cmd:'cancelar'} : com(pergunta(etapa));
+    if (u.acao==='voltar') return {cmd:'voltar'};
+    if (u.acao==='consultar' && !u.relato) return {cmd:'consulta'};
+    if (d.complementoPendente && !u.trouxeDado && ['sim','nao'].includes(u.acao)) return {texto:u.acao==='sim'?'sim':'não'};
+    if (etapa==='CONFIRMACAO' && u.acao==='confirmar' && !u.trouxeDado) return u.certeza==='alta' ? {texto:'1'} : com(pergunta(etapa));
+    if (etapa==='SISTEMA' && u.opcao && !u.sistema) u.sistema=OPCOES.SISTEMA[u.opcao-1];
+    limparPendencias();
+    if (guardarDados(u)) {
+      if (['CONFIRMACAO','CORRIGIR_CAMPO'].includes(etapa) && d.sistema && d.relato) d.retorno='CONFIRMACAO';
+      if (u.anexo==='sem') d.etapaAnexoConcluida=true;
+      return seguir(u.comentario);
+    }
+    if (u.opcao && OPCOES[etapa]) return u.certeza==='alta' || etapa==='CORRIGIR_CAMPO' ? {texto:String(u.opcao)} : com(pergunta(etapa));
+    if (u.anexo==='sem' && ['ANEXO','ANEXO_FALHOU'].includes(etapa)) return {texto:'1'};
+    if (u.anexo==='vai_enviar') return com('Pode enviar o arquivo por aqui mesmo. 😊');
+    const campo=u.corrigir.find(c=>c!=='cliente');
+    if (campo) return {cmd:campo};
+    if (u.acao==='corrigir') return {cmd:'corrigir'};
+    if (u.acao==='responder' && !u.trouxeDado) return null;
+    return com(pergunta(etapa));
+  }
+
   let resposta, fim=false;
   try {
     // Início: sem estado vigente.
@@ -199,7 +262,10 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
       else if (tipoMidia) prefixo+=recusaMidia(tipoMidia)+'\n\n';
       const primeiroNome=String(id.solicitante?.nome||'').trim().split(/\s+/)[0];
       const saud=(inicio || confirmadoAgora) ? `${primeiroNome?`Perfeito, ${primeiroNome}! `:'Perfeito! '}Já identifiquei seu cadastro${id.cliente?` (${id.cliente})`:''}.` : '';
-      if (!inicio && !confirmadoAgora && relatoValido(textoBruto)) {
+      const u=confirmadoAgora ? null : await entender();
+      if (u && guardarDados(u)) {
+        resposta=prefixo+await seguir([saud,u.comentario].filter(Boolean).join('\n'));
+      } else if (!inicio && !confirmadoAgora && relatoValido(textoBruto)) {
         // O cliente já começou contando o problema: guardado como relato (nunca soma depois).
         d.relato=texto.trim().slice(0,6000);
         d.sistema=sistemaDe(textoBruto,true);
@@ -210,14 +276,19 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
         resposta=prefixo+await seguir(saud);
       }
     } else {
-      let cmd=ctx.tipo==='texto' || textoBruto ? comandoGeral(textoBruto) : null;
+      const u=await entender();
+      const c=u ? await conduzir(u) : null;
+      if (c?.texto) textoBruto=c.texto;
+      let cmd=c?.cmd || (!u && (ctx.tipo==='texto' || textoBruto) ? comandoGeral(textoBruto) : null);
       if (!cmd && consulta && !tipoMidia && consulta.pede(textoBruto)) cmd='consulta';
       const complemento=d.complementoPendente;
       const comNumero=etapa==='CONFIRMACAO';
       const respondeComplemento=complemento && !cmd && ['ANEXO','CONFIRMACAO'].includes(etapa) && !tipoMidia && (ehSim(textoBruto,comNumero) || ehNao(textoBruto,comNumero));
       // Respondeu outra coisa: a pergunta do complemento é descartada (nada é somado).
       if (complemento && !respondeComplemento) delete d.complementoPendente;
-      if (respondeComplemento) {
+      if (typeof c==='string') {
+        resposta=c;
+      } else if (respondeComplemento) {
         delete d.complementoPendente;
         if (ehSim(textoBruto,comNumero)) {
           d.relato=[d.relato,complemento].filter(Boolean).join('\n').slice(0,6000);
@@ -225,7 +296,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
         } else {
           resposta=etapa==='CONFIRMACAO' ? 'Tudo bem, deixei o relato como estava.\n\n'+pergunta('CONFIRMACAO') : 'Tudo bem, deixei o relato como estava.\n\n'+PERGUNTA_ANEXO;
         }
-      } else if (!cmd && !tipoMidia && !(etapa==='CONFIRMACAO' && confirmaAbertura(textoBruto)) && pedidoDeChamado(textoBruto)==='puro' && !/ja{1,2}de/i.test(textoBruto)) {
+      } else if (!u && !cmd && !tipoMidia && !(etapa==='CONFIRMACAO' && confirmaAbertura(textoBruto)) && pedidoDeChamado(textoBruto)==='puro' && !/ja{1,2}de/i.test(textoBruto)) {
         // Repetiu "quero abrir um chamado" no meio da abertura: nunca vira relato nem complemento.
         resposta='Seu chamado já está em andamento. 😊\n\n'+pergunta(etapa);
       } else if (cmd==='cancelar') {

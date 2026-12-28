@@ -436,3 +436,21 @@ test('teste real 24/12: "Corrigir" antes do relato não abre o menu nem repete c
   assert.match(doResumo, /Para ver o resumo de novo, digite \*voltar\*/);
   assert.match(await a.enviar('voltar'), /Confira os dados/);
 });
+
+test('conversa livre (IA) no fluxo do cliente: tudo de uma vez, correção no resumo e confirmação só com sim claro', async t => {
+  const a = await ambiente(t, 'cv-livre');
+  t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+  const ia = require('../backend/services/jaade-entendimento-ia');
+  const fila = [];
+  ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+  t.after(() => ia._definir());
+  const dizer = (texto, u) => { fila.push(u); return a.enviar(texto); };
+  assert.match(await dizer('quero abrir um chamado, no Protheus o pedido trava', { acao: 'abrir', sistema: 'Protheus', relato: 'o pedido trava' }), /gostaria de enviar um arquivo/);
+  assert.match(await dizer('tô sem print', { acao: 'responder', anexo: 'sem' }), /o pedido trava[\s\S]*Posso abrir o chamado\?/);
+  assert.match(await dizer('esqueci, só na filial 02', { acao: 'responder', relato: 'só na filial 02', modo_relato: 'acrescentar' }), /o pedido trava\nsó na filial 02/);
+  assert.match(await dizer('o sistema é o SoftExpert', { acao: 'responder', sistema: 'SoftExpert' }), /Sistema:\* SoftExpert/);
+  assert.match(await dizer('peraí', { acao: 'confirmar', certeza: 'baixa' }), /Confira os dados/);
+  assert.equal(a.ultimo().estado, 'rascunho');
+  assert.match(await dizer('manda ver', { acao: 'confirmar' }), /JA-\d+/);
+  assert.equal(a.ultimo().estado, 'confirmada');
+});

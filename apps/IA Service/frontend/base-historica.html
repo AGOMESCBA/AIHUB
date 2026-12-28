@@ -1110,6 +1110,10 @@
                 <div class="jade-ctl"><select id="jade-wa-consultor" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select></div>
               </div>
               <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-wa-livre">Conversa livre com a Jaade (IA)</label><div class="jade-desc">A IA entende o que a pessoa fala ou escreve do jeito dela: escolher as opções, contar tudo de uma vez ou corrigir depois. Vale para clientes e consultores. O chamado só abre depois do resumo confirmado.</div></div>
+                <div class="jade-ctl"><select id="jade-wa-livre" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select></div>
+              </div>
+              <div class="jade-linha">
                 <div><label class="jade-rot" for="jade-wa-interpretacao">Interpretar mensagens ambíguas com IA</label><div class="jade-desc">Após identificar o solicitante, envia trechos protegidos (sem credenciais) ao provedor de IA da empresa para ajudar a entender mensagens ambíguas.</div></div>
                 <div class="jade-ctl"><select id="jade-wa-interpretacao" class="form-control"><option value="0">Desligado</option><option value="1">Ligado</option></select></div>
               </div>
@@ -1873,6 +1877,7 @@
       document.getElementById('jade-wa-segredo').placeholder = seg?.definido ? '•••••••• definido — digite para trocar' : 'Digite o segredo (whsec_...)';
       document.getElementById('jade-wa-atendimento').value = map.get('iatalk.jaade.atendimento')?.valor ? '1' : '0';
       document.getElementById('jade-wa-consultor').value = map.get('iatalk.jaade.abertura_consultor')?.valor ? '1' : '0';
+      document.getElementById('jade-wa-livre').value = map.get('iatalk.jaade.entendimento_ia')?.valor ? '1' : '0';
       document.getElementById('jade-wa-interpretacao').value = map.get('iatalk.jaade.interpretacao')?.valor ? '1' : '0';
       document.getElementById('jade-wa-setor').value = map.get('iatalk.jaade.setor_humano')?.valor || '';
       if (status) status.textContent = 'Estes parâmetros são salvos junto pelo botão Salvar no topo.';
@@ -1889,6 +1894,7 @@
       'iatalk.jaade.aplicacao': document.getElementById('jade-wa-aplicacao').value.trim(),
       'iatalk.jaade.atendimento': document.getElementById('jade-wa-atendimento').value === '1',
       'iatalk.jaade.abertura_consultor': document.getElementById('jade-wa-consultor').value === '1',
+      'iatalk.jaade.entendimento_ia': document.getElementById('jade-wa-livre').value === '1',
       'iatalk.jaade.interpretacao': document.getElementById('jade-wa-interpretacao').value === '1',
       'iatalk.jaade.setor_humano': document.getElementById('jade-wa-setor').value.trim(),
     };
