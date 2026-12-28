@@ -81,13 +81,14 @@ function montarCampos(d) {
   if (!PRODUTOS.includes(produto)) erro('Produto do chamado inválido.');
   // Protheus exige família e papel funcional; no SoftExpert os módulos não têm família
   // e os chamados da tela gravam esses campos vazios.
-  const moduloOk = produto === 'Protheus' ? m.nome && m.familia && m.papel : m.nome;
+  const iso = v => texto(classificacao.textoIso(v));
+  const moduloOk = produto === 'Protheus' ? iso(m.nome) && iso(m.familia) && iso(m.papel) : m.nome;
   const obrigatorios = { 'CDUSER do solicitante': s.cduser, 'IDUSER do solicitante': s.iduser, solicitante: s.nome, 'e-mail do solicitante': s.email,
     cliente: c.nome, 'identificador do departamento': c.documento, coordenador: d.coordenador, assunto: d.titulo, descrição: d.descricao,
-    serviço: sv.oid && sv.nome, módulo: moduloOk, 'nível de SLA': sv.nivel && sv.sla, 'prazo do SLA': sv.horas };
-  const faltam = Object.entries(obrigatorios).filter(([, v]) => !texto(v)).map(([k]) => k);
+    serviço: iso(sv.oid) && sv.nome, módulo: moduloOk, 'nível de SLA': iso(sv.nivel) && sv.sla, 'prazo do SLA': sv.horas };
+  const faltam = Object.entries(obrigatorios).filter(([, v]) => !iso(v)).map(([k]) => k);
   if (faltam.length) erro('Abertura incompleta: ' + faltam.join(', ') + '.');
-  if (!/^\d{1,19}$/.test(texto(s.cduser)) || !/^\d{1,10}$/.test(texto(sv.nivel)) || !(Number(sv.horas) > 0)) erro('Identificadores numéricos inválidos na abertura.');
+  if (!/^\d{1,19}$/.test(texto(s.cduser)) || !/^\d{1,10}$/.test(texto(sv.nivel)) || !Number.isFinite(Number(sv.horas)) || !(Number(sv.horas) > 0)) erro('Identificadores numéricos inválidos na abertura.');
   const campos = {
     dp: c.nome, cnpjcpf: c.documento, cduser: s.cduser, iduser: s.iduser, nmsolicitante: s.nome, email: s.email,
     matrilogado: s.iduser, cdusat: s.iduser, codigousuario: s.nome + ' - ' + c.nome,
@@ -100,7 +101,7 @@ function montarCampos(d) {
   if (texto(s.cargo)) campos.func = s.cargo;
   if (texto(s.telefone)) campos.teleramal = s.telefone;
   for (const [k, v] of Object.entries(campos)) {
-    campos[k] = texto(classificacao.textoIso(v));
+    campos[k] = iso(v);
     if (!campos[k] && ['familia', 'papelfuncional'].includes(k)) { delete campos[k]; continue; }
     if (k !== 'paragrafo3' && campos[k].length > 2040) erro('Campo ' + k + ' acima do tamanho aceito pelo SoftExpert.');
   }

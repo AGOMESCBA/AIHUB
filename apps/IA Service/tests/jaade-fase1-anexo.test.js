@@ -37,7 +37,7 @@ function aberturaConcluida(chave, protocolo = '000123') {
   }
   const ev = JSON.stringify([{ etapa: 'conferencia', resultado: 'conferido', origem: { ...origem, protocolo, idprocess: protocolo, anexos: 1 } }]);
   db.prepare(`INSERT OR REPLACE INTO softexpert_aberturas (empresa_id,fonte_id,canal,chave,referencia,estado,protocolo,dados_json,eventos_json,criado_em,atualizado_em)
-    VALUES (1,'f','IA-WHATSAPP',?,?,'concluida',?,'{"cduser":"3"}',?,datetime('now'),datetime('now'))`).run(chave, 'REF-' + chave, protocolo, ev);
+    VALUES (1,'f','IA-WHATSAPP',?,?,'concluida',?,'{"cduser":"3","oidservico":"servico","servicos":"Serviço"}',?,datetime('now'),datetime('now'))`).run(chave, 'REF-' + chave, protocolo, ev);
 }
 const vencerEspera = (id = 1) => db.prepare('UPDATE jaade_solicitacoes SET anexo_proxima_em=? WHERE id=?').run(Date.now() - 1, id);
 
@@ -46,7 +46,7 @@ beforeEach(t => {
   db = dbs.inicializarDB(':memory:');
   db.prepare("INSERT INTO jaade_talk_responsaveis VALUES(1,'a','c','cv',1,'jaade')").run();
   db.prepare("INSERT INTO jaade_talk_responsaveis VALUES(1,'a','c','cv2',1,'jaade')").run();
-  cfg = { ativo: true, modo: 'publicar', aberturaWhatsapp: true, aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, intervaloMinutos: 10,
+  cfg = { ativo: true, modo: 'publicar', aberturaWhatsapp: true, aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, aberturaServicoPadrao: { oid: 'servico', nome: 'Serviço' }, aberturaServicoPadraoSe: { oid: 'servico', nome: 'Serviço SE' }, intervaloMinutos: 10,
     canalAviso: 'iatalk', destinatariosAvisoWhatsapp: [{ nome: 'Equipe', telefone: '5565900000001' }] };
   const stub = (mod, k, v) => t.mock.method(mod, k, () => v);
   stub(require('../backend/repositories/jade-pa-repository'), 'getConfig', cfg);

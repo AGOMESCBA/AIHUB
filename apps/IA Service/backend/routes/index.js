@@ -821,16 +821,20 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
   app.put('/api/ia-service/base-historica/fontes/:id/jade-pa', async (req, res) => {
     try {
       const {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
-        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp, aberturaSoftexpert,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, aberturaServicoPadrao, aberturaServicoPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        gruposAvisoFalha, gruposAvisoSucesso, gruposAvisoWhatsapp, avisoWhatsappSempre, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp, aberturaSoftexpert,
         avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar, aberturaEmailPorCiclo, aberturaEmailSimultaneos,
       } = req.body || {};
+      const opcoesAbertura = { aberturaEmail, aberturaEmailPorCiclo, aberturaEmailSimultaneos, aberturaWhatsapp,
+        aberturaModuloPadrao, aberturaModuloPadraoSe, aberturaServicoPadrao, aberturaServicoPadraoSe };
+      if (req.session?.role !== 'admin' && Object.values(opcoesAbertura).some(v => v !== undefined))
+        return res.status(403).json({error:'Somente administradores podem alterar as opções de abertura de chamados.'});
       // Chave da empresa "Abertura no SoftExpert" (antes em Parâmetros por Empresa): só administrador.
       const salvo = await require('../services/jaade-empresa-config').salvarComChave({
         empresaId: req.svcEmpresaId, usuarioId: req.session?.user_id, papel: req.session?.role, alvo: req.params.id, aberturaSoftexpert,
       }, () => jadePaService.salvarConfig(req.svcEmpresaId, req.params.id, {
-        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
-        gruposAvisoFalha, gruposAvisoSucesso, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp,
+        ativo, modo, devolucaoAtiva, referenciaAtiva, avisoArquivosAtivo, coletarLogs, aberturaEmail, aberturaWhatsapp, aberturaModuloPadrao, aberturaModuloPadraoSe, aberturaServicoPadrao, aberturaServicoPadraoSe, intervaloMinutos, limiteDiario, processamentosSimultaneos, usuarioSoftexpert, somenteChamados, servicosResponder,
+        gruposAvisoFalha, gruposAvisoSucesso, gruposAvisoWhatsapp, avisoWhatsappSempre, canalAviso, destinatariosAvisoFalha, destinatariosAvisoSucesso, destinatariosAvisoWhatsapp,
         avisoRadar, gruposAvisoRadar, destinatariosAvisoRadar, aberturaEmailPorCiclo, aberturaEmailSimultaneos,
       }));
       res.json(salvo);
@@ -913,6 +917,15 @@ module.exports = function registrarRotas(app, { requireAuth, requireIaService })
     try {
       res.set('Cache-Control', 'no-store');
       res.json(await jadePaService.listarGruposAviso(req.svcEmpresaId, req.params.id));
+    } catch (err) {
+      _handleErro(res, err);
+    }
+  });
+
+  app.get('/api/ia-service/base-historica/fontes/:id/jade-pa/iatalk-usuarios', (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(jadePaService.listarUsuariosTalkAviso(req.svcEmpresaId, req.params.id));
     } catch (err) {
       _handleErro(res, err);
     }

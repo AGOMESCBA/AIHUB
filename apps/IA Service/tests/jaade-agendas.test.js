@@ -31,7 +31,8 @@ beforeEach(() => {
   jobsDb.getDB().exec('DELETE FROM jobs_execucoes; DELETE FROM jobs_controle; DELETE FROM jobs_pedidos; DELETE FROM jobs_concessoes; DELETE FROM jobs_servico; DELETE FROM jobs_config');
   repo.salvarConfig(1, f, { ativo: true, modo: 'publicar', usuarioSoftexpert: '1', coletarLogs: true,
     aberturaEmail: true, aberturaWhatsapp: true, intervaloMinutos: 15,
-    aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, aberturaModuloPadraoSe: { nome: 'Processos', familia: 'P' } });
+    aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, aberturaModuloPadraoSe: { nome: 'Processos', familia: 'P' },
+    aberturaServicoPadrao: { oid: 'srv-p', nome: 'Apoio' }, aberturaServicoPadraoSe: { oid: 'srv-se', nome: 'Erro Médio' } });
   inicio = Date.parse(config().proximoCicloEm) - 15 * minuto;
 });
 after(() => banco.fecharDB());

@@ -23,7 +23,7 @@ beforeEach(t=>{
   process.env.SVC_DATA_CRYPTO_KEY=require('node:crypto').randomBytes(32).toString('hex');
   db=dbs.inicializarDB(':memory:');
   db.prepare("INSERT INTO jaade_talk_responsaveis VALUES(1,'a','c','cv',1,'jaade')").run();
-  cfg={ativo:true,modo:'publicar',aberturaWhatsapp:true,aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},intervaloMinutos:10};
+  cfg={ativo:true,modo:'publicar',aberturaWhatsapp:true,aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},aberturaModuloPadraoSe:{nome:'Workflow',familia:''},aberturaServicoPadrao:{oid:'servico',nome:'Serviço'},aberturaServicoPadraoSe:{oid:'servico-se',nome:'Erro Médio ou de Menor Impacto'},intervaloMinutos:10};
   const stub=(mod,k,v)=>t.mock.method(mod,k,()=>v);
   stub(require('../backend/repositories/jade-pa-repository'),'getConfig',cfg);
   stub(require('../backend/repositories/agente-local-repository'),'getFonte',{ativo:true});
@@ -645,4 +645,142 @@ test('seis solicitações no mesmo disparo geram dois lotes e falhas aguardam a 
   }
   assert.equal(eventos.mock.calls.length,2);
   assert.equal(db.prepare("SELECT count(*) n FROM jaade_solicitacoes WHERE integracao='revisar'").get().n,6);
+});
+
+test('classificação de serviço usa IA quando encontra no catálogo e usa padrão configurado quando IA retorna null', async t => {
+  const aiCfg = require('../backend/services/ai-config-service');
+  const aiCli = require('../backend/services/ai-provider-client');
+  t.mock.method(aiCfg, 'resolverKeysEOrdem', () => ({ keys: { gemini: 'k' }, cfg: {} }));
+  t.mock.method(aiCli, 'candidatosElegiveis', () => ['gemini']);
+  t.mock.method(clientes, 'modulosSoftexpert', async () => ({
+    modulos: [{ nome: 'Workflow', familia: '' }, { nome: 'Documento', familia: '' }],
+    servicos: [
+      { oid: 'srv-duvida', nome: 'Dúvidas Sitêmicas', nivel: '1', sla: 'Normal', horas: 16 },
+      { oid: 'srv-critico', nome: 'Erro Crítico', nivel: '2', sla: 'Alto', horas: 8 },
+      { oid: 'srv-medio', nome: 'Erro Médio ou de Menor Impacto', nivel: '3', sla: 'Médio', horas: 12 },
+    ],
+  }));
+  t.mock.method(clientes, 'servicoPorOid', async (_e, _f, oid) => ({
+    oid, nome: oid === 'servico-se' ? 'Erro Médio ou de Menor Impacto' : 'Serviço', nivel: '3', sla: 'Médio', horas: 12,
+  }));
+
+  // 1) IA identifica módulo e serviço específicos no catálogo do SoftExpert.
+  t.mock.method(aiCli, 'chamarIA', async (keys, cfgAi, system) => {
+    if (system.includes('serviço')) return { texto: '{"indice": 0}' };
+    return { texto: '{"indice": 1}' };
+  });
+  const ctx1 = { empresa: 1, aplicacao: 'a', canal: 'c', conversa: 'cv', contato: 'ct', responsavel_versao: 1, evento: 'x', texto: 'Dúvida' };
+  const r1 = { rascunhoVersao: 1, dadosConhecidos: { sistema: 'SoftExpert', ambiente: 'producao', relato: 'Como faço para configurar o fluxo de documento?' }, respostaTexto: 'Resumo', proximoPasso: 'apresentar_previa_para_confirmacao' };
+  await solicitacoes.registrar(ctx1, identidade, r1);
+  await solicitacoes.registrar({ ...ctx1, evento: 'y', texto: 'sim' }, identidade, { ...r1, proximoPasso: 'confirmar_registro_local' });
+  const p1 = await fila.previa(1, 'f', 1);
+  assert.equal(p1.modulo, 'Documento');
+  assert.equal(p1.servico, 'Dúvidas Sitêmicas');
+  assert.match(p1.descricao, /serviço \*\*Dúvidas Sitêmicas\*\* também foi identificado automaticamente/);
+
+  // 2) IA não identifica serviço (retorna null) -> aplica serviço padrão do SoftExpert (cfg.aberturaServicoPadraoSe).
+  t.mock.method(aiCli, 'chamarIA', async () => ({ texto: '{"indice": null}' }));
+  db.prepare("INSERT INTO jaade_talk_responsaveis VALUES(1,'a','c','cv2',1,'jaade')").run();
+  const ctx2 = { empresa: 1, aplicacao: 'a', canal: 'c', conversa: 'cv2', contato: 'ct2', responsavel_versao: 1, evento: 'x2', texto: 'Ajuda' };
+  const r2 = { rascunhoVersao: 1, dadosConhecidos: { sistema: 'SoftExpert', ambiente: 'producao', relato: 'Preciso de ajuda com um comportamento estranho.' }, respostaTexto: 'Resumo', proximoPasso: 'apresentar_previa_para_confirmacao' };
+  await solicitacoes.registrar(ctx2, identidade, r2);
+  await solicitacoes.registrar({ ...ctx2, evento: 'y2', texto: 'sim' }, identidade, { ...r2, proximoPasso: 'confirmar_registro_local' });
+  const p2 = await fila.previa(1, 'f', 2);
+  assert.equal(p2.modulo, 'Workflow');
+  assert.equal(p2.servico, 'Erro Médio ou de Menor Impacto');
+  assert.match(p2.descricao, /Foi aplicado o serviço padrão \(\*\*Erro Médio ou de Menor Impacto\*\*\)/);
+});
+test('Serviço Protheus: U_ passa pela IA, chamadas concorrentes compartilham resultado e o catálogo é revalidado', async t=>{
+  fila._limparMemoIA();
+  await confirmar(()=>{},'Falha na rotina U_TESTE()');
+  const ai=require('../backend/services/ai-provider-client');
+  t.mock.method(require('../backend/services/ai-config-service'),'resolverKeysEOrdem',()=>({keys:{},cfg:{}}));
+  t.mock.method(ai,'candidatosElegiveis',()=>['teste']);
+  let chamadas=0;
+  t.mock.method(ai,'chamarIA',async (_k,_c,system,user)=>{
+    if(!system.includes('serviço')) return {texto:'{"indice":null}'};
+    chamadas++;
+    assert.match(JSON.parse(user).relato,/U_TESTE/);
+    await new Promise(ok=>setTimeout(ok,10));
+    return {texto:'{"indice":0}'};
+  });
+  const servicos=[{oid:'ia',nome:'Selecionado',nivel:'1',sla:'FSW',horas:8}];
+  t.mock.method(clientes,'catalogoProtheus',async (_e,_f,op)=>{
+    assert.equal(op.triagemWhatsapp,true);
+    return {modulos:[{...cfg.aberturaModuloPadrao,papel:'F'}],servicos};
+  });
+  const [a,b]=await Promise.all([fila.previa(1,'f',1),fila.previa(1,'f',1)]);
+  assert.equal(chamadas,1);
+  assert.equal(a.servico,'Selecionado');
+  assert.equal(a.assinatura,b.assinatura);
+  servicos.length=0;
+  await assert.rejects(fila.executar(1,'f',1,{confirmar:true,assinatura:a.assinatura}),/prévia/);
+  assert.equal(aberturas.length,0);
+  assert.equal((await fila.previa(1,'f',1)).servico,'Serviço');
+});
+
+test('Sem serviço configurado não oferece fila. Respostas inválidas usam apenas o padrão válido',async t=>{
+  await confirmar();
+  const padrao=cfg.aberturaServicoPadrao;
+  cfg.aberturaServicoPadrao=null;
+  assert.equal(fila.intervalo(1,'f'),null);
+  await assert.rejects(fila.previa(1,'f',1),/Configure o serviço/);
+  cfg.aberturaServicoPadrao=padrao;
+  const ai=require('../backend/services/ai-provider-client');
+  t.mock.method(require('../backend/services/ai-config-service'),'resolverKeysEOrdem',()=>({keys:{},cfg:{}}));
+  t.mock.method(ai,'candidatosElegiveis',()=>['teste']);
+  const s={oid:'ia',nome:'Escolha IA',nivel:'2',sla:'N',horas:8};
+  t.mock.method(clientes,'catalogoProtheus',async()=>({modulos:[{...cfg.aberturaModuloPadrao,papel:'F'}],servicos:[s]}));
+  let texto;
+  t.mock.method(ai,'chamarIA',async()=>({texto}));
+  for(texto of ['x {"indice":0}','{"indice":-1}','{"indice":1}','{"indice":0,"extra":1}','{"indice":"0"}','{"indice":0,"indice":0}']){
+    fila._limparMemoIA();
+    assert.equal((await fila.previa(1,'f',1)).servico,'Serviço');
+  }
+  s.nivel='x'; texto='{"indice":0}';
+  fila._limparMemoIA();
+  t.mock.method(clientes,'servicoPorOid',async()=>({...s,oid:padrao.oid,horas:Infinity}));
+  await assert.rejects(fila.previa(1,'f',1),/SLA/);
+});
+
+test('A prévia de retomada exibe os campos da reserva e dispensa reclassificação',async t=>{
+  await confirmar();
+  aberturaParada('JA-00000001','indeterminada');
+  db.prepare('UPDATE softexpert_aberturas SET dados_json=?').run(JSON.stringify({cduser:'3',oidservico:'r',servicos:'Reservado',md:'Fiscal'}));
+  t.mock.method(clientes,'catalogoProtheus',()=>assert.fail('Reclassificação'));
+  assert.equal((await fila.previa(1,'f',1)).servico,'Reservado');
+});
+test('Recusa sem protocolo não envia uma segunda abertura na mesma execução',async t=>{
+  await confirmar();
+  const abrir=t.mock.method(se,'abrir',async()=>({estado:'recusada'}));
+  await ciclo();
+  assert.equal(abrir.mock.callCount(),1);
+  assert.equal(ler().integracao,'revisar');
+  assert.match(ler().erro,/recusada/);
+});
+
+test('Módulo inválido e falha do provedor não contaminam a próxima prévia',async t=>{
+  fila._limparMemoIA();
+  await confirmar(()=>{},'Preciso de suporte');
+  const ai=require('../backend/services/ai-provider-client');
+  t.mock.method(require('../backend/services/ai-config-service'),'resolverKeysEOrdem',()=>({keys:{},cfg:{}}));
+  t.mock.method(ai,'candidatosElegiveis',()=>['teste']);
+  t.mock.method(clientes,'catalogoProtheus',async()=>({
+    modulos:[{...cfg.aberturaModuloPadrao,papel:'F'},{nome:'Outro',familia:'X',papel:'X'}],
+    servicos:[{oid:'novo',nome:'Novo',sla:'A',nivel:'1',horas:4}]}));
+  let falha=true;
+  t.mock.method(ai,'chamarIA',async (_k,_c,system,user)=>{
+    if(system.includes('serviço')){
+      if(falha) throw Error('timeout');
+      return {texto:'{"indice":0}'};
+    }
+    if(!JSON.parse(user).modulos) throw Error('Formato inválido');
+    return {texto:falha?'texto {"indice":1}':'{"indice":1}'};
+  });
+  const antes=await fila.previa(1,'f',1);
+  assert.deepEqual([antes.modulo,antes.servico],['Fiscal','Serviço']);
+  falha=false;
+  const depois=await fila.previa(1,'f',1);
+  assert.deepEqual([depois.modulo,depois.servico],['Outro','Novo']);
+  assert.notEqual(antes.assinatura,depois.assinatura);
 });

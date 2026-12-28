@@ -2411,6 +2411,32 @@ const MIGRATIONS = [
       }).immediate();
     },
   },
+  {
+    version: 134,
+    descricao: 'Jaade WhatsApp: serviço padrão do Protheus e do SoftExpert quando a IA não identificar o serviço no relato.',
+    sql: '-- Colunas criadas de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'jade_pa_config', 'abertura_servico_padrao', 'TEXT DEFAULT NULL');
+      adicionarColuna(db, 'jade_pa_config', 'abertura_servico_padrao_se', 'TEXT DEFAULT NULL');
+    },
+  },
+  {
+    version: 135,
+    descricao: 'Jaade WhatsApp: grupos do IA Command para aviso de chamado aberto pelo WhatsApp.',
+    sql: '-- Coluna criada de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'jade_pa_config', 'grupos_aviso_whatsapp', 'TEXT DEFAULT NULL');
+    },
+  },
+  {
+    version: 136,
+    descricao: 'Jaade WhatsApp: parâmetro aviso_whatsapp_sempre e trava aviso_equipe_em para evitar duplicidade.',
+    sql: '-- Colunas criadas de forma idempotente em run.',
+    run(db) {
+      adicionarColuna(db, 'jade_pa_config', 'aviso_whatsapp_sempre', 'INTEGER NOT NULL DEFAULT 0');
+      adicionarColuna(db, 'jaade_solicitacoes', 'aviso_equipe_em', 'INTEGER DEFAULT NULL');
+    },
+  },
 ];
 
 module.exports = MIGRATIONS;

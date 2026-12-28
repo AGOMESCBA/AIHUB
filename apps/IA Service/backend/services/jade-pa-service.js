@@ -1767,6 +1767,45 @@ function listarGruposAviso(empresaId, fonteId) {
   return avisoService.listarGrupos(empresaId).catch((err) => { throw _erro(502, `Não foi possível ler os grupos do IA Command: ${err.message}`); });
 }
 
+/** Tela: usuários ativos de "Usuários e papéis" do IA Talk da empresa, para selecionar destinatários sem digitação manual. */
+function listarUsuariosTalkAviso(empresaId, fonteId) {
+  _fonteSoftExpert(empresaId, fonteId);
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const dirDados = process.env.IA_TALK_DATA_DIR || path.join(__dirname, '..', '..', '..', 'IA Talk', 'data');
+  const dbPath = path.join(dirDados, 'ia-talk.db');
+  if (!fs.existsSync(dbPath)) return [];
+  const SQLite = require('better-sqlite3');
+  let db;
+  try {
+    db = new SQLite(dbPath, { readonly: true, fileMustExist: true, timeout: 400 });
+    db.pragma('query_only = ON');
+    const linhas = db.transaction(() => {
+      const empresas = db.prepare('SELECT id, situacao FROM empresas WHERE hub_empresa_id = ?').all(Number(empresaId));
+      if (empresas.length !== 1 || empresas[0].situacao !== 'ativa') return [];
+      return db.prepare(`
+        SELECT u.id, u.nome, u.telefone, m.papel
+        FROM membros m
+        JOIN usuarios u ON u.id = m.usuario_id
+        WHERE m.empresa_id = ? AND m.situacao = 'ativo' AND u.situacao = 'ativo'
+        ORDER BY u.nome ASC
+      `).all(empresas[0].id);
+    })();
+    return linhas.map((r) => {
+      const digitos = String(r.telefone || '').replace(/\D/g, '');
+      const telefone = /^\d{10,11}$/.test(digitos) ? `55${digitos}` : digitos;
+      return { id: String(r.id), nome: String(r.nome || '').trim(), papel: String(r.papel || '').trim(), telefone };
+    }).filter((u) => u.nome && /^\d{12,13}$/.test(u.telefone));
+  } catch (err) {
+    if (err?.code === 'SQLITE_BUSY' || err?.code === 'SQLITE_LOCKED') {
+      throw _erro(503, 'IA Talk ocupado no momento; tente novamente em instantes.');
+    }
+    throw _erro(502, 'Não foi possível ler os usuários do IA Talk.');
+  } finally {
+    if (db) db.close();
+  }
+}
+
 function listarExecucoes(empresaId, opts) {
   return repo.listarExecucoes(empresaId, opts);
 }
@@ -1904,7 +1943,7 @@ function iniciarAgendamento() {
 module.exports = {
   iniciarAgendamento, executarCiclo, executarAgora, executarAvulsa, JOB_ID_SERVICO, instanciaServico, processarExecucao, gerarTextoCliente, conferirStatus, verificarVazamento,
   normalizarTextoSoftExpert, padronizarAberturaEFecho, ABERTURA, FECHO, montarAtributosPosicionamento, fontesDaAnalise, referenciasDaAnalise, simularMontagemReferencias, simularReferenciasNoRodape, enviarExecucao, situacaoNaOrigem, nomesDeOutrosClientes,
-  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, salvarServicos, listarGruposAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, SQL_ELEGIVEIS_DETALHE, MAX_TENTATIVAS,
+  listarElegiveisNaOrigem, getConfig, salvarConfig, listarServicos, salvarServicos, listarGruposAviso, listarUsuariosTalkAviso, listarExecucoes, getAuditoria, getPainel, getLote, limparLogs, SQL_ELEGIVEIS, SQL_ELEGIVEIS_DETALHE, MAX_TENTATIVAS,
   numerosDeReferencia, secaoArquivosNaoLidos, conferirIaTalk, entregaDoAviso,
   linhaCadastro,
   _test: { tick: _tick, inserirAntesDaAssinatura: _inserirAntesDaAssinatura, textoAnalise: _textoAnalise },
