@@ -827,3 +827,33 @@ test('27/12: consultor inicia por voz com frases naturais; repetir o pedido no m
     }
   }
 });
+
+test('27/12: abertura 100% por áudio, do pedido à confirmação, escolhendo outro cliente', async (t) => {
+  for (const v2 of [true, false]) {
+    ligarMaquinaV2(t, v2);
+    const id = 'u_cem_' + v2, telefone = v2 ? '5565977710001' : '5565977710002';
+    const pesquisas = [];
+    t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async () => [{ CDUSER: '900' }]);
+    t.mock.method(clientes, 'buscar', async () => [{ ...PESSOA_G1, cduser: '900', solicitante: 'Carlos', cliente: 'J2A Consultoria' }]);
+    t.mock.method(clientes, 'buscarDepartamentos', async (_e, _f, q) => { pesquisas.push(q); return [{ cddepartment: '65', cliente: 'Caieira Ltda' }, { cddepartment: '66', cliente: 'Caieira Sul' }]; });
+    t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, _d, q) => { if (q) pesquisas.push(q); return q ? [PESSOA_G1] : Array.from({ length: 12 }, (_, i) => ({ ...PESSOA_G1, cduser: String(i) })); });
+    const saidas = [];
+    let n = 0;
+    const falar = async (texto) => {
+      await consultorSvc.tratarEvento({ empresa: 1, aplicacao: 'app_1', canal: 'cn_123', consultor: { id, nome: 'Carlos', telefone }, evento: id + (++n),
+        mensagem: vozConsultor({ status: 'ok', texto }) }, { envioFn: async (_e, _c, _ev, x) => saidas.push(x) });
+      return saidas.at(-1);
+    };
+    assert.match(await falar('Quero abrir um chamado.'), /Para quem é o chamado/);
+    assert.match(await falar('É para outro cliente.'), /Para qual \*cliente\*/);
+    assert.match(await falar('O cliente é a Caieira.'), /mais de um cliente/);
+    assert.match(await falar('A primeira opção.'), /usuário/);
+    assert.match(await falar('O usuário é o Elson.'), /Em qual \*sistema\*/);
+    assert.deepEqual(pesquisas, ['Caieira', 'Elson']);
+    assert.match(await falar('Foi no Protheus.'), /com suas palavras/);
+    assert.match(await falar('A nota fiscal não transmite para a SEFAZ desde hoje cedo.'), /Confira os dados/);
+    const row = rascunhoG1(id);
+    await falar('Sim, pode abrir o chamado.');
+    assert.equal(db.prepare('SELECT estado FROM jaade_solicitacoes WHERE id=?').get(row.id).estado, 'confirmada', String(v2));
+  }
+});

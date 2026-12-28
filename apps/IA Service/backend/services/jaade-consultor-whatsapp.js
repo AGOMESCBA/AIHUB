@@ -6,7 +6,7 @@ const { encryptSecret, decryptSecret } = require('./crypto-envelope');
 const fontes = require('../repositories/agente-local-repository');
 const clientes = require('./radar-clientes-service');
 const { protegerTexto } = require('./jaade-protecao');
-const { pedidoDeChamado, parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
+const { pedidoDeChamado, parecePedidoDeChamado, confirmaAbertura } = require('../../../../packages/frases-chamado');
 const parametros = require('../../../IAHUB/backend/parametros/store');
 
 const TTL_MS = 15 * 60000;
@@ -166,7 +166,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     }
     mensagem = { ...mensagem, tipo: 'texto', texto: require('./jaade-voz').textoFalado(t.texto), midia: null };
   }
-  const textoBruto = String(mensagem?.texto || '').trim();
+  let textoBruto = String(mensagem?.texto || '').trim();
   // Frase natural ("abre um chamado pra mim"): mesmo efeito do comando sem complemento.
   const cmdMatch = textoBruto.match(CMD_RE) || (parecePedidoDeChamado(textoBruto) ? [textoBruto] : null);
   const ehComandoExplicito = Boolean(cmdMatch && /^\s*\/(chamado|itsm)(?:\s|$)/i.test(textoBruto));
@@ -200,6 +200,15 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   if (!r && !cmdMatch) {
     return responderConsultor(empresa, consultor, evento,
       'Nenhuma abertura emergencial em andamento. Para iniciar uma, envie `/itsm` ou `/chamado`.', envioFn);
+  }
+
+  // Voz: a resposta é entendida conforme a pergunta em aberto (confirmação, destino ou nome).
+  if (r && ehVoz) {
+    const atual = ler(r).etapa;
+    if (atual === 'confirmar' && confirmaAbertura(textoBruto)) textoBruto = 'confirmar';
+    else if (/^(?:identificar_pessoa|escolher_)/.test(atual || '') && !/^\d+$/.test(textoBruto) && pedidoDeChamado(textoBruto) !== 'puro') {
+      textoBruto = require('./jaade-voz').nomeFalado(textoBruto);
+    }
   }
 
   if (r && CANCELAR_RE.test(textoBruto)) {
@@ -424,12 +433,12 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (salvo.etapa === 'escolher_destino' && salvo.proprio) {
       // 24/12: consultor escolhe abrir para o próprio cadastro (1) ou para outro cliente (2).
       const n = normalizar(entrada);
-      if (n === '1' || (salvo.proprio.cliente && n === normalizar(salvo.proprio.cliente))) {
+      if (n === '1' || (salvo.proprio.cliente && n.length >= 3 && (normalizar(salvo.proprio.cliente) + ' ').startsWith(n + ' '))) {
         salvo.cliente = salvo.proprio.cliente;
         salvo.solicitante = { ...salvo.proprio.solicitante };
         salvo.etapa = 'sistema';
         entrada = '';
-      } else if (n === '2' || /^outro( cliente)?$/.test(n)) {
+      } else if (n === '2' || /^(?:para |pra |e )*(?:um )?outr[oa](?: cliente| empresa)?$/.test(n)) {
         salvo.etapa = 'identificar_pessoa';
         resposta = 'Certo. ' + PERGUNTA_CLIENTE;
       } else {

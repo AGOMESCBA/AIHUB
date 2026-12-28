@@ -79,4 +79,19 @@ function parecePedidoDeChamado(texto) {
   return palavras[alvo] !== 'chamados' && !palavras.some(p => /^(?:falar|conversar)$/.test(p)) && (palavras.length === 1 || palavras.some(p => INDICA_PEDIDO.test(p)));
 }
 
-module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar };
+// Escolha de menu ou de lista falada: "Um.", "Hum.", "a primeira opção", "quero a opção dois" → '1', '2'…
+const NUMEROS = { zero: '0', um: '1', hum: '1', hun: '1', uma: '1', primeiro: '1', primeira: '1', dois: '2', duas: '2', segundo: '2', segunda: '2',
+  tres: '3', terceiro: '3', terceira: '3', quatro: '4', quarto: '4', quarta: '4', cinco: '5', quinto: '5', quinta: '5', seis: '6', meia: '6', sete: '7', oito: '8', nove: '9', dez: '10' };
+const ESCOLHA = /^(?:(?:e|eh|ah|entao|bom|ok|eu|quero|escolho|escolhi|seria|vou de|pode ser|vai ser|digito|digite|a|o|na|no|de|para|pra|opcao|numero|alternativa|item) )*([a-z]+|\d{1,2})(?: (?:opcao|alternativa|item|numero|da lista|mesmo|por favor))*$/;
+/** Só quando a frase INTEIRA é a escolha; relato e nomes devolvem null. */
+function escolhaFalada(texto) {
+  const v = ESCOLHA.exec(normalizar(texto))?.[1];
+  if (!v) return null;
+  return /^\d/.test(v) ? String(Number(v)) : (Object.hasOwn(NUMEROS, v) ? NUMEROS[v] : null);
+}
+
+const CONFIRMA = /^(?:(?:sim|isso|ok|certo|perfeito|ta|esta|e) )*(?:sim|isso|isso mesmo|isso ai|certo|correto|tudo certo|tudo correto|perfeito|positivo|com certeza|claro|pode|pode sim|pode ser|(?:pode )?(?:abrir|abre|abra|confirmar|confirma|confirmo|confirmado|mandar|seguir|enviar)(?: (?:sim|(?:o |a |esse |este )?(?:chamado|abertura)))?)(?: (?:por favor|sim|mesmo|obrigado|obrigada))*$/;
+/** "Sim, pode abrir o chamado", "está certo": só vale quando a pergunta em aberto é a confirmação. */
+const confirmaAbertura = (texto) => CONFIRMA.test(normalizar(texto));
+
+module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar, escolhaFalada, confirmaAbertura };

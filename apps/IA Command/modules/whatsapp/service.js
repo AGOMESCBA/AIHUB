@@ -4332,10 +4332,10 @@ class IACWhatsAppService extends EventEmitter {
     // transcrito ANTES da decisão de quem atende, que passa a valer igual para texto e áudio. Desligada
     // (padrão) ou falha na transcrição: exatamente como antes ('' para mensagens que não são texto).
     let transcricaoPrevia = null;
-    if (['audio', 'ptt', 'voice'].includes(tipo) && talkCompartilhado.audioRoteamentoAtivo(this._channelId)) {
+    if (['audio', 'ptt', 'voice'].includes(tipo) && talkCompartilhado.transcreverAntes(this._channelId, sender)) {
       transcricaoPrevia = await this._transcreverParaRoteamento(msg, sender);
     }
-    let desvioTalk = talkCompartilhado.desvioAutorizado(this._channelId, sender, (tipo === 'chat' || tipo === 'text') ? msg.body : (transcricaoPrevia || ''));
+    let desvioTalk = talkCompartilhado.desvioAutorizado(this._channelId, sender, (tipo === 'chat' || tipo === 'text') ? msg.body : (transcricaoPrevia || ''), Date.now(), { voz: !!transcricaoPrevia });
     // Em atendimento: o silêncio também depende do recibo do Talk; sem ele, o assistente responde.
     if ((desvioTalk?.aguardarRecibo || desvioTalk?.motivo === 'pediu atendimento') && !(idDecisao && await talkCompartilhado.aguardarRecibo(this._channelId, sender, idDecisao, { aoFalhar: (e) => this._falhaDecisaoTalk(e) }))) {
       this.log(`IA Talk sem recibo desta mensagem de quem está em atendimento: o assistente responde (${this._contatoParaLog(sender)}).`, 'warning');
@@ -4343,7 +4343,9 @@ class IACWhatsAppService extends EventEmitter {
       // Pedido de chamado que o Talk não assumiu: texto recebe o aviso; áudio recebe o menu (_handleAudio). Nunca a IA do ERP.
       desvioTalk = desvioTalk.motivo === 'pediu atendimento' || (desvioTalk.desfazer && !transcricaoPrevia) ? { resposta: talkCompartilhado.TEXTOS.indisponivel, motivo: 'IA Talk sem recibo' } : null;
     }
-    if ((!desvioTalk || desvioTalk.resposta === talkCompartilhado.TEXTOS.indisponivel || desvioTalk.resposta === talkCompartilhado.TEXTOS.voltar) && idDecisao && talkCompartilhado.chaveAtiva(this._channelId)) {
+    // Tudo que o próprio IA Command responde (menu, escolha 3, avisos) tem dono gravado: o Talk não fica esperando.
+    const ficaAqui = !desvioTalk || !(desvioTalk.aguardarRecibo || desvioTalk.motivo === 'pediu atendimento');
+    if (ficaAqui && idDecisao && talkCompartilhado.chaveAtiva(this._channelId)) {
       const r = await talkCompartilhado.registrarDono(this._channelId, sender, idDecisao, 'assistente');
       if (r.dono === 'talk') return;
       if (!r.dono) this._falhaDecisaoTalk(r.erro);

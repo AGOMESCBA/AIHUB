@@ -18,7 +18,7 @@
 //   código e com o bloco fixo de opções. Sem a chave (ia=null) os textos são exatamente os fixos.
 const estadoRepo=require('./jaade-conversa-estado');
 const {protegerTexto}=require('./jaade-protecao');
-const {pedidoDeChamado}=require('../../../../packages/frases-chamado');
+const {pedidoDeChamado,confirmaAbertura}=require('../../../../packages/frases-chamado');
 const {normalizarTexto,extrairEntidadesBasicas,temConteudoDeRelato,identificarIntencao,soCitaSistema,INTENCOES}=require('./jaade-conversa/intencoes');
 
 const PERGUNTA_SISTEMA='Em qual *sistema* isso aconteceu?\n1 - TOTVS Protheus\n2 - SoftExpert';
@@ -225,7 +225,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
         } else {
           resposta=etapa==='CONFIRMACAO' ? 'Tudo bem, deixei o relato como estava.\n\n'+pergunta('CONFIRMACAO') : 'Tudo bem, deixei o relato como estava.\n\n'+PERGUNTA_ANEXO;
         }
-      } else if (!cmd && !tipoMidia && pedidoDeChamado(textoBruto)==='puro' && !/ja{1,2}de/i.test(textoBruto)) {
+      } else if (!cmd && !tipoMidia && !(etapa==='CONFIRMACAO' && confirmaAbertura(textoBruto)) && pedidoDeChamado(textoBruto)==='puro' && !/ja{1,2}de/i.test(textoBruto)) {
         // Repetiu "quero abrir um chamado" no meio da abertura: nunca vira relato nem complemento.
         resposta='Seu chamado já está em andamento. 😊\n\n'+pergunta(etapa);
       } else if (cmd==='cancelar') {
@@ -366,7 +366,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
     }
     if (tipoMidia) return recusaMidia(tipoMidia)+' O resumo continua o mesmo.\n\n'+pergunta('CONFIRMACAO');
     const t=n(textoBruto);
-    if (t==='1' || /^(?:sim|s|isso|pode sim|sim pode|sim pode abrir|confirmo|confirmar|confirma|pode abrir|pode confirmar)$/.test(t)) {
+    if (t==='1' || /^(?:sim|s|isso|pode sim|sim pode|sim pode abrir|confirmo|confirmar|confirma|pode abrir|pode confirmar)$/.test(t) || confirmaAbertura(textoBruto)) {
       const r=await local.confirmar(entradaCtx,id,{empresa:ctx.empresa,fonte:id.fonte,conversa:ctx.conversa,
         rascunhoVersao:d.rascunhoVersao,dados:{sistema:d.sistema,ambiente:'producao',relato:d.relato}});
       if (r?.sucesso) return {resposta:r.resposta,fim:true};

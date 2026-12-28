@@ -36,7 +36,7 @@ const transcricao = require('../transcricao');
 // Número compartilhado: até quanto tempo o Talk espera o IA Command transcrever um áudio antes de decidir.
 const ESPERA_AUDIO_MS = 60 * 1000;
 const PASSO_AUDIO_MS = 1000;
-const { parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
+const { parecePedidoDeChamado, escolhaFalada } = require('../../../../packages/frases-chamado');
 // Áudio de consultor que não foi entendido como pedido (ou não pôde ser transcrito): diz como seguir.
 const TEXTO_CONSULTOR_VOZ = 'Não consegui entender o seu áudio como um pedido de chamado. 🙏\n\nPara abrir um chamado, escreva *chamado* ou grave de novo dizendo *quero abrir um chamado*.';
 const COMANDO_CONSULTOR = {
@@ -375,7 +375,7 @@ class Atendimento {
     if (!eventoId) return { consultor: true, comando: 'chamado' }; // repetida
     transcricao.segurarEvento(this.db, eventoId);
     (this._transcricoesPendentes ||= []).push({ empresaId, midiaId: md.id, eventoId,
-      decidir: (r) => r.status === 'ok' && COMANDO_CONSULTOR.test(r.texto),
+      decidir: (r) => r.status === 'ok' && (COMANDO_CONSULTOR.test(r.texto) || escolhaFalada(r.texto) === '1'), // "Um" costuma vir como "Hum."
       depois: (r, liberou, liberar) => {
         if (liberou) this._sessoesConsultorChamado.set(chaveSessao, Date.now() + 15 * 60000);
         else if (!liberar) avisarSemAbertura(); // espera já vencida: o evento saiu sozinho, sem aviso duplicado

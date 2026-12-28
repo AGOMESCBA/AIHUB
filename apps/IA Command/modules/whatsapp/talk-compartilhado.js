@@ -20,7 +20,8 @@
 //   - e qualquer erro aqui devolve "seguir normal".
 
 const channelStore = require('./channel-store');
-const { parecePedidoDeChamado } = require('../../../../packages/frases-chamado');
+const frasesChamado = require('../../../../packages/frases-chamado');
+const { parecePedidoDeChamado } = frasesChamado;
 
 const db = () => require('../database').getDB();
 
@@ -65,8 +66,7 @@ const MENU_GATILHOS = new Set([
 // que começou a "abrir" um chamado que não existe). Só com a chave de suporte: mostra o menu 1/2/3.
 const PALAVRAS_SOLTAS = new Set(['novo', 'nova', 'abrir', 'abertura', 'abrir novo', 'abrir um novo', 'quero abrir', 'quero abrir um novo', 'novo atendimento']);
 // Escolha do menu digitada ou falada.
-const ESCOLHA_MENU = { um: '1', primeiro: '1', primeira: '1', dois: '2', segundo: '2', segunda: '2', tres: '3', terceiro: '3', terceira: '3' };
-const escolhaDoMenu = (t) => { const v = t.replace(/^(?:opcao|numero) /, ''); return ESCOLHA_MENU[v] || v; };
+const escolhaDoMenu = (t) => frasesChamado.escolhaFalada(t) || t;
 // Menu em aberto do número (a chave usa o número como o WhatsApp entrega, com ou sem o nono dígito).
 function _menuAbertoDe(channelId, numero, agoraMs) {
   for (const v of new Set([digitos(numero), ...channelStore.variantesNumeroBrasil(numero)])) {
@@ -88,6 +88,7 @@ const TEXTOS = Object.freeze({
   indisponivel: 'O atendimento com a equipe não está disponível agora. O IA Command continua por aqui; tente de novo em alguns minutos.',
   menuAutorizado: 'Olá! 😊 Como posso ajudar você hoje?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
   chamadoSoPeloMenu: 'Por aqui eu só consulto informações do ERP. *Nenhum chamado foi aberto.*\n\nComo deseja seguir?\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
+  escolhaNaoEntendida: 'Não entendi a opção pelo áudio. 🙏 Fale de novo ou digite o número:\n\n1 - *Abrir um novo chamado*\n2 - *Falar com um atendente*\n3 - *Consultar informações do ERP (IA Command)*',
   erpAtivo: 'Perfeito! Pode enviar sua pergunta sobre o ERP por aqui. 😊',
 });
 const _menuPendente = new Map();
@@ -185,7 +186,7 @@ function repassarNaoAutorizado(channelId, sender, agoraMs = Date.now()) {
 // Quem É autorizado: null = seguir normal (assistente). Senão { resposta, motivo, desfazer }:
 // resposta = texto fixo para mandar (ou null = silêncio, a mensagem fica com o atendente);
 // desfazer = a passagem foi feita agora e deve ser desfeita se o aviso não puder ser enviado.
-function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
+function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now(), { voz = false } = {}) {
   try {
     if (!telefoneResolvido(sender)) return null;
     const c = _canal(channelId);
@@ -242,6 +243,11 @@ function desvioAutorizado(channelId, sender, texto, agoraMs = Date.now()) {
       }
       if (escolha === '3' || t === 'erp' || t === 'ia command') {
         return { resposta: TEXTOS.erpAtivo, motivo: 'escolheu IA Command' };
+      }
+      // Escolha falada que a transcrição trocou por outra palavra: o menu continua valendo.
+      if (voz && t && !t.includes(' ') && !pedePassagem(c, texto) && !PALAVRAS_SOLTAS.has(t) && !MENU_GATILHOS.has(t) && !ehSaudacao(texto) && talkVivo(c, agoraMs)) {
+        _menuPendente.set(chaveMenu, { ate: agoraMs + VALIDADE_MS });
+        return { resposta: TEXTOS.escolhaNaoEntendida, motivo: 'escolha do menu não entendida' };
       }
     } else if (pend) {
       _menuPendente.delete(chaveMenu);
@@ -369,7 +375,7 @@ function decidirMensagem(numeroCanal, numero, mensagemId, texto, { audio = false
   if (!canal) return { canal_encontrado: false, repassar_ligado: false, dono: null };
   if (!chaveLigada(canal)) return { canal_encontrado: true, repassar_ligado: false, dono: null };
   const estado = mensagemNoTalk(numeroCanal, numero, texto);
-  if (audio && estado.autorizado && !estado.em_atendimento && audioRoteamentoAtivo(canal.id)) {
+  if (audio && estado.autorizado && !estado.em_atendimento && transcreverAntes(canal.id, numero)) {
     const decidida = db().prepare('SELECT 1 FROM talk_decisoes_mensagem WHERE channel_id = ? AND numero = ? AND mensagem_id = ?')
       .get(canal.id, numeroDaDecisao(numero), String(mensagemId));
     if (!decidida) return { canal_encontrado: true, repassar_ligado: true, dono: null, aguardar_audio: true };
@@ -459,6 +465,13 @@ function audioRoteamentoAtivo(channelId) {
   } catch (_) { return false; }
 }
 
+// O áudio deve ser transcrito ANTES de decidir quem atende? Com a chave de áudio, sempre; sem ela, só
+// quando a pessoa está respondendo ao menu 1/2/3 (27/12/2026: "Um" falado ia para a IA do ERP).
+function transcreverAntes(channelId, numero, agoraMs = Date.now()) {
+  if (audioRoteamentoAtivo(channelId)) return true;
+  return extrasAtivos(channelId) && !!_menuAbertoDe(channelId, numero, agoraMs);
+}
+
 // D-6: a abertura de chamado é exclusiva do fluxo Jaade → SoftExpert. O IA Command nunca anuncia
 // chamado aberto/registrado/criado nem número de protocolo de chamado. Plural ('chamados abertos',
 // relatórios) não é anúncio e passa.
@@ -533,7 +546,7 @@ function canaisComSuporte() {
 
 module.exports = {
   extrasAtivos,
-  audioRoteamentoAtivo, anunciaChamado, conduzChamado, trocaRespostaDeChamado, menuParaPedidoFalado, TEXTO_CHAMADO_PELA_JAADE,
+  audioRoteamentoAtivo, transcreverAntes, anunciaChamado, conduzChamado, trocaRespostaDeChamado, menuParaPedidoFalado, TEXTO_CHAMADO_PELA_JAADE,
   chavesDoCanal, definirChavesDoCanal, canaisComSuporte,
   VALIDADE_MS, BATIMENTO_MS, TEXTOS, DICA_SUPORTE, normalizarTexto, pedeAtendimento, ehSaudacao, SUPORTE,
   repassarNaoAutorizado, desvioAutorizado, desfazerPassagem, aguardarRecibo, escolherDono, registrarDono, marcarRespondida, chaveAtiva, RETOMADA_MS,
