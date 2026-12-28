@@ -380,6 +380,19 @@ app.get('/app/ia-service/jaade-primeiro-atendimento.html', requireIaService, (re
   res.sendFile(require('path').join(APPS.iaService.frontendDir, 'base-historica.html'));
 });
 
+// Skin Aurora (por usuário): só atende quem está nela; os demais seguem para as pastas abaixo, sem mudança.
+const aparencia = require('./apps/IAHUB/backend/aparencia');
+app.use('/api/empresas/selecionar', aparencia.lembrarEmpresa);
+app.use('/api/usuarios', aparencia.esquecerUsuario);
+aparencia.registrarPaginas(app, [
+  { rotas: ['/login.html'], tela: 'login', arquivo: 'login.html', dirs: LEGACY_STATIC_DIRS },
+  { rotas: ['/iahub.html'], tela: 'hub', arquivo: 'iahub.html', dirs: LEGACY_STATIC_DIRS },
+  { rotas: ['/app/ia-service/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.iaService.staticDirs, guarda: requireIaService },
+  { rotas: ['/app/ia-command/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.iaCommand.staticDirs, guarda: requireIaCommand },
+  { rotas: ['/app/ia-recruit/shell.html', '/app/recrutamento/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.iaRecruit.legacyStaticDirs, guarda: requireRecrutamento },
+  { rotas: ['/app/ia-administracao/administracao.html', '/administracao.html'], tela: 'gestao', arquivo: 'administracao.html', dirs: APPS.iaAdministracao.legacyStaticDirs, guarda: requireIaAdmin },
+]);
+
 mountStaticDirs('/app/ia-recruit', requireRecrutamento, APPS.iaRecruit.legacyStaticDirs);
 mountStaticDirs('/app/recrutamento', requireRecrutamento, APPS.iaRecruit.legacyStaticDirs);
 mountStaticDirs('/app/ia-administracao', requireIaAdmin, APPS.iaAdministracao.legacyStaticDirs);
@@ -637,6 +650,13 @@ require('./modules/permissoes/routes')(app, { requireAuth });
 
 // ── Módulo Sistemas ───────────────────────────────────────────────────────────
 require('./modules/sistemas/routes')(app, { requireAuth, requireAdmin });
+// Aparência por usuário (Clássica x Aurora), favoritas, recentes e última empresa.
+aparencia.registrar(app, {
+  requireAuth, requireAdmin, sistemasDb, permissoesDb,
+  usuariosDb: require('./apps/IAHUB/backend/usuarios/database'),
+  crud: require('./apps/IAHUB/backend/crud'),
+  registrarAuditoria: require('./modules/auth/database').registrarAuditoria,
+});
 // Entrada no IA Talk pelo card (ticket assinado; o IA Talk é um processo próprio).
 require('./apps/IAHUB/backend/ia-talk-entrada').registrar(app, { requireAuth });
 // Entrada no IA Licita pelo card (ticket assinado; o IA Licita é um processo próprio).

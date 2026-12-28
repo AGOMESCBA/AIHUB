@@ -16,6 +16,14 @@ const IDENTIDADE_CAMPOS = {
     maxBytes: 4 * 1024 * 1024,
     extensoes: { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' },
   },
+  // Opcional: usada no Início da aparência Aurora, que tem fundo azul.
+  'logo-escura': {
+    label: 'logo para fundo escuro',
+    campo: 'logo_fundo_escuro_url',
+    prefixo: 'logo-fundo-escuro',
+    maxBytes: 4 * 1024 * 1024,
+    extensoes: { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' },
+  },
   background: {
     label: 'imagem lateral',
     campo: 'login_background_url',

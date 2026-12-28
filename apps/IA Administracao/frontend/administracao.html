@@ -618,6 +618,16 @@
                             <button type="button" class="btn btn-danger" onclick="empRemoverIdentidade('background')">Remover</button>
                           </div>
                         </div>
+                        <div class="identity-card">
+                          <div class="identity-title">Logo para fundo escuro</div>
+                          <div class="identity-hint">Opcional. Aparece na página inicial da aparência Aurora, que tem fundo azul. Sem ela, vale a logomarca do login. Use PNG com fundo transparente e letras claras. Limite: 4 MB.</div>
+                          <div class="identity-preview logo" id="emp-preview-logo-escura" style="background:#0a3fae;color:#fff">Nenhuma logo enviada.</div>
+                          <input id="emp-file-logo-escura" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="empUploadIdentidade('logo-escura', this)">
+                          <div class="identity-actions">
+                            <button type="button" class="btn btn-ghost" onclick="empSelecionarArquivoIdentidade('logo-escura')">Enviar imagem</button>
+                            <button type="button" class="btn btn-danger" onclick="empRemoverIdentidade('logo-escura')">Remover</button>
+                          </div>
+                        </div>
                       </div>
                       <div class="form-group">
                         <label class="form-label">Texto sobre a imagem lateral</label>
@@ -786,6 +796,16 @@
                         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-md);margin-top:10px">
                           <input type="checkbox" id="usu-f-ativo" style="width:15px;height:15px" onchange="usuAtualizarCabecalho()"> Usuário ativo
                         </label>
+                      </div>
+                    </div>
+                    <div class="form-row" style="margin-bottom:16px">
+                      <div class="form-group">
+                        <label class="form-label" for="usu-f-skin">Aparência</label>
+                        <select id="usu-f-skin" class="form-control">
+                          <option value="classica">Clássica (atual)</option>
+                          <option value="aurora">Aurora (nova)</option>
+                        </select>
+                        <div class="hint">Vale para esta pessoa em todos os sistemas, na próxima tela que ela abrir. Rotinas e acessos não mudam. Se a troca estiver liberada em Identidade, a pessoa também pode mudar por conta própria.</div>
                       </div>
                     </div>
                     <div id="usu-grp-senha-novo" style="margin-bottom:16px">
@@ -1167,6 +1187,27 @@
                 <label class="form-label">Frase do sistema</label>
                 <input id="sis-cfg-frase" type="text" class="form-control" placeholder="Onde a gestão encontra a inteligência">
                 <div class="hint">No rodapé, o sistema monta: Nome - Frase.</div>
+              </div>
+            </div>
+
+            <div class="system-group">
+              <div class="config-section-title">Aparência da tela de login</div>
+              <p class="hint" id="sis-cfg-aurora-off" role="status" hidden><strong>A aparência Aurora está desligada neste servidor.</strong> Todos veem a Clássica, e as opções abaixo só valem quando ela for religada (IAHUB_AURORA_DESLIGADA, no arquivo .env).</p>
+              <div class="form-group">
+                <label class="form-label" for="sis-cfg-skin">Tela de login</label>
+                <select id="sis-cfg-skin" class="form-control">
+                  <option value="classica">Clássica (atual)</option>
+                  <option value="aurora">Aurora (nova)</option>
+                </select>
+                <div class="hint">Vale para todos: antes de entrar, o sistema ainda não sabe quem é a pessoa. Na Aurora, o login abre na última empresa usada e as imagens abaixo não aparecem. A aparência de cada pessoa depois de entrar fica no cadastro dela, em Usuários.</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="sis-cfg-troca">Troca de aparência pelo próprio usuário</label>
+                <select id="sis-cfg-troca" class="form-control">
+                  <option value="nao">Bloqueada: só o administrador muda</option>
+                  <option value="sim">Liberada: cada pessoa muda quando quiser</option>
+                </select>
+                <div class="hint">Todos começam na Clássica. Com a troca liberada, aparece o botão "Experimentar a nova aparência" no Início; na Aurora, a volta fica no menu da conta. Ao bloquear, cada pessoa continua na aparência em que está.</div>
               </div>
             </div>
 
@@ -1890,6 +1931,14 @@ async function sisCarregarConfig() {
     const cfg = await fetch('/api/config/sistema').then(r => r.json());
     document.getElementById('sis-cfg-nome').value = cfg.sistema_nome || 'IAHUB';
     document.getElementById('sis-cfg-frase').value = cfg.sistema_frase || 'Onde a gestão encontra a inteligência';
+    const apar = await fetch('/api/aparencia/skins').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    document.getElementById('sis-cfg-aurora-off').hidden = !apar?.desligada;
+    _sisSkinLogin = apar?.login || 'classica';
+    document.getElementById('sis-cfg-skin').value = _sisSkinLogin;
+    document.getElementById('sis-cfg-skin').disabled = !apar;
+    _sisTrocaLivre = apar?.troca_livre === true;
+    document.getElementById('sis-cfg-troca').value = _sisTrocaLivre ? 'sim' : 'nao';
+    document.getElementById('sis-cfg-troca').disabled = !apar;
     document.getElementById('sis-cfg-versao').value = cfg.sistema_versao || 'v2.0';
     sisRenderLogoPadrao(cfg.login_logo_default_url || '');
     sisRenderImagemPadrao(cfg.login_background_default_url || '');
@@ -1899,6 +1948,8 @@ async function sisCarregarConfig() {
   }
 }
 
+let _sisSkinLogin = 'classica';
+let _sisTrocaLivre = false;
 async function sisSalvar() {
   const errEl = document.getElementById('sis-save-error');
   const msgEl = document.getElementById('sis-save-msg');
@@ -1921,6 +1972,16 @@ async function sisSalvar() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Erro ao salvar.');
+    const skin = document.getElementById('sis-cfg-skin').value;
+    if (skin !== _sisSkinLogin) {
+      await aparSalvar('login', skin);
+      _sisSkinLogin = skin;
+    }
+    const livre = document.getElementById('sis-cfg-troca').value === 'sim';
+    if (livre !== _sisTrocaLivre) {
+      await aparSalvar('troca-livre', { livre });
+      _sisTrocaLivre = livre;
+    }
     msgEl.style.display = 'inline';
     setTimeout(() => msgEl.style.display = 'none', 3000);
   } catch (e) {
@@ -2421,12 +2482,13 @@ function empRenderIdentidade(empresa) {
   document.getElementById('emp-identity-locked').style.display = _empEditId ? 'none' : 'block';
   empRenderPreview('logo', empresa.login_logo_url);
   empRenderPreview('background', empresa.login_background_url);
+  empRenderPreview('logo-escura', empresa.logo_fundo_escuro_url);
 }
 
 function empRenderPreview(tipo, url) {
   const el = document.getElementById(`emp-preview-${tipo}`);
   if (!url) {
-    el.innerHTML = tipo === 'logo' ? 'Nenhuma logomarca enviada.' : 'Nenhuma imagem lateral enviada.';
+    el.innerHTML = { logo: 'Nenhuma logomarca enviada.', 'logo-escura': 'Nenhuma logo enviada.' }[tipo] || 'Nenhuma imagem lateral enviada.';
     return;
   }
   el.innerHTML = `<img src="${esc(url)}" alt="">`;
@@ -2454,7 +2516,7 @@ async function empUploadIdentidade(tipo, input) {
   input.value = '';
   if (!file || !_empEditId) return;
 
-  const limite = tipo === 'logo' ? 4 * 1024 * 1024 : 6 * 1024 * 1024;
+  const limite = tipo === 'background' ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     alert('Envie uma imagem em PNG, JPG ou WEBP.');
     return;
@@ -2906,6 +2968,11 @@ function usuInitTabulator(dados) {
         formatter: cell => cell.getValue() ? usuTelefoneExibir(cell.getValue()) : `<span style="color:var(--text-lo)">—</span>`,
       },
       {
+        title: 'Aparência', field: 'skin_label', minWidth: 110,
+        headerFilter: 'select',
+        headerFilterParams: { values: { '': 'Todas', Aurora: 'Aurora', 'Clássica': 'Clássica' } },
+      },
+      {
         title: 'Perfil', field: 'role_label', minWidth: 110,
         headerFilter: 'select',
         headerFilterParams: { values: { '': 'Todos', Admin: 'Admin', 'Usuário': 'Usuário' } },
@@ -2980,11 +3047,14 @@ async function usuCarregar() {
     _usuEmpresas = await resE.json();
     const me     = await resMe.json();
     _usuMeuId    = me.user_id || null;
+    // null = não deu para ler: o campo fica bloqueado para não gravar por cima.
+    _usuSkins    = await fetch('/api/aparencia/skins').then(r => (r.ok ? r.json() : null)).then(d => d?.usuarios || null).catch(() => null);
 
     const dados = _usuLista.map(u => ({
       ...u,
       role_label:   u.role === 'admin' ? 'Admin' : 'Usuário',
       status_label: u.ativo ? 'Ativo' : 'Inativo',
+      skin_label:   _usuSkins?.[u.id] === 'aurora' ? 'Aurora' : 'Clássica',
     }));
 
     if (_usuTable) {
@@ -3026,6 +3096,15 @@ function usuTelefoneExibir(v) {
   return window.IAHubTelefone ? window.IAHubTelefone.exibir(v) : String(v).replace(/[^\d+()\s-]/g, '');
 }
 
+// Aparência (Clássica x Aurora): arquivo próprio no servidor, fora do cadastro do usuário.
+let _usuSkins = {};
+async function aparSalvar(alvo, valor) {
+  const r = await fetch(`/api/aparencia/skins/${alvo}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(typeof valor === 'string' ? { skin: valor } : valor),
+  });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Não foi possível salvar a aparência.');
+}
+
 async function usuAbrirModal(usuario = null) {
   _usuEditId             = usuario?.id ?? null;
   _usuEmpresaSelecionada = null;
@@ -3038,6 +3117,8 @@ async function usuAbrirModal(usuario = null) {
   document.getElementById('usu-f-email').value   = usuario?.email   ?? '';
   document.getElementById('usu-f-role').value    = usuario?.role    ?? 'usuario';
   document.getElementById('usu-f-ativo').checked = usuario?.ativo   ?? true;
+  document.getElementById('usu-f-skin').value    = _usuSkins?.[usuario?.id] || 'classica';
+  document.getElementById('usu-f-skin').disabled = !_usuSkins;
   document.getElementById('usu-f-erp-telefone').value = usuTelefoneExibir(usuario?.erp_telefone);
   document.getElementById('usu-f-erp-cpf-cnpj').value = usuario?.erp_cpf_cnpj ?? '';
   document.getElementById('usu-f-erp-id').value       = usuario?.erp_id       ?? '';
@@ -3447,6 +3528,16 @@ async function usuSalvar() {
         method:'PUT', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ permissoes: usuGetPermissoesSelecionadas() }),
       });
+    }
+    const skin = document.getElementById('usu-f-skin').value;
+    if (_usuSkins && skin !== (_usuSkins[userId] || 'classica')) {
+      try { await aparSalvar(userId, skin); } catch (e) {
+        // O cadastro já foi gravado: sair daqui em modo edição evita criar o usuário duas vezes.
+        await usuCarregar();
+        usuFecharModal();
+        alert(`O cadastro foi salvo, mas a aparência não: ${e.message}`);
+        return;
+      }
     }
     usuFecharModal(); usuCarregar();
   } catch {
