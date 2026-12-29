@@ -1,6 +1,7 @@
 const fs   = require('fs');
 const { APP_DATA_DIR, appDataFile, ensureAppDataDir } = require('../data-paths');
 
+const usuarios = require('./usuarios-json');
 ensureAppDataDir();
 
 function _filePath(arquivo) {
@@ -9,13 +10,18 @@ function _filePath(arquivo) {
 
 function _ler(arquivo) {
   const fp = _filePath(arquivo);
+  if (arquivo === 'usuarios') return usuarios.ler(fp).lista;
   if (!fs.existsSync(fp)) return [];
   try { return JSON.parse(fs.readFileSync(fp, 'utf8')) || []; }
   catch { return []; }
 }
 
-function _salvar(arquivo, dados) {
-  fs.writeFileSync(_filePath(arquivo), JSON.stringify(dados, null, 2), 'utf8');
+function _editar(arquivo, alterar) {
+  if (arquivo === 'usuarios') return usuarios.editar(_filePath(arquivo), alterar);
+  const lista = _ler(arquivo);
+  const resultado = alterar(lista);
+  if (resultado) fs.writeFileSync(_filePath(arquivo), JSON.stringify(lista, null, 2), 'utf8');
+  return resultado;
 }
 
 function _proximoId(lista) {
@@ -49,33 +55,47 @@ function buscarPor(arquivo, campo, valor) {
 
 /** Insere novo registro com id automático e criado_em. */
 function criar(arquivo, dados) {
-  const lista = _ler(arquivo);
-  const novo  = { id: _proximoId(lista), ...dados, criado_em: new Date().toISOString() };
-  lista.push(novo);
-  _salvar(arquivo, lista);
-  return novo;
+  return _editar(arquivo, lista => {
+    const novo  = { id: _proximoId(lista), ...dados, criado_em: new Date().toISOString() };
+    lista.push(novo);
+    return novo;
+  });
 }
 
 /** Atualiza registro pelo id. Retorna registro atualizado ou null. */
-function atualizar(arquivo, id, dados) {
-  const lista = _ler(arquivo);
-  const idx   = lista.findIndex(item => item.id === Number(id));
-  if (idx === -1) return null;
-  // Protege campos imutáveis
-  const { id: _id, criado_em: _c, ...patch } = dados;
-  lista[idx] = { ...lista[idx], ...patch, atualizado_em: new Date().toISOString() };
-  _salvar(arquivo, lista);
-  return lista[idx];
+function atualizar(arquivo, id, dados, anterior) {
+  return _editar(arquivo, lista => {
+    const idx   = lista.findIndex(item => item.id === Number(id));
+    if (arquivo === 'usuarios' && anterior !== undefined) {
+      const atual = lista[idx] ?? null;
+      const diverge = anterior && typeof anterior === 'object' && Object.hasOwn(anterior, '_versao_nome')
+        ? !atual || atual.nome !== anterior._versao_nome || (atual.atualizado_em ?? null) !== (anterior._versao_atualizado_em ?? null)
+        : JSON.stringify(atual) !== JSON.stringify(anterior);
+      if (diverge) throw usuarios.conflito();
+    }
+    if (idx === -1) return null;
+    // Protege campos imutáveis
+    const { id: _id, criado_em: _c, ...patch } = dados;
+    lista[idx] = { ...lista[idx], ...patch, atualizado_em: new Date().toISOString() };
+    return lista[idx];
+  });
 }
 
 /** Remove registro pelo id. Retorna true se removido, false se não encontrado. */
-function excluir(arquivo, id) {
-  const lista = _ler(arquivo);
-  const idx   = lista.findIndex(item => item.id === Number(id));
-  if (idx === -1) return false;
-  lista.splice(idx, 1);
-  _salvar(arquivo, lista);
-  return true;
+function excluir(arquivo, id, anterior) {
+  return _editar(arquivo, lista => {
+    const idx   = lista.findIndex(item => item.id === Number(id));
+    if (arquivo === 'usuarios' && anterior !== undefined) {
+      const atual = lista[idx] ?? null;
+      const diverge = anterior && typeof anterior === 'object' && Object.hasOwn(anterior, '_versao_nome')
+        ? !atual || atual.nome !== anterior._versao_nome || (atual.atualizado_em ?? null) !== (anterior._versao_atualizado_em ?? null)
+        : JSON.stringify(atual) !== JSON.stringify(anterior);
+      if (diverge) throw usuarios.conflito();
+    }
+    if (idx === -1) return false;
+    lista.splice(idx, 1);
+    return true;
+  });
 }
 
 module.exports = { listar, buscarPorId, buscarPor, criar, atualizar, excluir };

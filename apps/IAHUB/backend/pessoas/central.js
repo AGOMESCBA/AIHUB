@@ -1,7 +1,8 @@
 'use strict';
 const {createHash,randomUUID}=require('node:crypto');
-const {prever,chave}=require('./previa');
+const {prever,chave,historicoPares}=require('./previa');
 const {abrirDestino}=require('./destino');
+const fase2=require('./fase2');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const exigir=(ok,status=403,msg='Operação não autorizada.')=>{
   if(!ok) throw Object.assign(Error(msg),{status});
@@ -9,9 +10,9 @@ const exigir=(ok,status=403,msg='Operação não autorizada.')=>{
 const contrato={
   IAHub:{Conta:['Perfil','Situação','Papéis de plataforma']},
   'IA Command':{'Perfil e ERP':['Papéis','Cliente','Loja','Vendedor','Aprovador','Gestor'],
-    Módulos:['Financeiro','Compras','Por ERP','Legado'],'Empresas e filiais':['Empresa','Filiais'],Agendamentos:['Ativos']},
+    Módulos:['Financeiro','Compras','Por ERP','Legado'],'Empresas e filiais':['Empresa','Filiais'],Agendamentos:['Ativos'],WhatsApp:['Vínculo LID','Tipo ERP']},
   'IA Talk':{Perfil:['Papel','Administrador','Consultor'],Setores:['Equipes'],Canais:['Atendimento','Empresa atendida']},
-  'IA Service':{'Analista e SoftExpert':['Papel','ID SoftExpert','Chat web'],Grupos:['Participação'],Preferências:['Resposta']}
+  'IA Service':{'Analista e SoftExpert':['Papel','ID SoftExpert','Chat web','Usuário IAHub','Pré-análise'],Grupos:['Participação'],Preferências:['Resposta']}
 };
 
 // Projeção positiva dos adaptadores de amostra. Não repassar metadados livres.
@@ -24,8 +25,15 @@ function ler(base,escopo) {
     exigir(r.empresa===empresa);
     if(!produtos.includes(r.sistema)) continue;
     if(escopo.total!==true && r.sistema==='IA Command') {
-      const filiais=r.campos['Empresas e filiais']?.Filiais?.split(',').map(f=>f.trim());
-      if(!filiais?.length || !filiais.every(f=>f && escopo.filiais?.includes(f))) continue;
+      const valor=r.campos['Empresas e filiais']?.Filiais;
+      if(typeof valor!=='string') continue;
+      let filiais;
+      try {
+        const itens=valor.trim().startsWith('[')?JSON.parse(valor):valor.split(',');
+        if(!Array.isArray(itens)||!itens.every(x=>typeof x==='string')) continue;
+        filiais=itens.map(f=>f.trim());
+      }catch {continue;}
+      if(!filiais?.length || !filiais.every(f=>f && !['Não informado','Ambíguo','—','*'].includes(f) && escopo.filiais?.includes(f))) continue;
     }
     const {sistema,entidade,id,versao,ativo,telefone,tipos}=r;
     exigir(Object.hasOwn(contrato,sistema) && [entidade,id,telefone,r.nome].every(v=>typeof v==='string')
@@ -40,12 +48,37 @@ function ler(base,escopo) {
         campos[grupo][campo]=valor;
       }
     }
-    registros.push({empresa,sistema,entidade,id,versao,ativo,nome:r.nome,telefone,tipos:[...tipos],campos});
+    const espelho={empresa,sistema,entidade,id,versao,ativo,nome:r.nome,telefone,tipos:[...tipos],campos};
+    if(escopo.total===true && sistema==='IA Talk' && entidade==='membros' && typeof r.usuarioTalk==='string')
+      espelho.usuarioTalk=r.usuarioTalk;
+    registros.push(espelho);
   }
   return {empresa,nome,produtos,registros};
 }
 
+// Somente para gravar o lote parcial. Preserva espelhos de produtos temporariamente
+// desabilitados. A leitura da tela continua limitada aos produtos autorizados.
+function projetarLoteParcial(ctx,mapa) {
+  const registros=[...mapa.values()];
+  const produtos=[...new Set([...ctx.base.produtos,...registros.map(r=>r.sistema)])];
+  const proj=prever({...ctx.base,produtos,registros},ctx.provas,[],ctx.estado,true);
+  exigir(!proj.previa.bloqueado,409,'Seleção inconsistente para importação.');
+  return proj;
+}
+
 function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
+  const pedidos=opcoes.registroSimulacoes||db.registroSimulacoes();
+  const ensaiar=require('./fase3').laboratorio(pedidos);
+  const gravacao=require('./gravacao-nome');
+  const gravacaoHub=require('./gravacao-hub');
+  const gravacaoService=require('./gravacao-service');
+  const gravacaoTalk=require('./gravacao-talk');
+  const gravacaoCommand=require('./gravacao-command');
+  const piloto=gravacao.piloto(db,opcoes.arquivoUsuarios);
+  const hub=gravacaoHub.gravacaoHub(db,opcoes.arquivoUsuariosHub);
+  const service=gravacaoService.gravacaoService(db,{getPlatformDb:opcoes.getPlatformDb,getServiceDb:opcoes.getServiceDb});
+  const talk=gravacaoTalk.gravacaoTalk(db,{getTalkDb:opcoes.getTalkDb});
+  const command=gravacaoCommand.gravacaoCommand(db,{getCommandDb:opcoes.getCommandDb});
   const emUso=new Set();
   const somenteImportados=!!opcoes.somenteImportados;
   function executar(sessao,req) {
@@ -57,6 +90,22 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
     exigir(escopo && typeof empresa==='string');
     const autor=sessao.autor;
     const total=escopo.total===true;
+    if(acao==='Abrir usuários'){
+      exigir(total && somenteImportados && sessao.sistema==='ia-admin');
+      return fase2.abrirRotina(db,empresa,autor,sessao.sistema,'hub-contas');
+    }
+    if(acao==='Abrir rotina do Command'||acao==='Consultar rotina do Command'){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-command');
+      return fase2.abrirRotina(db,empresa,autor,sessao.sistema,corpo?.id,acao==='Abrir rotina do Command');
+    }
+    if(acao==='Abrir rotina do Service'||acao==='Consultar rotina do Service'){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-service');
+      return fase2.abrirRotina(db,empresa,autor,sessao.sistema,corpo?.id,acao==='Abrir rotina do Service');
+    }
+    if(acao==='Abrir rotina do Talk'||acao==='Consultar rotina do Talk'){
+      exigir(total && somenteImportados && sessao.sistema==='ia-talk');
+      return fase2.abrirRotina(db,empresa,autor,sessao.sistema,corpo?.id,acao==='Abrir rotina do Talk');
+    }
     const lerAtual=()=>{
       const fonte=typeof bases==='function'?bases(empresa):bases.find(f=>f.base.empresa===empresa);
       exigir(fonte && fonte.base.empresa===empresa);
@@ -77,10 +126,10 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
       const baseVisivel=somenteImportados && total
         ? {...base,registros:[...estado.anteriores.values()].filter(r=>base.produtos.includes(r.sistema))}
         : base;
-      const dados=prever(baseVisivel,total?fonte.provas:new Map(),somenteImportados && total?[]:ausentes,total?estado:undefined);
-      const previaCompleta=somenteImportados && total ? prever(base,fonte.provas,ausentes,estado) : dados;
+      const dados=prever(baseVisivel,total?fonte.provas:new Map(),somenteImportados && total?[]:ausentes,total?estado:undefined,somenteImportados&&total);
+      const previaCompleta=somenteImportados && total ? prever(base,fonte.provas,ausentes,estado,true) : dados;
       const assinatura=previaCompleta.previa.referencia;
-      const referencia=hash([autor,empresa,assinatura,estado.versao]);
+      const referencia=hash([autor,empresa,assinatura,estado.versao,sessao.sistema]);
       if(somenteImportados && total) dados.previa=previaCompleta.previa;
       dados.previa.referencia=referencia;
       dados.previa.data=new Date().toLocaleString('pt-BR');
@@ -96,24 +145,80 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
         dados.propostas=[];
         dados.modelo=Object.fromEntries(base.produtos.map(s=>[s,Object.fromEntries(
           Object.entries(contrato[s]).map(([grupo,campos])=>[grupo,Object.fromEntries(campos.map(k=>[k,'']))]))]));
+        const fichas=new Map(dados.pessoas.map(p=>[p.id,p]));
         for(const e of estado.historico) {
-          const p=dados.pessoas.find(p=>p.id===e.alvo);
+          const p=fichas.get(e.alvo);
           const legenda=e.instante+' · '+e.operador+' · '+e.tipo;
           if(e.tipo==='Registrar proposta') {
             dados.propostas.push({...e.dados,legenda});
             p?.historico.push(legenda+' · '+e.dados.Nome+' · '+e.dados.Telefone);
           }
-          for(const ficha of dados.pessoas) {
-            const par=ficha.pares?.find(x=>x.par===e.alvo);
-            if((par || ficha.id===e.alvo) && e.tipo!=='Registrar proposta')
-              ficha.historico.push(legenda+(par?' · '+par.origem.fonte:''));
+          else {
+            p?.historico.push(legenda);
           }
         }
+        if(!somenteImportados) historicoPares(fichas,estado.historico);
         dados.auditoria=estado.historico.filter(e=>e.tipo!=='Registrar proposta')
           .map(e=>e.instante+' · '+e.operador+' · '+e.tipo+' · '+e.alvo);
       }
-      return {dados,base,estado,ausentes,assinatura,referencia,provas:fonte.provas};
+      const cadastro=somenteImportados && total ? fase2.projetar(dados,estado,db,sessao.sistema,fonte.base.registros,fonte.catalogoService) : null;
+      const ctx={dados,base,estado,ausentes,assinatura,referencia,provas:fonte.provas,cadastro,exclusivas:fonte.exclusivas};
+      if(cadastro){piloto.apresentar(ctx,sessao.sistema);hub.apresentar(ctx,sessao.sistema);service.apresentar(ctx,sessao.sistema);talk.apresentar(ctx,sessao.sistema);command.apresentar(ctx,sessao.sistema);}
+      return ctx;
     };
+    if(gravacao.acoes.includes(acao)){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-admin');
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{return piloto.executar(lerAtual,empresa,autor,acao,corpo,sessao.usuarioId);}
+      finally{emUso.delete(empresa);}
+    }
+    if(gravacaoHub.acoes.includes(acao)){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-admin');
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{return hub.executar(lerAtual,empresa,autor,acao,corpo,sessao.usuarioId);}
+      finally{emUso.delete(empresa);}
+    }
+    if(gravacaoService.acoes.includes(acao)){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-service');
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{return service.executar(lerAtual,empresa,autor,acao,corpo);}
+      finally{emUso.delete(empresa);}
+    }
+    if(gravacaoTalk.acoes.includes(acao)){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-talk');
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{return talk.executar(lerAtual,empresa,autor,acao,corpo);}
+      finally{emUso.delete(empresa);}
+    }
+    if(gravacaoCommand.acoes.includes(acao)){
+      exigir(total&&somenteImportados&&sessao.sistema==='ia-command');
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{return command.executar(lerAtual,empresa,autor,acao,corpo);}
+      finally{emUso.delete(empresa);}
+    }
+    if(acao==='Prévia de alteração'||acao==='Simular alteração'){
+      exigir(total&&somenteImportados&&sessao.sistema);
+      exigir(!emUso.has(empresa),409,'Empresa em processamento.');
+      emUso.add(empresa);
+      try{
+        const ctx=lerAtual();
+        exigir(ctx.dados.produtos.includes('IAHub'));
+        return ensaiar(ctx,acao,corpo,hash([empresa,autor]));
+      }finally{emUso.delete(empresa);}
+    }
+    if(acao==='Comparar fichas'){
+      exigir(total&&somenteImportados);
+      const ctx=lerAtual();
+      exigir(corpo?.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela.');
+      const p=ctx.cadastro.porId.get(corpo.id);
+      exigir(p);
+      return ctx.cadastro.comparar(p,true).pares;
+    }
     if(['Listar','Pesquisar','Contar','Relatório','Prévia','Listar importação'].includes(acao)) {
       if(['Prévia','Relatório','Listar importação'].includes(acao)) exigir(total);
       const {dados,base,estado,ausentes,referencia}=lerAtual();
@@ -137,16 +242,22 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
         return {referencia,empresa,nome:base.nome,produtos:base.produtos,ausentes,sistemas,importadosPorSistema};
       }
       const busca=String(corpo.busca || '').toLowerCase();
-      const itens=dados.pessoas.filter(p=>(p.nome+' '+p.telefone).toLowerCase().includes(busca));
+      const itens=dados.pessoas.filter(p=>([p.nome,p.telefone,p.email].join(' ')).toLowerCase().includes(busca));
       if(acao==='Contar') return itens.length;
       if(acao==='Listar') return dados;
       return itens.map(({id,nome,telefone,tipos,resumo})=>({id,nome,telefone,tipos,resumo}));
     }
-    exigir(total && ['Confirmar no destino isolado','Reverter lote','Registrar proposta',
-      'Manter separados','Desfazer separação','Deixar pendente','Importar seleção','Excluir sistema','Classificar vínculo'].includes(acao));
+    const daFicha=fase2.acoes.includes(acao);
+    exigir(total && ((daFicha && somenteImportados) || ['Confirmar no destino isolado','Reverter lote','Registrar proposta',
+      'Manter separados','Desfazer separação','Deixar pendente','Importar seleção','Excluir sistema','Classificar vínculo'].includes(acao)));
     exigir(!emUso.has(empresa),409,'Empresa em processamento.');
     emUso.add(empresa);
     try {
+      if(daFicha) return db.atomico(()=>{
+        const ctx=lerAtual();
+        exigir(corpo?.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
+        return fase2.executar(ctx,db,autor,acao,corpo);
+      });
       const validar=()=>{
         const ctx=lerAtual();
         exigir(!ctx.dados.previa.bloqueado,409,'Origem indisponível ou inconsistente.');
@@ -155,7 +266,7 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
       };
       if(acao==='Confirmar no destino isolado') {
         const {dados,base,assinatura,referencia,provas,ausentes}=validar();
-        const alvo=somenteImportados?prever(base,provas,ausentes,db.estado(empresa)):dados;
+        const alvo=somenteImportados?prever(base,provas,ausentes,db.estado(empresa),true):dados;
         return db.confirmar({empresa,autor,referencia,assinatura,pessoas:alvo.pessoas,
           registros:new Map(base.registros.map(r=>[chave(r),r])),provas},validar,aposCheckpoint);
       }
@@ -183,8 +294,7 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
           mapa.set(k,r);
         }
         if(!alterados) return 'Nenhuma alteração pendente nos registros selecionados.';
-        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
-        exigir(!proj.previa.bloqueado,409,'Seleção inconsistente para importação.');
+        const proj=projetarLoteParcial(ctx,mapa);
         const msg=db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
           pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Importação seletiva',
           eventoDados:{selecionados:selecionados.length,alterados,sistema:corpo.sistema || 'Misto'}});
@@ -202,7 +312,7 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
           else mapa.set(k,r);
         }
         if(!removidos) return 'Nenhum registro importado para '+sistema+'.';
-        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
+        const proj=projetarLoteParcial(ctx,mapa);
         db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
           pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Exclusão de sistema',
           eventoDados:{sistema,removidos}});
@@ -212,7 +322,7 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
         const ctx=lerAtual();
         exigir(corpo.referencia===ctx.referencia,409,'Dados alterados. Atualize a tela e revise novamente.');
         const p=ctx.dados.pessoas.find(x=>x.id===corpo.id);
-        exigir(p && !p.tipos.length && Array.isArray(corpo.tipos) && corpo.tipos.length>0 &&
+        exigir(p && !p.tipos.length && !(p.membros?.length>1) && Array.isArray(corpo.tipos) && corpo.tipos.length>0 &&
           corpo.tipos.every(t=>['Colaboradores','Clientes'].includes(t)),422,'Informe um vínculo válido.');
         const mapa=new Map(ctx.estado.anteriores);
         let atualizados=0;
@@ -224,14 +334,14 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
           }
         }
         exigir(atualizados>0,409,'Importe o registro antes de classificar o vínculo.');
-        const proj=prever({...ctx.base,registros:[...mapa.values()]},ctx.provas,[],ctx.estado);
+        const proj=projetarLoteParcial(ctx,mapa);
         db.gravarLote({empresa,autor,referencia:ctx.referencia,assinatura:proj.previa.referencia,
           pessoas:proj.pessoas,registros:mapa,provas:ctx.provas,eventoTipo:'Vínculo classificado',
           eventoDados:{id:p.id,tipos:corpo.tipos}});
         return 'Vínculo definido como '+corpo.tipos.join(', ')+' no cadastro de homologação.';
       }
       return db.atomico(()=>{
-        const {dados}=validar();
+        const {dados,cadastro}=validar();
         if(acao==='Reverter lote') {
           exigir(dados.lote && corpo.lote===dados.lote,409,'Lote desatualizado.');
           db.reverter(empresa,autor,corpo.lote);
@@ -258,7 +368,8 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
           db.evento(empresa,autor,acao,p?.id || randomUUID(),{Nome:proposta.Nome,Telefone:proposta.Telefone,tipo,novo:!p,campos});
           return 'Proposta registrada sem alterar a origem.';
         }
-        const par=p?.pares?.find(x=>x.par===(corpo.par ?? p.par));
+        const pares=p?.maisPares&&cadastro?cadastro.comparar(p,true).pares:p?.pares;
+        const par=pares?.find(x=>x.par===(corpo.par ?? p.par));
         exigir(p?.motivo && (par || (!p.par && acao==='Deixar pendente')) &&
           !!par?.separado===(acao==='Desfazer separação'));
         db.evento(empresa,autor,acao,par?.par || p.id);
@@ -266,6 +377,6 @@ function central(bases,aposCheckpoint,db=abrirDestino(),opcoes={}) {
       });
     } finally {emUso.delete(empresa);}
   }
-  return {executar,db,bases,fechar:()=>db.fechar()};
+  return {executar,db,bases,fechar:()=>{pedidos.fechar();db.fechar();}};
 }
 module.exports={central};

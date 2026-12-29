@@ -9,10 +9,18 @@ const path = require('node:path');
 function abrirDestino(persistente=false) {
   const dir = persistente ? path.join(__dirname,'../../data') : fs.mkdtempSync(path.join(os.tmpdir(),'hub-pessoas-'));
   const arquivo = path.join(dir,persistente?'pessoas-homologacao.db':'teste.sqlite');
+  const comandos=new Map();
+  function conectar(){
+    const conexao=new sqlite(arquivo,{timeout:2000});
+    try{
+      conexao.pragma('journal_mode = WAL');
+      conexao.pragma('foreign_keys = ON');
+      return conexao;
+    }catch(err){conexao.close();throw err;}
+  }
   let db;
   function abrir() {
-    db = new sqlite(arquivo, { timeout: 2000 });
-    db.pragma('foreign_keys = ON');
+    db = conectar();
     db.exec(`
       CREATE TABLE IF NOT EXISTS HUB_Lote (
         id TEXT PRIMARY KEY, empresa TEXT NOT NULL, anterior TEXT REFERENCES HUB_Lote,
@@ -33,15 +41,50 @@ function abrirDestino(persistente=false) {
         versao INTEGER, justificativa TEXT, espelho TEXT, PRIMARY KEY(lote,origem));
       CREATE TABLE IF NOT EXISTS HUB_Evento (
         seq INTEGER PRIMARY KEY, empresa TEXT, operador TEXT, tipo TEXT, alvo TEXT, instante TEXT, dados TEXT);
+      CREATE TABLE IF NOT EXISTS HUB_OperacaoNome (
+        id TEXT PRIMARY KEY, empresa TEXT NOT NULL, operador TEXT NOT NULL, chave INTEGER NOT NULL,
+        ficha TEXT NOT NULL, conta TEXT NOT NULL, lote TEXT NOT NULL, origem TEXT NOT NULL,
+        referencia TEXT NOT NULL, antes TEXT NOT NULL, depois TEXT NOT NULL, retorno TEXT,
+        estado TEXT NOT NULL, expira INTEGER NOT NULL, proposta TEXT, ordem_aplicacao INTEGER);
+      CREATE INDEX IF NOT EXISTS HUB_OperacaoNomeEstado ON HUB_OperacaoNome(empresa,estado,conta);
+      CREATE UNIQUE INDEX IF NOT EXISTS HUB_OperacaoNomePendente ON HUB_OperacaoNome(conta) WHERE estado='aplicando';
+      CREATE TABLE IF NOT EXISTS HUB_OperacaoSistema (
+        id TEXT PRIMARY KEY, empresa TEXT NOT NULL, sistema TEXT NOT NULL, operador TEXT NOT NULL,
+        chave INTEGER NOT NULL, ficha TEXT NOT NULL, alvo TEXT NOT NULL, acao TEXT NOT NULL,
+        lote TEXT NOT NULL, referencia TEXT NOT NULL, antes_hash TEXT NOT NULL, depois_hash TEXT NOT NULL,
+        proposta_hash TEXT, payload_reversao TEXT, retorno TEXT, estado TEXT NOT NULL,
+        expira INTEGER NOT NULL, ordem_aplicacao INTEGER);
+      CREATE INDEX IF NOT EXISTS HUB_OperacaoSistemaEstado ON HUB_OperacaoSistema(empresa,sistema,estado,alvo);
+      CREATE UNIQUE INDEX IF NOT EXISTS HUB_OperacaoSistemaPendente ON HUB_OperacaoSistema(sistema,alvo) WHERE estado='aplicando';
+      CREATE INDEX IF NOT EXISTS HUB_EventoEmpresaSeq ON HUB_Evento(empresa,seq);
     `);
+    try{db.exec('ALTER TABLE HUB_OperacaoNome ADD COLUMN ordem_aplicacao INTEGER');}catch{}
   }
   abrir();
-  const sql = s=>db.prepare(s);
+  const sql = s=>{
+    if(!comandos.has(s)){
+      if(comandos.size>=128) comandos.delete(comandos.keys().next().value);
+      comandos.set(s,db.prepare(s));
+    }
+    return comandos.get(s);
+  };
   const atomico = fn=>db.transaction(fn).immediate();
   const agora = ()=>new Date().toISOString();
   const lote = (empresa,estado='vigente')=>sql('SELECT * FROM HUB_Lote WHERE empresa=? AND estado=?').get(empresa,estado);
-  const eventos = empresa=>sql('SELECT * FROM HUB_Evento WHERE empresa=? ORDER BY seq').all(empresa)
-    .map(e=>({...e,dados:JSON.parse(e.dados)}));
+  // Log somente de acréscimo. Reutilize os eventos já lidos sem manter empresas ilimitadas na memória.
+  const cacheEventos=new Map();
+  function eventos(empresa){
+    const anteriores=cacheEventos.get(empresa)||[];
+    const novos=sql('SELECT * FROM HUB_Evento WHERE empresa=? AND seq>? ORDER BY seq')
+      .all(empresa,anteriores.at(-1)?.seq||0).map(e=>({...e,dados:JSON.parse(e.dados)}));
+    const lista=novos.length?anteriores.concat(novos):anteriores;
+    if(!db.inTransaction){
+      cacheEventos.delete(empresa);
+      if(cacheEventos.size>=8) cacheEventos.delete(cacheEventos.keys().next().value);
+      if(lista.length<=10000) cacheEventos.set(empresa,lista);
+    }
+    return lista;
+  }
   const evento = (empresa,autor,tipo,alvo,dados={})=>sql('INSERT INTO HUB_Evento VALUES(NULL,?,?,?,?,?,?)')
     .run(empresa,autor,tipo,alvo,agora(),JSON.stringify(dados));
   function estado(empresa) {
@@ -52,7 +95,7 @@ function abrirDestino(persistente=false) {
     }
     const anteriores=new Map(sql('SELECT origem,espelho FROM HUB_Origem WHERE lote=?').all(atual?.id || null)
       .map(r=>[r.origem,JSON.parse(r.espelho)]));
-    return {atual,historico,separados,anteriores,versao:historico.at(-1)?.seq || 0};
+    return {atual,historico,separados,anteriores,versao:historico.findLast(e=>e.tipo!=='Uso da rotina')?.seq || 0};
   }
 
   function gravar(item,p,registros,provas) {
@@ -93,8 +136,9 @@ function abrirDestino(persistente=false) {
     });
     if(!item) return 'Preparação invalidada. Gere nova prévia.';
     if(item.estado==='vigente') return 'Sem diferenças. Nenhuma duplicata.';
-    for(let i=item.checkpoint;i<pessoas.length;i+=4) {
-      const fim=Math.min(i+4,pessoas.length);
+    const passo=pessoas.length>100?250:4;
+    for(let i=item.checkpoint;i<pessoas.length;i+=passo) {
+      const fim=Math.min(i+passo,pessoas.length);
       atomico(()=>{
         for(const p of pessoas.slice(i,fim)) gravar(item,p,registros,provas);
         sql('UPDATE HUB_Lote SET checkpoint=? WHERE id=?').run(fim,item.id);
@@ -134,9 +178,11 @@ function abrirDestino(persistente=false) {
     evento(empresa,autor,'Lote revertido',id,{restaurado:atual.anterior});
   }
 
-  return {estado,evento,atomico,confirmar,gravarLote,reverter,lote,
+  return {registroSimulacoes:()=>require('./registro-simulacoes').registroSimulacoes(conectar()),
+    estado,evento,atomico,confirmar,gravarLote,reverter:(...args)=>atomico(()=>reverter(...args)),lote,
+    gravarSql:(consulta,...args)=>sql(consulta).run(...args),
     consultar:(consulta,...args)=>sql(consulta).all(...args),
-    reabrir(){db.close();abrir();},
+    reabrir(){comandos.clear();cacheEventos.clear();db.close();abrir();},
     fechar(){
       db.close();
       if(persistente) return;

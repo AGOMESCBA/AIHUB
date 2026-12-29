@@ -181,12 +181,35 @@
     document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !menu.hidden) mostrar(false, true); });
     menu.addEventListener('click', async (ev) => {
       const id = ev.target.closest('button[data-id]')?.dataset.id;
-      if (!id) return;
+      if (!id || btn.disabled) return;
+      const sincronizar = sessao.origem === 'hub' && sessao.usuario?.administrador_plataforma &&
+        ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+      const empresaHub = outras.find(x => String(x.id) === id)?.hub_empresa_id;
+      btn.disabled = true;
+      mostrar(false);
       try {
+        if (sincronizar && !(Number.isSafeInteger(Number(empresaHub)) && Number(empresaHub)>0))
+          throw Error('Empresa sem vínculo confirmado no IAHub.');
         await TalkApi.post('/sessao/empresa', { empresa_id: id });
+        if (sincronizar) {
+          try {
+            const resp = await fetch('/api/empresas/selecionar', {
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({empresa_id:Number(empresaHub),system_code:'ia-talk'})
+            });
+            const dados = resp.ok && await resp.json();
+            if (!dados?.ok || Number(dados.empresa_id)!==Number(empresaHub))
+              throw Error('O IAHub não confirmou a nova empresa.');
+          } catch (err) {
+            try { await TalkApi.post('/sessao/empresa', {empresa_id:e.id}); }
+            catch { location.reload(); return; }
+            throw Error('Troca cancelada. Confira a empresa e a sessão no IAHub.');
+          }
+        }
         TalkAbas.trocarTodas(id);
         location.reload(); // nova empresa = todas as abas recarregadas com o novo contexto
       } catch (err) { TalkUI.toast(err.message, 'erro'); }
+      finally { btn.disabled = false; }
     });
   }
 

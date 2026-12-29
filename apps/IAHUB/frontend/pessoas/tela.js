@@ -11,7 +11,7 @@ window.montarPessoas = function (raiz, dados, executar) {
   const dica = texto => el('p', texto, 'pa-dica');
   const principal = (texto, fn) => botao(texto, fn, 'btn btn-primary');
   const secoes = ['Colaboradores', 'Clientes', 'Conferência'];
-  let secao = 0, modelo = 0, tabela, fechar, anterior, rolagem;
+  let recursos, secao = 0, modelo = 0, tabela, fechar, anterior, rolagem;
   const lista = el('div','','pa-listagem'), detalhe = el('div');
   raiz.id = 'pessoas';
   raiz.replaceChildren(lista, detalhe);
@@ -29,7 +29,7 @@ window.montarPessoas = function (raiz, dados, executar) {
       fechar?.();
     }
     lista.hidden = true;
-    const voltarBtn = botao('← Voltar', voltar);
+    const voltarBtn = botao('← Voltar', ()=>{if(nos[0]?.podeSair?.()!==false) voltar();});
     detalhe.replaceChildren(voltarBtn, el('h2',titulo), ...nos);
     voltarBtn.focus();
     raiz.parentElement.scrollTop = 0;
@@ -69,6 +69,7 @@ window.montarPessoas = function (raiz, dados, executar) {
   }
 
   function ficha(p) {
+    if(recursos) return recursos.ficha(p,secoes[secao]);
     const novo = !p;
     const proposta = { Nome:p?.nome || '', Telefone:p?.telefone || '' };
     const corpo = painel();
@@ -396,6 +397,12 @@ window.montarPessoas = function (raiz, dados, executar) {
   }
 
   function conferir(p,indice=0) {
+    if(p.maisPares&&dados.fase2){
+      const atual=dados;
+      return executar('Comparar fichas',{id:p.id,referencia:dados.referencia})
+        .then(pares=>{if(dados===atual&&secao===2) conferir({...p,pares,maisPares:false});})
+        .catch(e=>pagina('Conferência',el('p',e.message)));
+    }
     const escolhido=p.pares?.[indice];
     const filtro=el('label','Comparar com');
     const opcoes=el('select');
@@ -412,7 +419,7 @@ window.montarPessoas = function (raiz, dados, executar) {
       lados.append(card);
     });
     const acoesClassificar=[];
-    if(!p.tipos.length) {
+    if(!p.tipos.length&&!(p.membros?.length>1)) {
       const controles=el('div','','pa-imp-controles');
       for(const [texto,tipos] of [['Colaborador',['Colaboradores']],['Cliente',['Clientes']],['ambos',['Colaboradores','Clientes']]]) {
         const b=comando('Classificar vínculo',{id:p.id,tipos});
@@ -423,6 +430,8 @@ window.montarPessoas = function (raiz, dados, executar) {
     }
     pagina('Conferência de titularidade',dica(p.motivo),...(p.pares?.length>1?[filtro]:[]),lados,
       ...(acoesClassificar.length?[dica('Classifica este registro apenas no cadastro novo (homologação). A origem não é alterada.'),...acoesClassificar]:[]),
+      ...(recursos?[botao('Abrir ficha',()=>ficha(p))]:[]),
+      ...(recursos&&escolhido&&!escolhido.separado?[botao('Unificar',()=>recursos.unificar(p,escolhido.id))]:[]),
       ...(escolhido?.separado?[]:[comando('Deixar pendente',alvo)]),
       ...(escolhido?[comando(escolhido.separado?'Desfazer separação':'Manter separados',alvo)]:[]),...p.historico.map(dica));
   }
@@ -447,10 +456,12 @@ window.montarPessoas = function (raiz, dados, executar) {
     fechar?.();
     tabela?.destroy();
     tabela = fechar = null;
-    raiz.classList.toggle('orbita',!!modelo);
+    recursos=dados.fase2?window.PessoasFase2({dados,el,botao,principal,dica,painel,campos,abas,pagina,executar,atualizar}):null;
+    const extra=secao>=4?recursos.grade(secao===5):null;
+    raiz.classList.toggle('orbita',!!modelo&&!extra);
     const pendencias = dados.pessoas.filter(p=>p.motivo && !p.separado).length;
-    const linhas = dados.pessoas.filter(p=>secao===2?p.motivo:p.tipos.includes(secoes[secao])).map(p=>({
-      ...p,identificacao:p.nome+'\n'+p.telefone,vinculo:p.tipos.join(', '),
+    const linhas = extra?.linhas || dados.pessoas.filter(p=>secao===2?p.motivo:p.tipos.includes(secoes[secao])).map(p=>({
+      ...p,identificacao:[p.nome,p.telefone,p.email].filter(Boolean).join('\n'),vinculo:p.tipos.join(', '),
       situacao:p.ativo?'Ativo':'Inativo',estado:p.separado?'Separado':p.motivo?'Pendente':'Conferido',
       motivoTexto:p.motivo || '—',
       ...Object.fromEntries(dados.produtos.map(s=>[s,p.resumo[s] || '—']))
@@ -458,10 +469,21 @@ window.montarPessoas = function (raiz, dados, executar) {
     const ajuda = el('details','','listagem-ajuda');
     ajuda.innerHTML = '<summary>Ajuda</summary><div class="listagem-ajuda-texto"><h3>Como usar</h3><p>Confira os espelhos de cada sistema. Uma proposta não concede acesso. Em Conferência, veja o motivo da pendência antes de decidir. O telefone pode ser compartilhado.</p></div>';
     const acao = secao===2 ? botao('Histórico de importações',previa) : principal(secao?'Novo cliente':'Novo colaborador',()=>ficha());
-    const abasLista = abas([...secoes.slice(0,2),...(dados.editar?['Conferência '+pendencias]:[])],secao,i=>{secao=i;montar();});
-    lista.replaceChildren(abasLista,cabecalho(secoes[secao],ajuda,modelo,i=>{modelo=i;montar();},
+    const titulos=[...secoes.slice(0,2),...(dados.editar?['Conferência '+pendencias]:[]),...(recursos?['Importar dados','Chaves','Auditoria']:[])];
+    const abasLista=abas(titulos,secao,i=>{if(i===3) return importar();secao=i;montar();});
+    if(extra){
+      const topo=el('div','','pa-imp-topo');
+      topo.append(el('h3',titulos[secao]),dica(secao===4?'As chaves controlam a abertura dos cadastros da IA Gestão, IA Service, IA Talk e IA Command nesta empresa.':'Movimentações da empresa ativa.'),
+        botao('↻ Atualizar',()=>atualizar().catch(e=>pagina('Falha ao atualizar',dica(e.message)))));
+      lista.replaceChildren(abasLista,topo);
+    } else lista.replaceChildren(abasLista,cabecalho(secoes[secao],ajuda,modelo,i=>{modelo=i;montar();},
       botao('↻ Atualizar',()=>atualizar().catch(e=>pagina('Falha ao atualizar',dica(e.message)))),
-      ...(dados.editar?[botao('Importar dados',()=>importar())]:[]),
+      ...(recursos?recursos.atalhosTalk():[]),
+      ...(recursos?recursos.atalhosService():[]),
+      ...(recursos?recursos.atalhosCommand():[]),
+      ...(recursos?.contas&&secao===0?[botao('Contas e permissões do IAHub',()=>recursos.contas())]:[]),
+      ...(recursos&&secao===2?[principal('Unificações',()=>recursos.unificar())]:[]),
+      ...(dados.editar&&!recursos?[botao('Importar dados',()=>importar())]:[]),
       ...(dados.propostas?.length?[botao('Propostas ('+dados.propostas.length+')',propostas)]:[]),
       ...(dados.editar?[acao]:[])));
     IAHubAjudaTela.montar(lista);
@@ -470,16 +492,17 @@ window.montarPessoas = function (raiz, dados, executar) {
     total.setAttribute('aria-live','polite');
     const contar = n=>{total.textContent=(n===linhas.length?'':n+' de ')+linhas.length+(linhas.length===1?' registro':' registros');};
     contar(linhas.length);
-    const colunas = {identificacao:'Nome / telefone',vinculo:'Vínculo',...Object.fromEntries(dados.produtos.map(s=>[s,s])),
+    const colunas = extra?.colunas || {identificacao:recursos?'Nome / contato':'Nome / telefone',vinculo:'Vínculo',...Object.fromEntries(dados.produtos.map(s=>[s,s])),
       estado:'Conferência',...(secao===2?{motivoTexto:'O que conferir'}:{}),situacao:'Situação'};
-    const grade=el('div','',modelo?'pa-orbita':'pa-grade'), barra=el('div','','pa-barra iasvc-grade-barra'), tela=botao('');
+    const grade=el('div','',modelo&&!extra?'pa-orbita':'pa-grade'), barra=el('div','','pa-barra iasvc-grade-barra'), tela=botao('');
     barra.append(total,tela);
+    if(secao===4) barra.prepend(el('small','Deslize para ver as demais colunas →','pa-rolagem'));
     grade.append(barra);
     lista.append(grade);
-    if (modelo) {
+    if (modelo&&!extra) {
       const dupla = el('div','','pa-dupla'), busca = el('input'), esquerda = painel(), direita = painel();
       busca.type='search';
-      busca.placeholder='Buscar nome ou telefone';
+      busca.placeholder=recursos?'Buscar nome, celular ou e-mail':'Buscar nome ou telefone';
       busca.setAttribute('aria-label',busca.placeholder);
       const opcoes = el('div','','pa-lista');
       esquerda.append(busca,opcoes);
@@ -492,12 +515,12 @@ window.montarPessoas = function (raiz, dados, executar) {
             opcoes.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
             b.setAttribute('aria-pressed','true');
             selecionada=p;
-            direita.replaceChildren(dica('Resumo de acessos · '+p.situacao),el('h2',p.nome),el('p',p.telefone),
+            direita.replaceChildren(dica('Resumo de acessos · '+p.situacao),el('h2',p.nome),el('p',p.telefone||p.email),
               ...(secao===2 && p.motivo?[el('div','O que conferir: '+p.motivo,'pa-imp-aviso pa-imp-aviso-ok')]:[]),
-              campos(Object.fromEntries(dados.produtos.map(s=>[s,p[s]]))),principal(secao===2?'Conferir':'Editar proposta',()=>abrir(p)));
+              campos(Object.fromEntries(dados.produtos.map(s=>[s,p[s]]))),principal(secao===2?'Conferir':recursos?'Editar ficha':'Editar proposta',()=>abrir(p)));
           },'btn pa-item');
           b.setAttribute('aria-pressed',String(selecionada===p));
-          b.append(el('span',p.nome?.[0] || '?','pa-avatar'),el('strong',p.nome),el('small',p.telefone));
+          b.append(el('span',p.nome?.[0] || '?','pa-avatar'),el('strong',p.nome),el('small',p.telefone||p.email));
           return b;
         });
         const campo=grupos[nivel], blocos=new Map();
@@ -541,15 +564,15 @@ window.montarPessoas = function (raiz, dados, executar) {
       data:linhas,layout:'fitColumns',placeholder:'Nenhum registro encontrado',height:'100%',
       groupHeader:(valor,n)=>el('strong',valor+' ('+n+')'),
       columns:[...Object.entries(colunas).map(([field,title])=>({
-        field,title,headerFilter:'input',minWidth:field==='identificacao'?180:130,
-        formatter:c=>el('span',c.getValue(),'pa-dados')
-      })),{title:'Ações',width:75,headerSort:false,frozen:true,formatter:c=>{
+        field,title,headerFilter:'input',minWidth:field==='identificacao'?180:extra?165:130,
+        formatter:extra?.formatadores?.[field] || (c=>el('span',c.getValue(),'pa-dados'))
+      })),...(extra?[]:[{title:'Ações',width:75,headerSort:false,frozen:true,formatter:c=>{
         const p=c.getRow().getData();
         const nome=(secao===2?'Conferir ':'Editar ')+p.nome;
         const b=IaServiceGrade.botaoAcao({icone:'editar',nome,dica:nome});
         b.onclick=()=>abrir(p);
         return b;
-      }}]
+      }}])]
     });
     tabela.on('dataFiltered',(_,rows)=>contar(rows.length));
     IaServiceGrade.painel({grade,barra,campos:Object.entries(colunas),selecionados:[],aplicar:keys=>tabela.setGroupBy(keys.length?keys:false)});

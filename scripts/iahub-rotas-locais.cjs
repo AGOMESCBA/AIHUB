@@ -3,8 +3,8 @@
 // continuam no IAHub. Não encaminhar outras rotas, cookies ou cabeçalhos.
 const http = require('node:http');
 const pessoas = new Set([
-  'GET /iahub/pessoas', 'GET /api/iahub/pessoas', 'POST /api/iahub/pessoas',
-  'GET /iahub/pessoas/tela.css', 'GET /iahub/pessoas/tela.js',
+  'GET /api/iahub/pessoas/disponivel', 'GET /iahub/pessoas', 'GET /api/iahub/pessoas', 'POST /api/iahub/pessoas',
+  'GET /iahub/pessoas/tela.css', 'GET /iahub/pessoas/tela.js', 'GET /iahub/pessoas/fase2.js',
   'GET /iahub/pessoas/grade.js', 'GET /iahub/pessoas/inicio.js',
   'GET /vendor/tabulator/tabulator.min.css', 'GET /vendor/tabulator/tabulator.min.js',
   'GET /css/iahub.css', 'GET /css/rotina-abas.css', 'GET /js/ajuda-tela.js',
@@ -15,7 +15,7 @@ const central = (metodo, rota) => (metodo === 'GET' && rota === '/api/empresas/m
   || (['GET', 'POST'].includes(metodo) && /^\/api\/iahub\/central-apis\/[a-z]+(\/[a-z]+)?$/.test(rota));
 const rotasHub = new Set([
   'GET /api/session/empresa', 'GET /api/sistemas/disponiveis', 'GET /api/me',
-  'POST /api/sistemas/selecionar', 'POST /api/logout',
+  'POST /api/empresas/selecionar', 'POST /api/sistemas/selecionar', 'POST /api/logout',
 ]);
 
 function conectarHub(servidor, portaHub = 3000, { somentePessoas = false } = {}) {
@@ -34,13 +34,14 @@ function conectarHub(servidor, portaHub = 3000, { somentePessoas = false } = {})
     }
     const host = req.headers.host || '';
     const porta = servidor.address().port;
-    if (req.socket.remoteAddress !== '127.0.0.1' || !['localhost:' + porta, '127.0.0.1:' + porta].includes(host)
+    if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+        || !['localhost:' + porta, '127.0.0.1:' + porta, '[::1]:' + porta].includes(host)
         || req.headers.forwarded || req.headers['x-forwarded-for']
         || (req.headers.origin && req.headers.origin !== 'http://' + host)) {
       res.writeHead(403).end();
       return;
     }
-    const destino = host.split(':')[0] + ':' + portaHub;
+    const destino = host.slice(0,host.lastIndexOf(':')) + ':' + portaHub;
     if (tela) {
       res.writeHead(302, { Location: 'http://' + destino + req.url, 'Cache-Control': 'no-store' }).end();
       return;

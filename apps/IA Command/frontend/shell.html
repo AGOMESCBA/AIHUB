@@ -241,6 +241,8 @@
   })();
 </script>
 <script src="/js/inicio-sistemas.js"></script>
+<script src="/js/pessoas-navegacao.js"></script>
+<script src="./js/pessoas-command.js"></script>
 <script src="./js/tab-manager.js?v=20260907-help-actions"></script>
 <script>
   function removerAjudaAntigaCabecalhoEmpresa() {
@@ -267,7 +269,7 @@
     const url   = new URL(link.href, location.origin).pathname;
     const label = link.querySelector('.nav-label')?.textContent?.trim() || url;
     const icon  = link.querySelector('.nav-icon')?.textContent?.trim()  || '📄';
-    window.openTab(url, label, icon);
+    if (!window.PessoasCommand?.menu(url,link.dataset.pessoasExtra)) window.openTab(url, label, icon);
     window.closeSidebarDrawer?.();
   });
 
@@ -293,6 +295,7 @@
             const empresaNome = emp.razao_social || emp.nome || '';
             window._iahubEmpresa = { id: emp.id, nome: empresaNome };
             window._iahubAtualizarEmpresaBadge?.({ id: emp.id, nome: empresaNome });
+            window.PessoasCommand?.atualizarMenu();
             await window.trocarEmpresaTodasAbas?.(emp.id, empresaNome);
           }
 

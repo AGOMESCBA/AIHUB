@@ -23,6 +23,7 @@
       sessionStorage.setItem(_PERSIST_KEY, JSON.stringify({
         tabs: [..._tabs.entries()].map(([k, t]) => ({
           k, url: t.url, label: t.label, icon: t.icon,
+          rotina: t.rotina, oficial: t.oficial,
           empresaId: t.empresaId, empresaNome: t.empresaNome,
         })),
         active: _active,
@@ -30,16 +31,18 @@
     } catch(_) {}
   }
 
-  function _restoreState() {
+  async function _restoreState() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(_PERSIST_KEY) || 'null');
       if (!saved?.tabs?.length) return;
+      if (window.PessoasService && !(await window.PessoasService.restaurar(saved))) return;
+      if (window.PessoasService && _tabs.size) return;
       const targetActive = saved.active;
       _restoring = true;
       saved.tabs.forEach(t =>
         openTab(t.url, t.label, t.icon,
           t.empresaId != null ? t.empresaId : null,
-          t.empresaNome || null)
+          t.empresaNome || null, t.rotina, t.oficial)
       );
       _restoring = false;
       if (targetActive && _tabs.has(targetActive)) _activateTab(targetActive);
@@ -68,7 +71,7 @@
     } catch (_) { return url; }
   }
 
-  function openTab(url, label, icon, empresaIdOverride = null, empresaNomeOverride = null) {
+  function openTab(url, label, icon, empresaIdOverride = null, empresaNomeOverride = null, rotina, oficial) {
     const baseUrl   = _stripEmpresaParam(url);
     const empresaId   = (empresaIdOverride != null) ? empresaIdOverride : (window._iahubEmpresa?.id ?? null);
     const empresaNome = empresaNomeOverride ?? window._iahubEmpresa?.nome ?? '';
@@ -76,6 +79,7 @@
 
     if (_tabs.has(tabKey)) {
       const tab = _tabs.get(tabKey);
+      Object.assign(tab,{rotina,oficial});
       if (empresaNomeOverride != null) tab.empresaNome = empresaNomeOverride || tab.empresaNome;
       _activateTab(tabKey);
       _reloadTab(tabKey);
@@ -124,7 +128,7 @@
     frame.addEventListener('load', () => _prepareFrame(frame, _tabs.get(frame.dataset.url)));
     content.appendChild(frame);
 
-    _tabs.set(tabKey, { label, icon, empresaId, empresaNome, url: baseUrl, chip, frame });
+    _tabs.set(tabKey, { label, icon, rotina, oficial, empresaId, empresaNome, url: baseUrl, chip, frame });
     _activateTab(tabKey);
     _saveState();
     setTimeout(_updateScrollBtns, 60);
@@ -172,6 +176,7 @@
   }
 
   function _activateTab(url) {
+    if (!_restoring) window.PessoasService?.cancelar();
     _tabs.forEach(({ chip, frame }) => {
       chip.classList.remove('active');
       frame.classList.remove('active');
@@ -254,6 +259,10 @@
   async function _trocarEmpresaTab(url, empresaId) {
     const t = _tabs.get(url);
     if (!t) return;
+    if (t.url === '/iahub/pessoas' && Number(empresaId) !== Number(window._iahubEmpresa?.id)) {
+      alert('Para mudar a empresa de Pessoas e acessos, use o seletor do cabeçalho do IA Service.');
+      return;
+    }
     const lista = await _getEmpresas();
     const emp   = lista.find(e => Number(e.id) === Number(empresaId));
     if (!emp) return;
@@ -299,6 +308,7 @@
       : lista.find(e => Number(e.id) === Number(empresaId));
     if (!emp) return;
 
+    if (window.PessoasService && !(await window.PessoasService.trocarEmpresa(emp.id,_tabs,closeTab,_chipHtml))) return;
     const entries = [..._tabs.entries()];
     if (!entries.length) return;
 
@@ -680,6 +690,7 @@
   }
 
   function mostrarInicio() {
+    window.PessoasService?.cancelar();
     _tabs.forEach(({ chip, frame }) => { chip.classList.remove('active'); frame.classList.remove('active'); });
     _active = null;
     const empty = document.getElementById('mdi-empty');

@@ -28,7 +28,7 @@ async function criar(dados) {
   return _semHash(criado);
 }
 
-async function atualizar(id, dados) {
+async function atualizar(id, dados, anterior = crud.buscarPorId(ARQUIVO, id)) {
   const patch = { ...dados };
 
   if (patch.senha) {
@@ -36,12 +36,12 @@ async function atualizar(id, dados) {
   }
   delete patch.senha; // nunca persiste a senha em texto plano
 
-  const atualizado = crud.atualizar(ARQUIVO, id, patch);
+  const atualizado = crud.atualizar(ARQUIVO, id, patch, anterior);
   return _semHash(atualizado);
 }
 
-function excluir(id) {
-  return crud.excluir(ARQUIVO, id);
+function excluir(id, anterior) {
+  return crud.excluir(ARQUIVO, id, anterior);
 }
 
 module.exports = { listar, buscarPorId, criar, atualizar, excluir };

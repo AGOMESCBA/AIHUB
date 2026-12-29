@@ -463,6 +463,7 @@
           <button class="tab-btn"        id="adm-btn-platform" onclick="mudarAbaAdmin('platform', this)">⚙ IAHub Platform</button>
           <button class="tab-btn"        id="adm-btn-parametros" onclick="mudarAbaAdmin('parametros', this)">🎛 Parâmetros</button>
           <button class="tab-btn"        id="adm-btn-central-apis" onclick="mudarAbaAdmin('central-apis', this)">🔌 Central de APIs</button>
+          <button class="tab-btn" hidden id="adm-btn-pessoas" onclick="mudarAbaAdmin('pessoas',this)">👥 Pessoas e acessos</button>
           <button class="tab-btn"        id="adm-btn-jobs"      onclick="mudarAbaAdmin('jobs',      this)">⏱ Jobs</button>
           <button class="tab-btn"        id="adm-btn-console"   onclick="mudarAbaAdmin('console',   this)">🖥 Console do Servidor</button>
           <button class="tab-btn"        id="adm-btn-reset"     onclick="mudarAbaAdmin('reset',     this)">🗑 Reset de Dados</button>
@@ -1857,7 +1858,69 @@ document.addEventListener('click', (e) => { if (document.getElementById('mdi-emp
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('mdi-emp-menu')?.hidden === false) admMenuEmpresa(false, true); });
 window.addEventListener('blur', () => admMenuEmpresa(false)); // clique dentro da tela embutida
 
-function mudarAbaAdmin(aba, btn) {
+async function pessoasDisponivelAdmin() {
+  if (!window._iahubPessoasDispPromise) {
+    const limite = new AbortController();
+    const timer = setTimeout(() => limite.abort(), 1500);
+    window._iahubPessoasDispPromise = Promise.race([
+      fetch('/api/iahub/pessoas/disponivel', {cache:'no-store', signal:limite.signal})
+        .then(r => r.ok ? r.json() : null).then(d => d?.habilitado === true),
+      new Promise(resolve => limite.signal.addEventListener('abort', () => resolve(false), {once:true}))
+    ]).catch(() => false).finally(() => {
+      clearTimeout(timer);
+      delete window._iahubPessoasDispPromise;
+    });
+  }
+  return window._iahubPessoasDispPromise;
+}
+
+let admSequenciaAba = 0;
+async function mudarAbaAdmin(aba, btn) {
+  const sequencia = ++admSequenciaAba;
+  const empresa = String(window._iahubEmpresa?.id || '');
+  if (aba === 'usuarios' && empresa && window._iahubUser?.role === 'admin' &&
+      !location.search.includes('empresa_id=') && await pessoasDisponivelAdmin()) {
+    const limite = new AbortController();
+    const timer = setTimeout(() => limite.abort(), 4000);
+    try {
+      const resp = await fetch('/api/iahub/pessoas', {
+        method:'POST', signal:limite.signal, headers:{'Content-Type':'application/json','X-IAHub-Pessoas':'1'},
+        body:JSON.stringify({empresa,acao:'Abrir usuários'})
+      });
+      const decisao = resp.ok ? (await resp.json()).resultado : null;
+      if (decisao?.empresa === empresa && decisao.caminho === 'novo') {
+        aba = 'pessoas';
+        btn = document.getElementById('adm-btn-pessoas');
+      }
+    } catch {
+      console.warn('Central de pessoas indisponível. Mantido o cadastro de usuários do IAHub.');
+    } finally {
+      clearTimeout(timer);
+    }
+    if (sequencia !== admSequenciaAba || empresa !== String(window._iahubEmpresa?.id)) return;
+  }
+  admExibirAba(aba, btn);
+}
+
+// O formulário oficial continua responsável por senhas e autorizações globais.
+async function admContasOficiais(empresa, conta) {
+  if (_admAbaAtual !== 'pessoas' || empresa !== String(window._iahubEmpresa?.id)) return;
+  const sequencia = ++admSequenciaAba;
+  _admCarregado.add('usuarios');
+  admExibirAba('usuarios', document.getElementById('adm-btn-usuarios'));
+  usuFecharModal();
+  const ok = await usuCarregar();
+  if (sequencia !== admSequenciaAba || !conta) return;
+  const u = ok && _usuLista.find(x => String(x.id) === conta.id);
+  if (!u || u.nome !== conta.nome || (u.empresas !== 'all' &&
+      !(Array.isArray(u.empresas) && u.empresas.includes(Number(empresa))))) {
+    alert('Conta alterada ou indisponível. Confira o cadastro do IAHub.');
+    return;
+  }
+  usuEditar(u.id);
+}
+
+function admExibirAba(aba, btn) {
   const pessoas = document.getElementById('adm-pessoas-frame');
   if (aba === 'pessoas') pessoas.src = '/iahub/pessoas';
   else pessoas.removeAttribute('src');
@@ -2566,6 +2629,7 @@ async function empRemoverIdentidade(tipo) {
 let _usuLista              = [];
 let _usuEmpresas           = [];
 let _usuEditId             = null;
+let _usuEditVersao         = null;
 let _usuSenhaId            = null;
 let _usuMeuId              = null;
 let _usuTable              = null;
@@ -3066,6 +3130,7 @@ async function usuCarregar() {
     if (countEl) countEl.textContent = usuLabelUsuarios(dados.length);
     usuAplicarFiltrosRapidos();
     usuAtualizarResumoFiltros();
+    return true;
   } catch (_) {
     console.error('Erro ao carregar usuários.');
   }
@@ -3107,6 +3172,7 @@ async function aparSalvar(alvo, valor) {
 
 async function usuAbrirModal(usuario = null) {
   _usuEditId             = usuario?.id ?? null;
+  _usuEditVersao         = usuario ? { nome: usuario.nome, atualizado_em: usuario.atualizado_em ?? null } : null;
   _usuEmpresaSelecionada = null;
   _usuPermissoesMap      = {};
   const isEdit = !!_usuEditId;
@@ -3165,6 +3231,7 @@ function usuFecharModal() {
   document.getElementById('usu-editor-view').classList.add('d-none');
   document.getElementById('usu-list-view').classList.remove('d-none');
   _usuEditId = null;
+  _usuEditVersao = null;
 }
 
 function usuEditar(id) {
@@ -3174,7 +3241,12 @@ function usuEditar(id) {
 
 async function usuConfirmarExcluir(id, nome) {
   if (!confirm(`Excluir o usuário "${nome}"?\nEsta ação não pode ser desfeita.`)) return;
-  const res = await fetch(`/api/usuarios/${id}`, { method: 'DELETE' });
+  const u = _usuLista.find(x => x.id === id);
+  const res = await fetch(`/api/usuarios/${id}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(u ? { versao_anterior: { nome: u.nome, atualizado_em: u.atualizado_em ?? null } } : {}),
+  });
   if (res.ok) { usuCarregar(); }
   else {
     const err = await res.json().catch(() => ({}));
@@ -3510,6 +3582,7 @@ async function usuSalvar() {
     erp_tipo:     document.getElementById('usu-f-erp-tipo').value,
   };
   if (senha) dados.senha = senha;
+  if (isEdit && _usuEditVersao) dados.versao_anterior = _usuEditVersao;
   const btn = document.getElementById('usu-btn-salvar');
   btn.textContent = 'Salvando...'; btn.disabled = true;
   try {
@@ -4030,18 +4103,19 @@ document.getElementById('usu-modal-senha').addEventListener('click', function(e)
 });
 
 async function habilitarPessoasLocal() {
-  if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname) || location.search.includes('empresa_id=')) return;
+  if (location.search.includes('empresa_id=')) return;
   await window._iahubAuthReady;
   if (window._iahubUser?.role !== 'admin') return;
+  if (!(await pessoasDisponivelAdmin())) return;
   const resp = await fetch('/api/iahub/pessoas').catch(() => null);
   if (!resp?.ok) return;
   const dados = await resp.json().catch(() => null);
   if (!dados?.empresa || dados.empresa !== String(window._iahubEmpresa?.id)) return;
-  const grupoPessoas = INI_GRUPOS.find(g => g.code === 'pessoas');
-  if (grupoPessoas && !grupoPessoas.itens.some(([id]) => id === 'pessoas')) {
-    grupoPessoas.itens.push(
-      ['pessoas','Pessoas e acessos','👥','Homologação local de vínculos, propostas e conferência.']
-    );
+  document.getElementById('adm-btn-pessoas').hidden = false;
+  const grupo = INI_GRUPOS.find(g => g.itens.some(([id]) => id === 'central-apis'));
+  if (grupo && !grupo.itens.some(([id]) => id === 'pessoas')) {
+    const pos = grupo.itens.findIndex(([id]) => id === 'central-apis');
+    grupo.itens.splice(pos+1, 0, ['pessoas','Pessoas e acessos','👥','Cadastro compartilhado, conferência e chaves de ativação.']);
   }
   montarMenuAdmin();
   iniDesenhar();

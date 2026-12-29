@@ -32,11 +32,29 @@
     return window._iahubEmpresa?.id;
   }
 
+  window.IAHubPessoasDisponivel = async function() {
+    if (!window._iahubPessoasDispPromise) {
+      const limite = new AbortController();
+      const timer = setTimeout(() => limite.abort(), 1500);
+      window._iahubPessoasDispPromise = Promise.race([
+        fetch('/api/iahub/pessoas/disponivel', {cache:'no-store', signal:limite.signal})
+          .then(r => r.ok ? r.json() : null).then(d => d?.habilitado === true),
+        new Promise(resolve => limite.signal.addEventListener('abort', () => resolve(false), {once:true}))
+      ]).catch(() => false).finally(() => {
+        clearTimeout(timer);
+        delete window._iahubPessoasDispPromise;
+      });
+    }
+    return window._iahubPessoasDispPromise;
+  };
+
   // Cada produto abre a rotina no próprio gerenciador de abas. O IAHub
   // autoriza o acesso e determina a empresa em todas as requisições.
   async function adicionarPessoas(nav) {
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || !Object.hasOwn(referencias, sistema)) return;
-    const anterior = nav.querySelector('a.nav-item[href="' + referencias[sistema] + '"]');
+    if (!Object.hasOwn(referencias, sistema)) return;
+    if (!(await window.IAHubPessoasDisponivel())) return;
+    const anterior = nav.querySelector('a.nav-item[href^="/iahub/central-apis"]') ||
+      nav.querySelector('a.nav-item[href="' + referencias[sistema] + '"]');
     if (!anterior || nav.querySelector('[data-atalho-pessoas]')) return;
     const admin = sistema === 'ia-talk' ? window._talkSessao?.usuario?.administrador_plataforma :
       sistema === 'ia-licita' ? window._licitaSessao?.papel === 'admin' : window._iahubUser?.role === 'admin';
@@ -177,6 +195,7 @@
     await (window._iahubRotinasReady || Promise.resolve());
     const nav = document.querySelector('.sidebar-nav');
     document.addEventListener('licita:sessao', desenhar);
+    if (['ia-service','ia-command'].includes(sistema)) document.addEventListener('iahub:menu-pessoas', desenhar);
     if (nav) { new MutationObserver(desenhar).observe(nav, { childList: true }); desenhar(); }
   });
 })();

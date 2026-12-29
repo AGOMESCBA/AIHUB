@@ -64,13 +64,13 @@ module.exports = function registerRoutes(app, { requireAuth }) {
       });
       res.status(201).json(novo);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
     }
   });
 
   // ── Atualizar ──────────────────────────────────────────────────────────────
   app.put('/api/usuarios/:id', requireAuth, requireAdmin, async (req, res) => {
-    const { nome, usuario, senha, celular, email, role, empresas, ativo, erp_telefone, erp_cpf_cnpj, erp_id, erp_tipo } = req.body || {};
+    const { nome, usuario, senha, celular, email, role, empresas, ativo, erp_telefone, erp_cpf_cnpj, erp_id, erp_tipo, versao_anterior } = req.body || {};
 
     if (!nome?.trim())    return res.status(400).json({ error: 'Nome é obrigatório' });
     if (!usuario?.trim()) return res.status(400).json({ error: 'Usuário é obrigatório' });
@@ -100,13 +100,16 @@ module.exports = function registerRoutes(app, { requireAuth }) {
     }
 
     try {
-      const atualizado = await db.atualizar(req.params.id, patch);
+      const anterior = versao_anterior && typeof versao_anterior === 'object'
+        ? { _versao_nome: versao_anterior.nome, _versao_atualizado_em: versao_anterior.atualizado_em ?? null }
+        : undefined;
+      const atualizado = await db.atualizar(req.params.id, patch, anterior);
       if (!atualizado) return res.status(404).json({ error: 'Usuário não encontrado' });
       // Senha redefinida (ou usuário inativado): derruba as sessões abertas dele.
       if (senha || patch.ativo === false) encerrarSessoes(req, atualizado.id);
       res.json(atualizado);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
     }
   });
 
@@ -129,7 +132,7 @@ module.exports = function registerRoutes(app, { requireAuth }) {
       });
       res.json({ ok: true });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
     }
   });
 
@@ -171,7 +174,7 @@ module.exports = function registerRoutes(app, { requireAuth }) {
       return res.status(400).json({ error: 'A nova senha deve ser diferente da senha atual.' });
 
     try {
-      await db.atualizar(user.id, { senha: nova_senha, trocar_senha: false });
+      await db.atualizar(user.id, { senha: nova_senha, trocar_senha: false }, user);
       tentativas.resetar(chave);
       // Quem estava logado em outro lugar com a senha antiga sai; esta sessão continua.
       const encerradas = encerrarSessoes(req, user.id);
@@ -179,7 +182,7 @@ module.exports = function registerRoutes(app, { requireAuth }) {
       registrarAuditoria({ usuario: user.usuario, acao: 'troca_senha', ip, detalhes: encerradas ? `${encerradas} outra(s) sessão(ões) encerrada(s)` : '' });
       res.json({ ok: true, sessoes_encerradas: encerradas });
     } catch (err) {
-      res.status(500).json({ error: 'Não foi possível salvar a nova senha. Tente novamente.' });
+      res.status(err.status === 409 ? 409 : 500).json({ error: 'Não foi possível salvar a nova senha. Tente novamente.' });
     }
   });
 
@@ -189,9 +192,17 @@ module.exports = function registerRoutes(app, { requireAuth }) {
     if (Number(req.params.id) === req.session.user_id) {
       return res.status(400).json({ error: 'Não é possível excluir o usuário logado' });
     }
-    const ok = db.excluir(req.params.id);
-    if (!ok) return res.status(404).json({ error: 'Usuário não encontrado' });
-    res.json({ ok: true });
+    const { versao_anterior } = req.body || {};
+    const anterior = versao_anterior && typeof versao_anterior === 'object'
+      ? { _versao_nome: versao_anterior.nome, _versao_atualizado_em: versao_anterior.atualizado_em ?? null }
+      : undefined;
+    try {
+      const ok = db.excluir(req.params.id, anterior);
+      if (!ok) return res.status(404).json({ error: 'Usuário não encontrado' });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
+    }
   });
 
 };
