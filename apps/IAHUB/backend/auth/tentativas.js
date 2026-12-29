@@ -32,7 +32,7 @@ function registrarFalha(ip) {
   e.count += 1;
   if (e.count >= max) e.bloqueado_ate = _agora() + msBloquear;
   _mapa.set(ip, e);
-  return { count: e.count, bloqueado: !!e.bloqueado_ate };
+  return { count: e.count, bloqueado: !!e.bloqueado_ate, restantes: Math.max(0, max - e.count) };
 }
 
 function resetar(ip) {

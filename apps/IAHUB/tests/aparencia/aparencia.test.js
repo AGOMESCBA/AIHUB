@@ -18,7 +18,6 @@ const dados = criarDados(() => arquivo);
 
 function armazenamento() {
   assert.strictEqual(dados.skinDe(1), 'classica', 'sem arquivo: Clássica');
-  assert.strictEqual(dados.skinLogin(), 'classica');
   dados.definirSkin(1, 'aurora');
   dados.lembrarEmpresa(1, 7);
   dados.favoritar(1, 'ia-service|a', true);
@@ -83,8 +82,12 @@ async function servidor() {
   app.use('/api/usuarios', ap.esquecerUsuario);
   app.delete('/api/usuarios/:id', requireAuth, requireAdmin, (req, res) => (req.params.id === '404' ? res.status(404).json({}) : res.json({ ok: true })));
   const guarda = (req, res, next) => (req.headers['x-bloqueado'] ? res.status(403).send('negado') : next());
-  ap.registrarPaginas(app, [{ rotas: ['/app/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: [path.join(site, 'nao-existe'), site], guarda }]);
-  app.use('/app', guarda, express.static(site));
+  fs.writeFileSync(path.join(site, 'login.html'), original);
+  fs.writeFileSync(path.join(site, 'iahub.html'), original);
+  ap.registrarPaginas(app, [{ rotas: ['/login.html'], tela: 'login', arquivo: 'login.html', dirs: [site] }, { rotas: ['/iahub.html'], tela: 'hub', arquivo: 'iahub.html', dirs: [site] },
+    { rotas: ['/fora/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: [site], guarda, soClassica: true }, { rotas: ['/app/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: [path.join(site, 'nao-existe'), site], guarda }]);
+  app.use(['/app', '/fora'], guarda, express.static(site));
+  app.use(express.static(site));
   app.post('/api/empresas/selecionar', (req, res) => { if (req.body.negar) return res.status(403).json({}); req.session.empresa_id = req.body.empresa_id; res.json({ ok: true }); });
   ap.registrar(app, {
     requireAuth, requireAdmin,
@@ -111,20 +114,34 @@ async function servidor() {
     assert.match(aurora.t, /aurora\.css[\s\S]*aurora\.js[\s\S]*<\/head>/);
     assert.strictEqual((await pedir(1, 'GET', '/app/shell.html?skin=classica')).t, original, 'saída de emergência por endereço');
     assert.strictEqual((await pedir(1, 'GET', '/app/shell.html', null, { 'x-bloqueado': '1' })).s, 403, 'a Aurora respeita o acesso ao sistema');
+    // Login e página inicial: sempre a nova, para qualquer pessoa e sem sessão
+    for (const pagina of ['login', 'iahub']) {
+      for (const u of [null, 1, 2]) assert.match((await pedir(u, 'GET', `/${pagina}.html`)).t, /data-skin="aurora"/, `${pagina} ${u}`);
+      assert.strictEqual((await pedir(2, 'GET', `/${pagina}.html?skin=classica`)).t, original, 'reserva se a camada falhar');
+    }
+    // Rotina escolhida na página inicial por quem está na Clássica
+    const comPedido = { cookie: 'x=1; aurora_abrir=1' };
+    const pedido = await pedir(2, 'GET', '/app/shell.html', null, comPedido);
+    assert.match(pedido.t, /aurora-pedido\.js/);
+    assert.ok(!/aurora\.(css|js)|data-skin/.test(pedido.t), 'continua na Clássica');
+    assert.strictEqual((await pedir(2, 'GET', '/app/shell.html', null, { ...comPedido, 'x-bloqueado': '1' })).s, 403);
+    assert.ok(!(await pedir(1, 'GET', '/app/shell.html', null, comPedido)).t.includes('aurora-pedido'), 'na Aurora ela mesma abre');
+    assert.strictEqual((await pedir(1, 'GET', '/fora/shell.html')).t, original, 'sistema sem Aurora');
+    assert.match((await pedir(1, 'GET', '/fora/shell.html', null, comPedido)).t, /aurora-pedido\.js/);
     process.env.IAHUB_AURORA_DESLIGADA = '1';
+    for (const pagina of ['login', 'iahub']) assert.strictEqual((await pedir(2, 'GET', `/${pagina}.html`)).t, original, 'chave geral desliga a entrada');
     assert.strictEqual((await pedir(1, 'GET', '/app/shell.html')).t, original, 'chave geral desliga');
     assert.strictEqual((await pedir(1, 'GET', '/api/aparencia/minha')).j.skin, 'classica');
     delete process.env.IAHUB_AURORA_DESLIGADA;
 
     // Quem pode o quê
     assert.strictEqual((await pedir(null, 'GET', '/api/aparencia/minha')).s, 401);
-    for (const [m, u] of [['GET', 'skins'], ['PUT', 'skins/2'], ['PUT', 'skins/login']]) assert.strictEqual((await pedir(2, m, `/api/aparencia/${u}`, m === 'PUT' ? { skin: 'aurora' } : undefined)).s, 403, u);
+    for (const [m, u] of [['GET', 'skins'], ['PUT', 'skins/2']]) assert.strictEqual((await pedir(2, m, `/api/aparencia/${u}`, m === 'PUT' ? { skin: 'aurora' } : undefined)).s, 403, u);
     assert.strictEqual((await pedir(1, 'PUT', '/api/aparencia/skins/99', { skin: 'aurora' })).s, 404);
     assert.strictEqual((await pedir(1, 'PUT', '/api/aparencia/skins/2', { skin: 'outra' })).s, 400);
     assert.strictEqual((await pedir(1, 'PUT', '/api/aparencia/skins/2', { skin: 'aurora' })).s, 200);
-    assert.strictEqual((await pedir(1, 'PUT', '/api/aparencia/skins/login', { skin: 'aurora' })).s, 200);
-    assert.deepStrictEqual((await pedir(1, 'GET', '/api/aparencia/skins')).j, { login: 'aurora', troca_livre: false, usuarios: { 1: 'aurora', 2: 'aurora' }, desligada: false });
-    assert.strictEqual(auditoria.length, 2, 'mudança de aparência fica na auditoria');
+    assert.deepStrictEqual((await pedir(1, 'GET', '/api/aparencia/skins')).j, { troca_livre: false, usuarios: { 1: 'aurora', 2: 'aurora' }, desligada: false });
+    assert.strictEqual(auditoria.length, 1, 'mudança de aparência fica na auditoria');
 
     // Troca pela própria pessoa: bloqueada até o administrador liberar; nunca muda a dos outros
     const minha = async (u) => (await pedir(u, 'GET', '/api/aparencia/minha')).j;

@@ -14,6 +14,22 @@ function _trocaObrigatoriaLigada() {
   catch (_) { return false; }
 }
 
+// O aviso depende só do total de falhas do IP: nunca revela se o usuário digitado existe.
+const AVISAR_QUANDO_RESTAREM = 2;
+
+function _mensagemBloqueio(ip) {
+  const min = tentativas.minutosRestantes(ip);
+  return `Acesso bloqueado por tentativas excessivas. Tente novamente em ${min} ${min === 1 ? 'minuto' : 'minutos'}.`;
+}
+
+function _mensagemFalha(restantes) {
+  const base = 'Usuário ou senha inválidos';
+  if (restantes > AVISAR_QUANDO_RESTAREM) return base;
+  return restantes === 1
+    ? `${base}. Resta 1 tentativa antes do bloqueio.`
+    : `${base}. Restam ${restantes} tentativas antes do bloqueio.`;
+}
+
 module.exports = function registerAuthRoutes(app) {
 
   // ── Login ──────────────────────────────────────────────────────────────────
@@ -22,11 +38,8 @@ module.exports = function registerAuthRoutes(app) {
 
     // Bloqueio por IP
     if (tentativas.estaBloqueado(ip)) {
-      const min = tentativas.minutosRestantes(ip);
       registrarAuditoria({ usuario: req.body?.user || '?', acao: 'login_bloqueado', ip });
-      return res.status(429).json({
-        error: `Acesso bloqueado por tentativas excessivas. Tente novamente em ${min} minuto(s).`,
-      });
+      return res.status(429).json({ error: _mensagemBloqueio(ip) });
     }
 
     const { user, pass } = req.body || {};
@@ -42,9 +55,9 @@ module.exports = function registerAuthRoutes(app) {
       const r = tentativas.registrarFalha(ip);
       registrarAuditoria({ usuario: user, acao: 'login_falha', ip, detalhes: `tentativa ${r.count}` });
       if (r.bloqueado) {
-        return res.status(429).json({ error: 'IP bloqueado por tentativas excessivas.' });
+        return res.status(429).json({ error: _mensagemBloqueio(ip) });
       }
-      return res.status(401).json({ error: 'Usuário ou senha inválidos' });
+      return res.status(401).json({ error: _mensagemFalha(r.restantes) });
     }
 
     // Sucesso — regenera o ID de sessão para prevenir fixação

@@ -428,7 +428,7 @@
           <p>Plataforma de Automações Inteligentes</p>
         </div>
 
-        <div id="login-error" class="login-error"></div>
+        <div id="login-error" class="login-error" role="alert"></div>
 
         <form onsubmit="doLogin(event)" id="form-login" autocomplete="off">
           <div class="form-group">
@@ -517,7 +517,7 @@
     // ── Listeners: valida no blur da senha ou no submit ──────────────────────────
     document.getElementById('user').addEventListener('input', ao_trocar_usuario);
     document.getElementById('pass').addEventListener('input', ao_trocar_senha);
-    document.getElementById('pass').addEventListener('blur',  verificarAgora);
+    document.getElementById('pass').addEventListener('blur',  () => verificarAgora());
     document.getElementById('empresa-select').addEventListener('change', () => {
       const id = Number(document.getElementById('empresa-select').value || 0);
       const empresa = _empresasLogin.find(e => e.id === id);
@@ -582,8 +582,26 @@
       if (!_logado) resetSelect('Digite usuario e senha para carregar');
     }
 
-    async function verificarAgora() {
-      if (_logado) return;
+    // Sair do campo senha e clicar em Entrar pedem a mesma verificação: ela é enviada uma vez só,
+    // para um erro não gastar duas tentativas antes do bloqueio.
+    let _verificacao = null; // { chave, promessa, em, recusada, usada }
+
+    function verificarAgora(aoEntrar = false) {
+      if (_logado) return Promise.resolve();
+      const chave = JSON.stringify([document.getElementById('user').value.trim(), document.getElementById('pass').value]);
+      const v = _verificacao;
+      if (v && v.chave === chave) {
+        if (!v.em) { if (aoEntrar) v.usada = true; return v.promessa; }
+        if (v.recusada && !aoEntrar) return Promise.resolve();
+        if (v.recusada && !v.usada && Date.now() - v.em < 3000) { v.usada = true; mostrarErro(v.recusada); return Promise.resolve(); }
+      }
+      const nova = { chave, em: 0, recusada: '', usada: aoEntrar };
+      _verificacao = nova;
+      nova.promessa = enviarVerificacao(nova).finally(() => { nova.em = Date.now(); });
+      return nova.promessa;
+    }
+
+    async function enviarVerificacao(verificacao) {
       clearTimeout(_checkTimer);
 
       const u = document.getElementById('user').value.trim();
@@ -601,7 +619,10 @@
         });
 
         if (!res.ok) {
-          resetSelect('— Usuário ou senha inválidos —');
+          const { error } = await res.json().catch(() => ({}));
+          verificacao.recusada = error || 'Não foi possível entrar. Tente novamente.';
+          resetSelect(res.status === 401 ? '— Usuário ou senha inválidos —' : '— Acesso não liberado —');
+          mostrarErro(verificacao.recusada);
           return;
         }
 
@@ -614,6 +635,7 @@
 
       } catch (_) {
         resetSelect('— Erro de conexão —');
+        mostrarErro('Sem conexão com o servidor. Tente novamente.');
       } finally {
         mostrarSpinner(false);
       }
@@ -737,7 +759,7 @@
 
       // Precisa estar autenticado
       if (!_logado) {
-        await verificarAgora();
+        await verificarAgora(true);
         if (!_logado) return;
       }
 

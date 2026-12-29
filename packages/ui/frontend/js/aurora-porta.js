@@ -8,7 +8,16 @@
   const versao = document.currentScript?.dataset.v || '1';
   try {
     const r = await fetch('/api/aparencia/minha', { cache: 'no-store' });
-    if (!r.ok || (await r.json()).skin !== 'aurora') return;
+    if (!r.ok) return;
+    if ((await r.json()).skin !== 'aurora') {
+      // Rotina escolhida na página inicial do IAHub: abre aqui, na Clássica.
+      if (sessionStorage.getItem('aurora_abrir')) {
+        const p = document.createElement('script');
+        p.src = `/js/aurora-pedido.js?v=${versao}`;
+        document.head.append(p);
+      }
+      return;
+    }
   } catch (_) { return; }
   const css = document.createElement('link');
   css.rel = 'stylesheet';

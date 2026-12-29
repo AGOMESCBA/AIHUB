@@ -29,7 +29,6 @@
     .topbar-company-slot { display: contents; }
     #_guia-btn { display: none !important; }
     #_empresa-badge { order: 2; }
-    .hub-logout[hidden] { display: none !important; }
     .hub-logout {
       height: 34px; padding: 0 13px; border-radius: 8px;
       display: inline-flex; align-items: center; gap: 7px;
@@ -275,14 +274,6 @@
         <span class="topbar-title">IAHub</span>
         <div class="topbar-actions">
           <div class="topbar-company-slot"></div>
-          <button type="button" class="hub-logout hub-senha" id="hub-aparencia" title="Experimentar a nova aparência" hidden>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>
-              <path d="M19 16v4M17 18h4"/>
-            </svg>
-            <span>Experimentar a nova aparência</span>
-          </button>
           <button class="hub-logout hub-senha" onclick="window._abrirTrocarSenha?.()" title="Alterar minha senha">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -324,30 +315,6 @@
 
   <script src="/js/seletor-sistemas.js"></script>
   <script src="/js/auth.js"></script>
-  <script>
-    // Aparência Aurora: o botão só aparece para quem está na Clássica e se a troca estiver liberada em
-    // IA Gestão › Identidade.
-    (async function () {
-      const botao = document.getElementById('hub-aparencia');
-      if (document.documentElement.dataset.skin === 'aurora') return;
-      try {
-        const r = await fetch('/api/aparencia/minha', { cache: 'no-store' });
-        if (!r.ok || !(await r.json()).pode_trocar) return;
-      } catch (_) { return; }
-      botao.hidden = false;
-      botao.addEventListener('click', async () => {
-        botao.disabled = true;
-        try {
-          const r = await fetch('/api/aparencia/minha', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"skin":"aurora"}' });
-          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error);
-          location.href = '/iahub.html';
-        } catch (e) {
-          botao.disabled = false;
-          window.IAHSeletorSistemas?.mostrarAvisoSeletor?.(e.message || 'Não foi possível trocar a aparência. Tente de novo.');
-        }
-      });
-    })();
-  </script>
   <script>
     function esc(value) {
       return String(value ?? '').replace(/[&<>"']/g, ch => ({

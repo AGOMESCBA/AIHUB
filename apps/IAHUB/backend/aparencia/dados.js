@@ -17,7 +17,7 @@ function criarDados(arquivo = () => appDataFile('aparencia.json')) {
   function ler() {
     const fp = arquivo();
     let st;
-    try { st = fs.statSync(fp); } catch (e) { if (e.code === 'ENOENT') return { login: 'classica', usuarios: {} }; throw e; }
+    try { st = fs.statSync(fp); } catch (e) { if (e.code === 'ENOENT') return { usuarios: {} }; throw e; }
     const agora = `${st.mtimeMs}:${st.size}`;
     if (!cache || marca !== agora) {
       const d = JSON.parse(fs.readFileSync(fp, 'utf8'));
@@ -55,9 +55,6 @@ function criarDados(arquivo = () => appDataFile('aparencia.json')) {
   function skinDe(id) {
     try { return id ? doUsuario(id).skin : 'classica'; } catch (_) { return 'classica'; }
   }
-  function skinLogin() {
-    try { return ler().login === 'aurora' ? 'aurora' : 'classica'; } catch (_) { return 'classica'; }
-  }
 
   // A pessoa só troca a própria aparência depois que o administrador libera, em Identidade.
   function trocaLivre() {
@@ -67,7 +64,6 @@ function criarDados(arquivo = () => appDataFile('aparencia.json')) {
   return {
     skinDe,
     trocaLivre,
-    skinLogin,
     doUsuario,
     skins() {
       const { usuarios } = ler();
@@ -75,7 +71,6 @@ function criarDados(arquivo = () => appDataFile('aparencia.json')) {
     },
     definirSkin(id, skin) { mudarUsuario(id, (u) => { u.skin = skin; }); },
     liberarTroca(livre) { mudar((d) => { d.troca_livre = livre === true; }); },
-    definirLogin(skin) { mudar((d) => { d.login = skin; }); },
     esquecer(id) { if (ler().usuarios[String(id)]) mudar((d) => { delete d.usuarios[String(id)]; }); },
     lembrarEmpresa(id, empresaId) {
       if (doUsuario(id).ultima_empresa_id === Number(empresaId)) return;

@@ -1,6 +1,6 @@
-// Skin do IAHub por usuário. A Aurora é uma camada (CSS + JS) sobre as mesmas telas da Clássica: aqui só
-// se acrescentam duas linhas ao HTML de quem está na Aurora. Para os demais o arquivo segue pelo caminho
-// de sempre, sem passar por este módulo.
+// Skin do IAHub. A Aurora é uma camada (CSS + JS) sobre as mesmas telas da Clássica: aqui só se
+// acrescentam duas linhas ao HTML. O login e a página inicial são sempre na Aurora; dentro dos sistemas vale
+// a escolha de cada pessoa, e para quem está na Clássica o arquivo segue pelo caminho de sempre.
 //
 // Saídas de emergência: IAHUB_AURORA_DESLIGADA=1 no .env (todos voltam à Clássica após reiniciar) e
 // ?skin=classica no endereço (só aquela abertura).
@@ -25,21 +25,32 @@ function vestir(html, tela) {
   return (html.slice(0, i) + linhas + html.slice(i)).replace('<html', `<html data-skin="aurora" data-au-tela="${tela}"`);
 }
 
+// Rotina escolhida na página inicial por quem usa a Clássica no sistema: só nessa abertura entra um script
+// que clica nela no menu. O cookie dura um minuto e é apagado aqui.
+const PEDIDO = /(?:^|;\s*)aurora_abrir=1(?:;|$)/;
+function comPedido(html) {
+  const i = html.indexOf('</head>');
+  return i < 0 ? null : `${html.slice(0, i)}<script src="/js/aurora-pedido.js?v=${module.exports.versao}" defer></script>\n${html.slice(i)}`;
+}
+
 // O armazenamento entra por fora só para os testes usarem um arquivo próprio.
 function criar(dados = dadosDoHub) {
 // paginas: [{ rotas, tela, dirs, guarda }] · registrar ANTES das pastas estáticas.
 function registrarPaginas(app, paginas) {
-  for (const { rotas, tela, dirs, arquivo, guarda } of paginas) {
+  for (const { rotas, tela, dirs, arquivo, guarda, soClassica } of paginas) {
     const fp = dirs.map((d) => path.join(d, arquivo)).find((p) => fs.existsSync(p));
     if (!fp) continue;
     app.get(rotas, (req, res, next) => {
       if (desligada() || req.query.skin === 'classica') return next();
-      const skin = tela === 'login' ? dados.skinLogin() : (req.session?.authenticated ? dados.skinDe(req.session.user_id) : 'classica');
-      if (skin !== 'aurora') return next();
+      const entrada = tela === 'login' || tela === 'hub';
+      const aurora = entrada || (!soClassica && !!req.session?.authenticated && dados.skinDe(req.session.user_id) === 'aurora');
+      const pedido = !entrada && PEDIDO.test(req.headers.cookie || '');
+      if (!aurora && !pedido) return next();
       const entregar = () => {
         let html = null;
-        try { html = vestir(fs.readFileSync(fp, 'utf8'), tela); } catch (_) { /* segue na Clássica */ }
+        try { const original = fs.readFileSync(fp, 'utf8'); html = aurora ? vestir(original, tela) : comPedido(original); } catch (_) { /* segue na Clássica */ }
         if (!html) return next();
+        if (pedido) res.append('Set-Cookie', 'aurora_abrir=; Path=/; Max-Age=0; SameSite=Lax');
         res.set('Cache-Control', 'no-cache, must-revalidate').type('html').send(html);
       };
       if (guarda) guarda(req, res, entregar); else entregar();
@@ -140,15 +151,7 @@ function registrar(app, { requireAuth, requireAdmin, sistemasDb, permissoesDb, u
 
   // ── IA Gestão ────────────────────────────────────────────────────────────────
   app.get('/api/aparencia/skins', requireAuth, requireAdmin, semCache, protegido((_req, res) => {
-    res.json({ login: dados.skinLogin(), troca_livre: dados.trocaLivre(), usuarios: dados.skins(), desligada: desligada() });
-  }));
-
-  app.put('/api/aparencia/skins/login', requireAuth, requireAdmin, protegido((req, res) => {
-    const skin = String(req.body?.skin || '');
-    if (!SKINS.includes(skin)) return res.status(400).json({ error: 'Aparência inválida.' });
-    dados.definirLogin(skin);
-    auditar(req, `tela de login: ${skin}`);
-    res.json({ ok: true, skin });
+    res.json({ troca_livre: dados.trocaLivre(), usuarios: dados.skins(), desligada: desligada() });
   }));
 
   app.put('/api/aparencia/skins/troca-livre', requireAuth, requireAdmin, protegido((req, res) => {

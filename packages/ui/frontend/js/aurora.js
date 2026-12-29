@@ -13,6 +13,7 @@
     casa: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', busca: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', baixo: '<path d="M6 9l6 6 6-6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', mais: '<path d="M12 5v14M5 12h14"/>',
     estrela: '<path d="M12 4l2.500 5.200 5.700.700-4.200 3.900 1.100 5.700L12 16.700l-5.100 2.800L8 13.800 3.800 9.900l5.700-.700z"/>', predio: '<path d="M4 21h16M6 21V5l8-2v18M14 9h4v12M9 8h2M9 12h2M9 16h2"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', janelas: '<rect x="4" y="8" width="12" height="12" rx="2"/><path d="M8 8V4h12v12h-4"/>',
     sol: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', lua: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>', balao: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', livro: '<path d="M4 5c3-1 6 0 8 2 2-2 5-3 8-2v13c-3-1-6 0-8 2-2-2-5-3-8-2zM12 7v13"/>', chave: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>', sair: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>',
+    radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.500"/><path d="M12 12l6.200-6.200"/>', robo: '<rect x="4" y="8" width="16" height="11" rx="4"/><path d="M12 8V4M9 13v1.500M15 13v1.500M2 13v2M22 13v2"/>', fones: '<path d="M4 15v-2a8 8 0 0 1 16 0v2M4 13.500h3v5H4zM17 13.500h3v5h-3zM19 18.500c0 2-2 2.500-5 2.500"/>', certo: '<circle cx="12" cy="12" r="9"/><path d="M8 12.500l3 3 5.500-6"/>', pulso: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 10h2.500l1.500-3 2 5 1.500-2H17"/>', historico: '<path d="M4 12a8 8 0 1 0 2.500-5.800L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2"/>', console: '<rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M7 9l3 3-3 3M13 15h4"/>', celular: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M10.500 17.500h3M10 9.500l1.500 1.500L14 8.500"/>', agenda: '<rect x="4" y="5" width="16" height="15" rx="2.500"/><path d="M4 10h16M8 3v4M16 3v4M12 13v2.500l1.500 1"/>', base: '<ellipse cx="12" cy="6" rx="7.500" ry="3"/><path d="M4.500 6v12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>', tomada: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>', limpar: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', faisca: '<path d="M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16v4M17 18h4"/>', grafico: '<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>', mala: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V5h6v3M3 13h18"/>', envelope: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>', envio: '<path d="M20 4L3 11l7 3 3 7zM10 14l4-4"/>', funil: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>', tabela: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.500h16M10 10v9"/>', repetir: '<path d="M5 9a7.500 7.500 0 0 1 13-2l2 2M20 4v5h-5M19 15a7.500 7.500 0 0 1-13 2l-2-2M4 20v-5h5"/>',
     raio: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', escudo: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>', jornal: '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-3 2M7 9h7M7 13h7"/>', elo: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>', ajuste: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', fala: '<path d="M20 12a8 8 0 0 1-11.600 7L4 20l1-4.500A8 8 0 1 1 20 12z"/>', pessoas: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 1 3 3 3 5.500"/>', doc: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>', relogio: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3 2"/>', grade: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   };
   const ic = (n) => `<svg class="au-i" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.grade}</svg>`;
@@ -77,9 +78,12 @@
       const l = linksDaTela().find((x) => x.chave === chave);
       if (l) { l.el.click(); return; }
     }
-    try { sessionStorage.setItem(PEDIDO, JSON.stringify({ chave, em: Date.now() })); } catch (_) {}
+    const r = eu.rotinas.find((x) => x.chave === chave);
+    try { sessionStorage.setItem(PEDIDO, JSON.stringify({ chave, nome: r?.nome, secao: r?.secao, em: Date.now() })); } catch (_) {}
+    // Se o sistema abrir na Clássica, este aviso faz o servidor incluir o aurora-pedido.js só nessa abertura.
+    document.cookie = 'aurora_abrir=1; Path=/; Max-Age=60; SameSite=Lax';
     const foi = await abrirSistema(sistema);
-    if (!foi) { try { sessionStorage.removeItem(PEDIDO); } catch (_) {} }
+    if (!foi) { document.cookie = 'aurora_abrir=; Path=/; Max-Age=0; SameSite=Lax'; try { sessionStorage.removeItem(PEDIDO); } catch (_) {} }
   }
   async function abrirSistema(code) {
     let empresaId = window._iahubEmpresa?.id;
@@ -187,12 +191,25 @@
 
   // ── Conta ─────────────────────────────────────────────────────────────────────
   const TEMA = '.theme-toggle-btn, #btn-tema';
-  const JA_NA_TELA = `#hub-aparencia, .topbar-menu-btn, .inicio-home, ${TEMA}, .seletor-sistema-slot *, #_sistemas-wrap *, #_empresa-badge *, #btn-empresa, #badge-empresa, #menu-empresas *, a[href="/iahub.html"], .topbar-title *`;
+  const JA_NA_TELA = `.topbar-menu-btn, .inicio-home, ${TEMA}, .seletor-sistema-slot *, #_sistemas-wrap *, #_empresa-badge *, #btn-empresa, #badge-empresa, #menu-empresas *, a[href="/iahub.html"], .topbar-title *`;
   const escondido = (el) => !!el.closest('[hidden]') || el.style.display === 'none';
   function textoDe(el) {
     const c = el.cloneNode(true);
     $$('svg, .nav-icon, [class*="badge"], [id*="qtd"]', c).forEach((x) => x.remove());
     return c.textContent.replace(/\s+/g, ' ').trim() || el.title || el.getAttribute('aria-label') || '';
+  }
+  // Botão de tema sempre à vista. Quem troca é o botão da própria tela; sem ele (IA Recruit, IA Gestão), não aparece.
+  function botaoTema() {
+    const b = novo('<button type="button" class="au-b au-tema" hidden></button>');
+    b.addEventListener('click', () => { $(TEMA)?.click(); setTimeout(() => pintarTema(b), 0); });
+    return b;
+  }
+  function pintarTema(b) {
+    const escuro = raiz.dataset.theme === 'dark';
+    b.hidden = !$(TEMA);
+    trocar(b, ic(escuro ? 'sol' : 'lua'));
+    b.title = escuro ? 'Usar tema claro' : 'Usar tema escuro';
+    b.setAttribute('aria-label', b.title);
   }
   function itensDaConta() {
     const vistos = new Set();
@@ -222,6 +239,18 @@
     window.IAHSeletorSistemas?.mostrarAvisoSeletor?.(msg || 'Não foi possível trocar a aparência. Tente de novo.');
   }
 
+  // Na página inicial, que é igual para todos, a escolha vale para dentro dos sistemas: nada recarrega.
+  async function escolherAparencia() {
+    const skin = eu.skin === 'aurora' ? 'classica' : 'aurora';
+    const r = await gravar('/api/aparencia/minha', 'PUT', { skin }).catch(() => null);
+    const erro = r?.ok ? '' : (await r?.json().catch(() => null))?.error || 'Não foi possível trocar a aparência. Tente de novo.';
+    if (!erro) eu.skin = skin;
+    $('.au-aviso')?.remove();
+    const no = novo(`<div class="au-aviso" role="status">${esc(erro || (skin === 'aurora' ? 'Pronto. Os sistemas agora abrem na nova aparência.' : 'Pronto. Os sistemas agora abrem na aparência Clássica.'))}</div>`);
+    document.body.append(no);
+    setTimeout(() => no.remove(), 6000);
+  }
+
   function conta(dono) {
     const p = pessoa();
     const no = novo(`<div class="au-painel au-conta" role="dialog" aria-label="Sua conta"><div class="au-quem"><span class="au-av">${esc(p.iniciais)}</span><span><strong>${esc(p.nome)}</strong><small>${esc(empresaGeral())}</small></span></div></div>`);
@@ -243,8 +272,8 @@
       no.append(b);
     });
     if (eu.pode_trocar) {
-      const b = novo(`<button type="button" class="au-b">${ic('janelas')}<strong>Voltar à aparência Clássica</strong></button>`);
-      b.addEventListener('click', () => { fechar(); voltarClassica(); });
+      const b = novo(`<button type="button" class="au-b">${ic('janelas')}<strong>${TELA !== 'hub' ? 'Voltar à aparência Clássica' : eu.skin === 'aurora' ? 'Usar a aparência Clássica nos sistemas' : 'Usar a nova aparência nos sistemas'}</strong></button>`);
+      b.addEventListener('click', () => { fechar(); if (TELA === 'hub') escolherAparencia(); else voltarClassica(); });
       const sair = $('.au-sai', no);
       if (sair) sair.before(b); else no.append(b);
     }
@@ -287,6 +316,14 @@
 
   // ── Casca com guias (IA Service, IA Command, IA Recruit, IA Talk, IA Licita) e IA Gestão ──
   const ICONES = [[/opera|monitor|atendimento/, 'raio'], [/audit|seguran|controle/, 'escudo'], [/notic|mensag/, 'jornal'], [/whats/, 'fala'], [/integra/, 'elo'], [/config|admin|platafor/, 'ajuste'], [/conhec/, 'livro'], [/recrut|pessoa|acesso/, 'pessoas'], [/analis|relat/, 'doc'], [/agend/, 'relogio'], [/organiz|empresa/, 'predio']];
+  // Vale a primeira regra que combinar com o nome da rotina; sem nenhuma, fica o quadriculado.
+  const ICONES_ROTINA = [
+    [/^radar/, 'radar'], [/jaade/, 'robo'], [/console|log de/, 'console'], [/central de apis|webhook|conexoes|middleware|conector|integrac|configurador/, 'tomada'], [/whatsapp services|^canais/, 'celular'], [/monitor e-mail|e-mail/, 'envelope'], [/monitor/, 'pulso'],
+    [/numeros autorizados|celular/, 'celular'], [/feedback|dialogo|atendimento \(|^mensagens|modelos de|resposta/, 'fala'], [/^atendimento/, 'fones'], [/homolog|calibrac|saude/, 'certo'], [/agend|jobs/, 'agenda'], [/historico|backfill/, 'historico'], [/noticia/, 'jornal'], [/envios|encaminh/, 'envio'],
+    [/reset|limpeza/, 'limpar'], [/migrar|equival|normaliz|cargas|sync/, 'repetir'], [/auditoria|seguranca/, 'escudo'], [/token|acesso/, 'chave'], [/empresa/, 'predio'], [/grupo|usuario|pessoas|curriculo/, 'pessoas'], [/consumo|dashboard|relatorio|painel|visao|financeiro/, 'grafico'],
+    [/vaga|funcoes/, 'mala'], [/segmento|perfis|processo|intenc/, 'funil'], [/favorito/, 'estrela'], [/tabela|campos|datasets/, 'tabela'], [/base|embedding/, 'base'], [/glossario/, 'livro'], [/edital|editais/, 'doc'], [/configurac|parametro|identidade/, 'ajuste'], [/\bia\b|analisador|decis|shadow|aprendizado/, 'faisca'], [/instalador|agente/, 'janelas'],
+  ];
+  const iconeDaRotina = (n) => ICONES_ROTINA.find(([re]) => re.test(liso(n)))?.[1] || 'grade';
   const iconeDaSecao = (n) => ICONES.find(([re]) => re.test(liso(n)))?.[1] || 'grade';
   const irInicio = () => (TELA === 'gestao' ? $('.sidebar-nav a[data-admin-tab="inicio"]')?.click() : window.mostrarInicio?.());
   const temInicio = () => TELA === 'gestao' || typeof window.mostrarInicio === 'function';
@@ -363,13 +400,14 @@
     const sb = $('#sidebar');
     const logo = $('.sidebar-logo', sb);
     const propria = typeof window.closeSidebarDrawer !== 'function';
-    const marca = novo('<a class="au-marca" href="/iahub.html" title="Início do IAHub"><i></i><span>IAHub</span></a>');
-    marca.addEventListener('click', (e) => e.stopPropagation());
-    logo.prepend(marca);
+    // A página inicial do IAHub continua no fim da lista de sistemas que este botão abre.
+    const sis = novo(`<button type="button" class="au-b au-sis" aria-haspopup="menu" title="Trocar de sistema"><i></i><span><strong></strong><small>Trocar de sistema</small></span>${ic('baixo')}</button>`);
+    // O alto do menu fixa e solta o menu ao clicar: trocar de sistema não pode acionar isso.
+    sis.addEventListener('click', (e) => e.stopPropagation());
+    logo.prepend(sis);
     fixarMenu(sb, logo);
 
     const topo = novo(`<div class="au-topo">
-      <button type="button" class="au-b au-sis" aria-haspopup="menu" title="Trocar de sistema"><i></i><span><strong></strong><small>Trocar de sistema</small></span>${ic('baixo')}</button>
       <button type="button" class="au-b au-proc" title="Buscar rotina (Ctrl+K)">${ic('busca')}<span>Buscar</span><kbd>Ctrl K</kbd></button>
       <button type="button" class="au-b au-ini" title="Início">${ic('casa')}<span>Início</span></button>
       <div class="au-favs" hidden><div class="au-rot">Favoritas</div><div class="au-favs-l"></div></div>
@@ -379,7 +417,7 @@
     sb.append(pe);
     pe.addEventListener('click', alternar(pe, conta));
     // Só mudam de lugar na tela: quem abre a lista e troca de sistema é o seletor de hoje.
-    acionar($('.au-sis', topo), () => $('.seletor-sistema-btn, #_sistemas-btn, #btn-seletor-sistemas') || marca, () => visivel($('.seletor-sistema-painel')) || visivel($('#_sistemas-dropdown')));
+    acionar(sis, () => $('.seletor-sistema-btn, #_sistemas-btn, #btn-seletor-sistemas') || { click: () => { location.href = '/iahub.html'; } }, () => visivel($('.seletor-sistema-painel')) || visivel($('#_sistemas-dropdown')));
     $('.au-proc', topo).addEventListener('click', () => buscar($('.au-proc', topo)));
     $('.au-ini', topo).addEventListener('click', () => { irInicio(); window.closeSidebarDrawer?.(); });
 
@@ -401,6 +439,8 @@
       faixa.append(tit, dir);
       $('.main').prepend(faixa);
     }
+    const tema = botaoTema();
+    $('.au-emp', dir).before(tema);
     const fav = $('.au-fav', dir);
     fav.addEventListener('click', () => { const l = linkAtivo(); if (l?.chave) favoritar(l.chave); });
     const emp = $('.au-emp', dir);
@@ -426,10 +466,10 @@
       veu.addEventListener('click', () => window.closeSidebarDrawer());
       document.body.append(veu);
       // Sem isto, tocar no alto do menu fixaria o menu do computador.
-      logo.addEventListener('click', (e) => { if (estreita() && !e.target.closest('a')) { e.stopPropagation(); window.closeSidebarDrawer(); } }, true);
+      logo.addEventListener('click', (e) => { if (estreita() && !e.target.closest('a, .au-sis')) { e.stopPropagation(); window.closeSidebarDrawer(); } }, true);
     }
     $('.sidebar-nav', sb).addEventListener('click', (e) => { if (estreita() && e.target.closest('a.nav-item')) window.closeSidebarDrawer?.(); });
-    au = { ...au, sb, topo, dir, tit, fav, emp, barra };
+    au = { ...au, sb, sis, topo, dir, tit, fav, emp, tema, barra };
   }
 
   function abertas(dono) {
@@ -481,7 +521,21 @@
       h.innerHTML = `${ic(iconeDaSecao(nome))}<span>${esc(nome)}</span>`;
     });
 
-    const sis = $('.au-sis', au.topo);
+    // Grupos do Início em colunas, um painel por grupo, com o ícone de cada rotina.
+    const inicio = $('#mdi-empty');
+    const soltos = inicio ? $$(':scope > .inicio-grupo', inicio) : [];
+    if (soltos.length) {
+      const colunas = novo('<div class="au-grupos"></div>');
+      soltos[0].before(colunas);
+      colunas.append(...soltos);
+    }
+    $$('.inicio-card').forEach((k) => {
+      const i = $('.inicio-card-icon', k);
+      if (i && !$('.au-i', i)) i.innerHTML = ic(iconeDaRotina($('strong', k)?.textContent));
+    });
+    pintarTema(au.tema);
+
+    const sis = au.sis;
     const nome = nomeSistema(SISTEMA) || $('.sidebar-logo .logo-text')?.textContent.trim() || 'IAHub';
     trocar($('i', sis), iconeSis({ code: SISTEMA }).replace('<svg', '<svg width="24" height="24"'));
     trocar($('strong', sis), esc(SISTEMA === 'ia-admin' ? 'IA Gestão' : nome));
@@ -574,9 +628,14 @@
     const contaB = $('.au-lk-eu', tela);
     contaB.addEventListener('click', alternar(contaB, conta));
     const emp = $('.au-emp', tela);
+    const tema = botaoTema();
+    emp.before(tema);
+    pintarTema(tema);
+    new MutationObserver(() => pintarTema(tema)).observe(raiz, { attributes: true, attributeFilter: ['data-theme'] });
     acionar(emp, botaoGeral, geralAberta);
 
     await Promise.all([window._iahubAuthReady, lerPreferencias()]);
+    pintarTema(tema);
     // Sem resposta do servidor não se sabe o que está liberado: melhor a Clássica do que um Início vazio.
     if (!temHub) throw new Error('preferências indisponíveis');
     const [empresas, cfg] = await Promise.all([fetch('/api/empresas/minhas').then((r) => r.json()).catch(() => []), fetch('/api/config/publico').then((r) => r.json()).catch(() => ({}))]);

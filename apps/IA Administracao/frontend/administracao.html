@@ -600,7 +600,7 @@
                       <div class="identity-grid">
                         <div class="identity-card">
                           <div class="identity-title">Logomarca acima do login</div>
-                          <div class="identity-hint">Tamanho ideal: 400 x 200 px. Use PNG com fundo transparente, JPG ou WEBP. Limite: 4 MB.</div>
+                          <div class="identity-hint">Tamanho ideal: 400 x 200 px. Use PNG com fundo transparente, JPG ou WEBP. Limite: 4 MB. Usada no login por telefone, no Radar e na página inicial, se não houver logo para fundo escuro. O login novo do IAHub não mostra esta imagem.</div>
                           <div class="identity-preview logo" id="emp-preview-logo">Nenhuma logomarca enviada.</div>
                           <input id="emp-file-logo" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="empUploadIdentidade('logo', this)">
                           <div class="identity-actions">
@@ -610,7 +610,7 @@
                         </div>
                         <div class="identity-card">
                           <div class="identity-title">Imagem lateral do login</div>
-                          <div class="identity-hint">Tamanho ideal: 1920 x 1080 px, proporção 16:9. Prefira JPG ou WEBP. Limite: 6 MB.</div>
+                          <div class="identity-hint">Tamanho ideal: 1920 x 1080 px, proporção 16:9. Prefira JPG ou WEBP. Limite: 6 MB. O login novo do IAHub não mostra esta imagem nem o texto sobre ela.</div>
                           <div class="identity-preview background" id="emp-preview-background">Nenhuma imagem lateral enviada.</div>
                           <input id="emp-file-background" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="empUploadIdentidade('background', this)">
                           <div class="identity-actions">
@@ -620,7 +620,7 @@
                         </div>
                         <div class="identity-card">
                           <div class="identity-title">Logo para fundo escuro</div>
-                          <div class="identity-hint">Opcional. Aparece na página inicial da aparência Aurora, que tem fundo azul. Sem ela, vale a logomarca do login. Use PNG com fundo transparente e letras claras. Limite: 4 MB.</div>
+                          <div class="identity-hint">Aparece na página inicial do IAHub, que tem fundo azul. Sem ela, vale a logomarca do login. Use PNG com fundo transparente e letras claras. Limite: 4 MB.</div>
                           <div class="identity-preview logo" id="emp-preview-logo-escura" style="background:#0a3fae;color:#fff">Nenhuma logo enviada.</div>
                           <input id="emp-file-logo-escura" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="empUploadIdentidade('logo-escura', this)">
                           <div class="identity-actions">
@@ -805,7 +805,7 @@
                           <option value="classica">Clássica (atual)</option>
                           <option value="aurora">Aurora (nova)</option>
                         </select>
-                        <div class="hint">Vale para esta pessoa em todos os sistemas, na próxima tela que ela abrir. Rotinas e acessos não mudam. Se a troca estiver liberada em Identidade, a pessoa também pode mudar por conta própria.</div>
+                        <div class="hint">Vale para esta pessoa dentro de todos os sistemas, na próxima tela que ela abrir. Rotinas e acessos não mudam. Se a troca estiver liberada em Identidade, a pessoa também pode mudar por conta própria.</div>
                       </div>
                     </div>
                     <div id="usu-grp-senha-novo" style="margin-bottom:16px">
@@ -1191,30 +1191,22 @@
             </div>
 
             <div class="system-group">
-              <div class="config-section-title">Aparência da tela de login</div>
-              <p class="hint" id="sis-cfg-aurora-off" role="status" hidden><strong>A aparência Aurora está desligada neste servidor.</strong> Todos veem a Clássica, e as opções abaixo só valem quando ela for religada (IAHUB_AURORA_DESLIGADA, no arquivo .env).</p>
-              <div class="form-group">
-                <label class="form-label" for="sis-cfg-skin">Tela de login</label>
-                <select id="sis-cfg-skin" class="form-control">
-                  <option value="classica">Clássica (atual)</option>
-                  <option value="aurora">Aurora (nova)</option>
-                </select>
-                <div class="hint">Vale para todos: antes de entrar, o sistema ainda não sabe quem é a pessoa. Na Aurora, o login abre na última empresa usada e as imagens abaixo não aparecem. A aparência de cada pessoa depois de entrar fica no cadastro dela, em Usuários.</div>
-              </div>
+              <div class="config-section-title">Aparência</div>
+              <p class="hint" id="sis-cfg-aurora-off" role="status" hidden><strong>A aparência Aurora está desligada neste servidor.</strong> Todos veem a Clássica, inclusive no login e na página inicial, e a opção abaixo só vale quando ela for religada (IAHUB_AURORA_DESLIGADA, no arquivo .env).</p>
               <div class="form-group">
                 <label class="form-label" for="sis-cfg-troca">Troca de aparência pelo próprio usuário</label>
                 <select id="sis-cfg-troca" class="form-control">
                   <option value="nao">Bloqueada: só o administrador muda</option>
                   <option value="sim">Liberada: cada pessoa muda quando quiser</option>
                 </select>
-                <div class="hint">Todos começam na Clássica. Com a troca liberada, aparece o botão "Experimentar a nova aparência" no Início; na Aurora, a volta fica no menu da conta. Ao bloquear, cada pessoa continua na aparência em que está.</div>
+                <div class="hint">O login e a página inicial são os mesmos para todos. Dentro dos sistemas, todos começam na Clássica. Com a troca liberada, cada pessoa escolhe a aparência no menu da conta, na página inicial. Ao bloquear, cada pessoa continua na aparência em que está.</div>
               </div>
             </div>
 
             <div class="system-group">
               <div class="config-section-title">Logomarca acima do login</div>
               <div class="identity-card" style="padding:0;border:0">
-                <div class="identity-hint">Logomarca padrão usada acima do formulário antes da seleção da empresa ou quando a empresa não tiver logo própria. Tamanho ideal: 400 x 200 px. PNG com fundo transparente, JPG ou WEBP. Limite: 4 MB.</div>
+                <div class="identity-hint">Logomarca padrão usada acima do formulário antes da seleção da empresa ou quando a empresa não tiver logo própria. Tamanho ideal: 400 x 200 px. PNG com fundo transparente, JPG ou WEBP. Limite: 4 MB. <strong>Aparece só no login Clássico, que fica de reserva.</strong></div>
                 <div class="identity-preview logo" id="sis-preview-logo">Nenhuma logomarca padrão enviada.</div>
                 <input id="sis-file-logo" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="sisUploadLogoPadrao(this)">
                 <div class="identity-actions">
@@ -1227,7 +1219,7 @@
             <div class="system-group">
               <div class="config-section-title">Imagem lateral direita</div>
               <div class="identity-card" style="padding:0;border:0">
-                <div class="identity-hint">Imagem padrão usada no lado direito do login antes da seleção da empresa ou quando a empresa não tiver imagem própria. Tamanho ideal: 1920 x 1080 px, proporção 16:9. PNG, JPG ou WEBP. Limite: 6 MB.</div>
+                <div class="identity-hint">Imagem padrão usada no lado direito do login antes da seleção da empresa ou quando a empresa não tiver imagem própria. Tamanho ideal: 1920 x 1080 px, proporção 16:9. PNG, JPG ou WEBP. Limite: 6 MB. <strong>Aparece só no login Clássico, que fica de reserva.</strong></div>
                 <div class="identity-preview background" id="sis-preview-background">Nenhuma imagem padrão enviada.</div>
                 <input id="sis-file-background" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" onchange="sisUploadImagemPadrao(this)">
                 <div class="identity-actions">
@@ -1933,9 +1925,6 @@ async function sisCarregarConfig() {
     document.getElementById('sis-cfg-frase').value = cfg.sistema_frase || 'Onde a gestão encontra a inteligência';
     const apar = await fetch('/api/aparencia/skins').then(r => (r.ok ? r.json() : null)).catch(() => null);
     document.getElementById('sis-cfg-aurora-off').hidden = !apar?.desligada;
-    _sisSkinLogin = apar?.login || 'classica';
-    document.getElementById('sis-cfg-skin').value = _sisSkinLogin;
-    document.getElementById('sis-cfg-skin').disabled = !apar;
     _sisTrocaLivre = apar?.troca_livre === true;
     document.getElementById('sis-cfg-troca').value = _sisTrocaLivre ? 'sim' : 'nao';
     document.getElementById('sis-cfg-troca').disabled = !apar;
@@ -1948,7 +1937,6 @@ async function sisCarregarConfig() {
   }
 }
 
-let _sisSkinLogin = 'classica';
 let _sisTrocaLivre = false;
 async function sisSalvar() {
   const errEl = document.getElementById('sis-save-error');
@@ -1972,11 +1960,6 @@ async function sisSalvar() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Erro ao salvar.');
-    const skin = document.getElementById('sis-cfg-skin').value;
-    if (skin !== _sisSkinLogin) {
-      await aparSalvar('login', skin);
-      _sisSkinLogin = skin;
-    }
     const livre = document.getElementById('sis-cfg-troca').value === 'sim';
     if (livre !== _sisTrocaLivre) {
       await aparSalvar('troca-livre', { livre });

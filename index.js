@@ -380,7 +380,8 @@ app.get('/app/ia-service/jaade-primeiro-atendimento.html', requireIaService, (re
   res.sendFile(require('path').join(APPS.iaService.frontendDir, 'base-historica.html'));
 });
 
-// Skin Aurora (por usuário): só atende quem está nela; os demais seguem para as pastas abaixo, sem mudança.
+// Skin Aurora: login e página inicial para todos; dentro dos sistemas, só para quem está nela. Os demais
+// seguem para as pastas abaixo, sem mudança.
 const aparencia = require('./apps/IAHUB/backend/aparencia');
 app.use('/api/empresas/selecionar', aparencia.lembrarEmpresa);
 app.use('/api/usuarios', aparencia.esquecerUsuario);
@@ -391,6 +392,7 @@ aparencia.registrarPaginas(app, [
   { rotas: ['/app/ia-command/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.iaCommand.staticDirs, guarda: requireIaCommand },
   { rotas: ['/app/ia-recruit/shell.html', '/app/recrutamento/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.iaRecruit.legacyStaticDirs, guarda: requireRecrutamento },
   { rotas: ['/app/ia-administracao/administracao.html', '/administracao.html'], tela: 'gestao', arquivo: 'administracao.html', dirs: APPS.iaAdministracao.legacyStaticDirs, guarda: requireIaAdmin },
+  { rotas: ['/app/master-crypto/shell.html'], tela: 'shell', arquivo: 'shell.html', dirs: APPS.masterCrypto.staticDirs, guarda: requireMasterCrypto, soClassica: true },
 ]);
 
 mountStaticDirs('/app/ia-recruit', requireRecrutamento, APPS.iaRecruit.legacyStaticDirs);
