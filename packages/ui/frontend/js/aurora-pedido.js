@@ -20,6 +20,10 @@
   let link = achar();
   for (let i = 0; !link && i < 50; i++) { await new Promise((r) => { setTimeout(r, 200); }); link = achar(); }
   if (!link) return;
+  // O sistema desiste de reabrir as guias guardadas se uma rotina abrir antes delas: espera a volta.
+  let guias = null;
+  try { guias = JSON.parse(sessionStorage.getItem({ 'ia-service': 'iasvc_mdi_state', 'ia-command': 'iac_mdi_state', recrutamento: 'iahub_mdi_state', 'ia-talk': 'talk_abas' }[p.chave.split('|')[0]]) || 'null'); } catch (_) { /* sem guias */ }
+  for (let i = 0; (guias?.tabs || guias?.abas)?.length && i < 50 && !document.querySelector('.mdi-tabbar .mdi-tab'); i++) await new Promise((r) => { setTimeout(r, 100); });
   if (link.target !== '_blank') { link.click(); return; }
   // Rotina que abre em outra janela (ex.: Radar): sem um clique da pessoa o navegador bloqueia.
   const b = document.createElement('button');

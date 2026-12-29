@@ -90,6 +90,15 @@
     if (!empresaId) empresaId = (await fetch('/api/session/empresa').then((r) => r.json()).catch(() => null))?.empresa_id;
     return window.IAHSeletorSistemas.selecionarSistema(code, { empresaId });
   }
+  // Guias que cada sistema deixou guardadas nesta janela do navegador.
+  const GUIAS = { 'ia-service': 'iasvc_mdi_state', 'ia-command': 'iac_mdi_state', recrutamento: 'iahub_mdi_state', 'ia-talk': 'talk_abas' };
+  // O sistema desiste de reabrir as guias guardadas se uma rotina abrir antes delas: o pedido espera a volta.
+  async function guiasDeVolta() {
+    let d = null;
+    try { d = JSON.parse(sessionStorage.getItem(GUIAS[SISTEMA]) || 'null'); } catch (_) {}
+    if (!(d?.tabs || d?.abas)?.length) return;
+    for (let i = 0; i < 50 && !$('.mdi-tabbar .mdi-tab'); i++) await new Promise((r) => { setTimeout(r, 100); });
+  }
   // Devolve true enquanto a rotina pedida ainda não apareceu no menu.
   function atenderPedido() {
     let p = null;
@@ -605,26 +614,93 @@
     await lerPreferencias();
     atualizar();
     if (temHub) {
+      if (sessionStorage.getItem(PEDIDO)) await guiasDeVolta();
       const espera = new MutationObserver(() => { if (!atenderPedido()) espera.disconnect(); });
       if (atenderPedido()) espera.observe(nav, { childList: true });
     }
   }
 
   // ── Início do IAHub ───────────────────────────────────────────────────────────
+  // Rotinas abertas nos sistemas. Só entram as liberadas para a pessoa.
+  function guiasGuardadas() {
+    return Object.entries(GUIAS).flatMap(([sistema, guarda]) => {
+      let d = null;
+      try { d = JSON.parse(sessionStorage.getItem(guarda) || 'null'); } catch (_) {}
+      const talk = sistema === 'ia-talk';
+      return ((talk ? d?.abas : d?.tabs) || []).flatMap((t) => {
+        const nome = (talk ? t.rotulo : t.label) || '';
+        if (!eu.rotinas.some((r) => r.sistema === sistema && liso(r.nome) === liso(nome))) return [];
+        return [{ nome, sistema, detalhe: t.empresaNome || '', abre: () => {
+          // O sistema reabre as guias guardadas; aqui só muda qual delas vem à frente.
+          if (talk) Object.assign(d, { ativa: t.url, ativaEmpresa: t.empresa ?? null }); else d.active = t.k;
+          try { sessionStorage.setItem(guarda, JSON.stringify(d)); } catch (_) {}
+          abrirSistema(sistema);
+        } }];
+      });
+    });
+  }
+  function painelDeRotinas(dono, titulo, itens, vazio) {
+    const no = novo(`<div class="au-painel au-solto" role="dialog" aria-label="${esc(titulo)}"><h3>${esc(titulo)}</h3><div class="au-lista"></div></div>`);
+    $('.au-lista', no).replaceChildren(...itens.map((i) => {
+      const b = novo(`<button type="button" class="au-b">${ic(iconeDaRotina(i.nome))}<span><strong>${esc(i.nome)}</strong><small>${esc([nomeSistema(i.sistema), i.detalhe].filter(Boolean).join(', '))}</small></span></button>`);
+      b.addEventListener('click', () => { fechar(); i.abre(); });
+      return b;
+    }));
+    if (!itens.length) $('.au-lista', no).innerHTML = `<p>${esc(vazio)}</p>`;
+    const r = dono.getBoundingClientRect();
+    Object.assign(no.style, { top: `${r.bottom + 8}px`, left: `${Math.max(12, Math.min(r.left, innerWidth - 402))}px` });
+    mostrar(no, dono);
+  }
+  // Todas as rotinas liberadas, por sistema e seção.
+  let sistemaDoMega = '';
+  function todasAsRotinas(dono) {
+    const lista = window.IAHSeletorSistemas.ordenarSistemas(eu.sistemas).filter((s) => eu.rotinas.some((r) => r.sistema === s.code));
+    const no = novo('<div class="au-painel au-mega" role="dialog" aria-label="Todas as rotinas"><div class="au-abas"></div><div class="au-cols"></div></div>');
+    const desenhar = (code) => {
+      sistemaDoMega = code;
+      no.style.setProperty('--c', CORES[code] || '#0a4bc4');
+      $$('.au-abas .au-b', no).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === code)));
+      const secoes = new Map();
+      eu.rotinas.filter((r) => r.sistema === code).forEach((r) => secoes.set(r.secao, [...(secoes.get(r.secao) || []), r]));
+      $('.au-cols', no).replaceChildren(...[...secoes].map(([nome, rs]) => {
+        const s = novo(`<section><h3>${ic(iconeDaSecao(nome))}${esc(nome || nomeSistema(code))}</h3></section>`);
+        rs.forEach((r) => { const b = novo(`<button type="button" class="au-b">${esc(r.nome)}</button>`); b.addEventListener('click', () => { fechar(); abrirRotina(r.chave); }); s.append(b); });
+        return s;
+      }));
+    };
+    $('.au-abas', no).replaceChildren(...lista.map((s) => { const b = novo(`<button type="button" class="au-b" data-s="${esc(s.code)}">${esc(s.name)}</button>`); b.addEventListener('click', () => desenhar(s.code)); return b; }));
+    if (lista.length) desenhar(lista.some((s) => s.code === sistemaDoMega) ? sistemaDoMega : lista[0].code);
+    else $('.au-cols', no).innerHTML = `<p>${lido ? 'Nenhuma rotina liberada para esta empresa.' : 'Carregando suas rotinas…'}</p>`;
+    const topo = Math.round(dono.closest('header').getBoundingClientRect().bottom);
+    Object.assign(no.style, { top: `${topo}px`, maxHeight: `calc(100dvh - ${topo}px)` });
+    mostrar(no, dono);
+  }
+
   async function iniciarHub() {
     const tela = novo(`<div class="au-hub"><header class="au-hub-topo"><a class="au-marca" href="/iahub.html" aria-label="IAHub"><i></i><span>IAHub</span></a>
+      <button type="button" class="au-b au-lk opc" data-b="inicio" aria-current="page">Início</button>
+      <button type="button" class="au-b au-lk" data-b="rotinas" aria-haspopup="dialog" aria-label="Rotinas"><span>Rotinas${ic('baixo')}</span><i>${ic('menu')}</i></button>
+      <button type="button" class="au-b au-lk opc" data-b="favoritas" aria-haspopup="dialog">Favoritas${ic('baixo')}</button><span class="au-vao"></span>
       <button type="button" class="au-b au-lk" data-b="busca" title="Buscar rotina (Ctrl+K)" aria-label="Buscar rotina">${ic('busca')}<span>Buscar</span></button>
+      <button type="button" class="au-b au-lk opc" data-b="abertas" aria-haspopup="dialog" title="Rotinas que ficaram abertas nos sistemas">Abertas <em>0</em></button>
       <button type="button" class="au-emp" title="Trocar a empresa" hidden>${ic('predio')}<span></span>${ic('baixo')}</button>
       <button type="button" class="au-b au-lk-eu" aria-haspopup="dialog"><span class="au-av"></span></button></header>
       <section class="au-heroi"><svg viewBox="0 0 1360 380" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><g fill="none" stroke="#fff"><circle cx="286" cy="190" r="190" opacity=".16"/><circle cx="286" cy="190" r="270" opacity=".1"/><circle cx="286" cy="190" r="360" opacity=".07"/></g><path d="M-10 312C240 392 620 402 1010 384H-10z" fill="#06276f" opacity=".7"/><path d="M-10 296C220 384 620 398 1000 384C620 378 250 352-10 296z" fill="#e0121b"/></svg>
       <div class="au-placa"></div><div class="au-fala"><h1></h1><p></p><button type="button" class="au-b au-campo">${ic('busca')}O que você quer abrir?<kbd>Ctrl K</kbd></button><div class="au-atalhos"></div></div></section>
       <section class="au-siss" aria-label="Seus sistemas"></section>
-      <div class="au-dois"><section class="au-precisa" hidden><h2>Precisa de você</h2><div></div></section><section class="au-parou" hidden><h2>Continue de onde parou</h2><div class="au-cont"></div></section></div>
-      <footer class="au-pe"><b>IAHub, da J2A Consultoria</b><span></span></footer></div>`);
+      <div class="au-dois"><section class="au-precisa" hidden><h2>Precisa de você</h2><div><p>Consultando…</p></div></section><section class="au-parou" hidden><h2>Continue de onde parou</h2><div class="au-cont"></div></section></div>
+      <footer class="au-pe"><b>IAHub, da J2A Consultoria</b><span></span><span>Política de Privacidade</span></footer></div>`);
     document.body.prepend(tela);
     const buscaB = $('[data-b="busca"]', tela);
     buscaB.addEventListener('click', () => buscar(buscaB));
     $('.au-campo', tela).addEventListener('click', (e) => buscar(e.currentTarget));
+    $('[data-b="inicio"]', tela).addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    const rotinasB = $('[data-b="rotinas"]', tela);
+    rotinasB.addEventListener('click', alternar(rotinasB, todasAsRotinas));
+    const favoritasB = $('[data-b="favoritas"]', tela);
+    favoritasB.addEventListener('click', alternar(favoritasB, (b) => painelDeRotinas(b, 'Favoritas', eu.favoritas.map((c) => eu.rotinas.find((r) => r.chave === c)).filter(Boolean).map((r) => ({ nome: r.nome, sistema: r.sistema, detalhe: r.secao, abre: () => abrirRotina(r.chave) })), 'Marque a estrela em uma rotina, dentro do sistema, e ela aparece aqui.')));
+    const abertasB = $('[data-b="abertas"]', tela);
+    abertasB.addEventListener('click', alternar(abertasB, (b) => painelDeRotinas(b, 'Rotinas abertas', guiasGuardadas(), 'Nenhuma rotina aberta.')));
     const contaB = $('.au-lk-eu', tela);
     contaB.addEventListener('click', alternar(contaB, conta));
     const emp = $('.au-emp', tela);
@@ -668,8 +744,21 @@
       b.addEventListener('click', () => abrirRotina(r.chave));
       return b;
     }));
-    const recentes = eu.recentes.map((r) => achar(r.chave)).filter(Boolean).slice(0, 4);
+    trocar($('em', abertasB), String(guiasGuardadas().length));
+    // Pé da página: as mesmas ações do menu da conta.
+    itensDaConta().filter((i) => ['alterar senha', 'sair'].includes(liso(i.nome))).forEach((i) => {
+      const b = novo(`<button type="button" class="au-b">${esc(i.nome)}</button>`);
+      b.addEventListener('click', () => i.el.click());
+      $('.au-pe', tela).append(b);
+    });
+    let recentes = eu.recentes.map((r) => achar(r.chave)).filter(Boolean).slice(0, 4);
+    if (!recentes.length) {
+      // Primeiro acesso: uma rotina de cada sistema, para a área não ficar vazia.
+      recentes = sistemas.map((s) => eu.rotinas.find((r) => r.sistema === s.code)).filter(Boolean).slice(0, 4);
+      $('.au-parou h2', tela).textContent = 'Comece por aqui';
+    }
     $('.au-parou', tela).hidden = !recentes.length;
+    $('.au-precisa', tela).hidden = !recentes.length;
     $('.au-cont', tela).replaceChildren(...recentes.map((r) => {
       const b = novo(`<button type="button" class="au-b" style="--c:${CORES[r.sistema] || '#0a4bc4'}"><i>${iconeSis({ code: r.sistema })}</i><span><strong>${esc(r.nome)}</strong><small>${esc(nomeSistema(r.sistema))}, ${esc(r.secao)}</small></span></button>`);
       b.addEventListener('click', () => abrirRotina(r.chave));
@@ -679,8 +768,11 @@
     topo();
     setInterval(topo, 1000);
 
-    const pend = await fetch('/api/aparencia/pendencias', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    if (!Array.isArray(pend) || !pend.length) return;
+    const pend = await fetch('/api/aparencia/pendencias', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!Array.isArray(pend) || !pend.length) {
+      $('.au-precisa div', tela).innerHTML = `<p>${Array.isArray(pend) ? 'Tudo em dia: nada esperando por você agora.' : 'Não foi possível consultar as pendências agora.'}</p>`;
+      return;
+    }
     $('.au-precisa', tela).hidden = false;
     $('.au-precisa div', tela).replaceChildren(...pend.map((p) => {
       const b = novo(`<button type="button" class="au-b au-pend${p.urgente ? ' quente' : ''}"><b>${esc(p.quantidade)}</b><span><strong>${esc(p.titulo)}</strong><small>${esc(p.detalhe)}</small></span></button>`);
