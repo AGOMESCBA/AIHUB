@@ -31,7 +31,7 @@ const normalizar = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f
   .replace(/[^\w\s#]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Pedido de consulta em lista: mensagem curta (um relato que cita "meus chamados" no meio não é consulta).
-const PEDIDO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode|gostaria)\s+)?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer))\s+)?(?:quais sao\s+)?(?:o\s+|a\s+|os\s+)?(?:meus chamados|meus protocolos|chamados em aberto|meus chamados em aberto|chamados da empresa|cade (?:o\s+)?(?:meu\s+)?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus? )?chamados?|alguma novidade do (?:meu )?chamado)(?:\s+por favor)?$/;
+const PEDIDO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode|gostaria)\s+)?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer))\s+)?(?:quais sao\s+)?(?:lista\s+d[eo]s?\s+|o\s+|a\s+|os\s+)?(?:meus chamados|meus protocolos|chamados em aberto|meus chamados em aberto|chamados da empresa|cade (?:o\s+)?(?:meu\s+)?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus? )?chamados?|alguma novidade do (?:meu )?chamado)(?:\s+por favor)?$/;
 
 // Pedido pontual de um chamado específico: "consultar chamado 037219", "chamado #37219", etc.
 const PEDIDO_NUMERO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode)\s+)?(?:(?:ver|consultar|saber(?:\s+como esta)?|me (?:passar|mandar|informar|dizer)|como esta|status|situacao|andamento|detalhes?)\s+(?:d[oe]\s+)?)?(?:(?:o\s+)?(?:chamado|protocolo|ticket|se)\s+)?#?(\d{3,10})(?:\s+por favor)?$/;
@@ -245,9 +245,10 @@ async function listarAbertosSE({ empresa, fonte, perfil = 'comum', solicitante =
   const escopo = filtroEscopoSE(perfil, solicitante);
   if (!escopo) return { ok: false, itens: [] };
 
-  const sql = `SELECT TOP ${MAXIMO_SE_ABERTOS} D.IDPROCESS, D.DT
+  const sql = `SELECT TOP ${MAXIMO_SE_ABERTOS} D.IDPROCESS, D.DT, D.DP, D.RESPONSAVEL, ITC.AGUARDANDO
     FROM DYNITSM D
     INNER JOIN WFPROCESS W ON D.IDPROCESS = W.IDPROCESS
+    LEFT JOIN ITSM_CHAMADOS ITC ON ITC.CHAMADO = D.IDPROCESS
     WHERE D.FGENABLED = 1 AND W.FGSTATUS = 1${escopo.sql}
     ORDER BY D.DT DESC, D.IDPROCESS DESC`;
 
@@ -255,7 +256,9 @@ async function listarAbertosSE({ empresa, fonte, perfil = 'comum', solicitante =
     const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: escopo.params, limit: MAXIMO_SE_ABERTOS });
     const itens = (rows || []).map(r => ({
       idprocess: String(r.IDPROCESS || '').trim(),
-      abertura: r.DT
+      abertura: r.DT,
+      cliente: String(r.DP || '').trim(),
+      comQuem: comQuemEstaSE(r.AGUARDANDO, r.RESPONSAVEL)
     })).filter(r => r.idprocess);
     return { ok: true, itens };
   } catch {
@@ -310,7 +313,13 @@ function formatarListaAbertosSE(itensSE, locaisPendentes = [], { perfil = 'comum
     cabecalho = 'Estes são os chamados em aberto:';
   }
 
-  const linhasSE = itensSE.map(c => `• *SE #${c.idprocess}* — Aberto em ${dataCurta(c.abertura)}`);
+  const linhasSE = itensSE.map(c => {
+    const partes = [`• *SE #${c.idprocess}*`];
+    if (c.cliente) partes.push(c.cliente);
+    partes.push(`Aberto em ${dataCurta(c.abertura)}`);
+    if (c.comQuem) partes.push(c.comQuem);
+    return partes.join(' — ');
+  });
   const linhasLocais = locaisPendentes.map(c => `• *${c.protocolo}* (${c.situacao}) — Aberto em ${dataHora(c.criado)}`);
   const exemplo = itensSE[0]?.idprocess || '037219';
 
