@@ -196,6 +196,9 @@ html[data-au-tela="gestao"] .tabs-header, html[data-au-tela="gestao"] .sidebar-n
 html[data-au-tela="gestao"] .main { position: relative; background: var(--au-papel); }
 html[data-au-tela="gestao"] .main > .page-content { padding: 0 !important; }
 html[data-au-tela="gestao"] .main > .page-content > .card { border: 0; border-radius: 0; box-shadow: none; background: var(--au-papel); min-height: 100%; }
+/* Sem o topo e as abas da Clássica, a tela embutida usa a altura toda. */
+html[data-au-tela="gestao"] .platform-frame-wrap { height: calc(100vh - 42px); min-height: 0; }
+@media (max-width: 900px) { html[data-au-tela="gestao"] .platform-frame-wrap { height: calc(100dvh - 104px); } }
 html[data-au-tela="gestao"] .au-faixa { display: flex; align-items: center; gap: 4px; height: 42px; min-height: 42px; padding: 0 10px 0 16px; background: var(--au-menu); color: var(--au-tinta); font-family: var(--au-fonte); }
 html[data-au-tela="gestao"] .au-faixa .au-tit { display: block; flex: 1; font: 700 17px/1.2 var(--au-titulo); }
 

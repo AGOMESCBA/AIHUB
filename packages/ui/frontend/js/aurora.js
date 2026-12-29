@@ -306,14 +306,28 @@
   const listaDaGuia = () => $('#_mdi-seletor-empresa') || $$('body > div[style*="max-content"]').find((d) => $('button[data-id]', d));
   const nomeDaGuia = (b) => ($('._mdi-emp-name, .mdi-emp-nome', b)?.textContent || '').trim();
 
+  const TOM = ':root[data-theme="dark"]{--bg-base:#0e1526;--bg-card:#131c31;--bg-sidebar:#131c31;--bg-hover:#1c2743;--border:#263250;--border-hi:#364568}';
+  // Tela embutida dentro da rotina (Jobs, Atendimento do IA Talk): só o mesmo tom no tema escuro.
+  function pintarInterno(f) {
+    try {
+      const d = f.contentDocument;
+      if (!d?.head || d.getElementById('_aurora-tom')) return;
+      const s = d.createElement('style');
+      s.id = '_aurora-tom';
+      s.textContent = TOM;
+      d.head.append(s);
+    } catch (_) { /* outro endereço: fica como está */ }
+  }
   function vestirQuadros() {
     $$('#mdi-content iframe, .adm-tab-content iframe').forEach((f) => {
       try {
         const doc = f.contentDocument;
         if (!doc?.head || doc.getElementById('_aurora')) return;
+        $$('iframe', doc).forEach(pintarInterno);
+        doc.addEventListener('load', (e) => { if (e.target.tagName === 'IFRAME') pintarInterno(e.target); }, true);
         const s = doc.createElement('style');
         s.id = '_aurora';
-        s.textContent = '#_mdi-emp-bar{position:fixed!important;top:0!important;right:12px!important;left:auto!important;width:auto!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;visibility:hidden!important}#_mdi-emp-btn{height:0!important;min-height:0!important;padding:0!important;border:0!important}:root[data-theme="dark"]{--bg-base:#0e1526;--bg-card:#131c31;--bg-sidebar:#131c31;--bg-hover:#1c2743;--border:#263250;--border-hi:#364568}';
+        s.textContent = '#_mdi-emp-bar{position:fixed!important;top:0!important;right:12px!important;left:auto!important;width:auto!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;visibility:hidden!important}#_mdi-emp-btn{height:0!important;min-height:0!important;padding:0!important;border:0!important}.jobs-frame{height:calc(100vh - 32px)!important}' + TOM;
         doc.head.append(s);
         doc.addEventListener('keydown', atalho, true);
         doc.addEventListener('pointerdown', () => fechar(), true);
