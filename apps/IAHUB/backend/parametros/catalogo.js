@@ -251,9 +251,10 @@ const PARAMETROS = [
   },
   {
     chave: 'iatalk.jaade.consulta', grupo: 'iatalk', secao: 'envio', destino: 'jaade', titulo: 'Consulta de chamados pelo WhatsApp', tipo: 'booleano', padrao: true,
-    descricao: 'Ligado, o cliente identificado pode perguntar "meus chamados", "cadê o número do chamado" ou "status do chamado" a qualquer momento e a Jaade lista os 5 chamados mais recentes dos últimos 30 dias, do mais antigo para o mais novo, com o número local, o número do SoftExpert, a data, o assunto e a situação. No meio de uma abertura, a lista sai e a conversa volta para a mesma pergunta, sem perder o que já foi preenchido.',
+    descricao: 'Ligado, a pessoa identificada pode perguntar "meus chamados" ou "consultar chamado 037219" a qualquer momento. A Jaade lista os chamados em aberto no SoftExpert ou mostra um chamado com o andamento, com quem está e o último retorno. No meio de uma abertura, a resposta sai e a conversa volta para a mesma pergunta, sem perder o que já foi preenchido.',
     ajuda: [
-      'Só lista chamados do próprio contato do WhatsApp ou do mesmo solicitante do SoftExpert (inclusive os abertos por um consultor para ele).',
+      'Usuário comum vê só os próprios chamados; coordenador do cliente, os da empresa dele; consultor, os de qualquer empresa.',
+      'Se o SoftExpert não responder à lista, valem os chamados registrados pela Jaade nos últimos 30 dias.',
       'Sem a identificação confirmada, a Jaade pede o e-mail primeiro e só depois mostra a lista.',
       'Desligado, nada muda: a resposta é a de hoje.',
     ],
