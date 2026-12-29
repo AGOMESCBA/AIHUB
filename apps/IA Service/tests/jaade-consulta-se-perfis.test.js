@@ -44,6 +44,7 @@ test('consultarChamadoSE: usuário comum filtra empresa + usuário; coordenador 
         IDPROCESS: '037219',
         DT: '2026-12-18T13:14:00.000Z',
         CNPJCPF: '07265758000109',
+        DP: 'APROSOJA',
         CDUSER: 50,
         IDUSER: '00504251104',
         PRODUTO: 'TOTVS Protheus',
@@ -73,6 +74,7 @@ test('consultarChamadoSE: usuário comum filtra empresa + usuário; coordenador 
   assert.equal(chamadasSql[0].params.cnpj, '07265758000109');
   assert.equal(chamadasSql[0].params.cduser, '50');
   assert.match(respComum, /\*Chamado SE #037219\*/);
+  assert.match(respComum, /• \*Cliente:\* APROSOJA/);
   assert.match(respComum, /• \*Andamento:\* Em andamento/);
   assert.match(respComum, /• \*Com quem está:\* Analista \(RETORNO - ATENDENTE\)/);
   assert.match(respComum, /• \*Sistema:\* TOTVS Protheus/);

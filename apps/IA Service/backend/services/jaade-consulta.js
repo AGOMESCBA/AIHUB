@@ -199,7 +199,7 @@ async function consultarChamadoSE({ empresa, fonte, numero, perfil = 'comum', so
   });
 
   const sqlChamado = `SELECT TOP 1
-      D.IDPROCESS, D.DT, D.CNPJCPF, D.CDUSER, D.IDUSER, D.PRODUTO,
+      D.IDPROCESS, D.DT, D.CNPJCPF, D.DP, D.CDUSER, D.IDUSER, D.PRODUTO,
       D.TITULOCHAMADO, D.BREVEDESCRICAO, D.PARAGRAFO3, D.NCHAMADOREF, D.RESPONSAVEL,
       W.FGSTATUS, ITC.AGUARDANDO
     FROM DYNITSM D
@@ -265,6 +265,7 @@ async function listarAbertosSE({ empresa, fonte, perfil = 'comum', solicitante =
 
 function formatarDetalheChamado(c, ultimoRetorno) {
   const num = String(c.IDPROCESS || '').trim();
+  const cliente = String(c.DP || '').trim();
   const andamento = andamentoSE(c.FGSTATUS, c.RESPONSAVEL);
   const abertura = c.DT ? dataHoraSE(c.DT, null) : '—';
   const comQuem = comQuemEstaSE(c.AGUARDANDO, c.RESPONSAVEL);
@@ -274,6 +275,7 @@ function formatarDetalheChamado(c, ultimoRetorno) {
 
   const linhas = [
     `*Chamado SE #${num}*`,
+    ...(cliente ? [`• *Cliente:* ${cliente}`] : []),
     `• *Andamento:* ${andamento}`,
     `• *Abertura:* ${abertura}`,
     `• *Com quem está:* ${comQuem}`,
