@@ -83,7 +83,7 @@
 
   function salvar(lista = abas) {
     try {
-      sessionStorage.setItem(CHAVE, JSON.stringify({ abas: lista.map(a => ({ url: a.url, rotulo: a.rotulo, icone: a.icone, empresa: a.empresaId })), ativa: ativa?.url || null, ativaEmpresa: ativa?.empresaId || null }));
+      sessionStorage.setItem(CHAVE, JSON.stringify({ abas: lista.map(a => ({ url: a.url, rotulo: a.rotulo, icone: a.icone, empresa: a.empresaId, rotina: a.rotina, oficial: a.oficial })), ativa: ativa?.url || null, ativaEmpresa: ativa?.empresaId || null }));
     } catch (_) { /* sem sessionStorage */ }
   }
 
@@ -109,6 +109,7 @@
   function mostrarInicio() { ativar(null); }
 
   function ativar(aba) {
+    ++navegacao; // Uma consulta lenta da chave não deve reabrir uma rotina após outro clique.
     ativa = aba;
     for (const a of abas) {
       const sel = a === aba;
@@ -133,11 +134,13 @@
   }
 
   // Sem empresa informada: a da aba ativa (uma tela abrindo outra). O menu informa a do cabeçalho.
-  function abrir(url, rotulo, icone = '📄', { ativarAba = true, empresa } = {}) {
+  function abrir(url, rotulo, icone = '📄', { ativarAba = true, empresa, rotina, oficial } = {}) {
     const pedida = segueCabecalho(url) ? doCabecalho() : String(empresa || ativa?.empresaId || doCabecalho());
     const empresaId = empresaDe(pedida) && podeAbrir(url, pedida) ? pedida : doCabecalho();
     const existente = achar(url, empresaId);
-    if (existente) { if (ativarAba) ativar(existente); return existente; }
+    if (existente) {
+      if (rotina || oficial) Object.assign(existente,{rotina,oficial});
+      if (ativarAba) ativar(existente); return existente; }
 
     const iframe = document.createElement('iframe');
     iframe.className = 'mdi-iframe';
@@ -153,7 +156,7 @@
       <span class="mdi-tab-close" role="button" aria-label="Fechar ${esc(rotulo)}" title="Fechar">×</span>`;
     $('mdi-tabbar').appendChild(botao);
 
-    const aba = { url, rotulo, icone, empresaId, iframe, botao };
+    const aba = { url, rotulo, icone, empresaId, iframe, botao, rotina, oficial };
     abas.push(aba);
     carregar(aba);
     $('mdi-content').appendChild(iframe);
@@ -181,6 +184,97 @@
     $('mdi-scroll-right').style.display = sobra ? 'flex' : 'none';
   }
 
+  const cadastros = {
+    'talk-usuarios': ['/app/ia-talk/usuarios.html','Usuários e papéis','👥'],
+  };
+  let navegacao = 0;
+  async function centralAtiva(id, empresa, signal, uso) {
+    const sessao = window._talkSessao;
+    if (!sessao.rotinas?.includes(id) || !window.IAHubEmpresaPessoas) return false;
+    const hub = await window.IAHubEmpresaPessoas();
+    if (signal.aborted || !hub || empresa !== doCabecalho()) return false;
+    const resp = await fetch('/api/iahub/pessoas', {
+      method:'POST', signal, headers:{'Content-Type':'application/json','X-IAHub-Pessoas':'1'},
+      body:JSON.stringify({empresa:String(hub),acao:uso?'Abrir rotina do Talk':'Consultar rotina do Talk',corpo:{id}}),
+    });
+    const decisao = resp.ok && (await resp.json()).resultado;
+    return decisao?.empresa === String(hub) && decisao.id === id && decisao.caminho === 'novo';
+  }
+
+  // Volta ao formulário oficial pela aba da mesma empresa, sem passar novamente pelo menu.
+  async function abrirCadastro(id, hub, usuario) {
+    const empresa = doCabecalho();
+    if (window._talkSessao?.origem !== 'hub' || !Object.hasOwn(cadastros,id) ||
+        !window._talkSessao.rotinas?.includes(id)) return;
+    const seq = ++navegacao;
+    const codigo = await window.IAHubEmpresaPessoas().catch(() => null);
+    if (seq !== navegacao) return;
+    if (!codigo || String(codigo) !== hub || empresa !== doCabecalho()) {
+      alert('Confira a empresa ativa e reabra Pessoas e acessos.');
+      return;
+    }
+    const [url, titulo, icone] = cadastros[id];
+    const consulta = id === 'talk-usuarios' && usuario ? '?id=' + encodeURIComponent(usuario) : '';
+    abrir(url + consulta, titulo, icone, {empresa,oficial:true});
+  }
+
+  const disponivelCentral = async () => {
+    if (!window._iahubPessoasDispPromise) {
+      const limite = new AbortController();
+      const timer = setTimeout(() => limite.abort(), 1500);
+      window._iahubPessoasDispPromise = Promise.race([
+        fetch('/api/iahub/pessoas/disponivel', {cache:'no-store', signal:limite.signal})
+          .then(r => r.ok ? r.json() : null).then(d => d?.habilitado === true),
+        new Promise(resolve => limite.signal.addEventListener('abort', () => resolve(false), {once:true}))
+      ]).catch(() => false).finally(() => {
+        clearTimeout(timer);
+        delete window._iahubPessoasDispPromise;
+      });
+    }
+    return window._iahubPessoasDispPromise;
+  };
+  const usaCentral = () => window._talkSessao?.origem === 'hub' &&
+    window._talkSessao.usuario?.administrador_plataforma;
+  async function consultarChave(id,empresa,uso=false){
+    if (!(await disponivelCentral())) return false;
+    const limite = new AbortController();
+    let timer;
+    try {
+      return await Promise.race([
+        centralAtiva(id,empresa,limite.signal,uso).catch(() => false),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false),4000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      limite.abort();
+    }
+  }
+  async function restaurar(salvo){
+    const seq = navegacao;
+    const empresa = doCabecalho();
+    const lista = await Promise.all(salvo.abas.map(async a=>{
+      const rota=String(a.url).split(/[?#]/)[0];
+      const id=rota==='/iahub/pessoas'?a.rotina:rota==='/app/ia-talk/setores.html'?'talk-setores':
+        Object.keys(cadastros).find(k=>cadastros[k][0]===rota);
+      if(!id) return a;
+      if(!window._talkSessao.rotinas?.includes(id)) return null;
+      if(id==='talk-setores'&&rota==='/iahub/pessoas')
+        return {...a,url:'/app/ia-talk/setores.html',rotulo:'Setores e respostas',icone:'🗂'};
+      if(a.oficial || a.url!==rota || !Object.hasOwn(cadastros,id) || String(a.empresa||empresa)!==empresa) return a;
+      if(await consultarChave(id,empresa)) return {...a,url:'/iahub/pessoas',rotulo:'Pessoas e acessos',icone:'👥',rotina:id};
+      const [url,rotulo,icone]=cadastros[id];
+      return {...a,url,rotulo,icone,rotina:id};
+    }));
+    if(seq!==navegacao || empresa!==doCabecalho()) return;
+    let destino=null;
+    for(const [i,a] of lista.entries()){
+      if(!a) continue;
+      const aba=abrir(a.url,a.rotulo,a.icone,{ativarAba:false,empresa:a.empresa||empresa,rotina:a.rotina,oficial:a.oficial});
+      if(salvo.abas[i].url===salvo.ativa && (!salvo.ativaEmpresa||String(a.empresa)===String(salvo.ativaEmpresa))) destino=aba;
+    }
+    ativar(destino);
+  }
+
   function iniciar({ inicial } = {}) {
     const barra = $('mdi-tabbar');
     barra.addEventListener('dragover', (e) => {
@@ -200,11 +294,24 @@
     window.addEventListener('blur', () => menuEmpresa(false)); // clique dentro da tela (iframe)
 
     // Clique no menu abre aba (em vez de navegar a janela).
-    document.getElementById('sidebar').addEventListener('click', (e) => {
+    document.getElementById('sidebar').addEventListener('click', async (e) => {
       const link = e.target.closest('a.nav-item');
       if (!link) return;
       e.preventDefault();
       const u = new URL(link.href, location.origin);
+      const seq = ++navegacao;
+      const empresa = doCabecalho();
+      const id = link.dataset.rotina;
+      // A sessão por telefone e o ambiente publicado mantêm a abertura síncrona original.
+      if (usaCentral() && Object.hasOwn(cadastros,id) && u.pathname === cadastros[id][0] && !u.search) {
+        const novo = await consultarChave(id,empresa,true);
+        if (seq !== navegacao || empresa !== doCabecalho()) return;
+        if (novo) {
+          abrir('/iahub/pessoas','Pessoas e acessos','👥',{empresa,rotina:id});
+          window.closeSidebarDrawer?.();
+          return;
+        }
+      }
       abrir(u.pathname + u.search, link.querySelector('.nav-label')?.textContent.trim() || u.pathname, link.querySelector('.nav-icon')?.textContent.trim(), { empresa: doCabecalho() });
       window.closeSidebarDrawer?.();
     });
@@ -212,6 +319,7 @@
     let salvo = null;
     try { salvo = JSON.parse(sessionStorage.getItem(CHAVE) || 'null'); } catch (_) { /* nada salvo */ }
     if (salvo?.abas?.length) {
+      if(usaCentral()) { restaurar(salvo); return; }
       salvo.abas.forEach(a => abrir(a.url, a.rotulo, a.icone, { ativarAba: false, empresa: a.empresa || doCabecalho() }));
       ativar(salvo.ativa ? (achar(salvo.ativa, String(salvo.ativaEmpresa)) || abas.find(a => a.url === salvo.ativa) || null) : null);
     } else if (inicial) {
@@ -224,5 +332,5 @@
   function propagarTema() { abas.forEach(a => tema(a.iframe)); }
 
   window.mostrarInicio = mostrarInicio; // mesmo nome dos outros produtos
-  window.TalkAbas = { iniciar, abrir, mostrarInicio, fechar: (url) => { const a = abas.find(x => x.url === url); if (a) fechar(a); }, recarregarTodas, trocarTodas, propagarTema };
+  window.TalkAbas = { iniciar, abrir, abrirCadastro, mostrarInicio, fechar: (url) => { const a = abas.find(x => x.url === url); if (a) fechar(a); }, recarregarTodas, trocarTodas, propagarTema };
 })();

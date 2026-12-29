@@ -5,7 +5,11 @@ const {central}=require('./central');
 const {abrirDestino}=require('./destino');
 const {carregar,lista}=require('./fontes');
 
+function gradual() {
+  return process.env.IAHUB_PESSOAS_HABILITADO==='1';
+}
 function habilitada() {
+  if(gradual()) return true;
   return process.env.NODE_ENV!=='production' &&
     process.env.IA_SERVICE_BLOQUEAR_TDN==='1' &&
     process.env.IAHUB_JOBS_DESABILITAR_AGENDAMENTOS==='1' &&
@@ -24,14 +28,24 @@ function validarAdmin(usuario,empresa,sistema) {
 function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
   const ativo=opcoes.ativo || habilitada;
   const verificar=opcoes.verificar || validarAdmin;
-  let servico;
+  let servico, talkDb;
+  function getTalkDb() {
+    if (!talkDb?.open) {
+      // O serviço do Talk é o único responsável pela criação e pelas migrações.
+      const arquivo = path.join(require('../../../IA Talk/backend/config').DIR_DADOS, 'ia-talk.db');
+      talkDb = new (require('better-sqlite3'))(arquivo, {fileMustExist:true, timeout:5000});
+      talkDb.pragma('foreign_keys = ON');
+    }
+    return talkDb;
+  }
   const base='/iahub/pessoas';
   const api='/api/iahub/pessoas';
   function local(req,res,next) {
     res.set('Cache-Control','private, no-store');
-    if(!ativo() || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+    if(!ativo()) return res.sendStatus(404);
+    if(!gradual() && (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
       || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host)
-      || req.headers['x-forwarded-for'] || req.headers['forwarded']) return res.sendStatus(404);
+      || req.headers['x-forwarded-for'] || req.headers['forwarded'])) return res.sendStatus(404);
     next();
   }
   function contexto(req,res,next) {
@@ -54,17 +68,42 @@ function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
     next();
   }
   const proteger=[local,requireAuth,requireAdmin,contexto];
+  app.get(api+'/disponivel',requireAuth,(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    const ok=Boolean(ativo() && req.session?.authenticated && req.session?.role==='admin' && !req.session?.trocar_senha);
+    res.json({habilitado:ok});
+  });
   app.get(api,...proteger,(req,res)=>res.json({empresa:res.locals.empresa}));
   app.post(api,...proteger,(req,res)=>{
     const empresa=res.locals.empresa;
-    if(req.get('origin')!==req.protocol+'://'+req.get('host') || !req.is('application/json') ||
+    const host=req.get('host');
+    const origem=req.get('origin');
+    const mesmaOrigem=origem===req.protocol+'://'+host || (gradual() && origem==='https://'+host);
+    if(!mesmaOrigem || !req.is('application/json') ||
         req.get('X-IAHub-Pessoas')!=='1' || req.body?.empresa!==empresa ||
         Object.keys(req.body).some(k=>!['empresa','acao','corpo'].includes(k))) return res.sendStatus(403);
     const limite=req.body?.acao==='Importar seleção'?256000:12000;
     if(typeof req.body.acao!=='string' || JSON.stringify(req.body).length>limite) return res.sendStatus(400);
     try {
-      servico ||= opcoes.servico || central(carregar,null,abrirDestino(true),{somenteImportados:true});
-      const sessao={autor:res.locals.operador,escopos:new Map([[empresa,{total:true}]])};
+      servico ||= opcoes.servico || central(carregar,null,abrirDestino(true),{
+        somenteImportados:true,
+        // A habilitação técnica local nunca substitui a decisão explícita por empresa.
+        arquivoUsuarios:process.env.IAHUB_PESSOAS_GRAVACAO_NOME==='1'
+          ?path.join(__dirname,'../../data/usuarios.json'):null,
+        arquivoUsuariosHub:process.env.IAHUB_PESSOAS_GRAVACAO_HUB==='1'
+          ?path.join(__dirname,'../../data/usuarios.json'):null,
+        arquivoUserSystemsHub:process.env.IAHUB_PESSOAS_GRAVACAO_HUB==='1'
+          ?path.join(__dirname,'../../data/user_systems.json'):null,
+        getPlatformDb:process.env.IAHUB_PESSOAS_GRAVACAO_SERVICE==='1'
+          ?()=>require('../platform-store').getDB():null,
+        getServiceDb:process.env.IAHUB_PESSOAS_GRAVACAO_SERVICE==='1'
+          ?()=>require('../../../IA Service/backend/database').getDB():null,
+        getTalkDb:process.env.IAHUB_PESSOAS_GRAVACAO_TALK==='1'
+          ?getTalkDb:null,
+        getCommandDb:process.env.IAHUB_PESSOAS_GRAVACAO_COMMAND==='1'
+          ?()=>require('../../../IA Command/modules/database').getDB():null
+      });
+      const sessao={autor:res.locals.operador,usuarioId:Number(req.session.user_id),sistema:req.session.system_code,escopos:new Map([[empresa,{total:true}]])};
       const resultado=servico.executar(sessao,req.body);
       res.json({resultado});
     } catch(e) {
@@ -72,7 +111,7 @@ function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
     }
   });
   const pasta=path.resolve(__dirname,'../../frontend/pessoas');
-  const arquivos={'':'index.html','/tela.js':'tela.js','/tela.css':'tela.css','/inicio.js':'inicio.js',
+  const arquivos={'':'index.html','/tela.js':'tela.js','/fase2.js':'fase2.js','/tela.css':'tela.css','/inicio.js':'inicio.js',
     '/grade.js':'../../../IA Service/frontend/j2a/assets/grade-agrupamento.js'};
   for(const [sufixo,nome] of Object.entries(arquivos)) app.get(base+sufixo,...proteger,(_,res)=>{
     res.set('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'");

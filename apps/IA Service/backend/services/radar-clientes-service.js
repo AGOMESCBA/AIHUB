@@ -299,10 +299,23 @@ function palavrasBusca(termo) {
   if (t.length > 100 || /[\x00-\x1f]/.test(t)) return [];
   return [...new Set(semAcento(t).split(/\s+/).filter(p => p.length >= 2))].slice(0, 5);
 }
-function condicaoPalavras(prefixo, palavras, colunas, params) {
+// 29/12 (produção, J2A): o áudio escreve "Murilo" e o cadastro é "Murillo". Quando a busca de sempre não acha
+// ninguém, procura de novo pelo som do nome: letra dobrada vale uma (ll=l), th=t, ph=f, y=i, k=c, w=v e o "h"
+// do começo não conta. O SQL só traz candidatos com as letras firmes do nome, na ordem (sem REPLACE, que o
+// Agente Local pode recusar), e a conferência pelo som é feita aqui. J2A Consultoria.
+const som = s => semAcento(s).toLowerCase().replace(/^h/, '').replace(/ph/g, 'f').replace(/th/g, 't')
+  .replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c').replace(/([a-z])\1+/g, '$1');
+const padraoSom = p => {
+  const letras = som(p).split('').filter(ch => /[a-z0-9]/.test(ch) && !'cifvth'.includes(ch));
+  return letras.length >= 2 ? '%' + letras.join('%') + '%' : null;
+};
+const somBate = (textoCadastro, palavra) => semAcento(textoCadastro).split(/[^A-Za-z0-9]+/).filter(Boolean)
+  .some(x => som(x).includes(som(palavra)));
+const LIMITE_SOM = 200;
+function condicaoPalavras(prefixo, palavras, colunas, params, porSom = false) {
   return palavras.map((p, i) => {
     const k = prefixo + i;
-    params[k] = '%' + escLike(p) + '%';
+    params[k] = porSom ? padraoSom(p) : '%' + escLike(p) + '%';
     return '(' + colunas.map(c => c + CI_AI + ' LIKE @' + k).join(' OR ') + ')';
   }).join(' AND ');
 }
@@ -323,16 +336,18 @@ function _mapearUsuario(r, aberturaRadar) {
 
 // Usuários ativos de departamentos ativos: por cliente (palavras), por departamento (código) e/ou por
 // usuário (palavras). Uma linha por usuário em cada departamento.
-async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = null, usuario = null, aberturaRadar = true, limite = 20 }) {
+async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = null, usuario = null, aberturaRadar = true, limite = 20, porSom = false }) {
+  if (porSom && [...(cliente || []), ...(usuario || [])].some(p => !padraoSom(p))) return [];
   const params = {};
   const filtros = ['u.FGUSERENABLED=1', 'd.FGDEPTENABLED=1'];
-  if (cliente) filtros.push(condicaoPalavras('c', cliente, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params));
+  if (cliente) filtros.push(condicaoPalavras('c', cliente, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params, porSom));
   if (cddepartment) { filtros.push('d.CDDEPARTMENT=@dept'); params.dept = cddepartment; }
-  if (usuario) filtros.push(condicaoPalavras('u', usuario, ['u.NMUSER', 'u.DSUSEREMAIL'], params));
+  // Pelo som, só o nome conta (o e-mail não se fala).
+  if (usuario) filtros.push(condicaoPalavras('u', usuario, porSom ? ['u.NMUSER'] : ['u.NMUSER', 'u.DSUSEREMAIL'], params, porSom));
   // Quem tem as palavras no nome vem primeiro; o e-mail só conta quando nenhum nome bate (teste real 24/12:
   // "edson" trazia "Henrique Borges" pelo e-mail).
   const nomeBate = usuario ? usuario.map((_, i) => 'u.NMUSER' + CI_AI + ' LIKE @u' + i).join(' AND ') : '';
-  const top = limite + 1;
+  const top = (porSom ? LIMITE_SOM : limite) + 1;
   const sql = `SELECT TOP ${top} u.CDUSER, u.IDUSER, u.NMUSER, u.DSUSEREMAIL, u.IDPHONE, d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ` +
     (aberturaRadar ? ', cargo.NMPOSITION, cargo.IDPOSITION, CAST(d.CDDEPTOWNER AS int) AS AREA, superior.NMDEPARTMENT AS AREANOME ' : '') +
     'FROM ADUSER u JOIN ADUSERDEPTPOS p ON p.CDUSER=u.CDUSER ' +
@@ -353,6 +368,10 @@ async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = 
     vistos.add(chave);
     unicos.push(_mapearUsuario(r, aberturaRadar));
   }
+  if (porSom) {
+    return unicos.filter(x => (usuario || []).every(p => somBate(x.solicitante, p)) &&
+      (cliente || []).every(p => somBate(x.cliente, p) || somBate(x.documento, p))).slice(0, limite + 1);
+  }
   if (usuario) {
     const palavras = usuario.map(p => p.toLowerCase());
     const peloNome = unicos.filter(x => { const n = semAcento(x.solicitante).toLowerCase(); return palavras.every(p => n.includes(p)); });
@@ -364,28 +383,33 @@ async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = 
 async function buscarPorClienteEUsuario(empresa, fonte, cliente, usuario, { aberturaRadar = true } = {}) {
   const c = palavrasBusca(cliente), u = palavrasBusca(usuario);
   if (!c.length || !u.length) erro('Informe pelo menos dois caracteres do nome do cliente e do usuário.');
-  return _buscarUsuarios(empresa, fonte, { cliente: c, usuario: u, aberturaRadar });
+  const achados = await _buscarUsuarios(empresa, fonte, { cliente: c, usuario: u, aberturaRadar });
+  return achados.length ? achados : _buscarUsuarios(empresa, fonte, { cliente: c, usuario: u, aberturaRadar, porSom: true });
 }
 
 // Clientes (departamentos ativos com pelo menos um usuário ativo) cujo nome ou documento tem todas as palavras.
-async function buscarDepartamentos(empresa, fonte, termo, { limite = 20 } = {}) {
+async function buscarDepartamentos(empresa, fonte, termo, { limite = 20, porSom = false } = {}) {
   const palavras = palavrasBusca(termo);
   if (!palavras.length) erro('Informe pelo menos dois caracteres do nome do cliente.');
+  if (porSom && palavras.some(p => !padraoSom(p))) return [];
   const params = {};
-  const top = limite + 1;
+  const top = (porSom ? LIMITE_SOM : limite) + 1;
   const sql = `SELECT TOP ${top} d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT, COUNT(DISTINCT u.CDUSER) AS USUARIOS ` +
     'FROM ADDEPARTMENT d JOIN ADUSERDEPTPOS p ON p.CDDEPARTMENT=d.CDDEPARTMENT ' +
     'JOIN ADUSER u ON u.CDUSER=p.CDUSER ' +
-    'WHERE d.FGDEPTENABLED=1 AND u.FGUSERENABLED=1 AND ' + condicaoPalavras('c', palavras, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params) + ' ' +
+    'WHERE d.FGDEPTENABLED=1 AND u.FGUSERENABLED=1 AND ' + condicaoPalavras('c', palavras, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params, porSom) + ' ' +
     'GROUP BY d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ORDER BY d.NMDEPARTMENT, d.CDDEPARTMENT';
   let rows;
   try {
     rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params, limit: top });
   } catch { erro('Não foi possível consultar o SoftExpert. Verifique a conexão da fonte selecionada.'); }
-  return (rows || []).map(r => ({
+  const deps = (rows || []).map(r => ({
     cddepartment: texto(r.CDDEPARTMENT), documento: texto(r.IDDEPARTMENT), cliente: texto(r.NMDEPARTMENT),
     usuarios: Number(r.USUARIOS) || 0,
   }));
+  if (porSom) return deps.filter(d => palavras.every(p => somBate(d.cliente, p) || somBate(d.documento, p))).slice(0, limite + 1);
+  // Nenhum cliente com essas letras: procura de novo pelo som do nome (29/12).
+  return deps.length ? deps : buscarDepartamentos(empresa, fonte, termo, { limite, porSom: true });
 }
 
 // Usuários de um cliente já escolhido; sem termo, todos (para escolher direto quando há um só).
@@ -394,14 +418,22 @@ async function buscarUsuariosDoDepartamento(empresa, fonte, cddepartment, termo 
   if (!/^\d{1,12}$/.test(dept)) erro('Cliente inválido.');
   const u = texto(termo) ? palavrasBusca(termo) : null;
   if (u && !u.length) erro('Informe pelo menos dois caracteres do nome do usuário.');
-  return _buscarUsuarios(empresa, fonte, { cddepartment: dept, usuario: u, aberturaRadar });
+  const achados = await _buscarUsuarios(empresa, fonte, { cddepartment: dept, usuario: u, aberturaRadar });
+  return achados.length || !u ? achados : _buscarUsuarios(empresa, fonte, { cddepartment: dept, usuario: u, aberturaRadar, porSom: true });
 }
 
 // Usuário em todos os clientes (quando não está no cliente informado).
-async function buscarUsuarioEmTodos(empresa, fonte, termo, { aberturaRadar = true } = {}) {
+// comParecidos: junta os de nome com o mesmo som mesmo quando a busca de sempre achou (para só seguir direto
+// quando houver uma pessoa só: "Murilo Antunes" achado letra a letra não esconde o "Murillo Carvalho").
+async function buscarUsuarioEmTodos(empresa, fonte, termo, { aberturaRadar = true, comParecidos = false } = {}) {
   const u = palavrasBusca(termo);
   if (!u.length) erro('Informe pelo menos dois caracteres do nome do usuário.');
-  return _buscarUsuarios(empresa, fonte, { usuario: u, aberturaRadar, limite: 10 });
+  const achados = await _buscarUsuarios(empresa, fonte, { usuario: u, aberturaRadar, limite: 10 });
+  if (achados.length && !comParecidos) return achados;
+  const parecidos = await _buscarUsuarios(empresa, fonte, { usuario: u, aberturaRadar, limite: 10, porSom: true });
+  const chave = p => p.cduser + '|' + p.cddepartment;
+  const vistos = new Set(achados.map(chave));
+  return [...achados, ...parecidos.filter(p => !vistos.has(chave(p)))];
 }
 
 module.exports = { buscar, buscarPorClienteEUsuario, buscarDepartamentos, buscarUsuariosDoDepartamento, buscarUsuarioEmTodos, palavrasBusca, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };

@@ -77,3 +77,26 @@
   #pessoas .hub-abas:not(.hub-modelos) button { padding:10px 5px; }
   #pessoas .hub-faixa { justify-content:space-between; }
 }
+
+/* Mesmo seletor de duas posições da Central de APIs. */
+#pessoas .pa-seletor { display:inline-flex; gap:2px; padding:2px; border-radius:999px; background:var(--bg-hover); box-shadow:inset 0 0 0 1px var(--border); vertical-align:middle; }
+#pessoas .pa-seletor button { font:inherit; font-size:11.5px; font-weight:600; line-height:1; padding:5px 11px; border:0; border-radius:999px; background:transparent; color:var(--text-md); cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
+#pessoas .pa-seletor button:hover { color:var(--text-hi); }
+#pessoas .pa-seletor button[aria-pressed="true"] { background:var(--bg-card); color:var(--text-hi); box-shadow:0 1px 3px rgba(15,23,42,.18); cursor:default; }
+#pessoas .pa-seletor button.lig[aria-pressed="true"] { background:var(--accent); color:#fff; box-shadow:0 1px 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+#pessoas .pa-seletor + small { display:block; margin-top:4px; }
+@media (max-width:620px) { #pessoas .pa-seletor button { padding:8px 14px; } }
+#pessoas .pa-seletor button:disabled:not([aria-pressed=true]) { opacity:.55; cursor:not-allowed; }
+#pessoas .pa-selo { font-size:11px; font-weight:700; padding:3px 9px; border-radius:20px; color:var(--accent); background:var(--accent-glow); }
+#pessoas .pa-campo { display:block; min-width:0; font-size:12.5px; font-weight:700; }
+#pessoas .pa-campo select { width:100%; display:block; margin-top:5px; }
+#pessoas .pa-marcar { display:inline-flex; align-items:center; gap:8px; padding:10px 0; }
+#pessoas .pa-marcar input { width:16px; height:16px; margin:0; accent-color:var(--accent); }
+#pessoas .pa-rodape { display:flex; gap:12px; justify-content:flex-end; align-items:center; margin-top:14px; flex-wrap:wrap; }
+#pessoas .pa-erro { color:var(--error-text,var(--text-hi)); }
+#pessoas .pa-campos > * { min-width:0; overflow-wrap:anywhere; }
+
+#pessoas .pa-rolagem { display:none; }
+@media(max-width:620px) {
+  #pessoas .pa-rolagem { display:block; flex-basis:100%; color:var(--text-md); }
+}
