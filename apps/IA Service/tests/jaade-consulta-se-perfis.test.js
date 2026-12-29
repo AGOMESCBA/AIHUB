@@ -33,6 +33,8 @@ test('ehCoordenador e extrairNumeroChamado (texto curto, código OTP e áudio li
     '037219'
   );
   assert.equal(consulta.pedeConsulta('consultar chamado 037219'), true);
+  assert.equal(consulta.pedeConsulta('Lista de chamados EM ABERTO'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('Lista de chamados EM ABERTO'), true);
 });
 
 test('consultarChamadoSE: usuário comum filtra empresa + usuário; coordenador filtra só empresa; consultor sem filtro', async t => {
@@ -153,8 +155,8 @@ test('listagem em aberto por perfil (comum, coordenador e consultor) e consulta 
   t.mock.method(agente, 'executarSelectNaFonte', async (_emp, _fonte, { sql }) => {
     if (sql.includes('WHERE D.FGENABLED = 1 AND W.FGSTATUS = 1')) {
       return [
-        { IDPROCESS: '037180', DT: '2026-12-12T10:00:00.000Z' },
-        { IDPROCESS: '037219', DT: '2026-12-18T10:00:00.000Z' }
+        { IDPROCESS: '037180', DT: '2026-12-12T10:00:00.000Z', DP: 'APROSOJA', RESPONSAVEL: 'ANALISTA', AGUARDANDO: 'RETORNO - ATENDENTE' },
+        { IDPROCESS: '037219', DT: '2026-12-18T10:00:00.000Z', DP: 'APROSOJA', RESPONSAVEL: null, AGUARDANDO: 'RETORNO - CLIENTE' }
       ];
     }
     return [];
@@ -186,8 +188,8 @@ test('listagem em aberto por perfil (comum, coordenador e consultor) e consulta 
 
   assert.equal(enviadas.length, 1);
   assert.match(enviadas[0], /Estes são os chamados em aberto da sua empresa \(\*APROSOJA\*\):/);
-  assert.match(enviadas[0], /• \*SE #037180\* — Aberto em 12\/12\/2026/);
-  assert.match(enviadas[0], /• \*SE #037219\* — Aberto em 18\/12\/2026/);
+  assert.match(enviadas[0], /• \*SE #037180\* — APROSOJA — Aberto em 12\/12\/2026 — Analista \(RETORNO - ATENDENTE\)/);
+  assert.match(enviadas[0], /• \*SE #037219\* — APROSOJA — Aberto em 18\/12\/2026 — Usuário \(RETORNO - CLIENTE\)/);
 
   // Consultor listando chamados em aberto via jaade-consultor-whatsapp
   const respConsultor = [];
