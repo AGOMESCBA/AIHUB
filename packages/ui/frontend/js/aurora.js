@@ -368,6 +368,8 @@
     const daCasca = $('#mdi-emp-bar:not([hidden]) #mdi-emp-btn');
     return daCasca || (TELA === 'shell' ? quadroAtivo()?.getElementById('_mdi-emp-btn') : null) || null;
   }
+  // Rotina que segue a empresa geral (ex.: Pessoas e acessos) trava o botão dela: quem troca é o geral.
+  const trocadorDeEmpresa = () => { const g = botaoDaGuia(); return g && !g.disabled ? g : botaoGeral() || g; };
   // No IA Command e no IA Recruit a lista de empresas da guia não tem id.
   const listaDaGuia = () => $('#_mdi-seletor-empresa') || $$('body > div[style*="max-content"]').find((d) => $('button[data-id]', d));
   // Essa lista sem id recebe a mesma aparência das outras (aurora.css); a atual é a que tem o ✓.
@@ -526,7 +528,7 @@
     const fav = $('.au-fav', dir);
     fav.addEventListener('click', () => { const l = linkAtivo(); if (l?.chave) favoritar(l.chave); });
     const emp = $('.au-emp', dir);
-    acionar(emp, () => botaoDaGuia() || botaoGeral(), () => visivel(listaDaGuia()) || visivel($('#mdi-emp-menu')) || geralAberta());
+    acionar(emp, trocadorDeEmpresa, () => visivel(listaDaGuia()) || visivel($('#mdi-emp-menu')) || geralAberta());
 
     const barra = novo(`<nav class="au-barra" aria-label="Navegação">
       <button type="button" class="au-b" data-b="ini">${ic('casa')}<span>Início</span></button><button type="button" class="au-b" data-b="busca">${ic('busca')}<span>Buscar</span></button>
@@ -712,8 +714,8 @@
     const bg = botaoDaGuia();
     const texto = (bg && nomeDaGuia(bg)) || empresaGeral();
     au.emp.hidden = !texto;
-    au.emp.disabled = !!(bg || botaoGeral())?.disabled;
-    au.emp.title = bg ? `Empresa desta guia: ${texto}` : `Empresa: ${texto}`;
+    au.emp.disabled = !!trocadorDeEmpresa()?.disabled;
+    au.emp.title = bg && !bg.disabled ? `Empresa desta guia: ${texto}` : `Empresa: ${texto}`;
     trocar($('span', au.emp), esc(texto));
     vestirQuadros();
     pintarPessoa();
