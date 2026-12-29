@@ -489,6 +489,7 @@
 
   <script>
     let _logado     = false;
+    const escHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     let _role       = null;
     let _checkTimer = null;
     let _bypassAdmin = false;
@@ -672,8 +673,8 @@
       empresas.sort((a, b) => (a.razao_social || a.nome || '').localeCompare(b.razao_social || b.nome || '', 'pt-BR'));
       sel.innerHTML = empresas.length > 1
         ? '<option value="">— Selecione uma empresa —</option>' +
-          empresas.map(e => `<option value="${e.id}">${e.razao_social || e.nome || 'Empresa'}</option>`).join('')
-        : empresas.map(e => `<option value="${e.id}">${e.razao_social || e.nome || 'Empresa'}</option>`).join('');
+          empresas.map(e => `<option value="${e.id}">${escHtml(e.razao_social || e.nome || 'Empresa')}</option>`).join('')
+        : empresas.map(e => `<option value="${e.id}">${escHtml(e.razao_social || e.nome || 'Empresa')}</option>`).join('');
       sel.disabled = false;
 
       // Auto-seleciona se só há uma empresa
@@ -759,6 +760,12 @@
 
       // Precisa estar autenticado
       if (!_logado) {
+        // Senha curta não é enviada (nem conta tentativa): responde aqui, com o mesmo texto do servidor.
+        const usuario = document.getElementById('user').value.trim();
+        if (!usuario || document.getElementById('pass').value.length < 4) {
+          mostrarErro(usuario ? 'Usuário ou senha inválidos' : 'Informe o usuário e a senha.');
+          return;
+        }
         await verificarAgora(true);
         if (!_logado) return;
       }

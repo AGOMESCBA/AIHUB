@@ -50,6 +50,26 @@ trocarModulo(path.join(AUTH, '..', 'seguranca', 'database.js'), { getConfig: () 
 
     config = { login_max_tentativas: 1, login_bloqueio_min: 1 };
     assert.deepStrictEqual(await entrar('c', 'ana', 'errada'), [429, 'Acesso bloqueado por tentativas excessivas. Tente novamente em 1 minuto.']);
+
+    // Endereço inventado no cabeçalho não escapa: vale o que o proxy acrescentou no fim, sem a porta.
+    config = { login_max_tentativas: 3, login_bloqueio_min: 5 };
+    await entrar('1.1.1.1, 200.0.0.9:5001', 'ana', 'errada');
+    await entrar('2.2.2.2, 200.0.0.9:5002', 'ana', 'errada');
+    assert.strictEqual((await entrar('3.3.3.3, 200.0.0.9:5003', 'ana', 'errada'))[0], 429, 'trocar o começo do cabeçalho não zera a contagem');
+    assert.strictEqual((await entrar('200.0.0.10:5004', 'ana', 'certa'))[0], 200, 'outra pessoa continua entrando');
+
+    const { ipDoCliente } = require('../backend/auth/ip-cliente');
+    const de = (conexao, xff) => ipDoCliente({ socket: { remoteAddress: conexao }, headers: xff ? { 'x-forwarded-for': xff } : {} });
+    assert.strictEqual(de('::ffff:127.0.0.1', '9.9.9.9, 200.1.1.1:443'), '200.1.1.1');
+    assert.strictEqual(de('::1', '200.1.1.1, 127.0.0.1'), '200.1.1.1', 'dois proxies na mesma máquina');
+    assert.strictEqual(de('127.0.0.1', '[2001:db8::5]:4433'), '2001:db8::5');
+    assert.strictEqual(de('127.0.0.1', '2001:db8::5'), '2001:db8::5');
+    assert.strictEqual(de('127.0.0.1'), '127.0.0.1');
+    assert.strictEqual(de('::ffff:10.0.0.7', '9.9.9.9'), '10.0.0.7', 'conexão direta: o cabeçalho não vale');
+
+    // O segundo limite (20 em 15 minutos, index.js) é por pessoa, e não dividido por todos.
+    const indice = require('fs').readFileSync(path.join(__dirname, '..', '..', '..', 'index.js'), 'utf8');
+    assert.match(indice, /'\/api\/login', rateLimit\(\{[\s\S]{0,400}keyGenerator: require\('\.\/apps\/IAHUB\/backend\/auth\/ip-cliente'\)\.ipDoCliente/);
     console.log('login-tentativas: OK');
   } finally { servidor.close(); }
 })().catch((e) => { console.error(e); process.exitCode = 1; });

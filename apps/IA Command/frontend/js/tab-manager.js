@@ -346,6 +346,7 @@
       box-shadow:0 8px 32px rgba(0,0,0,.2);width:max-content;min-width:220px;max-width:min(320px,calc(100vw - 16px));
       max-height:min(320px,calc(100vh - 16px));overflow:auto;padding:6px;font-size:13px;
     `;
+    const escHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     drop.innerHTML = lista.map(e => {
       const ativa = Number(e.id) === Number(t.empresaId);
       return `<button style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;
@@ -355,7 +356,7 @@
         onmouseout="this.style.background='${ativa ? 'var(--bg-active)' : 'none'}'"
         data-id="${e.id}">
         <span style="font-size:14px">🏢</span>
-        <span style="flex:1;font-weight:${ativa ? '700' : '500'}">${e.razao_social || e.nome || 'Empresa'}</span>
+        <span style="flex:1;font-weight:${ativa ? '700' : '500'}">${escHtml(e.razao_social || e.nome || 'Empresa')}</span>
         ${ativa ? '<span style="font-size:10px;color:#7c3aed">✓</span>' : ''}
       </button>`;
     }).join('');

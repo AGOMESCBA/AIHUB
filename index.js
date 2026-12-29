@@ -157,6 +157,8 @@ app.use(rateLimit({
 app.use('/api/login', rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutos
   max:      20,
+  // Atrás do IIS todas as conexões chegam da própria máquina: sem isto os 20 eram divididos por todos.
+  keyGenerator: require('./apps/IAHUB/backend/auth/ip-cliente').ipDoCliente,
   message: { error: 'Muitas tentativas de login. Tente novamente mais tarde.' },
 }));
 

@@ -3,11 +3,7 @@ const tentativas  = require('./tentativas');
 const { registrarAuditoria } = require('./database');
 const usuariosDb = require('../usuarios/database');
 
-function obterIp(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-    || req.socket?.remoteAddress
-    || 'desconhecido';
-}
+const { ipDoCliente: obterIp } = require('./ip-cliente');
 
 function _trocaObrigatoriaLigada() {
   try { return require('../seguranca/database').getConfig().senha_troca_primeiro_acesso === true; }
