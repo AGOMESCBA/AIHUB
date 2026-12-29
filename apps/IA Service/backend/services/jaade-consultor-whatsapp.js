@@ -158,6 +158,10 @@ const TEXTOS_LIVRES = [
   [/ ou `cancelar`\./g, '.'], [/, ou tente outro trecho dos nomes \(ex\.:.*?\)\./, '.'],
   [/\n1 - \*Confirmar abertura\*\n2 - \*Cancelar\*(?:\n3 - \*Corrigir\*)?/, '\nEstá tudo certo? Posso abrir o chamado?\n1 - *Sim, pode abrir*\n2 - *Cancelar*\n\nSe quiser mudar ou acrescentar algo, é só me dizer.'],
   [TEXTO_CORRIGIR, 'O que você quer mudar? Pode me dizer direto, do seu jeito.'],
+  // 29/12: rápido e simples. Cliente e solicitante aparecem no resumo; a pergunta do sistema vem sozinha.
+  [/^Cliente: \*[^\n]*\(Solicitante: [^\n]*\)\.\n(?=Em qual \*sistema\*)/, ''],
+  ['Pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊\n_(Opcional: você pode enviar 1 arquivo como anexo antes de confirmar)_',
+    'Pode me contar com suas palavras o que está acontecendo? Se quiser, pode mandar um arquivo junto. 😊'],
   ['Abertura emergencial cancelada.', 'Tudo bem, cancelei. Nenhum chamado foi aberto. Quando precisar, é só me chamar. 😊'],
   ['Solicitação emergencial registrada!', 'Pronto, chamado registrado! ✅'],
 ];
@@ -524,6 +528,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       (achados.length > 10 ? '\n\nHá mais resultados: se não estiver na lista, digite um trecho maior do nome.' : '') +
       (rodape ? '\n\n' + rodape : '');
   };
+  const perguntaSolicitante = (cliente) => `Quem é o *solicitante* na *${cliente}*? Pode me dizer o nome ou mandar um áudio. 😊`;
   const clienteEscolhido = async (d) => {
     salvo.opcoesCliente = null;
     salvo.clienteEscolhido = { cddepartment: d.cddepartment, cliente: d.cliente };
@@ -535,6 +540,9 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       salvo.etapa = 'identificar_pessoa';
       return `O cliente *${d.cliente}* não tem usuário ativo no SoftExpert. Digite outro cliente ou \`cancelar\`.`;
     }
+    // 29/12 (usuário): na conversa livre o solicitante é dito ou falado, sem lista; a lista só aparece
+    // quando o nome dito servir para mais de um usuário (buscarUsuarioNoCliente). J2A Consultoria.
+    if (livre) return perguntaSolicitante(d.cliente);
     if (todos.length <= 10) {
       return listaPessoas(todos, `Cliente: *${d.cliente}*.\nQuem é o *solicitante*? Responda com o *número*:`,
         { voltarPara: 'escolher_usuario', comCliente: false, rodape: 'Ou digite parte do nome do usuário.' });
@@ -670,7 +678,8 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     } else if (salvo.etapa === 'escolher_usuario' && salvo.clienteEscolhido) {
       resposta = entrada
         ? await seguro(() => buscarUsuarioNoCliente(entrada))
-        : `Cliente: *${salvo.clienteEscolhido.cliente}*.\nQual o *usuário* (solicitante)? Digite parte do nome:`;
+        : livre ? perguntaSolicitante(salvo.clienteEscolhido.cliente)
+          : `Cliente: *${salvo.clienteEscolhido.cliente}*.\nQual o *usuário* (solicitante)? Digite parte do nome:`;
     } else if (!salvo.solicitante && salvo.etapa === 'identificar_pessoa') {
       if (!entrada) {
         const primeiroNome = String(consultor?.nome || '').trim().split(/\s+/)[0];
