@@ -470,20 +470,25 @@ test('24/12: falha do SoftExpert na busca vira resposta e mantém o rascunho', a
 });
 
 test('24/12: busca sem acento e por palavra no SoftExpert (departamentos, usuários do cliente e em todos)', async (t) => {
-  const qs = [];
-  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, q) => { qs.push(q); return []; });
+  // Só a 1ª consulta de cada busca (a de sempre); a 2ª, pelo som, só existe porque esta não achou ninguém (29/12).
+  const todas = [];
+  const qs = new Proxy([], { get: (_a, k) => (/^\d+$/.test(k) ? todas.filter(q => q.primeira)[k] : undefined) });
+  let nova = true;
+  const buscar = async (fn) => { nova = true; return fn(); };
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, q) => { todas.push({ ...q, primeira: nova }); nova = false; return []; });
   assert.deepEqual(clientes.palavrasBusca('  João   Domingos  d '), ['Joao', 'Domingos']);
-  await clientes.buscarDepartamentos(1, 'f', 'Petrovína Ltda');
+  await buscar(() => clientes.buscarDepartamentos(1, 'f', 'Petrovína Ltda'));
   assert.match(qs[0].sql, /d\.NMDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c0 OR d\.IDDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c0\) AND \(d\.NMDEPARTMENT COLLATE Latin1_General_CI_AI LIKE @c1/);
   assert.match(qs[0].sql, /d\.FGDEPTENABLED=1 AND u\.FGUSERENABLED=1/);
   assert.match(qs[0].sql, /GROUP BY d\.CDDEPARTMENT/);
   assert.deepEqual(qs[0].params, { c0: '%Petrovina%', c1: '%Ltda%' });
-  await clientes.buscarUsuariosDoDepartamento(1, 'f', '65', 'domingos joão');
+  assert.deepEqual(todas[1].params, { c0: '%p%e%r%o%n%a%', c1: '%l%d%a%' });
+  await buscar(() => clientes.buscarUsuariosDoDepartamento(1, 'f', '65', 'domingos joão'));
   assert.match(qs[1].sql, /d\.CDDEPARTMENT=@dept/);
   assert.deepEqual(qs[1].params, { dept: '65', u0: '%domingos%', u1: '%joao%' });
-  await clientes.buscarUsuariosDoDepartamento(1, 'f', '65');
+  await buscar(() => clientes.buscarUsuariosDoDepartamento(1, 'f', '65'));
   assert.deepEqual(qs[2].params, { dept: '65' });
-  await clientes.buscarUsuarioEmTodos(1, 'f', '50%_x');
+  await buscar(() => clientes.buscarUsuarioEmTodos(1, 'f', '50%_x'));
   assert.match(qs[3].sql, /^SELECT TOP 11 /);
   assert.deepEqual(qs[3].params, { u0: '%50[%][_]x%' });
   await assert.rejects(() => clientes.buscarDepartamentos(1, 'f', 'a'), /dois caracteres/);

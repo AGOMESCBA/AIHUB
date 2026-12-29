@@ -565,6 +565,13 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         }
       }
       const pessoas = await clientes.buscarUsuarioEmTodos(empresa, fonte, t, { aberturaRadar: true }).catch(() => []);
+      // 29/12 (usuário): uma pessoa só com esse nome segue direto (cliente e solicitante aparecem no resumo);
+      // lista só quando houver mais de uma. J2A Consultoria.
+      if (livre && pessoas.length === 1) {
+        const parecidos = await clientes.buscarUsuarioEmTodos(empresa, fonte, t, { aberturaRadar: true, comParecidos: true }).catch(() => pessoas);
+        if (parecidos.length <= 1) return escolherPessoa(pessoas[0]);
+        pessoas.splice(0, pessoas.length, ...parecidos);
+      }
       if (pessoas.length) {
         return listaPessoas(pessoas, `Não encontrei cliente com *"${t}"*, mas encontrei estes usuários. Responda com o *número*:`,
           { rodape: 'Se não for nenhum deles, digite parte do nome do *cliente*.' });
