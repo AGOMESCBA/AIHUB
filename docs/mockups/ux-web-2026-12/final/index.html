@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IAHub</title>
+<meta name="claude:search" content="Tela final do novo IAHub, navegável e sem textos de avaliação: login, início e rotinas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--papel:light-dark(#fff,#0e1526);--tinta:light-dark(#0c1a38,#e9eefb);--suave:light-dark(#52607c,#a5b1cd);--linha:light-dark(#dde3ee,#263250);--leve:light-dark(#f2f5fb,#172038);
+--azul:#0a3da6;--azul-escuro:#06276f;--verm:#e0121b;--link:light-dark(#0a3da6,#8fb2ff);--mesa:light-dark(#dfe6f3,#060a14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--papel);color:var(--tinta);font:16px/1.5 "Red Hat Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
+:focus-visible{outline:3px solid light-dark(#3b7bff,#8fb2ff);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.15;text-wrap:balance}
+
+.nav{max-width:1360px;margin:auto;border-radius:14px;overflow:hidden;box-shadow:0 24px 60px #0a1a4030;background:var(--papel);position:relative;transition:max-width .25s}
+.nav.cel{max-width:400px}
+#tela{height:clamp(620px,82vh,840px);overflow:auto;container:tela/inline-size;position:relative;background:var(--papel)}
+#sobre{position:absolute;inset:48px 0 0;z-index:9;container:tela/inline-size}#sobre:empty{display:none}
+.veu{position:absolute;inset:0;background:#06123399}
+
+/* Comuns às duas */
+.marca{display:flex;align-items:center;gap:9px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.marca i{width:30px;height:30px;border-radius:9px;background:var(--azul);position:relative;overflow:hidden;flex:none}
+.marca i::before{content:"";position:absolute;inset:7px;border:3px solid #fff;border-radius:50%}
+.marca i::after{content:"";position:absolute;width:9px;height:9px;right:4px;bottom:4px;border-radius:50%;background:var(--verm)}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--verm);color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center;flex:none}
+.campo{display:grid;gap:6px;font-weight:600;font-size:15px}
+.campo input{height:50px;border:1.5px solid var(--linha);border-radius:12px;padding:0 15px;background:var(--papel);font-size:16px;font-weight:400;width:100%}
+.btn{min-height:46px;padding:0 20px;border-radius:12px;background:var(--azul);color:#fff;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.btn:hover{background:var(--azul-escuro)}.btn.claro{background:var(--leve);color:var(--tinta)}
+.paleta{position:absolute;left:50%;top:7%;transform:translateX(-50%);width:min(660px,calc(100% - 28px));max-height:80%;display:flex;flex-direction:column;background:var(--papel);border-radius:18px;overflow:hidden;box-shadow:0 30px 80px #0006}
+.paleta label{display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--linha)}
+.paleta input{flex:1;height:60px;border:0;background:none;outline:0;font-size:18px}
+.paleta div{overflow:auto;padding:8px}
+.paleta div button{display:flex;width:100%;align-items:center;gap:12px;padding:10px 12px;min-height:46px;border-radius:10px}
+.paleta div button:hover,.paleta div button.sel{background:var(--leve)}
+.paleta small{margin-left:auto;color:var(--suave);font-size:14px;text-align:right}
+.tag{display:inline-block;padding:3px 11px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
+.t0{background:light-dark(#fde4e5,#57161d);color:light-dark(#a50d15,#ffc2c5)}.t1{background:light-dark(#e0eaff,#1b3572);color:light-dark(#0a3da6,#c4d6ff)}.t2{background:light-dark(#e3e7ef,#2a3553);color:light-dark(#42506b,#cbd5ee)}
+.filtros{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}.filtros input{flex:1 1 240px;height:46px;border-radius:12px;border:1.5px solid var(--linha);background:var(--papel);padding:0 15px;font-size:16px}
+.grade{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}
+.grade th{text-align:left;color:var(--suave);font-weight:600;font-size:14px;padding:10px 12px;border-bottom:2px solid var(--linha);white-space:nowrap}
+.grade td{padding:13px 12px;border-bottom:1px solid var(--linha)}.grade tbody tr:hover{background:var(--leve)}
+.lugar{margin-top:22px;border:2px dashed var(--linha);border-radius:16px;padding:60px 24px;text-align:center;color:var(--suave)}
+.empresa{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:20px;border:1.5px solid var(--linha);font-size:15px;font-weight:600;background:var(--papel);max-width:100%}
+.empresa span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fav{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:var(--suave)}.fav:hover{background:var(--leve)}.fav[aria-pressed=true] svg{fill:#f5b301;stroke:#d99a00}
+.pend{display:flex;width:100%;align-items:center;gap:16px;padding:15px 0;border-top:1px solid var(--linha)}.pend:hover strong{color:var(--link);text-decoration:underline}
+.pend b{font-size:32px;line-height:1;width:56px;flex:none;font-weight:700;font-variant-numeric:tabular-nums}.pend.quente b{color:light-dark(#d00f18,#ff7b81)}
+.pend span{flex:1}.pend strong,.pend small{display:block}.pend small{font-size:14px;color:var(--suave)}
+
+/* Opção A: Portal */
+.A{font-family:"Red Hat Text","Segoe UI",sans-serif;min-height:100%;display:flex;flex-direction:column}
+.A h1,.A h2,.A h3,.A .marca{font-family:"Red Hat Display","Segoe UI",sans-serif}
+.A .miolo{width:100%;max-width:1200px;margin:0 auto;padding-inline:28px}
+.A .topo{position:sticky;top:0;z-index:5;background:var(--papel);border-bottom:1px solid var(--linha)}
+.A .topo .miolo{max-width:none;display:flex;align-items:center;gap:6px;height:68px}
+.A .topo .marca{margin-right:20px}
+.A .lk{min-height:44px;padding:0 13px;border-radius:10px;font-weight:600;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.A .lk:hover,.A .lk[aria-expanded=true]{background:var(--leve)}.A .lk[aria-current]{color:var(--link)}
+.A .lk em{font-style:normal;background:var(--verm);color:#fff;min-width:22px;height:22px;border-radius:11px;font-size:13px;display:grid;place-items:center;padding:0 6px}
+.A .vao{flex:1}
+.A .heroi{background:linear-gradient(90deg,#0b57cf 0,#0a49bd 45%,#06308a);color:#fff;position:relative;overflow:hidden;min-height:380px;display:flex;align-items:center}
+.A .heroi>.lado{flex:0 0 42%;align-self:stretch;display:grid;place-items:center;padding:24px}.A .heroi .fundo{position:absolute;inset:0;width:100%;height:100%}
+.placa{position:relative;width:clamp(210px,23cqi,300px);aspect-ratio:4/3;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center}.placa img,.placa svg{width:100%;height:100%;object-fit:contain}.placa strong{font:800 28px/1.15 "Red Hat Display","Segoe UI",sans-serif;color:#fff;text-align:center;text-wrap:balance}
+.A .heroi>.fala{position:relative;padding:40px 44px 40px 28px;flex:1;max-width:740px}
+.A .heroi h1{font-size:clamp(32px,4.4cqi,52px);font-weight:800;line-height:1.05;letter-spacing:-.02em}
+.A .heroi p{margin:12px 0 24px;font-size:18px;color:#dbe7ff}
+.A .busca{width:100%;height:62px;border-radius:16px;background:#fff;color:#4a5876;display:flex;align-items:center;gap:13px;padding:0 20px;font-size:17px;box-shadow:0 12px 30px #0003}
+.A .busca svg{color:var(--verm)}.A .busca kbd{margin-left:auto;font:600 13px inherit;background:#edf1f8;padding:4px 9px;border-radius:7px;white-space:nowrap}
+.A .ped{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}.A .ped button{min-height:44px;padding:0 16px;border-radius:22px;background:#ffffff24;font-weight:600;font-size:15px}.A .ped button:hover{background:#ffffff45}
+.A .sis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.A .sis button{background:var(--c);color:#fff;padding:20px 18px;min-height:158px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.A .sis button svg{position:absolute;right:-16px;top:-14px;width:104px;height:104px;stroke-width:1.2;opacity:.42;transition:transform .2s}
+.A .sis button:hover svg{transform:scale(1.13) rotate(-5deg)}
+.A .sis strong{font:700 20px "Red Hat Display",sans-serif}.A .sis span{font-size:14px;line-height:1.35}
+.A .dois{display:grid;grid-template-columns:1.15fr 1fr;gap:56px;padding-block:44px}.A .dois h2{font-size:26px;margin-bottom:14px}
+.A .cont{display:grid;gap:10px}.A .cont button{display:flex;align-items:center;gap:15px;padding:14px 16px;border-radius:14px;background:var(--leve);min-height:72px}
+.A .cont button:hover{background:light-dark(#e3eafa,#22305a)}.A .cont strong,.A .cont small{display:block}.A .cont small{color:var(--suave);font-size:14px}
+.ic{width:44px;height:44px;border-radius:12px;background:var(--c,var(--azul));color:#fff;display:grid;place-items:center;flex:none}
+.A .pe{margin-top:auto;background:var(--azul-escuro);color:#dbe7ff;font-size:15px}.A .pe .miolo{display:flex;flex-wrap:wrap;gap:8px 28px;padding-block:20px}.A .pe b{color:#fff;margin-right:auto}
+.A .faixa{background:var(--c);color:#fff}.A .faixa .miolo{padding-block:22px 24px;display:flex;flex-wrap:wrap;align-items:end;gap:14px}
+.A .faixa nav{font-size:15px;display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.A .faixa nav button{text-decoration:underline;text-underline-offset:3px}
+.A .faixa h1{font-size:34px;font-weight:800}.A .faixa .dir{margin-left:auto;display:flex;gap:8px;align-items:center}.A .faixa .empresa{color:var(--tinta);border:0}.A .faixa .fav{color:#fff}.A .faixa .fav:hover{background:#fff3}
+.mega{position:absolute;top:69px;left:0;right:0;max-height:calc(100% - 69px);overflow:auto;background:var(--papel);padding:26px 28px 32px;box-shadow:0 26px 50px #0004;font-family:"Red Hat Text","Segoe UI",sans-serif}
+.mega .abas{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}.mega .abas button{min-height:44px;padding:0 18px;border-radius:22px;background:var(--leve);font-weight:600}.mega .abas button[aria-pressed=true]{background:var(--c);color:#fff}
+.mega .cols{columns:4 220px;column-gap:28px}.mega section{break-inside:avoid;margin-bottom:22px}
+.mega h3{font-size:16px;font-weight:700;margin-bottom:6px;display:flex;gap:9px;align-items:center}.mega h3 svg{color:var(--link)}
+.mega section button{display:block;width:100%;padding:7px 10px 7px 29px;border-radius:8px;font-size:15px}.mega section button:hover{background:var(--leve);color:var(--link)}
+.bandeja{position:absolute;right:20px;top:64px;width:min(390px,calc(100% - 28px));background:var(--papel);border-radius:18px;box-shadow:0 24px 60px #0005;padding:16px;font-family:"Red Hat Text","Segoe UI",sans-serif}
+.bandeja h3{font-size:18px;margin-bottom:8px}.linha{display:flex;align-items:center;border-radius:12px}.linha:hover,.linha.on{background:var(--leve)}
+.linha>button:first-child{flex:1;padding:10px 12px}.linha strong,.linha small{display:block}.linha small{color:var(--suave);font-size:14px}.x{width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--suave);flex:none}.x:hover{color:var(--verm)}
+.A.login{display:grid;grid-template-columns:1.5fr 1fr}.A.login .foto{background:#0a49bd url(img/jaade-heroi.jpg) 0 30%/cover}
+.A.login form{padding:40px clamp(24px,4cqi,64px);display:grid;gap:18px;align-content:center}.A.login h1{font-size:36px;font-weight:800;margin-top:22px}.A.login p{color:var(--suave)}
+.A.login .foto{background:radial-gradient(circle at 50% 46%,#2a5fd0 0,#173a86 26%,#0e1e47 52%,#0e1526 80%);display:grid;place-content:center;justify-items:center;gap:26px;padding:24px;position:relative;overflow:hidden}.A.login .foto>svg{position:absolute;inset:0;width:100%;height:100%}.A.login .foto p{position:relative;color:#dfe8fb;font-size:18px;max-width:32ch;text-align:center}.A.login .foto span{display:block;position:relative;width:clamp(190px,19cqi,250px);aspect-ratio:422/379;background:url(img/j2a-branca.png) center/contain no-repeat}
+.A.login form{background:linear-gradient(160deg,#2450a8,#1b3a7c 45%,#152a58);box-shadow:-24px 0 60px #0006;position:relative;color:#fff}.A.login p,.A.login small{color:#cddaf5}.A.login .campo input{background:#0e1a38;border-color:#5377c4;color:#fff}.A.login .campo input:focus{border-color:#9fc0ff}.A.login .btn{background:#d3141d;min-height:52px;font-size:17px;box-shadow:0 10px 24px #0005}.A.login .btn:hover{background:#b50f17}
+.A.login :focus-visible{outline-color:#8fb2ff}
+.entrou{background:#1a2a4c;color:#fff;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;justify-content:center;padding:6px 16px;font-size:15px}.entrou button{min-height:36px;font-weight:600;text-decoration:underline;text-underline-offset:3px}.emplin{padding:0 12px 10px}.emplin .empresa{width:100%}.emplin .empresa span{flex:1}
+.so-cel{display:none!important}
+
+/* Opção B: Estúdio */
+.B{--c2:color-mix(in srgb,var(--c) 11%,light-dark(#fff,#1c2743));font-family:"Hanken Grotesk","Segoe UI",sans-serif;height:100%;background:var(--c2);display:grid;grid-template-columns:268px 1fr;transition:background .3s}
+.B aside{padding:16px 12px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.B aside>*{flex:none}
+.B .troca{display:flex;align-items:center;gap:12px;padding:8px;border-radius:14px;width:100%}.B .troca:hover{background:light-dark(#fff9,#fff1)}.B .troca strong{display:block;font-size:18px;line-height:1.2}.B .troca small{font-size:14px;color:var(--suave)}
+.B .proc{display:flex;align-items:center;gap:10px;height:44px;padding:0 13px;border-radius:12px;background:var(--papel);margin:8px 0;color:var(--suave);width:100%}.B .proc kbd{margin-left:auto;font:600 13px inherit}
+.B .it{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:5px 12px;border-radius:10px;font-weight:500;font-size:15px;line-height:1.25}.B .it:hover{background:light-dark(#fff9,#fff1)}.B .it.on{background:var(--papel);font-weight:700;box-shadow:0 1px 4px #0001}.B .it.on svg,.B .it:hover svg{color:light-dark(var(--c),color-mix(in srgb,var(--c) 45%,#fff))}
+.B .it.f{padding-left:43px}.B .it .seta{margin-left:auto;width:16px;transition:transform .15s}.B .it[aria-expanded=true] .seta{transform:rotate(90deg)}
+.B .rot{font-size:14px;font-weight:600;color:var(--suave);padding:14px 12px 4px}
+.B .eu{margin-top:auto;position:sticky;bottom:-16px;margin-bottom:-16px;background:var(--c2);padding:12px 8px 16px;display:flex;gap:11px;align-items:center;font-size:15px}.B .eu small{display:block;color:var(--suave);font-size:14px}
+.B main{display:flex;flex-direction:column;padding:8px 10px 10px 0;height:100%;overflow:hidden}
+.B .guias{display:flex;gap:4px;align-items:center;height:46px;flex:none;padding-bottom:6px}
+.B .guia{display:flex;align-items:center;flex:0 1 210px;min-width:52px;height:40px;border-radius:12px}.B .guia:hover{background:light-dark(#fff8,#fff1)}.B .guia.on{background:var(--papel);box-shadow:0 1px 4px #0001;font-weight:700;flex-shrink:.35}
+.B .guia>button:first-child{flex:1;height:100%;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}.B .guia .x{width:32px;height:36px;opacity:0}.B .guia:hover .x,.B .guia.on .x,.B .guia .x:focus{opacity:1}
+.B .guia.ini{flex:none;width:44px}.B .guia.ini button{display:grid;place-items:center;padding:0}
+.B .mais{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}.B .mais:hover{background:light-dark(#fff8,#fff1)}
+.B .folha{flex:1;background:var(--papel);border-radius:20px;overflow:auto;padding:clamp(20px,3cqi,40px)}
+.B .cab{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.B .cab h1{font-size:28px;font-weight:700;letter-spacing:-.02em;margin-right:auto}
+.B .conv{display:flex;gap:22px;align-items:center;max-width:860px;margin:6px auto 30px}.B .conv img{width:112px;height:112px;border-radius:50%;flex:none;object-fit:cover}
+.B .conv h1{font-size:clamp(28px,3.6cqi,40px);font-weight:700;letter-spacing:-.03em;margin-bottom:14px}
+.B .per{display:flex;align-items:center;width:100%;height:58px;border-radius:29px;border:2px solid color-mix(in srgb,var(--c) 55%,var(--papel));padding:0 8px 0 22px;color:var(--suave);font-size:17px}.B .per i{margin-left:auto;width:42px;height:42px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;flex:none}
+.B .bloco{max-width:1060px;margin:0 auto 30px}.B .bloco h2{font-size:21px;margin-bottom:12px}
+.B .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.B .tres .pend{border:0;background:var(--c2);border-radius:16px;padding:18px;align-items:start;flex-direction:column;gap:8px}.B .tres .pend b{width:auto;font-size:40px}
+.B .dir{columns:3 230px;column-gap:26px}.B .dir section{break-inside:avoid;margin-bottom:18px}.B .dir h3{font-size:15px;color:var(--suave);padding:0 10px 4px}
+.B .dir button{display:flex;align-items:center;gap:11px;width:100%;min-height:42px;padding:5px 10px;border-radius:10px;font-weight:500;line-height:1.25}.B .dir button:hover{background:var(--c2)}.B .dir svg{color:light-dark(var(--c),color-mix(in srgb,var(--c) 45%,#fff))}
+.B .barra{display:none}
+.B.login{grid-template-columns:1fr;place-items:center;background:var(--azul);padding:24px;height:auto;min-height:100%}
+.B.login form{background:var(--papel);border-radius:28px;padding:36px 34px;width:min(440px,100%);display:grid;gap:17px;margin-top:62px;position:relative}
+.B.login img{width:124px;height:124px;border-radius:50%;border:6px solid var(--papel);margin:-104px auto 0;display:block}.B.login h1{font-size:30px;text-align:center;letter-spacing:-.02em}.B.login p{text-align:center;color:var(--suave)}
+.menu{position:absolute;left:12px;top:70px;width:min(330px,calc(100% - 24px));max-height:85%;overflow:auto;background:var(--papel);border-radius:18px;box-shadow:0 24px 60px #0005;padding:10px}
+.menu>button{display:flex;align-items:center;gap:13px;width:100%;padding:9px;border-radius:12px}.menu>button:hover{background:var(--leve)}.menu strong,.menu small{display:block}.menu small{font-size:14px;color:var(--suave)}.menu.dirt{left:auto;right:20px}
+
+
+.cheia .mesa{padding:0}.cheia .nav{max-width:none;border-radius:0;box-shadow:none}.cheia .end{display:none!important}.cheia #sobre{inset:0}
+.cheia #tela{height:max(480px,calc(100dvh - var(--ha,0px)))}
+
+/* Conta do usuário, sol e lua */
+.astro{display:inline-flex;gap:2px;padding:3px;border-radius:99px;background:var(--leve);border:1px solid var(--linha);flex:none}
+.astro span{width:36px;height:34px;border-radius:99px;display:grid;place-items:center}.astro svg{width:19px;height:19px}
+.astro span:first-child{background:light-dark(#fff,transparent);color:light-dark(#b45309,#8d9ab8);box-shadow:0 1px 4px light-dark(#0003,#0000)}
+.astro span:last-child{background:light-dark(transparent,#34446e);color:light-dark(#64708c,#ffe08a)}
+.avatar{position:relative}.bola{position:absolute;top:-5px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:99px;background:#00a884;color:#04231c;font:700 12px/19px "Segoe UI",sans-serif;text-align:center}.bola.solta{position:static;margin-left:auto}
+button.eu{width:100%;text-align:left}
+.menu.usu{left:auto;right:20px;top:68px}.menu.usu.pe{left:10px;right:auto;top:auto;bottom:64px}
+.quem{display:flex;align-items:center;gap:12px;padding:8px 9px 12px;margin-bottom:6px;border-bottom:1px solid var(--linha)}.quem .astro{margin-left:auto}
+.menu .sai{margin-top:6px;color:light-dark(#b3121b,#ff9a9f)}
+.contac{display:flex!important;align-items:center;gap:12px;width:100%;margin-top:18px;padding:12px;border-radius:14px;background:var(--leve);text-align:left}
+
+/* Versão escolhida: rotina com menu que recolhe (ícones, abre ao passar o mouse, botão fixa) */
+.C{font-family:"Red Hat Text","Segoe UI",sans-serif;position:relative}.C h1,.C h2,.C .marca{font-family:"Red Hat Display","Segoe UI",sans-serif}
+.topc{display:flex;align-items:center;justify-content:space-between;padding:0 0 6px 7px}.topc .x svg{transition:transform .2s}
+.B.rec{grid-template-columns:56px 1fr}.rec main{grid-column:2}.rec aside{position:absolute;left:0;top:0;bottom:0;width:268px;z-index:4;background:var(--c2);overflow-x:hidden;transition:width .18s;box-shadow:18px 0 40px #0004}.rec .topc .x svg{transform:rotate(180deg)}
+.rec aside:not(:hover):not(:has(:focus-visible)),.rec.trava aside{width:56px;padding-inline:6px;box-shadow:none;scrollbar-width:none;transition:none}
+.rec aside:not(:hover):not(:has(:focus-visible)) .it.f,.rec.trava aside .it.f,.rec aside:not(:hover):not(:has(:focus-visible)) .it.fv,.rec.trava aside .it.fv,.rec aside:not(:hover):not(:has(:focus-visible)) .it .seta,.rec.trava aside .it .seta,.rec aside:not(:hover):not(:has(:focus-visible)) .rot,.rec.trava aside .rot,.rec aside:not(:hover):not(:has(:focus-visible)) .nof,.rec.trava aside .nof,.rec aside:not(:hover):not(:has(:focus-visible)) .proc kbd,.rec.trava aside .proc kbd,.rec aside:not(:hover):not(:has(:focus-visible)) .troca>:not(.ic),.rec.trava aside .troca>:not(.ic),.rec aside:not(:hover):not(:has(:focus-visible)) .eu>:not(.avatar),.rec.trava aside .eu>:not(.avatar),.rec aside:not(:hover):not(:has(:focus-visible)) .topc .x,.rec.trava aside .topc .x{display:none}
+.rec aside:not(:hover):not(:has(:focus-visible)) .it,.rec.trava aside .it,.rec aside:not(:hover):not(:has(:focus-visible)) .proc,.rec.trava aside .proc,.rec aside:not(:hover):not(:has(:focus-visible)) .marca,.rec.trava aside .marca{font-size:0;gap:0}
+.rec aside:not(:hover):not(:has(:focus-visible)) .it,.rec.trava aside .it,.rec aside:not(:hover):not(:has(:focus-visible)) .proc,.rec.trava aside .proc{justify-content:center;width:44px;min-height:44px;padding:0}
+.rec aside:not(:hover):not(:has(:focus-visible)) .troca,.rec.trava aside .troca{width:44px;padding:0}
+
+@container tela (min-width:760.02px){
+.C main{padding:0}.C .guias{height:42px;padding:3px 10px 0 4px;align-items:stretch}.C .guia{height:39px;border-radius:10px 10px 0 0}.C .guia.on{box-shadow:none}.C .mais{height:36px}
+.C .folha{border-radius:0;padding:10px 14px}.C .cab{display:none}.C .filtros{margin:0 0 6px}.C .filtros input,.C .filtros .btn{height:38px;min-height:38px;font-size:15px}
+.C .grade th{padding:7px 10px}.C .grade td{padding:9px 10px}
+.C .guias .dirg{margin-left:auto;display:flex;align-items:center;gap:4px;flex:none;padding-left:10px}.C .dirg .empresa{min-height:32px;padding:0 11px;font-size:14px;max-width:220px}.C .dirg .fav{width:34px;height:34px}}
+@container tela (max-width:760px){.C .dirg{display:none}.menu.usu,.menu.usu.pe{left:12px;right:12px;top:auto;bottom:76px;width:auto}}
+@container tela (min-width:760.02px){.contac{display:none!important}}
+
+@container tela (max-width:1000px){.A .lk.opc{display:none}.A .sis{grid-template-columns:repeat(3,minmax(0,1fr))}.A .dois{gap:32px}.B{grid-template-columns:228px 1fr}}
+@container tela (max-width:760px){
+.so-cel{display:grid!important}.A .topo .lk:not(.fica),.A .topo .avatar{display:none}.A .topo .miolo{padding-inline:12px;height:60px}.A .topo .marca{margin-right:0}.mega{top:61px;max-height:calc(100% - 61px);padding:20px 16px}.A .miolo{padding-inline:16px}
+.A .heroi{flex-direction:column;align-items:stretch}.A .heroi>.lado{flex:none;height:210px}.A .heroi .fundo path{display:none}.placa{width:190px}.placa strong{font-size:22px}.A .heroi>.fala{padding:20px 16px 28px}.A .busca{font-size:16px;padding-inline:16px}.A .busca kbd{display:none}
+.A .sis{grid-template-columns:repeat(2,minmax(0,1fr))}.A .sis button{min-height:128px;padding:14px}.A .dois{grid-template-columns:1fr;padding-block:30px}.A .faixa .dir{margin:0;width:100%}.A .faixa .empresa{flex:1}
+.A.login{grid-template-columns:1fr;grid-template-rows:170px 1fr}.A.login .foto span{width:130px}.A.login .foto p{display:none}
+.B:not(.login){grid-template-columns:1fr;grid-template-rows:1fr auto}.B aside,.B .guias{display:none}.B main{grid-column:auto}.B main{padding:8px 8px 0}.B .folha{padding:20px 16px}
+.B .conv{flex-direction:column;text-align:center;gap:12px}.B .conv>div{width:100%}.B .per{text-align:left;font-size:16px}.B .tres{grid-template-columns:1fr}.B .tres .pend{flex-direction:row;align-items:center}
+.B .barra{display:grid;grid-template-columns:repeat(4,1fr);padding:6px}.B .barra button{display:grid;justify-items:center;gap:2px;font-size:13px;font-weight:600;padding:8px 0;border-radius:12px;min-height:52px}.B .barra button.on{background:var(--papel)}
+.grade thead{display:none}.grade tr{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--linha)}.grade td{border:0;padding:0}.grade td:nth-child(2){font-weight:600}.grade td:nth-child(3){grid-column:1/-1}.grade td:nth-child(5){text-align:right;color:var(--suave)}}
+
+/* Hoje */
+.hoje{padding:24px;display:grid;gap:26px}.hoje figure{margin:0}.hoje img{width:100%;border-radius:12px;border:1px solid var(--linha);display:block}.hoje figcaption{margin-bottom:10px}.hoje figcaption b{display:block;font-size:19px}
+
+/* Comparação */
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.senha{display:grid;gap:14px;max-width:420px;padding:10px 0}.pe button{min-height:32px}
+</style>
+</head>
+<body class="cheia">
+<main id="nav" class="nav"><div id="tela"></div><div id="sobre"></div></main>
+<script>{
+const $=q=>document.querySelector(q),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const P={abre:'<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',fecha:'<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>',sol:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>',lua:'<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',balao:'<path d="M4 5h16v11H10l-5 4v-4H4z"/>',livro:'<path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',chave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>',sair:'<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>',busca:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',casa:'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',seta:'<path d="M9 5l7 7-7 7"/>',baixo:'<path d="M6 9l6 6 6-6"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',esq:'<path d="M12 6l-6 6 6 6M19 6l-6 6 6 6"/>',mais:'<path d="M12 5v14M5 12h14"/>',estrela:'<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',janelas:'<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V4h13v13h-5"/>',predio:'<path d="M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3"/>',
+raio:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',escudo:'<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>',jornal:'<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-3 2M7 9h7M7 13h7"/>',elo:'<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',ajuste:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',fala:'<path d="M20 12a8 8 0 0 1-11.600 7L4 20l1-4.500A8 8 0 1 1 20 12z"/>',livro:'<path d="M4 5c3-1 6 0 8 2 2-2 5-3 8-2v13c-3-1-6 0-8 2-2-2-5-3-8-2zM12 7v13"/>',relogio:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3 2"/>',grafico:'<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>',pessoas:'<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 1 3 3 3 5.500"/>',doc:'<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',envia:'<path d="M5 12h14M13 6l6 6-6 6"/>'};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+const SIS={gestao:['IA Gestão','Gestão da plataforma','#47536b','ajuste'],command:['IA Command','Perguntas ao ERP pelo WhatsApp','#6a2fd0','grafico'],licita:['IA Licita','Licitações e editais','#0b6b64','doc'],service:['IA Service','Suporte e investigação com IA','#0a4bc4','relogio'],talk:['IA Talk','Atendimento por WhatsApp','#13773a','fala'],recruit:['IA Recruit','Recrutamento e seleção','#bd1f62','pessoas']};
+const M={service:[['Operação','raio',['Radar de Chamados','Jaade - Atendimento Inteligente','Atendimento (IA Talk)','Atendimentos','Homologação da IA']],['Auditoria','escudo',['Monitor de Acessos','Histórico de Acessos','Console do Servidor']],['Notícias e Mensagens','jornal',['Central de Notícias','Grupos de Usuários','Números Autorizados','Agendamento']],['Integrações','elo',['Base Histórica','Central de APIs']],['Configuração','ajuste',['Limpeza de Anexos (LGPD)','Configuração de IA','Jobs']]],
+command:[['Operação','raio',['Visão geral','WhatsApp Services','Monitor WhatsApp']],['Auditoria e Diagnóstico','escudo',['Histórico de Interpretações','Auditoria','Auditoria de Consultas IA','Log de Consultas','Consumo IA','Console do Servidor']],['WhatsApp','fala',['Canais','Números Autorizados','Grupos','Mensagens','Modelos de Resposta','Relatório Financeiro WhatsApp','Encaminhamentos']],['Conhecimento da IA','livro',['Módulos','Intenções','Equivalências','Normalização Linguística','Feedback Técnico da IA','Glossário de Conceitos']],['Configuração','ajuste',['Datasets ERP','Configuração de IA','Migrar Dados']],['Integrações','elo',['Conexões ERP','Tabelas Protheus (SX2)','Campos Protheus (SX3)','Empresas Protheus','Configuração de Empresas Protheus','Usuários Protheus','Middleware SQL Protheus','Cargas','Instalador do Agente Local','Central de APIs']],['Agendamento','relogio',['Perguntas Agendadas','Histórico de Execuções','Favoritos do Chat']],['Aprendizado NL-SQL','grafico',['Saúde do Aprendizado','Shadow Mode','Decisões Automáticas','Calibração','Embeddings','Backfill']],['Administração','pessoas',['Diálogos Conversacionais']]],
+talk:[['Operação','raio',['Painel','Atendimento','Canais','Monitor de WhatsApp','Console do Servidor','Histórico de mensagens']],['Integrações','elo',['Aplicações e tokens','Modelos de mensagem','Envios por API','Eventos e webhooks','Central de APIs']],['Administração','ajuste',['Setores e respostas','Usuários e papéis','Configurações','Auditoria','Empresas']]],
+licita:[['Operação e Editais','raio',['Editais Captados','Editais Captados (Nova Visão)']],['Integrações','elo',['Fontes e Conectores','Central de APIs']],['Configuração da Captação','ajuste',['Segmentos','Perfis de Captação','Agendamentos','Console do Servidor']]],
+recruit:[['Monitores','raio',['Dashboard','Monitores','Monitor WhatsApp','Monitor E-mail','Console do Servidor']],['Recrutamento','pessoas',['Currículos','Cadastro de Funções','Vagas por Função','Processo Seletivo']],['Analisador de Currículos','doc',['Analisador','Histórico de Análises','Configuração']],['Integrações','elo',['SE Integrações','SE API Configurador','Central de APIs']],['Configurador','ajuste',['Configurações']]],
+gestao:[['Organização','predio',['Identidade','Empresas','Sistemas']],['Pessoas e acesso','pessoas',['Usuários','Segurança']],['Plataforma e automação','ajuste',['IAHub Platform','Parâmetros','Central de APIs','Jobs']],['Controle','escudo',['Auditoria','Console do Servidor','Reset de Dados']]]};
+const EMP=['J2A Consultoria','Empresa Exemplo B','Empresa Exemplo C'];
+const MARCA=['<img src="img/j2a-branca.png" alt="Logo da J2A Consultoria">','<svg viewBox="0 0 240 120" role="img" aria-label="Logo da Empresa Exemplo B"><path d="M20 92V52l26-24 26 24v40H56V62L46 53l-10 9v30z" fill="#fff"/><path d="M62 92V70l18-16 18 16v22H84V77l-4-4-4 4v15z" fill="#f59e0b"/><text x="108" y="70" font-family="Red Hat Display,Segoe UI,sans-serif" font-weight="800" font-size="30" fill="#fff">Exemplo</text><text x="109" y="91" font-family="Red Hat Text,Segoe UI,sans-serif" font-size="16" fill="#dfe8fb">Construções</text></svg>',null];
+const placa=i=>`<div class="lado"><svg class="fundo" viewBox="0 0 1360 380" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><g fill="none" stroke="#fff"><circle cx="286" cy="190" r="190" opacity=".16"/><circle cx="286" cy="190" r="270" opacity=".1"/><circle cx="286" cy="190" r="360" opacity=".07"/></g><path d="M-10 312C240 392 620 402 1010 384H-10z" fill="#06276f" opacity=".7"/><path d="M-10 296C220 384 620 398 1000 384C620 378 250 352-10 296z" fill="#e0121b"/></svg><div class="placa">${MARCA[i]||`<strong>${esc(EMP[i])}</strong>`}</div></div>`;
+const LIN=[['10482','Empresa Exemplo A','Erro ao gerar nota de saída','Aguardando você',0,'há 8 min'],['10479','Empresa Exemplo B','Relatório de estoque com saldo divergente','Aguardando você',0,'há 25 min'],['10477','Empresa Exemplo A','Rotina de faturamento lenta após atualização','Aguardando você',0,'há 1 h'],['10471','Empresa Exemplo C','Dúvida no cadastro de condição de pagamento','Respondido',2,'há 2 h'],['10466','Empresa Exemplo B','Falha na integração contábil do lote','Em análise',1,'há 3 h'],['10460','Empresa Exemplo C','Acesso negado ao módulo de compras','Respondido',2,'ontem'],['10458','Empresa Exemplo A','Título baixado em duplicidade','Respondido',2,'ontem'],['10455','Empresa Exemplo B','Etiqueta sem código de barras','Em análise',1,'sexta'],['10451','Empresa Exemplo C','Pedido não aparece para liberação','Respondido',2,'sexta'],['10447','Empresa Exemplo A','Imposto calculado com alíquota antiga','Respondido',2,'sexta'],['10443','Empresa Exemplo B','Erro ao importar extrato bancário','Em análise',1,'sexta'],['10440','Empresa Exemplo C','Usuário sem acesso à filial','Respondido',2,'sexta'],['10436','Empresa Exemplo A','Relatório não abre em PDF','Respondido',2,'sexta'],['10431','Empresa Exemplo B','Inventário com contagem em aberto','Respondido',2,'sexta'],['10428','Empresa Exemplo C','Saldo inicial do período incorreto','Respondido',2,'sexta'],['10422','Empresa Exemplo A','Impressão de boleto cortada','Respondido',2,'sexta']];
+const PEN=[[3,'Atendimentos aguardando você','O mais antigo espera há 1 hora','service','Atendimentos',1],[7,'Respostas da IA para homologar','IA Service','service','Homologação da IA'],[2,'Perguntas agendadas com falha','IA Command','command','Perguntas Agendadas']];
+const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const S={op:'c',rec:(()=>{try{return localStorage.getItem('ux-menu-v2')!=='0'}catch{return true}})(),trava:false,tela:'login',cel:false,sis:'service',ativa:0,emp:0,abas:[{s:'service',r:'Atendimentos',e:0},{s:'service',r:'Central de Notícias',e:1},{s:'command',r:'Perguntas Agendadas',e:0}],fav:new Set(['service|Atendimentos','service|Base Histórica','command|Visão geral']),grupos:new Set(['service|Operação','command|Operação']),sobre:null,hist:[]};
+const grupoDe=(s,r)=>M[s].find(g=>g[2].includes(r))||M[s][0];
+const cor=s=>`style="--c:${SIS[s][2]}"`;
+const bt=(a,v,h,x='')=>`<button data-a="${a}" data-v="${esc(v)}" ${x}>${h}</button>`;
+const pend=()=>PEN.map(p=>bt('abrir',p[3]+'|'+p[4],`<b>${p[0]}</b><span><strong>${p[1]}</strong><small>${p[2]}</small></span>`,`class="pend${p[5]?' quente':''}"`)).join('');
+const sit=(n,i)=>`<span class="tag t${i}">${n}</span>`;
+const TB={
+'Atendimentos':['Filtrar por chamado, cliente ou assunto','Novo atendimento',['Chamado','Cliente','Assunto','Situação','Atualizado'],LIN.map(l=>['#'+l[0],l[1],l[2],sit(l[3],l[4]),l[5]])],
+'Central de Notícias':['Filtrar por título ou fonte','Nova notícia',['Publicada','Fonte','Título','Situação','Rede'],[['hoje','Portal contábil','Novo prazo para entrega da declaração mensal','Aguardando revisão',0,'LinkedIn'],['hoje','Blog técnico','Como revisar o cadastro de produtos antes do inventário','Aprovada',1,'LinkedIn'],['ontem','Portal fiscal','Mudanças no documento fiscal eletrônico','Publicada',2,'Instagram'],['ontem','Blog técnico','Cinco cuidados no fechamento do mês','Publicada',2,'LinkedIn'],['sexta','Portal contábil','Conciliação bancária sem retrabalho','Publicada',2,'LinkedIn'],['sexta','Portal fiscal','Guia rápido de retenções','Publicada',2,'Instagram']].map(l=>[l[0],l[1],l[2],sit(l[3],l[4]),l[5]])],
+'Perguntas Agendadas':['Filtrar por pergunta ou pessoa','Novo agendamento',['Horário','Quem recebe','Pergunta','Situação','Último envio'],[['08:00','Marina Exemplo','Quanto vendemos ontem?','Falhou',0,'hoje'],['08:30','Diretoria','Qual o saldo dos bancos?','Ativa',1,'hoje'],['09:00','Compras','Quais pedidos vencem esta semana?','Ativa',1,'hoje'],['17:30','Financeiro','Quais títulos vencem amanhã?','Ativa',1,'ontem'],['18:00','Estoque','Quais itens estão abaixo do mínimo?','Pausada',2,'sexta']].map(l=>[l[0],l[1],l[2],sit(l[3],l[4]),l[5]])],
+'Mensagens da equipe':['Filtrar mensagens','Nova mensagem',['De','Mensagem','Situação','Quando'],[['Rafael Exemplo','Consegue olhar o chamado 10482?','Não lida',0,'há 5 min'],['Júlia Exemplo','Cliente confirmou o horário da visita.','Não lida',0,'há 40 min'],['Rafael Exemplo','Obrigado, resolvido.','Lida',2,'ontem']].map(l=>[l[0],l[1],sit(l[2],l[3]),l[4]])],
+'Guia do sistema':['Procurar no guia','',['Assunto','Do que trata'],[['Primeiros passos','Entrar, trocar de empresa e abrir uma rotina'],['Menu lateral','Recolher, fixar e marcar favoritas'],['Atendimentos','Filtrar, abrir e responder um chamado'],['Pesquisa','Encontrar qualquer rotina pelo nome']]]};
+const dados=t=>TB[t.r]||['Filtrar por nome ou empresa','Novo',['Código','Nome','Empresa','Situação','Atualizado'],Array.from({length:12},(_,i)=>[String(i+1).padStart(4,'0'),'Registro '+(i+1),'Empresa Exemplo '+'ABC'[i%3],sit(i%4===1?'Em análise':'Ativo',i%4===1?1:2),['hoje','ontem','sexta'][i/4|0]])];
+const conteudo=t=>{if(t.r==='Alterar senha')return `<div class="senha">${['Senha atual','Nova senha','Repita a nova senha'].map(n=>`<label class="campo">${n}<input type="password" autocomplete="off"></label>`).join('')}<button class="btn" data-a="ir">Salvar nova senha</button></div>`;const d=dados(t);return `<div class="filtros"><input id="f-at" type="search" placeholder="${d[0]}" aria-label="${d[0]}">${d[1]?`<button class="btn" data-a="nada">${ic('mais')}${d[1]}</button>`:''}</div><div class="grade"><table><thead><tr>${d[2].map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody id="linhas">${linhas('',t)}</tbody></table></div>`};
+const ASTRO=`<span>${ic('sol')}</span><span>${ic('lua')}</span>`,NMSG=2,bola=`<i class="bola" aria-hidden="true">${NMSG}</i>`;
+const eu=()=>`<span class="avatar">ME${S.op==='c'?bola:''}</span>`;
+const linhas=(q,t=S.abas[S.ativa])=>dados(t)[3].filter(l=>slug(l.join(' ').replace(/<[^>]*>/g,'')).includes(slug(q))).map(l=>`<tr>${l.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="5">Nada encontrado com esse filtro.</td></tr>';
+const favB=t=>{const k=t.s+'|'+t.r,on=S.fav.has(k);return bt('fav',k,ic('estrela'),`class="fav" aria-pressed="${on}" aria-label="Favorita" title="${on?'Tirar das favoritas':'Marcar como favorita'}"`)};
+const empB=i=>bt('sobre','emp',ic('predio')+`<span>${EMP[i]}</span>`+ic('baixo'),'class="empresa" title="Trocar a empresa"');
+const form=(t,p,img)=>`<form>${img}<h1>${t}</h1><p>${p}</p><label class="campo">Usuário<input id="l-u" value="marina.exemplo" autocomplete="off"></label><label class="campo">Senha<input id="l-s" type="text" value="••••••••" readonly></label><button class="btn" type="submit">Entrar</button><p>Abre em <b>${EMP[S.emp]}</b>, a última usada.</p></form>`;
+
+const A={
+login:()=>`<div class="A login"><div class="foto"><svg viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#7fa8ff"><circle cx="400" cy="370" r="270" opacity=".22"/><circle cx="400" cy="370" r="370" opacity=".15"/><circle cx="400" cy="370" r="480" opacity=".1"/></g><path d="M-60 560C120 760 420 850 860 640V860H-60z" fill="#2f6bea" opacity=".3"/><path d="M-60 640C160 810 470 860 860 700V860H-60z" fill="#1c49b0" opacity=".75"/><path d="M-60 590C150 800 470 850 860 668C480 822 170 772-60 590z" fill="#e0121b"/><path d="M560-40C700 40 800 170 850 330V-40z" fill="#2f6bea" opacity=".28"/></svg><span role="img" aria-label="J2A Consultoria"></span><p>Transformando a excelência na gestão em vantagem competitiva para sua empresa.</p></div><form><div class="marca"><i></i>IAHub</div><h1>Que bom ter você aqui</h1><p>Entre para continuar de onde parou.</p><label class="campo">Usuário<input id="l-u" value="marina.exemplo" autocomplete="off"></label><label class="campo">Senha<input id="l-s" type="text" value="••••••••" readonly></label><button class="btn" type="submit">Entrar</button></form></div>`,
+topo:()=>`<header class="topo"><div class="miolo">${bt('sobre','mega',ic('menu'),'class="lk fica so-cel" style="place-items:center" aria-label="Menu"')}${bt('ir','inicio','<i></i>IAHub','class="marca"')}
+${bt('ir','inicio','Início',`class="lk"${S.tela==='inicio'?' aria-current="page"':''}`)}${bt('sobre','mega','Rotinas'+ic('baixo'),`class="lk" aria-expanded="${S.sobre==='mega'}"`)}${bt('sobre','favs','Favoritas'+ic('baixo'),'class="lk opc"')}<span class="vao"></span>
+${bt('sobre','busca',ic('busca'),'class="lk fica" aria-label="Buscar rotina" title="Buscar (Ctrl+K)"')}${bt('sobre','abertas',`Abertas <em>${S.abas.length}</em>`,'class="lk fica"')}<span class="lk" style="padding:0">${empB(S.emp)}</span>${S.op==='c'?bt('sobre','usuario','ME'+bola,`class="avatar" aria-label="Marina Exemplo, ${NMSG} mensagens novas" title="Sua conta"`):'<span class="avatar" title="Marina Exemplo">ME</span>'}</div><div class="emplin so-cel">${empB(S.emp)}</div></header>${S.entrou?`<div class="entrou" role="status"><span>Você entrou na <b>${EMP[S.emp]}</b>, a última que usou.</span>${bt('sobre','emp','Trocar empresa')}</div>`:''}`,
+pe:()=>`<footer class="pe"><div class="miolo"><b>IAHub, da J2A Consultoria</b>${bt('abrir',S.sis+'|Guia do sistema','Guia')}<span>Política de Privacidade</span>${bt('abrir',S.sis+'|Alterar senha','Alterar senha')}${bt('tela','login','Sair')}</div></footer>`,
+inicio:()=>`<div class="A">${A.topo()}<section class="heroi">${placa(S.emp)}<div class="fala"><h1>Bom dia, Marina</h1><p>Você tem 3 atendimentos esperando resposta.</p>${bt('sobre','busca',ic('busca')+'O que você quer abrir?<kbd>Ctrl K</kbd>','class="busca"')}<div class="ped">${[...S.fav].slice(0,3).map(k=>bt('abrir',k,esc(k.split('|')[1]))).join('')}</div></div></section>
+<section class="sis" aria-label="Seus sistemas">${Object.entries(SIS).map(([k,s])=>bt('sistema',k,ic(s[3])+`<strong>${s[0]}</strong><span>${s[1]}</span>`,cor(k))).join('')}</section>
+<div class="miolo dois"><section><h2>Precisa de você</h2>${pend()}</section><section><h2>Continue de onde parou</h2><div class="cont">${S.abas.slice(0,4).map(t=>bt('abrir',t.s+'|'+t.r,`<span class="ic" ${cor(t.s)}>${ic((grupoDe(t.s,t.r)||[0,'casa'])[1])}</span><span><strong>${esc(t.r)}</strong><small>${SIS[t.s][0]}, ${EMP[t.e]}</small></span>`)).join('')||'<p>Nenhuma rotina aberta.</p>'}</div></section></div>${A.pe()}</div>`,
+rotina:t=>`<div class="A">${A.topo()}<section class="faixa" ${cor(t.s)}><div class="miolo"><div><nav aria-label="Caminho">${bt('ir','inicio','Início')}<span>/</span>${bt('sistema',t.s,SIS[t.s][0])}<span>/</span><span>${grupoDe(t.s,t.r)[0]}</span></nav><h1>${esc(t.r)}</h1></div><div class="dir">${favB(t)}${empB(t.e)}</div></div></section><div class="miolo" style="padding-bottom:40px">${conteudo(t)}</div>${A.pe()}</div>`};
+
+const B={
+login:()=>`<div class="B login" ${cor('service')}>${form('Oi, eu sou a Jaade','Entre e eu te mostro o que precisa de atenção.','<img src="img/jaade-rosto.jpg" alt="Jaade">')}</div>`,
+casca:(m)=>{const s=S.sis,t=S.tela==='rotina'?S.abas[S.ativa]:null;return `<div class="B${S.op==='c'?' C'+(S.rec?' rec'+(S.trava?' trava':''):''):''}" ${cor(s)}><aside>${S.op==='c'?`<div class="topc">${bt('ir','inicio','<i></i>IAHub','class="marca" title="Voltar ao início"')}${bt('recolher','',ic('esq'),`class="x" aria-label="${S.rec?'Fixar':'Recolher'} o menu" title="${S.rec?'Fixar':'Recolher'} o menu"`)}</div>`:''}${bt('sobre','sistemas',`<span class="ic">${ic(SIS[s][3])}</span><span style="flex:1"><strong>${SIS[s][0]}</strong><small>Trocar de sistema</small></span>`+ic('baixo'),'class="troca"')}${bt('sobre','busca',ic('busca')+'Buscar<kbd>Ctrl K</kbd>','class="proc"')}${bt('ir','inicio',ic('casa')+'Início',`class="it${t?'':' on'}" title="Início"`)}
+<div class="rot">Favoritas</div>${[...S.fav].filter(k=>k.startsWith(s)).map(k=>bt('abrir',k,ic('estrela')+esc(k.split('|')[1]),'class="it fv"')).join('')||'<span class="nof" style="padding:0 12px;font-size:14px">Marque a estrela em uma rotina.</span>'}
+<div class="rot">Rotinas</div>${M[s].map(g=>{const k=s+'|'+g[0],ab=S.grupos.has(k);return bt('grupo',k,ic(g[1])+g[0]+ic('seta').replace('"i"','"i seta"'),`class="it${t&&t.s===s&&g[2].includes(t.r)&&S.rec?' on':''}" title="${g[0]}" aria-expanded="${ab}"`)+(ab?g[2].map(r=>bt('abrir',s+'|'+r,esc(r),`class="it f${t&&t.r===r&&t.s===s?' on':''}"`)).join(''):'')}).join('')}
+${S.op==='c'?bt('sobre','usuario',eu()+`<span>Marina Exemplo<small>${EMP[S.emp]}</small></span>`,`class="eu" aria-label="Marina Exemplo, ${NMSG} mensagens novas" title="Sua conta"`):`<div class="eu">${eu()}<span>Marina Exemplo<small>${EMP[S.emp]}</small></span></div>`}</aside>
+<main><div class="guias"><div class="guia ini${t?'':' on'}">${bt('ir','inicio',ic('casa'),'aria-label="Início"')}</div>${S.abas.map((a,i)=>`<div class="guia${t===a?' on':''}" title="${esc(a.r)}, ${EMP[a.e]}">${bt('aba',i,esc(a.r))}${bt('fechar',i,ic('x'),`class="x" aria-label="Fechar ${esc(a.r)}"`)}</div>`).join('')}${bt('sobre','busca',ic('mais'),'class="mais" aria-label="Abrir rotina" title="Abrir rotina"')}${S.op==='c'&&t?`<div class="dirg">${favB(t)}${empB(t.e)}</div>`:''}</div><div class="folha" ${S.op==='c'&&t?`aria-label="${esc(t.r)}"`:''}>${m}</div></main>
+<nav class="barra">${bt('ir','inicio',ic('casa')+'Início',t?'':'class="on"')}${bt('sobre','busca',ic('busca')+'Buscar')}${bt('sobre','abertas',ic('janelas')+'Abertas '+S.abas.length)}${bt('sobre','mega',ic('menu')+'Rotinas')}</nav></div>`},
+inicio:()=>B.casca(`<section class="conv"><img src="img/jaade-rosto.jpg" alt="Jaade"><div><h1>Bom dia, Marina. Por onde começamos?</h1>${bt('sobre','busca','Peça à Jaade ou busque uma rotina<i>'+ic('envia')+'</i>','class="per"')}</div></section><section class="bloco"><h2>Precisa de você</h2><div class="tres">${pend()}</div></section><section class="bloco"><h2>Rotinas do ${SIS[S.sis][0]}</h2><div class="dir">${M[S.sis].map(g=>`<section><h3>${g[0]}</h3>${g[2].map(r=>bt('abrir',S.sis+'|'+r,ic(g[1])+esc(r))).join('')}</section>`).join('')}</div></section>`),
+rotina:t=>B.casca(`<div class="cab"><h1>${esc(t.r)}</h1>${favB(t)}${empB(t.e)}</div>${conteudo(t)}`)};
+
+const C={login:A.login,inicio:A.inicio,rotina:B.rotina};
+
+
+const O={
+usuario:()=>`<div class="menu usu${S.tela==='rotina'?' pe':''}" role="dialog" aria-label="Sua conta"><div class="quem"><span class="avatar">ME</span><span><strong>Marina Exemplo</strong><small>${EMP[S.emp]}</small></span>${bt('tema','',ASTRO,'class="astro" aria-label="Trocar entre tema claro e escuro" title="Claro ou escuro"')}</div>${bt('abrir',S.sis+'|Mensagens da equipe',ic('balao')+`<strong>Mensagens da equipe</strong><i class="bola solta">${NMSG}</i>`)}${bt('abrir',S.sis+'|Guia do sistema',ic('livro')+'<strong>Guia do sistema</strong>')}${bt('abrir',S.sis+'|Alterar senha',ic('chave')+'<strong>Alterar senha</strong>')}${bt('tela','login',ic('sair')+'<strong>Sair</strong>','class="sai"')}</div>`,
+busca:()=>`<div class="paleta" role="dialog" aria-label="Buscar rotina"><label>${ic('busca')}<input id="q" placeholder="Digite o nome da rotina" autocomplete="off"></label><div id="res"></div></div>`,
+mega:()=>S.op==='a'||1?`<div class="mega" ${cor(S.sis)}><div class="abas">${Object.keys(SIS).map(k=>bt('sismega',k,SIS[k][0],`aria-pressed="${k===S.sis}"`)).join('')}</div>${S.op==='c'?bt('sobre','usuario',eu()+'<strong>Marina Exemplo</strong>','class="contac" aria-label="Sua conta"'):''}<div class="cols">${M[S.sis].map(g=>`<section><h3>${ic(g[1])}${g[0]}</h3>${g[2].map(r=>bt('abrir',S.sis+'|'+r,esc(r))).join('')}</section>`).join('')}</div></div>`:'',
+abertas:()=>`<div class="bandeja"><h3>Rotinas abertas</h3>${S.abas.map((t,i)=>`<div class="linha${S.tela==='rotina'&&i===S.ativa?' on':''}">${bt('aba',i,`<strong>${esc(t.r)}</strong><small>${SIS[t.s][0]}, ${EMP[t.e]}</small>`)}${bt('fechar',i,ic('x'),`class="x" aria-label="Fechar ${esc(t.r)}"`)}</div>`).join('')||'<p>Nenhuma rotina aberta.</p>'}</div>`,
+favs:()=>`<div class="menu" style="left:230px">${[...S.fav].map(k=>bt('abrir',k,ic('estrela')+`<span><strong>${esc(k.split('|')[1])}</strong><small>${SIS[k.split('|')[0]][0]}</small></span>`)).join('')||'<p>Nenhuma favorita.</p>'}</div>`,
+sistemas:()=>`<div class="menu"${S.op==='c'?' style="top:114px"':''}>${Object.entries(SIS).map(([k,s])=>bt('sistema',k,`<span class="ic" ${cor(k)}>${ic(s[3])}</span><span><strong>${s[0]}</strong><small>${s[1]}</small></span>`)).join('')}</div>`,
+emp:()=>`<div class="menu dirt"${S.op==='c'&&S.tela==='rotina'&&!S.cel?' style="top:46px;right:10px"':''}>${EMP.map((e,i)=>bt('empresa',i,ic('predio')+`<strong>${e}</strong>`)).join('')}</div>`};
+const TODAS=Object.keys(M).flatMap(s=>M[s].flatMap(g=>g[2].map(r=>({s,r,g}))));
+const acha=q=>{const k=slug(q),l=k?TODAS.filter(t=>slug(t.r+' '+t.g[0]+' '+SIS[t.s][0]).includes(k)):TODAS.filter(t=>S.fav.has(t.s+'|'+t.r));$('#res').innerHTML=l.slice(0,9).map((t,i)=>bt('abrir',t.s+'|'+t.r,ic(t.g[1])+esc(t.r)+`<small>${SIS[t.s][0]}</small>`,i?'':'class="sel"')).join('')||'<p style="padding:14px">Nenhuma rotina com esse nome.</p>'};
+
+function pinta(topo=true){if(S.tela==='rotina'&&!S.abas[S.ativa])S.tela='inicio';const y=$('#tela').scrollTop;$('#tela').innerHTML=C[S.tela](S.abas[S.ativa]);$('#tela').scrollTop=topo?0:y;sobre();if(location.hash.slice(1)!==S.tela)try{history.replaceState(null,'','#'+S.tela)}catch{}}
+function sobre(){const o=S.op==='h'?null:S.sobre;$('#sobre').innerHTML=o?`<div class="veu" data-a="nada"></div>`+O[o]():'';if(o==='busca'){acha('');$('#q').focus()}}
+const guarda=()=>S.hist.push([S.tela,S.abas[S.ativa],S.sis]);
+function abre(k){const[s,r]=k.split('|');guarda();let i=S.abas.findIndex(t=>t.s===s&&t.r===r);if(i<0)i=S.abas.push({s,r,e:S.emp})-1;S.ativa=i;S.sis=s;S.tela='rotina';S.sobre=null;pinta()}
+
+const F={tela:v=>{guarda();S.tela=v;if(v==='rotina'&&!S.abas.length)return abre('service|Atendimentos');S.sobre=null;if(v==='rotina')S.sis=S.abas[S.ativa].s;pinta()},ap:v=>{S.cel=v==='cel';S.sobre=null;pinta()},
+tema:()=>{const r=document.documentElement,d=getComputedStyle(r).colorScheme;const esc=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=esc?'light':'dark'},
+ir:()=>{guarda();S.tela='inicio';S.sobre=null;pinta()},abrir:abre,sobre:v=>{S.sobre=S.sobre===v?null:v;sobre()},nada:()=>{S.sobre=null;sobre()},
+sistema:v=>{S.sis=v;if(S.op==='c'&&S.tela==='rotina'){S.sobre=null;pinta(false)}else if(S.op!=='b'){S.sobre='mega';sobre()}else{guarda();S.tela='inicio';S.sobre=null;pinta()}},
+sismega:v=>{S.sis=v;sobre()},
+recolher:()=>{S.rec=!S.rec;S.trava=S.rec;try{localStorage.setItem('ux-menu-v2',S.rec?'1':'0')}catch{}pinta(false);$('.B aside').addEventListener('mouseleave',()=>{S.trava=false;$('.B')?.classList.remove('trava')},{once:true});if(S.trava)setTimeout(()=>{if(S.trava&&!$('.B aside').matches(':hover')){S.trava=false;$('.B').classList.remove('trava')}},250)},
+grupo:v=>{S.grupos.has(v)?S.grupos.delete(v):S.grupos.add(v);const y=$('.B aside').scrollTop;pinta(false);$('.B aside').scrollTop=y},
+fav:v=>{S.fav.has(v)?S.fav.delete(v):S.fav.add(v);pinta(false)},aba:v=>{guarda();S.ativa=+v;S.sis=S.abas[v].s;S.tela='rotina';S.sobre=null;pinta()},
+fechar:v=>{const at=S.abas[S.ativa],i=+v;S.abas.splice(i,1);const n=S.abas.indexOf(at);S.ativa=n>=0?n:Math.max(0,i-1);if(S.abas.length)S.tela==='rotina'&&(S.sis=S.abas[S.ativa].s);pinta(false)},
+empresa:v=>{if(S.tela==='rotina')S.abas[S.ativa].e=+v;else S.emp=+v;S.sobre=null;pinta(false)},
+voltar:()=>{const h=S.hist.pop();if(!h)return;S.tela=h[0];S.sis=h[2];const i=S.abas.indexOf(h[1]);if(i>=0)S.ativa=i;S.sobre=null;pinta()}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)F[b.dataset.a](b.dataset.v)});
+document.addEventListener('submit',e=>{e.preventDefault();S.tela='inicio';S.entrou=true;pinta();S.entrou=false});
+document.addEventListener('input',e=>{if(e.target.id==='q')acha(e.target.value);if(e.target.id==='f-at')$('#linhas').innerHTML=linhas(e.target.value)});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&S.op!=='h'&&S.tela!=='login'){e.preventDefault();S.sobre='busca';sobre()}else if(e.key==='Escape'&&S.sobre)F.nada();else if(S.sobre==='busca'){const l=[...document.querySelectorAll('#res button')],i=l.findIndex(b=>b.classList.contains('sel'));if(e.key==='Enter'&&e.target.id==='q'&&l[i])l[i].click();if(/Arrow(Up|Down)/.test(e.key)&&l.length){e.preventDefault();l[i]?.classList.remove('sel');l[(i+(e.key==='ArrowDown'?1:-1)+l.length)%l.length].classList.add('sel')}}});
+const rota=()=>{const t=location.hash.slice(1);if(['login','inicio','rotina'].includes(t))S.tela=t;pinta()};
+addEventListener('hashchange',rota);rota();
+}</script>
+</body>
+</html>

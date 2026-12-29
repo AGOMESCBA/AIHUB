@@ -219,6 +219,7 @@
     .jade-ctl code { color:var(--text-md); word-break:break-all; }
     .jade-un { font-size:12px; color:var(--text-lo); min-width:70px; }
     .jade-bloco { padding:10px 16px 12px 64px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+    .jade-bloco[hidden] { display:none; }
     .jade-bloco .jade-aviso-lista { width:100%; max-width:640px; }
     .jade-sw-txt { font-size:12px; color:var(--text-md); min-width:62px; text-align:right; }
     .jade-sw { position:relative; width:42px; height:24px; flex:none; cursor:pointer; }
@@ -243,9 +244,9 @@
     .jade-ciclo .warn { color:var(--warning-text); font-weight:800; }
     /* Avisos por WhatsApp: lista de grupos marcáveis (padrão do Agendamento do IA Command) */
     /* Uma linha por grupo, com uma coluna para cada mensagem (sem PA / com PA). */
-    .jade-aviso-lista { border:1px solid var(--border); border-radius:8px; background:var(--bg-card); overflow:hidden; }
-    .jade-aviso-lista #jade-grupos-aviso { max-height:240px; overflow-y:auto; }
-    .jade-aviso-cab, .jade-aviso-item { display:grid; grid-template-columns:minmax(0,1fr) 54px 54px 54px; align-items:center; gap:6px; padding:5px 10px; }
+    .jade-aviso-lista { border:1px solid var(--border); border-radius:8px; background:var(--bg-card); overflow-x:auto; overflow-y:hidden; }
+    .jade-aviso-lista #jade-grupos-aviso, .jade-aviso-lista #jade-talk-usuarios-aviso { max-height:240px; overflow-y:auto; min-width:440px; }
+    .jade-aviso-cab, .jade-aviso-item { display:grid; grid-template-columns:minmax(160px,1fr) 54px 54px 54px 68px; align-items:center; gap:6px; padding:5px 10px; min-width:440px; }
     .jade-aviso-cab { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.03em; color:var(--text-lo); background:var(--bg-base); border-bottom:1px solid var(--border); }
     .jade-aviso-cab span:not(:first-child), .jade-aviso-item input { justify-self:center; }
     .jade-aviso-item { border-bottom:1px solid var(--border); font-size:13px; }
@@ -255,7 +256,7 @@
     .jade-aviso-nome { min-width:0; font-weight:700; color:var(--text-hi); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .jade-aviso-meta { font-weight:400; font-size:11.5px; color:var(--text-lo); }
     .jade-aviso-item.indisponivel .jade-aviso-nome { color:var(--warning-text); }
-    #jade-grupos-aviso > .form-hint { padding:8px 10px; margin:0; }
+    #jade-grupos-aviso > .form-hint, #jade-talk-usuarios-aviso > .form-hint { padding:8px 10px; margin:0; }
     .jade-lote-whats { display:block; margin:3px 0 0 30px; }
     .jade-ajuda-btn { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; border-radius:50%; border:1px solid var(--border-hi, #cbd5e1); background:transparent; color:var(--text-lo); font-size:10.5px; font-weight:800; line-height:1; cursor:pointer; vertical-align:middle; padding:0; transition:border-color .15s,color .15s,background .15s; }
     .jade-ajuda-btn:hover,.jade-ajuda-btn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); background:var(--accent-glow); }
@@ -955,6 +956,10 @@
                   <select id="jade-coletar-logs" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
               </div>
               <div id="jade-previa-se" hidden>
+                <div id="jade-catalogo-falha" role="alert" hidden>
+                  Falha ao carregar o catálogo. O salvamento está suspenso para preservar os padrões.
+                  <button type="button" class="btn btn-ghost" onclick="formularioJade?.repetir?.()">Tentar novamente</button>
+                </div>
                 <div class="jade-sub">Chave da empresa</div>
                 <div class="jade-linha">
                   <div><span class="jade-rot">Abertura automática de chamados no SoftExpert</span><div class="jade-desc">Chave geral da empresa para o agendamento: desligada, a Jaade não cria chamados sozinha (e-mail e WhatsApp). Os botões manuais (Abrir chamado no Radar e Integrar SE no WhatsApp) funcionam sempre, com prévia e confirmação do administrador. Só administradores alteram. Ligue depois de conferir a prévia de um chamado real com o responsável pelo SoftExpert.</div><div class="jade-desc" id="jade-abertura-chave-info"></div></div>
@@ -980,14 +985,22 @@
                   <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga a abertura de chamados no SoftExpert a partir das solicitações do WhatsApp"><input type="checkbox" data-espelho="jade-abertura-whatsapp" aria-label="Abrir chamado no SoftExpert pelo WhatsApp"><span></span></label>
                     <select id="jade-abertura-whatsapp" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="0">Não</option><option value="1">Sim</option></select></div>
                 </div>
-                <div class="jade-sub">Módulo padrão (quando não identificado)</div>
+                <div class="jade-sub">Padrão (quando não identificado)</div>
                 <div class="jade-linha">
                   <div><label class="jade-rot" for="jade-abertura-modulo">Módulo padrão do Protheus</label><div class="jade-desc">Usado no e-mail e no WhatsApp quando o chamado é do Protheus e o módulo não é identificado (no Error.log: nem pelo fonte do erro nem pelo módulo em execução). A descrição pede ao N1 para reclassificar. Obrigatório para ligar qualquer abertura.</div></div>
                   <div class="jade-ctl"><select id="jade-abertura-modulo" class="form-control"><option value="">Carregando módulos…</option></select></div>
                 </div>
                 <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-servico-protheus">Serviço padrão do Protheus</label><div class="jade-desc">Usado no WhatsApp quando o chamado é do Protheus e a IA não identifica o serviço mais adequado no relato. Obrigatório para ligar a abertura pelo WhatsApp.</div></div>
+                  <div class="jade-ctl"><select id="jade-abertura-servico-protheus" class="form-control"><option value="">Carregando serviços…</option></select></div>
+                </div>
+                <div class="jade-linha">
                   <div><label class="jade-rot" for="jade-abertura-modulo-se">Módulo padrão do SoftExpert</label><div class="jade-desc">Usado no WhatsApp quando o chamado é do SoftExpert e o módulo não é identificado na conversa. Obrigatório para ligar a abertura pelo WhatsApp.</div></div>
                   <div class="jade-ctl"><select id="jade-abertura-modulo-se" class="form-control"><option value="">Carregando módulos…</option></select></div>
+                </div>
+                <div class="jade-linha">
+                  <div><label class="jade-rot" for="jade-abertura-servico-se">Serviço padrão do SoftExpert</label><div class="jade-desc">Usado no WhatsApp quando o chamado é do SoftExpert e a IA não identifica o serviço mais adequado no relato. Obrigatório para ligar a abertura pelo WhatsApp.</div></div>
+                  <div class="jade-ctl"><select id="jade-abertura-servico-se" class="form-control"><option value="">Carregando serviços…</option></select></div>
                 </div>
               </div>
             </div>
@@ -997,7 +1010,7 @@
           <section class="jade-grupo recolhido" data-grupo="avisos">
             <button type="button" class="jade-grupo-cab" onclick="alternarGrupoJade('avisos')" aria-expanded="false" title="Abre ou fecha este grupo">
               <span class="jade-grupo-ico" aria-hidden="true">✆</span>
-              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Avisos por WhatsApp</span><span class="jade-grupo-resumo" id="jade-resumo-avisos"></span><span class="jade-grupo-desc"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade. <b>Radar</b>: chamado aberto pelo e-mail do Radar.</span></span>
+              <span class="jade-grupo-txt"><span class="jade-grupo-tit">Avisos por WhatsApp</span><span class="jade-grupo-resumo" id="jade-resumo-avisos"></span><span class="jade-grupo-desc"><b>Sem PA</b>: precisa de ação no SoftExpert. <b>Com PA</b>: gravado pela Jaade. <b>Radar</b>: chamado aberto pelo e-mail do Radar. <b>Abert. WA</b>: chamado aberto pelo WhatsApp.</span></span>
               <span class="jade-selo" id="jade-selo-avisos"></span>
               <span class="jade-grupo-seta" aria-hidden="true">›</span>
             </button>
@@ -1008,39 +1021,33 @@
                   <select id="jade-aviso-radar" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
               </div>
               <div class="jade-linha">
-                <div><label class="jade-rot" for="jade-canal-aviso">Enviar o aviso por</label><div class="jade-desc">Pelo IA Talk o aviso sai pelo número conectado no próprio IA Talk, sem passar pelo IA Command, e a auditoria mostra quem recebeu. Token em IA Gestão › Parâmetros por Empresa › Envio pelo IA Talk.</div></div>
+                <div><span class="jade-rot">Avisar abertura WhatsApp mesmo sem retorno ao cliente</span><div class="jade-desc">Por padrão, a equipe só é avisada quando a confirmação automática ao cliente é enfileirada. Ligue para avisar a equipe sempre que a Jaade abrir um chamado pelo WhatsApp, mesmo com o atendimento ao cliente desligado ou em revisão.</div></div>
+                <div class="jade-ctl"><span class="jade-sw-txt"></span><label class="jade-sw" title="Liga ou desliga o aviso à equipe mesmo sem retorno automático ao cliente"><input type="checkbox" data-espelho="jade-aviso-whatsapp-sempre" aria-label="Avisar abertura WhatsApp mesmo sem retorno ao cliente"><span></span></label>
+                  <select id="jade-aviso-whatsapp-sempre" class="jade-oculto" tabindex="-1" aria-hidden="true"><option value="1">Sim</option><option value="0">Não</option></select></div>
+              </div>
+              <div class="jade-linha">
+                <div><label class="jade-rot" for="jade-canal-aviso">Enviar o aviso por</label><div class="jade-desc">Escolha um único canal de envio para os avisos abaixo. Pelo IA Talk o aviso sai pelo número conectado no próprio IA Talk (para usuários de Usuários e papéis) com auditoria; pelo IA Command sai para os grupos cadastrados lá.</div></div>
                 <div class="jade-ctl">
                   <select id="jade-canal-aviso" class="form-control" onchange="mostrarCanalAvisoJade()">
                     <option value="iacommand">IA Command — grupos cadastrados lá</option>
-                    <option value="iatalk">IA Talk — pessoas desta lista</option>
+                    <option value="iatalk">IA Talk — usuários e papéis</option>
                   </select>
                 </div>
               </div>
-              <div id="jade-aviso-iatalk" hidden>
-                <div class="jade-linha">
-                  <div><label class="jade-rot" for="jade-dest-falha">Sem PA — quem recebe</label><div class="jade-desc">Uma pessoa por linha: nome; telefone com DDD (até 20).</div></div>
-                  <div class="jade-ctl"><textarea id="jade-dest-falha" class="form-control" rows="3" placeholder="Ana Souza; 65 99999-0000"></textarea></div>
+              <div class="jade-bloco" id="jade-aviso-iatalk" hidden>
+                <div class="jade-aviso-lista">
+                  <div class="jade-aviso-cab"><span>Pessoa (Usuários e papéis)</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span><span title="Chamado aberto pelo e-mail do Radar">Radar</span><span title="Chamado aberto pelo WhatsApp (e falha ao anexar arquivo)">Abert. WA</span></div>
+                  <div id="jade-talk-usuarios-aviso"></div>
                 </div>
-                <div class="jade-linha">
-                  <div><label class="jade-rot" for="jade-dest-sucesso">Com PA — quem recebe</label><div class="jade-desc">Mesmo formato: nome; telefone com DDD.</div></div>
-                  <div class="jade-ctl"><textarea id="jade-dest-sucesso" class="form-control" rows="3" placeholder="Bruno Lima; 65 98888-0000"></textarea></div>
-                </div>
-                <div class="jade-linha">
-                  <div><label class="jade-rot" for="jade-dest-radar">Radar — quem recebe</label><div class="jade-desc">Chamados abertos pelo e-mail do Radar. Mesmo formato: nome; telefone com DDD.</div></div>
-                  <div class="jade-ctl"><textarea id="jade-dest-radar" class="form-control" rows="3" placeholder="Carla Dias; 65 97777-0000"></textarea></div>
-                </div>
-                <div class="jade-linha">
-                  <div><label class="jade-rot" for="jade-dest-whatsapp">Abertura WhatsApp — quem recebe</label><div class="jade-desc">Avisados (com número do chamado, cliente e sistema) toda vez que a Jaade abrir um novo chamado pelo WhatsApp. Mesmo formato: nome; telefone com DDD.</div></div>
-                  <div class="jade-ctl"><textarea id="jade-dest-whatsapp" class="form-control" rows="3" placeholder="Carlos Silva; 65 99999-1111"></textarea></div>
-                </div>
-                <div class="jade-bloco">
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  <button type="button" class="btn btn-ghost" onclick="carregarUsuariosTalkAvisoJade()" title="Busca novamente os usuários ativos em Usuários e papéis do IA Talk">Atualizar pessoas</button>
                   <button type="button" class="btn btn-ghost" onclick="conferirIaTalkJade()" title="Testa o token do IA Talk e mostra os canais (números) que vão enviar os avisos">Conferir IA Talk</button>
-                  <div id="jade-iatalk-canais" class="form-hint"></div>
                 </div>
+                <div id="jade-iatalk-canais" class="form-hint"></div>
               </div>
               <div class="jade-bloco" id="jade-aviso-iacommand">
                 <div class="jade-aviso-lista">
-                  <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span><span title="Chamado aberto pelo e-mail do Radar">Radar</span></div>
+                  <div class="jade-aviso-cab"><span>Grupo</span><span title="Retorno não gravado, ou gravado sem devolver ao cliente">Sem PA</span><span title="PA gravado pela Jaade">Com PA</span><span title="Chamado aberto pelo e-mail do Radar">Radar</span><span title="Chamado aberto pelo WhatsApp (e falha ao anexar arquivo)">Abert. WA</span></div>
                   <div id="jade-grupos-aviso"></div>
                 </div>
                 <div><button type="button" class="btn btn-ghost" onclick="carregarGruposAvisoJade()" title="Busca de novo os grupos de WhatsApp cadastrados no IA Command">Atualizar grupos</button></div>
@@ -1130,7 +1137,7 @@
           <div class="jade-rodape-salvar" id="jade-rodape-salvar" hidden>
             <span class="jade-rodape-msg">● Alterações não salvas</span>
             <button type="button" class="btn btn-ghost" onclick="descartarJadePa()" title="Desfaz o que não foi salvo e volta aos valores gravados">Descartar</button>
-            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" onclick="salvarJadePa()" title="Grava as configurações da Jaade; valem a partir da próxima leitura">Salvar</button>
+            <button class="btn btn-primary btn-icon" type="button" id="btn-jade-salvar" disabled onclick="salvarJadePa()" title="Grava as configurações da Jaade; valem a partir da próxima leitura">Salvar</button>
           </div>
 
         </section>
@@ -1792,31 +1799,76 @@
 
   // Módulos ativos do SoftExpert por produto (cadastro DYNITSM01), para o módulo padrão de
   // cada produto. Só para administradores; sem catálogo, mantém o módulo salvo como única opção.
-  async function _carregarModulosAbertura(fonteId, atualProtheus, atualSe) {
+  let formularioJade = null;
+  function formularioAtualJade(ctx) {
+    return !!ctx && ctx === formularioJade && ctx.empresa === empresaIdAtual() &&
+      ctx.fonte === document.getElementById('jade-fonte').value;
+  }
+  function travarSalvarJade() {
+    const btn = document.getElementById('btn-jade-salvar');
+    btn.disabled = btn.dataset.carregando === '1' || !formularioAtualJade(formularioJade) || !formularioJade.pronto;
+  }
+  function consultaAtualJade(chave) {
+    const ctx = formularioJade;
+    const pedido = Symbol(chave);
+    if (ctx) ctx[chave] = pedido;
+    return () => formularioAtualJade(ctx) && ctx[chave] === pedido;
+  }
+  async function _carregarModulosAbertura(ctx, fonteId, atualProtheus, atualSe, atualServProtheus, atualServSe) {
     if (document.getElementById('jade-previa-se').hidden || !fonteId) return;
     const chave = m => JSON.stringify({ nome: m.nome, familia: m.familia || '' });
     const rotulo = m => m.nome + (m.familia ? ' · ' + m.familia : '');
     const opcao = (m, texto) => `<option value="${escapeHtml(chave(m))}">${escapeHtml(texto || rotulo(m))}</option>`;
-    const carregar = async (id, caminho, atual, filtro) => {
-      const sel = document.getElementById(id);
-      sel.dataset.fonte = fonteId;
-      sel.innerHTML = '<option value="">Carregando módulos…</option>';
-      let modulos = [];
+    const chaveServ = s => JSON.stringify({ oid: s.oid, nome: s.nome });
+    const rotuloServ = s => s.nome + (s.sla ? ` (${s.sla}${s.horas ? ` · ${s.horas}h` : ''})` : '');
+    const opcaoServ = (s, texto) => `<option value="${escapeHtml(chaveServ(s))}">${escapeHtml(texto || rotuloServ(s))}</option>`;
+    const carregar = async (idMod, idServ, caminho, atualMod, atualServ, filtroMod) => {
+      const selMod = document.getElementById(idMod);
+      const selServ = document.getElementById(idServ);
+      selMod.disabled = selServ.disabled = true;
+      selMod.dataset.fonte = fonteId;
+      selServ.dataset.fonte = fonteId;
+      selMod.innerHTML = '<option value="">Carregando módulos…</option>';
+      selServ.innerHTML = '<option value="">Carregando serviços…</option>';
+      let modulos = [], servicos = [];
       try {
         const cat = await api(`/api/ia-service/base-historica/radar-email/${encodeURIComponent(fonteId)}/${caminho}?empresa_id=${empresaIdAtual()}`);
-        modulos = (cat.modulos || []).filter(filtro);
-      } catch (_) { modulos = []; }
-      if (sel.dataset.fonte !== fonteId) return;
-      const temAtual = atual && modulos.some(m => chave(m) === chave(atual));
-      sel.innerHTML = '<option value="">Escolha o módulo…</option>' + modulos.map(m => opcao(m)).join('') +
-        (atual && !temAtual ? opcao(atual, rotulo(atual) + (modulos.length ? ' (inativo no SoftExpert)' : ' (salvo)')) : '');
-      sel.value = atual ? chave(atual) : '';
+        modulos = (cat.modulos || []).filter(filtroMod);
+        servicos = (cat.servicos || []).filter(s => s?.oid?.trim() && s.oid.length <= 64 && s.nome?.trim() && s.nome.length <= 150 && /^\d{1,10}$/.test(s.nivel) && s.sla?.trim() && s.sla.length <= 2040 && Number.isFinite(s.horas) && s.horas > 0);
+      } catch (_) {
+        if (!formularioAtualJade(ctx)) return;
+        selMod.innerHTML = selServ.innerHTML = '<option value="">Catálogo indisponível</option>';
+        return () => carregar(idMod, idServ, caminho, atualMod, atualServ, filtroMod);
+      }
+      if (!formularioAtualJade(ctx)) return;
+      selMod.disabled = !modulos.length;
+      selServ.disabled = !servicos.length;
+      const temAtualMod = atualMod && modulos.some(m => chave(m) === chave(atualMod));
+      selMod.innerHTML = '<option value="">Escolha o módulo…</option>' + modulos.map(m => opcao(m)).join('') +
+        (atualMod && !temAtualMod ? opcao(atualMod, rotulo(atualMod) + (modulos.length ? ' (inativo no SoftExpert)' : ' (salvo)')) : '');
+      selMod.value = atualMod ? chave(atualMod) : '';
+
+      const temAtualServ = atualServ && servicos.some(s => s.oid === atualServ.oid);
+      selServ.innerHTML = '<option value="">Escolha o serviço…</option>' + servicos.map(s => opcaoServ(s)).join('') +
+        (atualServ && !temAtualServ ? opcaoServ(atualServ, atualServ.nome + (servicos.length ? ' (inativo no SoftExpert)' : ' (salvo)')) : '');
+      const encontradoServ = atualServ ? (servicos.find(s => s.oid === atualServ.oid) || atualServ) : null;
+      selServ.value = encontradoServ ? chaveServ(encontradoServ) : '';
     };
     // Protheus exige papel funcional no módulo; os módulos do SoftExpert não têm família nem papel.
-    await Promise.all([
-      carregar('jade-abertura-modulo', 'catalogo-protheus', atualProtheus, m => m.papel),
-      carregar('jade-abertura-modulo-se', 'catalogo-softexpert', atualSe, () => true),
-    ]);
+    const aviso = document.getElementById('jade-catalogo-falha');
+    aviso.hidden = true;
+    let falhas = (await Promise.all([
+      carregar('jade-abertura-modulo', 'jade-abertura-servico-protheus', 'catalogo-protheus', atualProtheus, atualServProtheus, m => m.papel),
+      carregar('jade-abertura-modulo-se', 'jade-abertura-servico-se', 'catalogo-softexpert', atualSe, atualServSe, () => true),
+    ])).filter(Boolean);
+    while (falhas.length && formularioAtualJade(ctx)) {
+      aviso.hidden = false;
+      await new Promise(resolve => { ctx.repetir = resolve; });
+      if (!formularioAtualJade(ctx)) return;
+      ctx.repetir = null;
+      aviso.hidden = true;
+      falhas = (await Promise.all(falhas.map(repetir => repetir()))).filter(Boolean);
+    }
   }
 
   function _preencherFormularioJade(config) {
@@ -1829,7 +1881,15 @@
     document.getElementById('jade-abertura-email-ciclo').value = config.aberturaEmailPorCiclo ?? 20;
     document.getElementById('jade-abertura-email-paralelo').value = config.aberturaEmailSimultaneos ?? 3;
     document.getElementById('jade-abertura-whatsapp').value = config.aberturaWhatsapp ? '1' : '0';
-    _carregarModulosAbertura(config.fonteId, config.aberturaModuloPadrao, config.aberturaModuloPadraoSe);
+    const ctx = formularioJade;
+    _carregarModulosAbertura(ctx, ctx.fonte, config.aberturaModuloPadrao, config.aberturaModuloPadraoSe, config.aberturaServicoPadrao, config.aberturaServicoPadraoSe).then(() => {
+      if (!formularioAtualJade(ctx)) return;
+      ctx.pronto = true;
+      travarSalvarJade();
+      resumirGruposJade();
+    }).catch(() => {
+      if (formularioAtualJade(ctx)) showError('Falha ao carregar os padrões de abertura. Atualize a fonte.');
+    });
     document.getElementById('jade-limite').value = config.limiteDiario;
     document.getElementById('jade-paralelo').value = config.processamentosSimultaneos;
     document.getElementById('jade-usuario').value = config.usuarioSoftexpert || '';
@@ -1839,26 +1899,34 @@
     jadeAvisoSel.falha = new Set((config.gruposAvisoFalha || []).map(String));
     jadeAvisoSel.sucesso = new Set((config.gruposAvisoSucesso || []).map(String));
     jadeAvisoSel.radar = new Set((config.gruposAvisoRadar || []).map(String));
+    jadeAvisoSel.whatsapp = new Set((config.gruposAvisoWhatsapp || []).map(String));
     document.getElementById('jade-aviso-radar').value = config.avisoRadar ? '1' : '0';
-    document.getElementById('jade-dest-radar').value = _textoDestinatariosJade(config.destinatariosAvisoRadar);
+    document.getElementById('jade-aviso-whatsapp-sempre').value = config.avisoWhatsappSempre ? '1' : '0';
     document.getElementById('jade-canal-aviso').value = config.canalAviso === 'iatalk' ? 'iatalk' : 'iacommand';
-    document.getElementById('jade-dest-falha').value = _textoDestinatariosJade(config.destinatariosAvisoFalha);
-    document.getElementById('jade-dest-sucesso').value = _textoDestinatariosJade(config.destinatariosAvisoSucesso);
-    document.getElementById('jade-dest-whatsapp').value = _textoDestinatariosJade(config.destinatariosAvisoWhatsapp);
+    _preencherTalkSelJade('falha', config.destinatariosAvisoFalha);
+    _preencherTalkSelJade('sucesso', config.destinatariosAvisoSucesso);
+    _preencherTalkSelJade('radar', config.destinatariosAvisoRadar);
+    _preencherTalkSelJade('whatsapp', config.destinatariosAvisoWhatsapp);
     document.getElementById('jade-iatalk-canais').innerHTML = '';
     mostrarCanalAvisoJade();
     _desenharGruposAvisoJade();
+    _desenharUsuariosTalkAvisoJade();
     _marcarAlteradoJade(false);
     carregarParametrosWhatsappJaade();
   }
 
   let _waParamsCarregados = null;
   async function carregarParametrosWhatsappJaade() {
+    const atual = consultaAtualJade('parametros');
+    _waParamsCarregados = null;
+    for (const id of ['aplicacao','segredo','setor']) document.getElementById('jade-wa-'+id).value = '';
+    for (const id of ['ativo','atendimento','consultor','livre','interpretacao']) document.getElementById('jade-wa-'+id).value = '0';
     const empresaId = window._iahubEmpresa?.id;
     const status = document.getElementById('jade-wa-param-status');
     if (!empresaId) return;
     try {
       const r = await fetch(`/api/iahub/parametros?empresa_id=${encodeURIComponent(empresaId)}`, { cache: 'no-store' });
+      if (!atual()) return;
       if (r.status === 403) {
         _waParamsCarregados = null;
         if (status) status.textContent = 'Apenas administradores do IAHub podem alterar estes parâmetros.';
@@ -1868,6 +1936,7 @@
       }
       if (!r.ok) return;
       const d = await r.json();
+      if (!atual()) return;
       const map = new Map((d.parametros || []).map(p => [p.chave, p]));
       _waParamsCarregados = map;
       document.getElementById('jade-wa-ativo').value = map.get('iatalk.jaade.ativo')?.valor ? '1' : '0';
@@ -1886,6 +1955,7 @@
   }
 
   async function salvarParametrosWhatsappJaade(opcoes = {}) {
+    const ctx = formularioJade;
     const empresaId = window._iahubEmpresa?.id;
     const status = document.getElementById('jade-wa-param-status');
     if (!empresaId) return;
@@ -1912,23 +1982,27 @@
         const primeiroErro = d.erros ? Object.values(d.erros)[0] : null;
         throw new Error(primeiroErro || d.error || 'Falha ao salvar parâmetros WhatsApp.');
       }
+      if (!formularioAtualJade(ctx)) return;
       if (status) status.textContent = '✓ Parâmetros WhatsApp salvos.';
       await carregarParametrosWhatsappJaade();
     } catch (err) {
+      if (!formularioAtualJade(ctx)) return;
       if (status) status.textContent = '✗ ' + (err.message || 'Erro ao salvar.');
       if (opcoes.lancarErro) throw err;
     }
   }
 
   // Pessoas do aviso pelo IA Talk: "nome; telefone", uma por linha (o servidor valida e põe o 55).
-  function _textoDestinatariosJade(lista) {
-    return (lista || []).map(d => `${d.nome}; ${d.telefone}`).join('\n');
+  function _normTelTalkJade(tel) {
+    const d = String(tel || '').replace(/\D/g, '');
+    return /^\d{10,11}$/.test(d) ? `55${d}` : d;
   }
-  function _lerDestinatariosJade(id) {
-    return document.getElementById(id).value.split('\n').map(l => l.trim()).filter(Boolean).map((l) => {
-      const m = l.match(/^(.*?)[\s;,:-]+(\+?\d[\d\s().-]{7,})$/);
-      return m ? { nome: m[1].replace(/[;,:-]+$/, '').trim(), telefone: m[2] } : { nome: l, telefone: '' };
-    });
+  function _preencherTalkSelJade(tipo, lista) {
+    jadeTalkSel[tipo].clear();
+    for (const item of (lista || [])) {
+      const tel = _normTelTalkJade(item?.telefone);
+      if (tel) jadeTalkSel[tipo].set(tel, { nome: String(item?.nome || '').trim() || tel, telefone: tel });
+    }
   }
 
   function alternarDicaJade(btn) {
@@ -1943,6 +2017,8 @@
     const talk = document.getElementById('jade-canal-aviso').value === 'iatalk';
     document.getElementById('jade-aviso-iatalk').hidden = !talk;
     document.getElementById('jade-aviso-iacommand').hidden = talk;
+    if (talk && jadeTalkUsuarios === null && document.getElementById('jade-fonte').value) carregarUsuariosTalkAvisoJade();
+    if (!talk && jadeGruposAviso === null && document.getElementById('jade-fonte').value) carregarGruposAvisoJade();
     resumirGruposJade();
   }
 
@@ -1964,20 +2040,89 @@
     }
   }
 
-  // Avisos por WhatsApp: grupos do IA Command (lidos pelo servidor) e os marcados em cada mensagem.
+  // Avisos por WhatsApp: grupos do IA Command e usuários (Usuários e papéis) do IA Talk.
   let jadeGruposAviso = null;
   let jadeGruposAvisoErro = null;
-  const jadeAvisoSel = { falha: new Set(), sucesso: new Set(), radar: new Set() };
+  const jadeAvisoSel = { falha: new Set(), sucesso: new Set(), radar: new Set(), whatsapp: new Set() };
+
+  let jadeTalkUsuarios = null;
+  let jadeTalkUsuariosErro = null;
+  const jadeTalkSel = { falha: new Map(), sucesso: new Map(), radar: new Map(), whatsapp: new Map() };
+
+  async function carregarUsuariosTalkAvisoJade() {
+    const atual = consultaAtualJade('jadeTalkUsuarios');
+    const fonteId = document.getElementById('jade-fonte').value;
+    if (!fonteId) return;
+    jadeTalkUsuarios = null;
+    _desenharUsuariosTalkAvisoJade();
+    try {
+      const dados = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-usuarios?empresa_id=${empresaIdAtual()}`);
+      if (!atual()) return;
+      jadeTalkUsuarios = dados;
+      jadeTalkUsuariosErro = null;
+    } catch (err) {
+      if (!atual()) return;
+      jadeTalkUsuarios = [];
+      jadeTalkUsuariosErro = err.message;
+    }
+    _desenharUsuariosTalkAvisoJade();
+  }
+
+  function _desenharUsuariosTalkAvisoJade() {
+    const el = document.getElementById('jade-talk-usuarios-aviso');
+    if (!el) return;
+    if (jadeTalkUsuarios === null) el.innerHTML = '<div class="form-hint">Carregando pessoas do IA Talk…</div>';
+    else {
+      const listaAtivos = jadeTalkUsuariosErro ? [] : jadeTalkUsuarios;
+      const conhecidos = new Map(listaAtivos.map(u => [_normTelTalkJade(u.telefone), u]));
+      const extras = new Map();
+      for (const tipo of ['falha', 'sucesso', 'radar', 'whatsapp']) {
+        for (const [tel, p] of jadeTalkSel[tipo].entries()) {
+          if (!conhecidos.has(tel) && !extras.has(tel)) extras.set(tel, p);
+        }
+      }
+      const caixa = (tipo, tel, nome) => `<input type="checkbox" value="${escapeHtml(tel)}" data-nome="${escapeHtml(nome)}" aria-label="${({ falha: 'Sem PA', sucesso: 'Com PA', radar: 'Radar', whatsapp: 'Abertura WhatsApp' })[tipo]}: ${escapeHtml(nome)}" ${jadeTalkSel[tipo].has(tel) ? 'checked' : ''} onchange="marcarUsuarioTalkAvisoJade('${tipo}', this)">`;
+      const linha = (tel, nome, meta, classe = '') => `
+        <div class="jade-aviso-item ${classe}">
+          <span class="jade-aviso-nome" title="${escapeHtml(nome)}">${escapeHtml(nome)} <span class="jade-aviso-meta">· ${escapeHtml(meta)}</span></span>
+          ${caixa('falha', tel, nome)}${caixa('sucesso', tel, nome)}${caixa('radar', tel, nome)}${caixa('whatsapp', tel, nome)}
+        </div>`;
+      const avisoErro = jadeTalkUsuariosErro ? `<div class="form-hint" style="color:var(--warning-text);">${escapeHtml(jadeTalkUsuariosErro)}</div>` : '';
+      const corpo = !listaAtivos.length && !extras.size
+        ? (jadeTalkUsuariosErro ? '' : '<div class="form-hint">Nenhum usuário ativo com telefone encontrado em IA Talk › Usuários e papéis.</div>')
+        : listaAtivos.map(u => linha(_normTelTalkJade(u.telefone), u.nome, u.papel || 'usuário')).join('')
+          + [...extras.values()].map(p => linha(p.telefone, p.nome, 'salvo anteriormente · fora da lista atual', 'indisponivel')).join('');
+      el.innerHTML = avisoErro + corpo;
+    }
+    resumirGruposJade();
+  }
+
+  function marcarUsuarioTalkAvisoJade(tipo, el) {
+    const tel = _normTelTalkJade(el.value);
+    if (el.checked) {
+      if (!jadeTalkSel[tipo].has(tel) && jadeTalkSel[tipo].size >= 20) {
+        el.checked = false;
+        showError('Máximo de 20 pessoas por tipo de aviso.');
+        return;
+      }
+      jadeTalkSel[tipo].set(tel, { nome: el.dataset.nome || tel, telefone: tel });
+    } else jadeTalkSel[tipo].delete(tel);
+    resumirGruposJade();
+  }
 
   async function carregarGruposAvisoJade() {
+    const atual = consultaAtualJade('jadeGruposAviso');
     const fonteId = document.getElementById('jade-fonte').value;
     if (!fonteId) return;
     jadeGruposAviso = null;
     _desenharGruposAvisoJade();
     try {
-      jadeGruposAviso = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/grupos-whatsapp?empresa_id=${empresaIdAtual()}`);
+      const dados = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/grupos-whatsapp?empresa_id=${empresaIdAtual()}`);
+      if (!atual()) return;
+      jadeGruposAviso = dados;
       jadeGruposAvisoErro = null;
     } catch (err) {
+      if (!atual()) return;
       jadeGruposAviso = [];
       jadeGruposAvisoErro = err.message;
     }
@@ -1991,12 +2136,12 @@
     else {
       const conhecidos = new Set(jadeGruposAviso.map(g => String(g.id)));
       // Marcado aqui, mas inativado ou excluído no IA Command: aparece para poder desmarcar.
-      const sumidos = [...new Set([...jadeAvisoSel.falha, ...jadeAvisoSel.sucesso, ...jadeAvisoSel.radar])].filter(id => !conhecidos.has(id));
-      const caixa = (tipo, id, nome) => `<input type="checkbox" value="${escapeHtml(id)}" aria-label="${({ falha: 'Sem PA', sucesso: 'Com PA', radar: 'Radar' })[tipo]}: ${escapeHtml(nome)}" ${jadeAvisoSel[tipo].has(String(id)) ? 'checked' : ''} onchange="marcarGrupoAvisoJade('${tipo}', this)">`;
+      const sumidos = [...new Set([...jadeAvisoSel.falha, ...jadeAvisoSel.sucesso, ...jadeAvisoSel.radar, ...jadeAvisoSel.whatsapp])].filter(id => !conhecidos.has(id));
+      const caixa = (tipo, id, nome) => `<input type="checkbox" value="${escapeHtml(id)}" aria-label="${({ falha: 'Sem PA', sucesso: 'Com PA', radar: 'Radar', whatsapp: 'Abertura WhatsApp' })[tipo]}: ${escapeHtml(nome)}" ${jadeAvisoSel[tipo].has(String(id)) ? 'checked' : ''} onchange="marcarGrupoAvisoJade('${tipo}', this)">`;
       const linha = (id, nome, meta, classe = '') => `
         <div class="jade-aviso-item ${classe}">
           <span class="jade-aviso-nome" title="${escapeHtml(nome)}">${escapeHtml(nome)} <span class="jade-aviso-meta">· ${meta}</span></span>
-          ${caixa('falha', id, nome)}${caixa('sucesso', id, nome)}${caixa('radar', id, nome)}
+          ${caixa('falha', id, nome)}${caixa('sucesso', id, nome)}${caixa('radar', id, nome)}${caixa('whatsapp', id, nome)}
         </div>`;
       el.innerHTML = !jadeGruposAviso.length && !sumidos.length
         ? '<div class="form-hint">Nenhum grupo ativo. Cadastre em IA Command › Grupos.</div>'
@@ -2007,8 +2152,14 @@
   }
 
   function marcarGrupoAvisoJade(tipo, el) {
-    if (el.checked) jadeAvisoSel[tipo].add(String(el.value));
-    else jadeAvisoSel[tipo].delete(String(el.value));
+    if (el.checked) {
+      if (!jadeAvisoSel[tipo].has(String(el.value)) && jadeAvisoSel[tipo].size >= 20) {
+        el.checked = false;
+        showError('Máximo de 20 grupos por tipo de aviso.');
+        return;
+      }
+      jadeAvisoSel[tipo].add(String(el.value));
+    } else jadeAvisoSel[tipo].delete(String(el.value));
     resumirGruposJade();
   }
 
@@ -2057,6 +2208,12 @@
     const seq = ++consultaJaade;
     const empresa = empresaIdAtual();
     const fonteId = document.getElementById('jade-fonte').value;
+    if (!formularioAtualJade(formularioJade) || !formularioJade.iniciado) manterFormulario = false;
+    if (!manterFormulario) {
+      formularioJade?.repetir?.();
+      formularioJade = { empresa, fonte: fonteId, pronto: false, iniciado: false };
+      travarSalvarJade();
+    }
     if (timersJaade.contexto(empresa, fonteId)) {
       jadePainel = null;
       jadeMarcados.clear();
@@ -2079,8 +2236,11 @@
       const { config } = painel;
       if (!manterFormulario) {
         _definirChaveAberturaJade(painel.aberturaSoftexpert);
+        if (String(config.fonteId) !== fonteId) throw new Error('A configuração pertence a outra fonte.');
+        formularioJade.iniciado = true;
         _preencherFormularioJade(config);
-        carregarGruposAvisoJade();
+        if (config.canalAviso === 'iatalk') carregarUsuariosTalkAvisoJade();
+        else carregarGruposAvisoJade();
         carregarSetoresTalkJade();
         carregarSuporteTalkJade();
       }
@@ -2690,13 +2850,18 @@
   }
 
   async function carregarSetoresTalkJade() {
+    const vigente = consultaAtualJade('setores');
     const fonteId = document.getElementById('jade-fonte').value;
     const previa = document.getElementById('jade-iatalk-previa');
     const sel = document.getElementById('jade-iatalk-reserva');
     if (!fonteId || !previa || !sel) return;
+    jadeSetoresTalk = { carregado: false };
+    sel.replaceChildren();
+    sel.disabled = true;
     previa.textContent = 'Carregando setores do IA Talk…';
     try {
       const dados = await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-setores?empresa_id=${empresaIdAtual()}`);
+      if (!vigente()) return;
       jadeSetoresTalk = { ...dados, carregado: true };
       const opcoes = Array.isArray(dados.opcoes_reserva) ? [...dados.opcoes_reserva] : [];
       const atual = String(dados.setor_reserva || '').trim();
@@ -2726,6 +2891,7 @@
         previa.innerHTML = `<ol class="jd-lista" style="margin:4px 0 0 18px;">${eleg.map(s => `<li>${escapeHtml(s.texto)} (<code>${escapeHtml(s.codigo)}</code>)</li>`).join('')}</ol>`;
       }
     } catch (err) {
+      if (!vigente()) return;
       previa.textContent = `Não foi possível carregar os setores do IA Talk: ${err.message}`;
     }
     resumirGruposJade();
@@ -2742,14 +2908,16 @@
     const qtdP = Number(val('jade-serv-qtd').textContent) || 0;
     const qtdS = Number(val('jade-serv-qtd-se').textContent) || 0;
     const talk = val('jade-canal-aviso').value === 'iatalk';
-    const qtdFalha = talk ? _lerDestinatariosJade('jade-dest-falha').length : jadeAvisoSel.falha.size;
-    const qtdSucesso = talk ? _lerDestinatariosJade('jade-dest-sucesso').length : jadeAvisoSel.sucesso.size;
-    const qtdRadar = talk ? _lerDestinatariosJade('jade-dest-radar').length : jadeAvisoSel.radar.size;
+    const qtdFalha = talk ? jadeTalkSel.falha.size : jadeAvisoSel.falha.size;
+    const qtdSucesso = talk ? jadeTalkSel.sucesso.size : jadeAvisoSel.sucesso.size;
+    const qtdRadar = talk ? jadeTalkSel.radar.size : jadeAvisoSel.radar.size;
+    const qtdWa = talk ? jadeTalkSel.whatsapp.size : jadeAvisoSel.whatsapp.size;
     const radarLigado = liga('jade-aviso-radar');
     const abreAlgo = admin && (liga('jade-abertura-email') || liga('jade-abertura-whatsapp'));
     const chaveLigada = val('jade-abertura-chave').checked;
     val('jade-abertura-chave-txt').textContent = chaveLigada ? 'Ligada' : 'Desligada';
     const faltaModulo = admin && ((abreAlgo && !val('jade-abertura-modulo').value) || (liga('jade-abertura-whatsapp') && !val('jade-abertura-modulo-se').value));
+    const faltaServico = admin && liga('jade-abertura-whatsapp') && (!val('jade-abertura-servico-protheus').value || !val('jade-abertura-servico-se').value);
     const resumos = {
       conexao: [texto('jade-fonte'), `usuário ${val('jade-usuario').value || '—'}`, somente ? `só ${somente}` : 'todos os chamados'],
       ciclo: ['Intervalos em Rotinas e horários', limite === 0 ? 'sem limite diário' : `até ${limite || '—'} por dia`, `${val('jade-paralelo').value || '—'} ao mesmo tempo`],
@@ -2759,10 +2927,10 @@
         `direto IA-RESPONDIDO: Protheus ${qtdP} · SoftExpert ${qtdS}`],
       abertura: [admin ? (chaveLigada ? 'Chave da empresa ligada' : 'Chave da empresa desligada') : '', liga('jade-coletar-logs') ? 'coleta Error.log' : 'não coleta Error.log',
         admin ? (liga('jade-abertura-email') ? `abre pelo e-mail (${val('jade-abertura-email-ciclo').value || '—'} por ciclo, ${val('jade-abertura-email-paralelo').value || '—'} ao mesmo tempo)` : 'não abre pelo e-mail') : '',
-        admin ? (liga('jade-abertura-whatsapp') ? 'abre pelo WhatsApp' : 'não abre pelo WhatsApp') : ''],
+        admin ? (liga('jade-abertura-whatsapp') ? (faltaServico ? 'WhatsApp suspenso até configurar os serviços' : 'abre pelo WhatsApp') : 'não abre pelo WhatsApp') : ''],
       avisos: talk
-        ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado']
-        : ['Pelo IA Command', `Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`, radarLigado ? `Radar: ${_nomesGruposAvisoJade('radar')}` : 'Radar desligado'],
+        ? ['Pelo IA Talk', `Sem PA: ${qtdFalha || 'ninguém'}`, `Com PA: ${qtdSucesso || 'ninguém'}`, radarLigado ? `Radar: ${qtdRadar || 'ninguém'}` : 'Radar desligado', `Abert. WA: ${qtdWa || 'ninguém'}`]
+        : ['Pelo IA Command', `Sem PA: ${_nomesGruposAvisoJade('falha')}`, `Com PA: ${_nomesGruposAvisoJade('sucesso')}`, radarLigado ? `Radar: ${_nomesGruposAvisoJade('radar')}` : 'Radar desligado', `Abert. WA: ${_nomesGruposAvisoJade('whatsapp')}`],
       iatalk: [`Reserva: ${val('jade-iatalk-reserva')?.value || 'nenhum'}`, `${(jadeSetoresTalk.elegiveis || []).length} setor(es) na lista`],
       whatsapp: _waParamsCarregados ? [liga('jade-wa-ativo') ? 'Recebe eventos do IA Talk' : 'Não recebe eventos', liga('jade-wa-atendimento') ? 'Jaade responde clientes' : 'Jaade não responde clientes'] : ['Restrito a administradores do IAHub'],
     };
@@ -2771,8 +2939,8 @@
       conexao: somente ? ['Restrito', 'aviso'] : (val('jade-fonte').value ? ['Configurada', 'ok'] : ['Sem fonte', 'aviso']),
       ciclo: ['', ''],
       retorno: ['', ''],
-      abertura: abreAlgo && !chaveLigada ? ['Chave da empresa desligada', 'aviso'] : faltaModulo ? ['Falta módulo padrão', 'aviso'] : (abreAlgo || liga('jade-coletar-logs') ? ['Ligada', 'ok'] : ['Desligada', '']),
-      avisos: radarLigado && !qtdRadar ? ['Radar sem destino', 'aviso'] : !qtdFalha && !qtdSucesso && !qtdRadar ? ['Ninguém recebe', 'aviso'] : ['Ativo', 'ok'],
+      abertura: abreAlgo && !chaveLigada ? ['Chave da empresa desligada', 'aviso'] : faltaModulo ? ['Falta módulo padrão', 'aviso'] : faltaServico ? ['Falta serviço padrão', 'aviso'] : (abreAlgo || liga('jade-coletar-logs') ? ['Ligada', 'ok'] : ['Desligada', '']),
+      avisos: radarLigado && !qtdRadar ? ['Radar sem destino', 'aviso'] : !qtdFalha && !qtdSucesso && !qtdRadar && !qtdWa ? ['Ninguém recebe', 'aviso'] : ['Ativo', 'ok'],
       whatsapp: !_waParamsCarregados ? ['Restrito', ''] : liga('jade-wa-ativo') ? ['Ligado', 'ok'] : ['Desligado', ''],
       iatalk: jadeSetoresTalk.erro_talk ? ['Talk indisponível', 'aviso'] : (val('jade-iatalk-reserva')?.value || (jadeSetoresTalk.elegiveis || []).length ? ['Configurado', 'ok'] : ['', '']),
     };
@@ -3548,6 +3716,15 @@
   async function salvarJadePa() {
     const fonteId = document.getElementById('jade-fonte').value;
     if (!fonteId) return;
+    const ctx = formularioJade;
+    if (!formularioAtualJade(ctx) || !ctx.pronto || document.getElementById('btn-jade-salvar').disabled) return;
+    const selecionado = id => {
+      const el = document.getElementById(id);
+      if (el.disabled) return undefined;
+      if (!el.value) return null;
+      try { return JSON.parse(el.value); }
+      catch { throw new Error('Seleção inválida. Atualize os módulos e serviços.'); }
+    };
     hideError();
     setButtonLoading('btn-jade-salvar', true, 'Salvando…');
     try {
@@ -3565,8 +3742,10 @@
             aberturaEmailPorCiclo: Number(document.getElementById('jade-abertura-email-ciclo').value),
             aberturaEmailSimultaneos: Number(document.getElementById('jade-abertura-email-paralelo').value),
             aberturaWhatsapp: document.getElementById('jade-abertura-whatsapp').value === '1',
-            aberturaModuloPadrao: document.getElementById('jade-abertura-modulo').value ? JSON.parse(document.getElementById('jade-abertura-modulo').value) : null,
-            aberturaModuloPadraoSe: document.getElementById('jade-abertura-modulo-se').value ? JSON.parse(document.getElementById('jade-abertura-modulo-se').value) : null,
+            aberturaModuloPadrao: selecionado('jade-abertura-modulo'),
+            aberturaModuloPadraoSe: selecionado('jade-abertura-modulo-se'),
+            aberturaServicoPadrao: selecionado('jade-abertura-servico-protheus'),
+            aberturaServicoPadraoSe: selecionado('jade-abertura-servico-se'),
             aberturaSoftexpert: document.getElementById('jade-abertura-chave').checked,
           }),
           limiteDiario: Number(document.getElementById('jade-limite').value),
@@ -3575,16 +3754,21 @@
           somenteChamados: document.getElementById('jade-somente').value,
           canalAviso: document.getElementById('jade-canal-aviso').value,
           avisoRadar: document.getElementById('jade-aviso-radar').value === '1',
-          // Listas só com o IA Talk escolhido: a área escondida nunca impede salvar.
+          avisoWhatsappSempre: document.getElementById('jade-aviso-whatsapp-sempre').value === '1',
+          // Envia somente as listas do canal selecionado para nunca sobrescrever o canal oculto.
           ...(document.getElementById('jade-canal-aviso').value === 'iatalk'
-            ? { destinatariosAvisoFalha: _lerDestinatariosJade('jade-dest-falha'), destinatariosAvisoSucesso: _lerDestinatariosJade('jade-dest-sucesso'), destinatariosAvisoWhatsapp: _lerDestinatariosJade('jade-dest-whatsapp'), destinatariosAvisoRadar: _lerDestinatariosJade('jade-dest-radar') }
-            : {}),
-          // Sem a lista de grupos (IA Command fora), mantém os grupos já gravados.
-          ...(jadeGruposAviso && !jadeGruposAvisoErro
-            ? { gruposAvisoFalha: [...jadeAvisoSel.falha], gruposAvisoSucesso: [...jadeAvisoSel.sucesso], gruposAvisoRadar: [...jadeAvisoSel.radar] }
-            : {}),
+            ? {
+                destinatariosAvisoFalha: [...jadeTalkSel.falha.values()],
+                destinatariosAvisoSucesso: [...jadeTalkSel.sucesso.values()],
+                destinatariosAvisoWhatsapp: [...jadeTalkSel.whatsapp.values()],
+                destinatariosAvisoRadar: [...jadeTalkSel.radar.values()],
+              }
+            : (jadeGruposAviso && !jadeGruposAvisoErro
+              ? { gruposAvisoFalha: [...jadeAvisoSel.falha], gruposAvisoSucesso: [...jadeAvisoSel.sucesso], gruposAvisoRadar: [...jadeAvisoSel.radar], gruposAvisoWhatsapp: [...jadeAvisoSel.whatsapp] }
+              : {})),
         }),
       });
+      if (!formularioAtualJade(ctx)) return;
       const selReserva = document.getElementById('jade-iatalk-reserva');
       if (jadeSetoresTalk.carregado && jadeSetoresTalk.pode_alterar && selReserva && selReserva.value !== (jadeSetoresTalk.setor_reserva || '')) {
         await api(`/api/ia-service/base-historica/fontes/${fonteId}/jade-pa/iatalk-setores?empresa_id=${empresaIdAtual()}`, {
@@ -3592,9 +3776,11 @@
           body: JSON.stringify({ setor_reserva: selReserva.value }),
         });
       }
+      if (!formularioAtualJade(ctx)) return;
       if (_waParamsCarregados) {
         await salvarParametrosWhatsappJaade({ lancarErro: true });
       }
+      if (!formularioAtualJade(ctx)) return;
       showInfo('Configuração da Jaade salva.');
       setTimeout(hideInfo, 5000);
       await carregarJadePa();
@@ -3602,6 +3788,7 @@
       showError('Não foi possível salvar: ' + err.message);
     } finally {
       setButtonLoading('btn-jade-salvar', false);
+      travarSalvarJade();
     }
   }
 

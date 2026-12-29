@@ -454,3 +454,95 @@ test('conversa livre (IA) no fluxo do cliente: tudo de uma vez, correção no re
   assert.match(await dizer('manda ver', { acao: 'confirmar' }), /JA-\d+/);
   assert.equal(a.ultimo().estado, 'confirmada');
 });
+
+test('conversa livre no fluxo do cliente: dado que a rota não usa (nome, "para quem") nunca faz repetir a pergunta', async t => {
+  const a = await ambiente(t, 'cv-livre-nome');
+  t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+  const ia = require('../backend/services/jaade-entendimento-ia');
+  const fila = [];
+  ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+  t.after(() => ia._definir());
+  const dizer = (texto, u) => { fila.push(u); return a.enviar(texto); };
+  const p1 = await dizer('quero abrir um chamado', { acao: 'abrir' });
+  assert.match(p1, /sistema/i);
+  const p2 = await dizer('Protheus', { acao: 'responder', cliente: 'Protheus' });
+  assert.notEqual(p2, p1);
+  assert.match(p2, /o que está acontecendo|relato|conte/i);
+  const p3 = await dizer('a Maria do fiscal não consegue emitir a nota', { acao: 'responder', usuario: 'Maria', destino: 'proprio' });
+  assert.notEqual(p3, p2);
+  assert.match(p3, /gostaria de enviar um arquivo/);
+});
+
+test('auditoria 29/12 (cliente): pedido repetido, "não" ao anexo, nome no resumo e "não entendi"', async t => {
+  const a = await ambiente(t, 'cv-livre-aud');
+  t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+  const ia = require('../backend/services/jaade-entendimento-ia');
+  const fila = [];
+  ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+  t.after(() => ia._definir());
+  const dizer = (texto, u) => { fila.push(u); return a.enviar(texto); };
+  await dizer('quero abrir um chamado', { acao: 'abrir' });
+  await dizer('Protheus', { acao: 'responder', sistema: 'Protheus' });
+  // Pedido repetido na pergunta do relato: aviso, e nada vira relato.
+  assert.match(await dizer('quero abrir um chamado', { acao: 'abrir' }), /já está em andamento[\s\S]*(o que está acontecendo|relato|conte)/i);
+  assert.match(await dizer('???', { acao: 'nao_entendi' }), /não entendi bem/);
+  assert.match(await dizer('a nota não transmite para a Sefaz', { acao: 'responder', relato: 'a nota não transmite para a Sefaz' }), /gostaria de enviar um arquivo/);
+  // "não" ao anexo lido como 'nao' sem o campo anexo: as regras de sempre seguem para o resumo.
+  const resumo = await dizer('não', { acao: 'nao' });
+  assert.match(resumo, /Confira os dados[\s\S]*a nota não transmite para a Sefaz/);
+  assert.doesNotMatch(resumo, /quero abrir um chamado/);
+  // No resumo, um nome solto (dado que a rota não usa) não confirma nem muda nada.
+  assert.match(await dizer('a usuária é a Maria', { acao: 'responder', usuario: 'Maria' }), /Confira os dados/);
+  assert.equal(a.ultimo().estado, 'rascunho');
+  assert.match(await dizer('1', null), /JA-\d+/);
+  assert.equal(a.ultimo().estado, 'confirmada');
+});
+
+test('auditoria 2 (cliente): relato em forma de pergunta é relato, mesmo lido como dúvida ou conversa', async t => {
+  const a = await ambiente(t, 'cv-livre-aud2');
+  t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+  const ia = require('../backend/services/jaade-entendimento-ia');
+  const fila = [];
+  ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+  t.after(() => ia._definir());
+  const dizer = (texto, u) => { fila.push(u); return a.enviar(texto); };
+  await dizer('quero abrir um chamado', { acao: 'abrir' });
+  await dizer('Protheus', { acao: 'responder', sistema: 'Protheus' });
+  const p = await dizer('Se aplicar associação seria mais viável que fazer por webservice?', { acao: 'duvida', comentario: 'Boa pergunta.' });
+  assert.match(p, /gostaria de enviar um arquivo/);
+  assert.match(await dizer('não', { acao: 'nao' }), /Confira os dados[\s\S]*webservice/);
+});
+
+for (const acao of ['responder', 'confirmar', 'sim', 'nao', 'conversa', 'nao_entendi', 'duvida']) {
+  test(`varredura cliente (${acao}): relato sempre aceito, nunca repete a pergunta do relato`, async t => {
+    const a = await ambiente(t, 'cv-varre-' + acao);
+    t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+    const ia = require('../backend/services/jaade-entendimento-ia');
+    const fila = [];
+    ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+    t.after(() => ia._definir());
+    const dizer = (texto, u) => { fila.push(u); return a.enviar(texto); };
+    await dizer('quero abrir um chamado', { acao: 'abrir' });
+    await dizer('Protheus', { acao: 'responder', sistema: 'Protheus' });
+    assert.match(await dizer('Se aplicar associação seria mais viável que fazer por webservice?', { acao }), /gostaria de enviar um arquivo/);
+    assert.notEqual(a.ultimo()?.estado, 'confirmada');
+  });
+}
+
+for (const [texto, u] of [['não tenho print aqui', { acao: 'conversa' }], ['vou ficar devendo o arquivo', { acao: 'nao_entendi' }]]) {
+  test(`auditoria 3 (cliente): pergunta do anexo respondida do jeito da pessoa nunca repete igual ("${texto}")`, async t => {
+    const a = await ambiente(t, 'cv-aud3-' + u.acao);
+    t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true }));
+    const ia = require('../backend/services/jaade-entendimento-ia');
+    const fila = [];
+    ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+    t.after(() => ia._definir());
+    const dizer = (tx, x) => { fila.push(x); return a.enviar(tx); };
+    await dizer('quero abrir um chamado', { acao: 'abrir' });
+    await dizer('Protheus', { acao: 'responder', sistema: 'Protheus' });
+    const p = await dizer('a nota não transmite para a Sefaz', { acao: 'responder', relato: 'a nota não transmite para a Sefaz' });
+    const r = await dizer(texto, u);
+    assert.notEqual(r, p);
+    assert.notEqual(a.ultimo()?.estado, 'confirmada');
+  });
+}

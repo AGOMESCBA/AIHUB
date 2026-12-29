@@ -35,7 +35,7 @@ beforeEach((t) => {
   db = dbs.inicializarDB(':memory:');
   respostas = [];
   enviosParaPessoas = [];
-  cfg = { ativo: true, modo: 'publicar', aberturaWhatsapp: true, aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, intervaloMinutos: 10 };
+  cfg = { ativo: true, modo: 'publicar', aberturaWhatsapp: true, aberturaModuloPadrao: { nome: 'Fiscal', familia: 'F' }, aberturaServicoPadrao: { oid: 'srv-p', nome: 'Apoio' }, aberturaServicoPadraoSe: { oid: 'srv-se', nome: 'Erro Médio' }, intervaloMinutos: 10 };
 
   t.mock.method(require('../../IAHUB/backend/parametros/store'), 'valores', () => ({
     'iatalk.jaade.ativo': true,
@@ -44,7 +44,6 @@ beforeEach((t) => {
     'iatalk.jaade.atendimento': true,
     'iatalk.jaade.abertura_consultor': true,
     'iatalk.envio.canal': 'cn_123',
-    'iaservice.abertura.softexpert': true,
   }));
   t.mock.method(require('../backend/repositories/agente-local-repository'), 'listarFontes', () => [
     { id: 'f', nome: 'SE', sistemaOrigem: 'softexpert', ativo: true },
@@ -60,7 +59,7 @@ beforeEach((t) => {
   t.mock.method(clientes, 'catalogoProtheus', async () => ({ modulos: [{ nome: 'Fiscal', familia: 'F', papel: 'F' }] }));
   t.mock.method(clientes, 'modulosSoftexpert', async () => ({ modulos: [{ nome: 'Workflow', familia: '' }] }));
   cfg.aberturaModuloPadraoSe = { nome: 'Workflow', familia: '' };
-  t.mock.method(clientes, 'servicoPorOid', async () => ({ oid: 'srv', nome: 'Serviço', horas: 4, sla: '4h', nivel: '1' }));
+  t.mock.method(clientes, 'servicoPorOid', async (_e,_f,oid) => ({ oid, nome: 'Serviço', horas: 4, sla: '4h', nivel: '1' }));
   t.mock.method(se, 'habilitada', () => true);
   t.mock.method(se, 'coordenador', async () => 'coord');
   t.mock.method(se, 'conferir', async () => ({

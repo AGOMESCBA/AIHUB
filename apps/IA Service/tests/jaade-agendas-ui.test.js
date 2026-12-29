@@ -133,7 +133,8 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
   await p.click('#jt-lista [data-acao=retomar][data-i="0"]');
   await p.waitForSelector('#jt-lista [data-acao=pausar][data-i="0"]');
   repo.salvarConfig(1,fonte.id,{modo:'publicar',usuarioSoftexpert:'1',coletarLogs:true,aberturaEmail:true,aberturaWhatsapp:true,
-    aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},aberturaModuloPadraoSe:{nome:'Processos',familia:'P'}});
+    aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},aberturaModuloPadraoSe:{nome:'Processos',familia:'P'},
+    aberturaServicoPadrao:{oid:'srv-p',nome:'Apoio'},aberturaServicoPadraoSe:{oid:'srv-se',nome:'Erro Médio'}});
   for (const t of agendas.painel(1,fonte.id).itens) {
     agendas.comando(1,fonte.id,{acao:'salvar',id:t.id,versao:repo.getConfig(1,fonte.id).agendaVersao,
       minutos:t.id.includes('whatsapp')?5:t.id.endsWith('jade-pa')?15:60,pausada:false},'teste');
@@ -201,6 +202,75 @@ test('tela real: configurações, cadastro, relógios, atalhos, paginação e fa
     assert.ok(await p.locator('#jt-dialogo').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
     await p.keyboard.press('Escape');
   }
+  // Falha temporária de um catálogo bloqueia o envio e permite repetir apenas a consulta que falhou.
+  await p.route('**/catalogo-softexpert?*',route=>route.fulfill({status:503,json:{error:'Indisponível'}}));
+  await p.evaluate(()=>carregarJadePa());
+  await p.waitForFunction(()=>!document.querySelector('#jade-catalogo-falha').hidden);
+  assert.ok(await p.isDisabled('#btn-jade-salvar'));
+  await p.unroute('**/catalogo-softexpert?*');
+  await p.evaluate(()=>document.querySelector('#jade-catalogo-falha button').click());
+  await p.waitForFunction(()=>!document.querySelector('#btn-jade-salvar').disabled);
+  assert.equal(await p.evaluate(()=>document.querySelector('#jade-catalogo-falha').hidden),true);
+  const corrida=await p.evaluate(async()=>{
+    const apiOriginal=api,fetchOriginal=window.fetch,fonte=document.querySelector('#jade-fonte'),a=fonte.value;
+    const retornos=[];
+    const aguardar=()=>new Promise(resolve=>retornos.push(resolve));
+    const mudar=valor=>{
+      fonte.value=valor;
+      formularioJade={empresa:empresaIdAtual(),fonte:valor,iniciado:true,pronto:true};
+      return Promise.all([carregarSetoresTalkJade(),carregarUsuariosTalkAvisoJade(),carregarGruposAvisoJade(),carregarParametrosWhatsappJaade()]);
+    };
+    const responder=(i,nome)=>{
+      retornos[i]({setor_reserva:nome,pode_alterar:true});
+      retornos[i+1]([{nome}]);
+      retornos[i+2]([{nome}]);
+      retornos[i+3]({ok:true,json:async()=>({parametros:[{chave:'iatalk.jaade.aplicacao',valor:nome}]})});
+    };
+    const b=new Option('B','outra');
+    fonte.add(b);
+    try{
+      api=aguardar;
+      window.fetch=aguardar;
+      const primeira=mudar(a),segunda=mudar('outra'),terceira=mudar(a);
+      responder(8,'Atual');await terceira;
+      responder(4,'B');await segunda;
+      responder(0,'Anterior');await primeira;
+      return [jadeSetoresTalk.setor_reserva,jadeTalkUsuarios[0].nome,jadeGruposAviso[0].nome,document.querySelector('#jade-wa-aplicacao').value];
+    }finally{api=apiOriginal;window.fetch=fetchOriginal;b.remove();}
+  });
+  assert.deepEqual(corrida,['Atual','Atual','Atual','Atual']);
+  // Duas consultas da mesma fonte, com a primeira chegando por último.
+  const resultado=await p.evaluate(async()=>{
+    const original=api,esperas=[],envios=[];
+    const sel=id=>document.getElementById(id);
+    try{
+      api=async (url,opts)=>{
+        if(opts?.method==='PUT'){envios.push(JSON.parse(opts.body));throw new Error('Teste sem gravação');}
+        if(url.includes('/catalogo-'))return new Promise(resolve=>esperas.push(resolve));
+        return original(url,opts);
+      };
+      await carregarJadePa();
+      const travado=sel('btn-jade-salvar').disabled;
+      await salvarJadePa();
+      await carregarJadePa();
+      const cat=nome=>({modulos:[{nome:'Fiscal',familia:'F',papel:'F'}],
+        servicos:[{oid:'srv-p',nome,nivel:'1',sla:'A',horas:4}]});
+      for(const ok of esperas.slice(2))ok(cat('Atual'));
+      await new Promise(r=>setTimeout(r,20));
+      for(const ok of esperas.slice(0,2))ok(cat('Antigo'));
+      await new Promise(r=>setTimeout(r,20));
+      const serv=sel('jade-abertura-servico-protheus');
+      const nome=JSON.parse(serv.value).nome;
+      serv.value='';
+      await salvarJadePa();
+      sel('jade-previa-se').hidden=true;
+      await salvarJadePa();
+      sel('jade-previa-se').hidden=false;
+      return {travado,nome,total:envios.length,limpo:envios[0]?.aberturaServicoPadrao,
+        omitido:!Object.keys(envios[1]||{}).some(k=>k.startsWith('abertura'))};
+    }finally{api=original;}
+  });
+  assert.deepEqual(resultado,{travado:true,nome:'Atual',total:2,limpo:null,omitido:true});
   quantidade=0;admin=false;
   await p.evaluate(()=>document.documentElement.dataset.theme='dark');
   await atualizar();

@@ -130,6 +130,10 @@ test('campos iniciais: matrículas do solicitante, PA, canal no servidor e zeros
     solicitante:{ cduser:'27', iduser:'00047', nome:'Ana', email:'ana@example.org', cargo:'Analista', telefone:'65999990000' },
     cliente:{ nome:'Cliente Teste', documento:'00123' }, servico:{ oid:'oid-1', nome:'Erro', nivel:'1058', sla:'Médio', horas:16 },
     modulo:{ nome:'Faturamento', familia:'Comercial', papel:'COMERCIAL' }, data:'2026-12-17' };
+  for(const chave of ['oid','nome','sla'])
+    assert.throws(()=>abertura.montarCampos({...base,servico:{...base.servico,[chave]:'🚀'}}),/incompleta/);
+  assert.throws(()=>abertura.montarCampos({...base,modulo:{...base.modulo,familia:'🚀'}}),/módulo/);
+  assert.throws(()=>abertura.montarCampos({...base,titulo:'🚀'}),/assunto/);
   const c = abertura.montarCampos(base);
   assert.equal(c.matrilogado,'00047'); assert.equal(c.cdusat,'00047'); assert.equal(c.iduser,'00047');
   assert.equal(c.cnpjcpf,'00123'); assert.equal(c.codigousuario,'Ana - Cliente Teste'); assert.equal(c.func,'Analista');
@@ -893,19 +897,41 @@ test('job: só e-mails que chegaram depois de ligar, sem repetir; sem módulo no
   assert.equal(await incidentes.abrirPendentesDoJob(1,fonte),null);
 });
 
+test('v134 repetida mantém configuração e permite manter o e-mail com WhatsApp pendente',()=>{
+  const m=require('../backend/database/migrations').find(x=>x.version===134);
+  const antigo=new (require('better-sqlite3'))(':memory:');
+  try{
+    antigo.exec('CREATE TABLE jade_pa_config(abertura_whatsapp INTEGER); INSERT INTO jade_pa_config VALUES (1)');
+    m.run(antigo);m.run(antigo);
+    assert.deepEqual(antigo.prepare('SELECT * FROM jade_pa_config').get(),{
+      abertura_whatsapp:1,abertura_servico_padrao:null,abertura_servico_padrao_se:null});
+  }finally{antigo.close();}
+  db.prepare('DELETE FROM jade_pa_config').run();
+  jadeRepo.salvarConfig(1,fonte,{aberturaModuloPadrao:{nome:'Fiscal',familia:'F'},aberturaModuloPadraoSe:{nome:'Workflow',familia:''}});
+  db.prepare('UPDATE jade_pa_config SET abertura_whatsapp=1').run();
+  jadeRepo.salvarConfig(1,fonte,{aberturaEmail:true});
+  const c=jadeRepo.getConfig(1,fonte);
+  assert.ok(c.aberturaEmail&&c.aberturaWhatsapp);
+  assert.equal(c.aberturaServicoPadrao,null);
+  assert.equal(c.aberturaServicoPadraoSe,null);
+});
+
 test('módulo padrão por produto: Protheus para e-mail e WhatsApp, SoftExpert só no WhatsApp', async t => {
   simular(t);
   db.prepare('DELETE FROM jade_pa_config').run();
   const cat = await (await fetch(url+'/catalogo-softexpert')).json();
   assert.deepEqual(cat.modulos,[{ nome:'Workflow', familia:'' }, { nome:'Documento', familia:'' }]);
   const protheus = { nome:'Compras', familia:'Materiais' }, se = { nome:'Workflow', familia:'' };
-  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadraoSe:se }),/módulo padrão do Protheus/);
-  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadrao:protheus }),/módulo padrão do SoftExpert/);
-  // E-mail é sempre Protheus: não exige o padrão do SoftExpert.
+  const srvProtheus = { oid:'srv-p', nome:'Apoio nas Rotinas Padrões' }, srvSe = { oid:'srv-se', nome:'Erro Médio ou de Menor Impacto' };
+  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadraoSe:se, aberturaServicoPadrao:srvProtheus, aberturaServicoPadraoSe:srvSe }),/módulo padrão do Protheus/);
+  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadrao:protheus, aberturaServicoPadrao:srvProtheus, aberturaServicoPadraoSe:srvSe }),/módulo padrão do SoftExpert/);
+  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadrao:protheus, aberturaModuloPadraoSe:se, aberturaServicoPadraoSe:srvSe }),/serviço padrão do Protheus/);
+  assert.throws(() => jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadrao:protheus, aberturaModuloPadraoSe:se, aberturaServicoPadrao:srvProtheus }),/serviço padrão do SoftExpert/);
+  // E-mail é sempre Protheus: não exige os padrões do SoftExpert nem serviço padrão.
   jadeRepo.salvarConfig(1,fonte,{ aberturaEmail:true, aberturaModuloPadrao:protheus });
-  jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadraoSe:se });
+  jadeRepo.salvarConfig(1,fonte,{ aberturaWhatsapp:true, aberturaModuloPadraoSe:se, aberturaServicoPadrao:srvProtheus, aberturaServicoPadraoSe:srvSe });
   const c = jadeRepo.getConfig(1,fonte);
-  assert.deepEqual([c.aberturaEmail, c.aberturaWhatsapp, c.aberturaModuloPadrao, c.aberturaModuloPadraoSe],[true, true, protheus, se]);
+  assert.deepEqual([c.aberturaEmail, c.aberturaWhatsapp, c.aberturaModuloPadrao, c.aberturaModuloPadraoSe, c.aberturaServicoPadrao, c.aberturaServicoPadraoSe],[true, true, protheus, se, srvProtheus, srvSe]);
 });
 
 // ---------------------------------------------------------------------------

@@ -103,3 +103,39 @@ test('gravação: só administrador liga ou desliga; ligar antes, desligar depoi
   await salvar({ aberturaSoftexpert: true });
   assert.equal(db.prepare("SELECT COUNT(*) n FROM svc_monitor_auditoria WHERE acao = 'jaade_abertura_softexpert' AND usuario_id = 42").get().n, 2);
 });
+test('PUT da Jaade exige administrador para cada campo de abertura, inclusive ao limpar',async t=>{
+  const app=require('express')();
+  let salvar,ler;
+  const get=app.get.bind(app);
+  app.get=(rota,...handlers)=>{
+    if(rota==='/api/ia-service/base-historica/fontes/:id/jade-pa') ler=handlers.at(-1);
+    return get(rota,...handlers);
+  };
+  const put=app.put.bind(app);
+  app.put=(rota,...handlers)=>{
+    if(rota==='/api/ia-service/base-historica/fontes/:id/jade-pa') salvar=handlers.at(-1);
+    return put(rota,...handlers);
+  };
+  require('../backend/routes')(app,{requireAuth:()=>{},requireIaService:()=>{}});
+  t.mock.method(jadePa,'getPainel',()=>({agendas:{}}));
+  simularAntigo(t);
+  for(const role of ['usuario','admin']){
+    let painel;
+    ler({svcEmpresaId:1,session:{role},params:{id:fonte}},{json:d=>{painel=d;}});
+    assert.equal(painel.agendas.admin,role==='admin');
+  }
+  const chamadas=t.mock.method(jadePa,'salvarConfig',async()=>({ok:true}));
+  async function enviar(role,body){
+    const res={codigo:200,status(n){this.codigo=n;return this;},json(d){this.dados=d;}};
+    await salvar({svcEmpresaId:1,session:{role,user_id:42},params:{id:fonte},body},res);
+    return res.codigo;
+  }
+  for(const campo of ['aberturaEmail','aberturaEmailPorCiclo','aberturaEmailSimultaneos','aberturaWhatsapp',
+    'aberturaModuloPadrao','aberturaModuloPadraoSe','aberturaServicoPadrao','aberturaServicoPadraoSe']){
+    assert.equal(await enviar('usuario',{[campo]:null}),403,campo);
+  }
+  assert.equal(chamadas.mock.callCount(),0);
+  assert.equal(await enviar('usuario',{intervaloMinutos:10}),200);
+  assert.equal(await enviar('admin',{aberturaServicoPadrao:{oid:'1',nome:'Apoio'}}),200);
+  assert.equal(chamadas.mock.callCount(),2);
+});

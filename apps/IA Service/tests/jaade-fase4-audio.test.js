@@ -171,3 +171,46 @@ test('parecer 27/12: repetir o pedido em qualquer etapa mantém a etapa e nunca 
   assert.doesNotMatch(JSON.stringify(a.ultimo()), /abrir um chamado, por favor/i);
   assert.match(await a.voz(ok('Sim.')), /JA-\d{8}/);
 });
+
+// 29/12: áudio e escrito alternados na mesma abertura, do início à confirmação (pedido do usuário).
+test('cliente: escrito e áudio alternados em cada pergunta abrem o chamado (regras de sempre)', async t => {
+  const a = await ambiente(t, 'f4-misto-1');
+  assert.match(await a.texto('1'), /Em qual \*sistema\*/);
+  assert.match(await a.voz(ok('é no protheus')), /com suas palavras/i);
+  assert.match(await a.texto(RELATO), /gostaria de enviar um arquivo/);
+  assert.match(await a.voz(ok('não')), /Confira os dados|confira/i);
+  assert.match(String(JSON.stringify(a.ultimo())), /IREPORT aborta/);
+  assert.match(await a.texto('1'), /JA-\d{8}/);
+});
+
+test('cliente: começa por áudio, alterna com escrito, e a transcrição que falha no meio não perde nada', async t => {
+  const a = await ambiente(t, 'f4-misto-2');
+  assert.match(await a.voz(ok('quero abrir um chamado')), /Em qual \*sistema\*/);
+  assert.match(await a.texto('2'), /com suas palavras/i);
+  assert.match(await a.voz({ status: 'falhou', texto: null }), NAO_ENTENDI);
+  assert.match(await a.voz(ok('O workflow de aprovação de contrato não avança para o gestor.')), /gostaria de enviar um arquivo/);
+  assert.match(await a.texto('não tenho'), /Confira os dados|confira/i);
+  const resumo = a.enviadas.at(-1);
+  assert.match(resumo, /SoftExpert/);
+  assert.match(resumo, /workflow de aprovação/);
+  assert.match(await a.voz(ok('sim pode abrir')), /JA-\d{8}|Confira/);
+});
+
+test('cliente com a conversa livre (IA) ligada: escrito e áudio alternados, mesmo com a IA lendo mal', async t => {
+  const a = await ambiente(t, 'f4-misto-ia');
+  t.mock.method(parametros, 'valores', () => ({ 'iatalk.jaade.maquina_v2': true, 'iatalk.jaade.entendimento_ia': true, 'iatalk.jaade.dialogo_ia': false }));
+  const ia = require('../backend/services/jaade-entendimento-ia');
+  const fila = [];
+  ia._definir({ modelo: async () => JSON.stringify({ certeza: 'alta', comentario: '', ...fila.shift() }) });
+  t.after(() => ia._definir());
+  fila.push({ acao: 'abrir' });
+  assert.match(await a.voz(ok('oi, quero abrir um chamado')), /sistema/i);
+  fila.push({ acao: 'conversa' }); // IA não separou o sistema: as regras leem "é no protheus".
+  assert.match(await a.texto('é no protheus'), /com suas palavras/i);
+  fila.push({ acao: 'duvida', comentario: 'Boa pergunta.' }); // relato em forma de pergunta.
+  assert.match(await a.voz(ok('Por que o relatório de vendas do IREPORT aborta quando clico em imprimir?')), /gostaria de enviar um arquivo/);
+  fila.push({ acao: 'nao' });
+  assert.match(await a.texto('não'), /Confira os dados/);
+  fila.push({ acao: 'confirmar' });
+  assert.match(await a.voz(ok('pode abrir')), /JA-\d{8}/);
+});

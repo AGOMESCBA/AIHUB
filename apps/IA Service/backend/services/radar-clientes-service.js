@@ -227,14 +227,16 @@ function associar(empresa, fonte, emails) {
   return emails;
 }
 
-async function catalogoProtheus(empresa, fonte) {
+async function catalogoProtheus(empresa, fonte, { triagemWhatsapp = false } = {}) {
+  // O catálogo manual mantém o filtro histórico. A triagem também precisa classificar customizações.
+  const filtroManual = triagemWhatsapp ? '' : " AND s.IDLEVEL NOT IN ('FSW')";
   const consultar = sql => agente.executarSelectNaFonte(empresa,fonte,{sql,params:{},limit:501});
   let servicos, modulos;
   try {
     servicos = await consultar(`SELECT TOP 501 s.OID AS OIDSERVICO,s.SERVICO AS SERVICOS,l.CDLEVEL,
       l.IDLEVEL AS IDSLA,l.QTRESOLUTIONTIME AS MINUTOS,l.FGRESOLUTIONUNIT AS UNIDADE
       FROM DYNSERVICOS s LEFT JOIN GNSLALEVEL l ON l.CDLEVEL=s.CDLEVEL AND l.CDSLA=s.CDSLA AND l.IDLEVEL=s.IDLEVEL
-      WHERE s.FGENABLED=1 AND s.PRODUTO='Protheus' AND s.IDLEVEL NOT IN ('FSW') ORDER BY s.SERVICO,s.OID`);
+      WHERE s.FGENABLED=1 AND s.PRODUTO='Protheus'${filtroManual} ORDER BY s.SERVICO,s.OID`);
     modulos = await consultar(`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA,r.IDROLE AS PAPELFUNCIONAL
       FROM DYNITSM01 t LEFT JOIN ADROLE r ON r.IDROLE=t.FAMILIA
       WHERE t.FGENABLED=1 AND t.PRODUTO='Protheus' ORDER BY t.MODULO,t.FAMILIA`);
@@ -249,15 +251,26 @@ async function catalogoProtheus(empresa, fonte) {
   };
 }
 
-// Módulos do produto SoftExpert (DYNITSM01): FAMILIA e papel funcional vêm vazios no cadastro.
+// Módulos e serviços do produto SoftExpert (DYNITSM01 + DYNSERVICOS): FAMILIA e papel funcional vêm vazios no cadastro.
 async function modulosSoftexpert(empresa, fonte) {
-  let modulos;
+  const consultar = sql => agente.executarSelectNaFonte(empresa,fonte,{sql,params:{},limit:501});
+  let servicos, modulos;
   try {
-    modulos = await agente.executarSelectNaFonte(empresa,fonte,{ sql:`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA
-      FROM DYNITSM01 t WHERE t.FGENABLED=1 AND t.PRODUTO='SoftExpert' ORDER BY t.MODULO`, params:{}, limit:501 });
-  } catch { erro('Não foi possível consultar os módulos do SoftExpert na fonte selecionada.'); }
-  if (!modulos.length || modulos.length>500) erro('Catálogo de módulos do SoftExpert vazio ou acima do limite de consulta.');
-  return { modulos:modulos.map(m=>({nome:texto(m.MD),familia:texto(m.FAMILIA)})) };
+    servicos = await consultar(`SELECT TOP 501 s.OID AS OIDSERVICO,s.SERVICO AS SERVICOS,l.CDLEVEL,
+      l.IDLEVEL AS IDSLA,l.QTRESOLUTIONTIME AS MINUTOS,l.FGRESOLUTIONUNIT AS UNIDADE
+      FROM DYNSERVICOS s LEFT JOIN GNSLALEVEL l ON l.CDLEVEL=s.CDLEVEL AND l.CDSLA=s.CDSLA AND l.IDLEVEL=s.IDLEVEL
+      WHERE s.FGENABLED=1 AND s.PRODUTO='SoftExpert' ORDER BY s.SERVICO,s.OID`);
+    modulos = await consultar(`SELECT TOP 501 t.MODULO AS MD,t.FAMILIA
+      FROM DYNITSM01 t WHERE t.FGENABLED=1 AND t.PRODUTO='SoftExpert' ORDER BY t.MODULO`);
+  } catch { erro('Não foi possível consultar o catálogo do SoftExpert na fonte selecionada.'); }
+  if (!modulos.length || modulos.length>500 || servicos.length>500) erro('Catálogo de módulos do SoftExpert vazio ou acima do limite de consulta.');
+  return {
+    servicos:servicos.map(s=>({
+      oid:texto(s.OIDSERVICO), nome:texto(s.SERVICOS), nivel:texto(s.CDLEVEL), sla:texto(s.IDSLA),
+      horas:Number(s.UNIDADE)===1 && Number(s.MINUTOS)>0 ? Number(s.MINUTOS)/60 : null
+    })),
+    modulos:modulos.map(m=>({nome:texto(m.MD),familia:texto(m.FAMILIA)}))
+  };
 }
 
 // Serviço escolhido pela regra automática (pode ser FSW, fora da lista manual). Ativo e do produto.

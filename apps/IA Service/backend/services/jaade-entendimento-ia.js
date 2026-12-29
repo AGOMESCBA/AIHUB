@@ -49,7 +49,7 @@ O que cada ação significa:
 - voltar: quer voltar à pergunta anterior.
 - sim / nao: respondeu sim ou não a uma pergunta de sim ou não que não é a confirmação do chamado.
 - consultar: quer saber de chamados que já existem.
-- duvida: perguntou algo sobre este atendimento. conversa: cumprimento, agradecimento ou assunto solto.
+- duvida: perguntou algo sobre este atendimento (prazo, como funciona). Quando a pergunta em aberto pede o problema, uma pergunta sobre o sistema ou o processo é o relato: use responder com relato. conversa: cumprimento, agradecimento ou assunto solto.
 - nao_entendi: sem sentido no contexto, ou áudio mal transcrito que não dá para interpretar.
 
 Regras:
@@ -57,7 +57,7 @@ Regras:
 - Se vier mensagens_anteriores_nao_lidas, elas foram ditas pela pessoa e ainda NÃO foram aproveitadas: tire os dados delas também, junto com a mensagem atual (a atual vale mais se houver conflito).
 - Áudio troca palavras parecidas: "Hum" ou "um" respondendo a uma lista é a opção 1; "pro teus", "protels" é Protheus; sigla soletrada vira sigla ("jota dois a" = "J2A"). Nome próprio fica como foi dito, sem artigo nem "cliente", "empresa", "usuário".
 - Se ela disser o nome de um item de "opcoes", devolva o número dele em "opcao". Se o nome não estiver na lista, devolva em cliente ou usuario conforme a pergunta. Se servir para mais de um item, opcao null e o nome no campo.
-- Quando a pergunta em aberto pede o cliente, um nome solto é cliente. Quando pede o usuário ou solicitante, é usuario. Nome de pessoa e de empresa juntos ("o Elson da Caieira"): preencha os dois.
+- Quando a pergunta em aberto pede o cliente, um nome solto é cliente, mesmo que seja J2A ou a empresa da própria pessoa (nesse caso destino fica null). Quando pede o usuário ou solicitante, é usuario. Nome de pessoa e de empresa juntos ("o Elson da Caieira"): preencha os dois.
 - No pedido de abertura, o que vem depois de "pra" ou "para" costuma ser o cliente e/ou o usuário, mesmo em minúsculas e sem vírgula ("chamado pra fulana agro joão": cliente "fulana agro", usuario "joão").
 - "Abre pra mim" é só jeito de pedir: não define destino. destino só quando ela disser de quem é o chamado e isso estiver em pergunta ou claro na frase.
 - relato é o problema ou pedido em si. Copie o trecho da mensagem com as palavras dela, inteiro, sem resumir, sem corrigir e sem completar; tire só o pedido de abrir chamado, os cumprimentos e a parte que diz cliente ou usuário. Dizer só o sistema, ou explicar qual é o sistema, não é relato. Módulo, rotina ou programa não são o sistema.

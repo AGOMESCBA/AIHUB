@@ -6,7 +6,7 @@ const { getDB } = require('../database');
 const servicosResponder = require('../services/jade-pa-servicos');
 
 const PADRAO = { ativo: false, modo: 'simulacao', devolucaoAtiva: false, referenciaAtiva: false, avisoArquivosAtivo: false, intervaloMinutos: 5, limiteDiario: 30, processamentosSimultaneos: 3, usuarioSoftexpert: null, somenteChamados: [], servicosResponder: [], servicosResponderSe: [], gruposAvisoFalha: [], gruposAvisoSucesso: [],
-  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], destinatariosAvisoWhatsapp: [], aberturaEmail: false, aberturaEmailPorCiclo: 20, aberturaEmailSimultaneos: 3, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null,
+  canalAviso: 'iacommand', destinatariosAvisoFalha: [], destinatariosAvisoSucesso: [], destinatariosAvisoWhatsapp: [], gruposAvisoWhatsapp: [], avisoWhatsappSempre: false, aberturaEmail: false, aberturaEmailPorCiclo: 20, aberturaEmailSimultaneos: 3, aberturaWhatsapp: false, aberturaModuloPadrao: null, aberturaModuloPadraoSe: null, aberturaServicoPadrao: null, aberturaServicoPadraoSe: null,
   avisoRadar: false, gruposAvisoRadar: [], destinatariosAvisoRadar: [] };
 
 // Módulo do chamado quando o error.log não identifica o módulo: { nome, familia } como em DYNITSM01.
@@ -15,6 +15,14 @@ function _moduloPadrao(valor) {
   if (typeof valor === 'string') { try { m = JSON.parse(valor); } catch (_) { m = null; } }
   const nome = String(m?.nome ?? '').trim(), familia = String(m?.familia ?? '').trim();
   return nome ? { nome, familia } : null;
+}
+
+// Serviço padrão do chamado quando a IA não identifica no relato (WhatsApp): { oid, nome } como em DYNSERVICOS.
+function _servicoPadrao(valor) {
+  let s = valor;
+  if (typeof valor === 'string') { try { s = JSON.parse(valor); } catch (_) { s = null; } }
+  const oid = String(s?.oid ?? '').trim(), nome = String(s?.nome ?? '').trim();
+  return oid && nome ? { oid, nome } : null;
 }
 
 function _listaChamados(valor) {
@@ -41,15 +49,16 @@ function _listaDestinatarios(valor) {
 }
 // Celular com DDD sem o 55 (10 ou 11 dígitos) é do Brasil, como no IA Talk.
 function _validarDestinatarios(valor, rotulo) {
-  const lista = _listaDestinatarios(valor).filter(d => d.nome || d.telefone)
+  const brutos = _listaDestinatarios(valor).filter(d => d.nome || d.telefone)
     .map(d => ({ ...d, telefone: /^\d{10,11}$/.test(d.telefone) ? `55${d.telefone}` : d.telefone }));
-  if (lista.length > MAX_DESTINATARIOS) throw Object.assign(new Error(`${rotulo}: no máximo ${MAX_DESTINATARIOS} pessoas.`), { status: 400 });
-  for (const d of lista) {
+  for (const d of brutos) {
     if (!d.nome || d.nome.length > 80) throw Object.assign(new Error(`${rotulo}: informe o nome de cada pessoa (até 80 letras).`), { status: 400 });
     if (!/^\d{12,13}$/.test(d.telefone)) throw Object.assign(new Error(`${rotulo}: telefone de ${d.nome} inválido (use DDD e número, ex.: 65 99999-0000).`), { status: 400 });
   }
   const vistos = new Set();
-  return lista.filter(d => !vistos.has(d.telefone) && vistos.add(d.telefone));
+  const lista = brutos.filter(d => !vistos.has(d.telefone) && vistos.add(d.telefone));
+  if (lista.length > MAX_DESTINATARIOS) throw Object.assign(new Error(`${rotulo}: no máximo ${MAX_DESTINATARIOS} pessoas.`), { status: 400 });
+  return lista;
 }
 
 // Data local do servidor (YYYY-MM-DD): o "hoje" do contador de leituras, como o limite diário.
@@ -73,8 +82,9 @@ function _config(row, empresaId, fonteId) {
     // Abertura de chamados no SoftExpert pelo job: varre todos os e-mails sem chamado (23/12), N por ciclo.
     aberturaEmail: row.abertura_email === 1, aberturaEmailPorCiclo: row.abertura_email_por_ciclo ?? PADRAO.aberturaEmailPorCiclo,
     aberturaEmailSimultaneos: row.abertura_email_simultaneos ?? PADRAO.aberturaEmailSimultaneos, aberturaWhatsapp: row.abertura_whatsapp === 1, aberturaEmailDesdeId: row.abertura_email_desde_id ?? null,
-    // Módulo padrão por produto, comum aos canais: Protheus (e-mail e WhatsApp) e SoftExpert (WhatsApp).
+    // Módulo e serviço padrão por produto: Protheus (e-mail/WhatsApp) e SoftExpert (WhatsApp).
     aberturaModuloPadrao: _moduloPadrao(row.abertura_modulo_padrao), aberturaModuloPadraoSe: _moduloPadrao(row.abertura_modulo_padrao_se),
+    aberturaServicoPadrao: _servicoPadrao(row.abertura_servico_padrao), aberturaServicoPadraoSe: _servicoPadrao(row.abertura_servico_padrao_se),
     intervaloMinutos: row.intervalo_minutos, limiteDiario: row.limite_diario,
     intervaloAuxOriginal: row.intervalo_aux_original ?? row.intervalo_minutos,
     agendaPausada: !!row.agenda_pausada, paPausado: !!row.pa_pausado,
@@ -90,6 +100,8 @@ function _config(row, empresaId, fonteId) {
     canalAviso: CANAIS_AVISO.includes(row.canal_aviso) ? row.canal_aviso : PADRAO.canalAviso,
     destinatariosAvisoFalha: _listaDestinatarios(row.destinatarios_aviso_falha), destinatariosAvisoSucesso: _listaDestinatarios(row.destinatarios_aviso_sucesso),
     destinatariosAvisoWhatsapp: _listaDestinatarios(row.destinatarios_aviso_whatsapp),
+    gruposAvisoWhatsapp: _listaGrupos(row.grupos_aviso_whatsapp),
+    avisoWhatsappSempre: row.aviso_whatsapp_sempre === 1,
     // Aviso à equipe dos chamados abertos pelo job do Radar (e-mail), pelo mesmo canal do aviso do PA (mig. 119).
     avisoRadar: row.aviso_radar === 1, gruposAvisoRadar: _listaGrupos(row.grupos_aviso_radar), destinatariosAvisoRadar: _listaDestinatarios(row.destinatarios_aviso_radar),
   };
@@ -127,6 +139,8 @@ function _salvarConfig(empresaId, fonteId, dados) {
     servicosResponderSe: dados.servicosResponderSe === undefined ? atual.servicosResponderSe : servicosResponder.validarServicos(dados.servicosResponderSe),
     gruposAvisoFalha: dados.gruposAvisoFalha === undefined ? atual.gruposAvisoFalha : _listaGrupos(dados.gruposAvisoFalha),
     gruposAvisoSucesso: dados.gruposAvisoSucesso === undefined ? atual.gruposAvisoSucesso : _listaGrupos(dados.gruposAvisoSucesso),
+    gruposAvisoWhatsapp: dados.gruposAvisoWhatsapp === undefined ? atual.gruposAvisoWhatsapp : _listaGrupos(dados.gruposAvisoWhatsapp),
+    avisoWhatsappSempre: dados.avisoWhatsappSempre === undefined ? atual.avisoWhatsappSempre : dados.avisoWhatsappSempre === true,
     canalAviso: dados.canalAviso === undefined ? atual.canalAviso : dados.canalAviso,
     destinatariosAvisoFalha: dados.destinatariosAvisoFalha === undefined ? atual.destinatariosAvisoFalha : _validarDestinatarios(dados.destinatariosAvisoFalha, 'Sem PA'),
     destinatariosAvisoSucesso: dados.destinatariosAvisoSucesso === undefined ? atual.destinatariosAvisoSucesso : _validarDestinatarios(dados.destinatariosAvisoSucesso, 'Com PA'),
@@ -137,6 +151,8 @@ function _salvarConfig(empresaId, fonteId, dados) {
     aberturaWhatsapp: dados.aberturaWhatsapp === undefined ? atual.aberturaWhatsapp : dados.aberturaWhatsapp === true,
     aberturaModuloPadrao: dados.aberturaModuloPadrao === undefined ? atual.aberturaModuloPadrao : _moduloPadrao(dados.aberturaModuloPadrao),
     aberturaModuloPadraoSe: dados.aberturaModuloPadraoSe === undefined ? atual.aberturaModuloPadraoSe : _moduloPadrao(dados.aberturaModuloPadraoSe),
+    aberturaServicoPadrao: dados.aberturaServicoPadrao === undefined ? atual.aberturaServicoPadrao : _servicoPadrao(dados.aberturaServicoPadrao),
+    aberturaServicoPadraoSe: dados.aberturaServicoPadraoSe === undefined ? atual.aberturaServicoPadraoSe : _servicoPadrao(dados.aberturaServicoPadraoSe),
     avisoRadar: dados.avisoRadar === undefined ? atual.avisoRadar : dados.avisoRadar === true,
     gruposAvisoRadar: dados.gruposAvisoRadar === undefined ? atual.gruposAvisoRadar : _listaGrupos(dados.gruposAvisoRadar),
     destinatariosAvisoRadar: dados.destinatariosAvisoRadar === undefined ? atual.destinatariosAvisoRadar : _validarDestinatarios(dados.destinatariosAvisoRadar, 'Radar'),
@@ -144,12 +160,24 @@ function _salvarConfig(empresaId, fonteId, dados) {
   for (const m of [novo.aberturaModuloPadrao, novo.aberturaModuloPadraoSe]) {
     if (m && (m.nome.length > 100 || m.familia.length > 100)) throw Object.assign(new Error('Módulo padrão inválido.'), { status: 400 });
   }
+  for (const s of [novo.aberturaServicoPadrao, novo.aberturaServicoPadraoSe]) {
+    if (s && (s.oid.length > 64 || s.nome.length > 150)) throw Object.assign(new Error('Serviço padrão inválido.'), { status: 400 });
+  }
   // E-mail (Error.log) é sempre Protheus; WhatsApp pode ser dos dois produtos.
   if ((novo.aberturaEmail || novo.aberturaWhatsapp) && !novo.aberturaModuloPadrao) {
     throw Object.assign(new Error('Escolha o módulo padrão do Protheus para quando o módulo não for identificado.'), { status: 400 });
   }
   if (novo.aberturaWhatsapp && !novo.aberturaModuloPadraoSe) {
     throw Object.assign(new Error('Escolha o módulo padrão do SoftExpert para quando o módulo não for identificado.'), { status: 400 });
+  }
+  // v134: permitir manutenção independente sem ativar nem apagar padrões da fila legada.
+  const legadoPendente = atual.aberturaWhatsapp && (!atual.aberturaServicoPadrao || !atual.aberturaServicoPadraoSe)
+    && !['aberturaServicoPadrao','aberturaServicoPadraoSe'].some(k=>atual[k]&&!novo[k]);
+  if (novo.aberturaWhatsapp && !legadoPendente && !novo.aberturaServicoPadrao) {
+    throw Object.assign(new Error('Escolha o serviço padrão do Protheus para quando o serviço não for identificado.'), { status: 400 });
+  }
+  if (novo.aberturaWhatsapp && !legadoPendente && !novo.aberturaServicoPadraoSe) {
+    throw Object.assign(new Error('Escolha o serviço padrão do SoftExpert para quando o serviço não for identificado.'), { status: 400 });
   }
   // Marca histórica do último e-mail ao ligar (desde 23/12 o job NÃO usa mais como corte: varre todos).
   novo.aberturaEmailDesdeId = !novo.aberturaEmail ? null
@@ -161,30 +189,33 @@ function _salvarConfig(empresaId, fonteId, dados) {
   if (novo.somenteChamados.length > 20 || novo.somenteChamados.some(n => !/^\d{1,10}$/.test(n))) {
     throw Object.assign(new Error('Chamados permitidos: informe até 20 números, separados por vírgula.'), { status: 400 });
   }
-  for (const grupos of [novo.gruposAvisoFalha, novo.gruposAvisoSucesso, novo.gruposAvisoRadar]) {
+  for (const grupos of [novo.gruposAvisoFalha, novo.gruposAvisoSucesso, novo.gruposAvisoRadar, novo.gruposAvisoWhatsapp]) {
     if (grupos.length > 20 || grupos.some(g => !/^[\w-]{1,64}$/.test(g))) throw Object.assign(new Error('Grupos de aviso inválidos.'), { status: 400 });
   }
-  getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, atualizado_em,
-      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, destinatarios_aviso_whatsapp, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, servicos_responder_se,
+  getDB().prepare(`INSERT INTO jade_pa_config (empresa_id, fonte_id, ativo, modo, devolucao_ativa, referencia_ativa, aviso_arquivos_ativo, intervalo_minutos, limite_diario, processamentos_simultaneos, usuario_softexpert, somente_chamados, grupos_aviso_falha, grupos_aviso_sucesso, grupos_aviso_whatsapp, aviso_whatsapp_sempre, atualizado_em,
+      canal_aviso, destinatarios_aviso_falha, destinatarios_aviso_sucesso, destinatarios_aviso_whatsapp, servicos_responder, coletar_logs, abertura_email, abertura_whatsapp, abertura_email_desde_id, abertura_modulo_padrao, abertura_modulo_padrao_se, abertura_servico_padrao, abertura_servico_padrao_se, servicos_responder_se,
       aviso_radar, grupos_aviso_radar, destinatarios_aviso_radar, abertura_email_por_ciclo, abertura_email_simultaneos)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (empresa_id, fonte_id) DO UPDATE SET ativo = excluded.ativo, modo = excluded.modo, devolucao_ativa = excluded.devolucao_ativa,
       referencia_ativa = excluded.referencia_ativa, aviso_arquivos_ativo = excluded.aviso_arquivos_ativo, coletar_logs = excluded.coletar_logs,
       intervalo_minutos = excluded.intervalo_minutos, limite_diario = excluded.limite_diario,
       processamentos_simultaneos = excluded.processamentos_simultaneos, usuario_softexpert = excluded.usuario_softexpert,
       somente_chamados = excluded.somente_chamados, grupos_aviso_falha = excluded.grupos_aviso_falha,
-      grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, atualizado_em = excluded.atualizado_em,
+      grupos_aviso_sucesso = excluded.grupos_aviso_sucesso, grupos_aviso_whatsapp = excluded.grupos_aviso_whatsapp, aviso_whatsapp_sempre = excluded.aviso_whatsapp_sempre, atualizado_em = excluded.atualizado_em,
       canal_aviso = excluded.canal_aviso, destinatarios_aviso_falha = excluded.destinatarios_aviso_falha,
       destinatarios_aviso_sucesso = excluded.destinatarios_aviso_sucesso, destinatarios_aviso_whatsapp = excluded.destinatarios_aviso_whatsapp, servicos_responder = excluded.servicos_responder,
       abertura_email = excluded.abertura_email, abertura_whatsapp = excluded.abertura_whatsapp, abertura_email_desde_id = excluded.abertura_email_desde_id,
       abertura_modulo_padrao = excluded.abertura_modulo_padrao, abertura_modulo_padrao_se = excluded.abertura_modulo_padrao_se,
+      abertura_servico_padrao = excluded.abertura_servico_padrao, abertura_servico_padrao_se = excluded.abertura_servico_padrao_se,
       servicos_responder_se = excluded.servicos_responder_se, aviso_radar = excluded.aviso_radar,
       grupos_aviso_radar = excluded.grupos_aviso_radar, destinatarios_aviso_radar = excluded.destinatarios_aviso_radar,
       abertura_email_por_ciclo = excluded.abertura_email_por_ciclo, abertura_email_simultaneos = excluded.abertura_email_simultaneos`)
     .run(Number(empresaId), fonteId, novo.ativo ? 1 : 0, novo.modo, novo.devolucaoAtiva ? 1 : 0, novo.referenciaAtiva ? 1 : 0, novo.avisoArquivosAtivo ? 1 : 0, novo.intervaloMinutos, novo.limiteDiario, novo.processamentosSimultaneos,
       novo.usuarioSoftexpert, novo.somenteChamados.length ? novo.somenteChamados.join(',') : null,
       novo.gruposAvisoFalha.length ? JSON.stringify(novo.gruposAvisoFalha) : null,
-      novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null, new Date().toISOString(),
+      novo.gruposAvisoSucesso.length ? JSON.stringify(novo.gruposAvisoSucesso) : null,
+      novo.gruposAvisoWhatsapp.length ? JSON.stringify(novo.gruposAvisoWhatsapp) : null,
+      novo.avisoWhatsappSempre ? 1 : 0, new Date().toISOString(),
       novo.canalAviso, novo.destinatariosAvisoFalha.length ? JSON.stringify(novo.destinatariosAvisoFalha) : null,
       novo.destinatariosAvisoSucesso.length ? JSON.stringify(novo.destinatariosAvisoSucesso) : null,
       novo.destinatariosAvisoWhatsapp.length ? JSON.stringify(novo.destinatariosAvisoWhatsapp) : null,
@@ -193,6 +224,8 @@ function _salvarConfig(empresaId, fonteId, dados) {
       novo.aberturaEmail ? 1 : 0, novo.aberturaWhatsapp ? 1 : 0, novo.aberturaEmailDesdeId,
       novo.aberturaModuloPadrao ? JSON.stringify(novo.aberturaModuloPadrao) : null,
       novo.aberturaModuloPadraoSe ? JSON.stringify(novo.aberturaModuloPadraoSe) : null,
+      novo.aberturaServicoPadrao ? JSON.stringify(novo.aberturaServicoPadrao) : null,
+      novo.aberturaServicoPadraoSe ? JSON.stringify(novo.aberturaServicoPadraoSe) : null,
       novo.servicosResponderSe.length ? JSON.stringify(novo.servicosResponderSe) : null,
       novo.avisoRadar ? 1 : 0, novo.gruposAvisoRadar.length ? JSON.stringify(novo.gruposAvisoRadar) : null,
       novo.destinatariosAvisoRadar.length ? JSON.stringify(novo.destinatariosAvisoRadar) : null, novo.aberturaEmailPorCiclo, novo.aberturaEmailSimultaneos);
