@@ -174,6 +174,14 @@ test('Etapa 1 · produção nasce 100% desabilitada e habilita gradualmente só 
     const apiOn = await httpReq(port, 'GET', '/api/iahub/pessoas');
     assert.equal(apiOn.status, 200);
     assert.equal(apiOn.body.empresa, '1');
+
+    const postProxy = await httpReq(port, 'POST', '/api/iahub/pessoas', {
+      'Content-Type': 'application/json',
+      'X-IAHub-Pessoas': '1',
+      Origin: 'https://app.c3isystems.com.br',
+      'X-Forwarded-Host': 'app.c3isystems.com.br',
+    }, { empresa: '1', acao: 'Contar' });
+    assert.notEqual(postProxy.status, 403);
   } finally {
     await new Promise(r => server.close(r));
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;

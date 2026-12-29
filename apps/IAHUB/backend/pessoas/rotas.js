@@ -78,7 +78,13 @@ function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
     const empresa=res.locals.empresa;
     const host=req.get('host');
     const origem=req.get('origin');
-    const mesmaOrigem=origem===req.protocol+'://'+host || (gradual() && origem==='https://'+host);
+    const xfh=gradual()?String(req.get('x-forwarded-host')||'').split(',')[0].trim():'';
+    const origens=new Set([req.protocol+'://'+host]);
+    if(gradual()){
+      origens.add('https://'+host);
+      if(xfh && /^[a-z0-9.-]+(:\d+)?$/i.test(xfh)) origens.add('https://'+xfh).add('http://'+xfh);
+    }
+    const mesmaOrigem=origens.has(origem) || (gradual() && req.get('sec-fetch-site')==='same-origin' && typeof origem==='string' && origem.startsWith('https://'));
     if(!mesmaOrigem || !req.is('application/json') ||
         req.get('X-IAHub-Pessoas')!=='1' || req.body?.empresa!==empresa ||
         Object.keys(req.body).some(k=>!['empresa','acao','corpo'].includes(k))) return res.sendStatus(403);
