@@ -1,4 +1,4 @@
-// IAHub · skin Aurora. Camada sobre as telas da Clássica: não substitui abas, menus, empresa por aba,
+// IAHub · skin Aurora 1.1. Camada sobre as telas da Clássica: não substitui abas, menus, empresa por aba,
 // mensagens nem sessão. Os botões novos acionam os originais, que continuam na página (só fora da vista);
 // por isso uma função nova na Clássica já vale aqui. O que a barra do topo e o rodapé do menu tiverem e
 // este arquivo não conhecer aparece sozinho no menu da conta (ver itensDaConta).
@@ -340,6 +340,7 @@
   function lembrar(chave) {
     if (!temHub || !chave || chave === ultimaRotina) return;
     ultimaRotina = chave;
+    eu.recentes = [{ chave }, ...eu.recentes.filter((r) => r.chave !== chave)];
     gravar('/api/aparencia/recentes', 'POST', { chave }).catch(() => {});
   }
 
@@ -632,6 +633,47 @@
     if (frase) frase.textContent = frase.textContent.replace('ou use as abas acima', 'ou use o menu');
   }
 
+  // Início do sistema: saudação e pesquisa, as rotinas da pessoa em destaque e todas as rotinas em colunas.
+  // O inicio-sistemas.js redesenha a tela quando o menu muda ou em "Recolher tudo"; aqui ela é vestida de novo.
+  const ONDAS = Array.from({ length: 15 }, (_, k) => `<path opacity="${(0.06 + k * 0.014).toFixed(3)}" d="M0 ${150 + k * 7}C380 ${40 + k * 17} 720 ${290 - k * 7} 1080 ${120 + k * 9}S1620 ${k * 20 - 20} 1900 ${70 + k * 11}"/>`).join('');
+  function vestirInicio() {
+    const inicio = $('#mdi-empty');
+    const barra = inicio && $(':scope > .inicio-barra', inicio);
+    if (!barra) return;
+    const topo = novo(`<div class="au-abre"><svg viewBox="0 0 1900 260" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${ONDAS}</svg><div><h1></h1><p></p></div>
+      <button type="button" class="au-b au-campo">${ic('busca')}<span>O que você quer abrir?</span><kbd>Ctrl K</kbd></button></div>`);
+    $('.au-campo', topo).addEventListener('click', (e) => buscar(e.currentTarget));
+    const corpo = novo('<div class="au-corpo"><div class="au-dest" role="group" aria-label="Suas rotinas" hidden></div></div>');
+    const soltos = $$(':scope > .inicio-grupo', inicio);
+    const grupos = novo('<div class="au-grupos"></div>');
+    grupos.append(...soltos);
+    $('h1', barra).replaceWith(novo('<h2>Todas as rotinas</h2>'));
+    barra.hidden = !soltos.length;
+    corpo.append(barra, grupos);
+    corpo.append(...inicio.children);
+    inicio.replaceChildren(topo, corpo);
+  }
+  // Primeiro as favoritas; se faltar, as últimas usadas. Sempre dentro do que está no menu da pessoa.
+  function pintarInicio(links, favs, nome) {
+    const topo = $('#mdi-empty > .au-abre');
+    if (!topo) return;
+    const quem = pessoa().primeiro;
+    trocar($('h1', topo), esc(`${saudacao()}${quem ? `, ${quem}` : ''}`));
+    trocar($('p', topo), esc([nome, empresaGeral()].filter(Boolean).join(' · ')));
+    const usadas = eu.recentes.map((r) => links.find((l) => l.chave === r.chave)).filter((l) => l && !favs.includes(l));
+    const itens = [...favs.slice(-5), ...usadas].slice(0, 5);
+    const dest = $('#mdi-empty .au-dest');
+    const assina = JSON.stringify(itens.map((l) => [l.chave, l.nome, favs.includes(l)]));
+    if (dest._assina === assina) return;
+    dest._assina = assina;
+    dest.hidden = !itens.length;
+    dest.replaceChildren(...itens.map((l) => {
+      const b = novo(`<button type="button" class="au-b" title="${esc(l.nome)}"><i>${ic(iconeDaRotina(l.nome))}</i>${favs.includes(l) ? ic('estrela') : ''}<span><strong>${esc(l.nome)}</strong><small>${esc(l.secao)}</small></span></button>`);
+      b.addEventListener('click', () => linksDaTela().find((x) => x.chave === l.chave)?.el.click());
+      return b;
+    }));
+  }
+
   function atualizar() {
     if (!au.sb) return;
     agruparGestao();
@@ -646,17 +688,10 @@
     $$('.inicio-grupo-cab').forEach((h) => {
       if ($('.au-i', h)) return;
       const nome = h.textContent.replace(/^[^\p{L}\p{N}]+/u, '').trim();
-      h.innerHTML = `${ic(iconeDaSecao(nome))}<span>${esc(nome)}</span>`;
+      h.innerHTML = `${ic(iconeDaSecao(nome))}<span>${esc(nome)}</span><small aria-hidden="true">${$$('.inicio-card', h.parentElement).length}</small>`;
     });
 
-    // Grupos do Início em colunas, um painel por grupo, com o ícone de cada rotina.
-    const inicio = $('#mdi-empty');
-    const soltos = inicio ? $$(':scope > .inicio-grupo', inicio) : [];
-    if (soltos.length) {
-      const colunas = novo('<div class="au-grupos"></div>');
-      soltos[0].before(colunas);
-      colunas.append(...soltos);
-    }
+    vestirInicio();
     $$('.inicio-card').forEach((k) => {
       const i = $('.inicio-card-icon', k);
       if (i && !$('.au-i', i)) i.innerHTML = ic(iconeDaRotina($('strong', k)?.textContent));
@@ -670,6 +705,7 @@
 
     const links = linksDaTela();
     const favs = eu.favoritas.map((c) => links.find((l) => l.chave === c)).filter(Boolean);
+    pintarInicio(links, favs, nome);
     const caixa = $('.au-favs', au.topo);
     caixa.hidden = !favs.length;
     const lista = $('.au-favs-l', caixa);

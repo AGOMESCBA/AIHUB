@@ -6,6 +6,8 @@ Data: 28/12/2026. Complementa o [plano](PLANO-NOVA-UX-IAHUB.md).
 
 Legenda: **A** = teste automático no navegador. **M** = falta conferir à mão, com dados reais.
 
+**Versão 1.1 (29/12/2026):** novo Início dos sistemas que têm essa tela (IA Service, IA Command, IA Talk e IA Licita): saudação e pesquisa no alto, até cinco cartões com as favoritas e as últimas rotinas da pessoa, e todas as rotinas em colunas. "Recolher tudo" e abrir ou fechar cada grupo continuam. O IA Recruit não tem Início e não mudou. A Clássica não mudou.
+
 ## Comum a todos os sistemas
 
 | Funcionalidade de hoje | Onde fica na Aurora | Prova |
