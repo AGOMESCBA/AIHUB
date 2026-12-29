@@ -140,6 +140,8 @@ function httpReq(port, method, reqPath, headers = {}, body = null) {
 test('Etapa 1 · produção nasce 100% desabilitada e habilita gradualmente só com IAHUB_PESSOAS_HABILITADO=1', async () => {
   const prevNodeEnv = process.env.NODE_ENV;
   const prevHab = process.env.IAHUB_PESSOAS_HABILITADO;
+  const prevOrigem = process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA;
+  delete process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA;
   process.env.NODE_ENV = 'production';
   delete process.env.IAHUB_PESSOAS_HABILITADO;
 
@@ -151,6 +153,7 @@ test('Etapa 1 · produção nasce 100% desabilitada e habilita gradualmente só 
   });
   registrar(app, { requireAuth: (_r, _s, n) => n(), requireAdmin: (_r, _s, n) => n() }, {
     verificar: () => true,
+    servico: { executar: () => 42 },
   });
 
   const server = await new Promise(resolve => {
@@ -175,16 +178,29 @@ test('Etapa 1 · produção nasce 100% desabilitada e habilita gradualmente só 
     assert.equal(apiOn.status, 200);
     assert.equal(apiOn.body.empresa, '1');
 
-    const postProxy = await httpReq(port, 'POST', '/api/iahub/pessoas', {
-      'Content-Type': 'application/json',
-      'X-IAHub-Pessoas': '1',
-      Origin: 'https://app.c3isystems.com.br',
-      'X-Forwarded-Host': 'app.c3isystems.com.br',
-    }, { empresa: '1', acao: 'Contar' });
-    assert.notEqual(postProxy.status, 403);
+    const publica = 'https://app.c3isystems.com.br';
+    const postar = headers => httpReq(port, 'POST', '/api/iahub/pessoas', {
+      'Content-Type':'application/json', 'X-IAHub-Pessoas':'1', ...headers
+    }, {empresa:'1',acao:'Contar'});
+    const proxy = {Origin:publica,'X-Forwarded-Host':'app.c3isystems.com.br'};
+    assert.equal((await postar(proxy)).status,403);
+    assert.equal((await postar({Origin:'http://127.0.0.1:'+port})).status,200);
+    assert.equal((await postar({Host:'app.c3isystems.com.br',Origin:publica})).status,200);
+    process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA = publica;
+    const postProxy = await postar(proxy);
+    assert.equal(postProxy.status,200);
+    assert.deepEqual(postProxy.body,{resultado:42});
+    for (const headers of [
+      {}, {Origin:'null'}, {Origin:'https://outro.invalid','Sec-Fetch-Site':'same-origin'},
+      {Origin:'https://outro.invalid','X-Forwarded-Host':'outro.invalid'},
+      {Origin:publica+':8443'}, {Origin:publica+'.invalid'}, {Origin:publica+'/'},
+      {Origin:'http://app.c3isystems.com.br','X-Forwarded-Host':'app.c3isystems.com.br'},
+      {Origin:publica,'Sec-Fetch-Site':'cross-site'}
+    ]) assert.equal((await postar(headers)).status,403);
   } finally {
     await new Promise(r => server.close(r));
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+    if (prevOrigem === undefined) delete process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA; else process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA = prevOrigem;
     if (prevHab === undefined) delete process.env.IAHUB_PESSOAS_HABILITADO; else process.env.IAHUB_PESSOAS_HABILITADO = prevHab;
   }
 });

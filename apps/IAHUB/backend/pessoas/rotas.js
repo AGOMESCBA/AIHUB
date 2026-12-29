@@ -25,6 +25,29 @@ function validarAdmin(usuario,empresa,sistema) {
     produtos.find(s=>s.code===code)?.active===true &&
     liberacoes.find(s=>s.company_id===empresa && s.system_code===code)?.active===true);
 }
+// O proxy pode substituir o Host. Nesse caso, só uma origem pública
+// configurada pelo operador autoriza o endereço externo.
+function origemPermitida(req) {
+  const origem=req.get('origin');
+  const host=req.get('host');
+  const site=req.get('sec-fetch-site');
+  if (!origem || !host || (site && site!=='same-origin')) return false;
+  try {
+    const url=new URL(origem);
+    if (origem!==url.origin || !['https:','http:'].includes(url.protocol)) return false;
+    const autoridade=new URL(url.protocol+'//'+host);
+    if (autoridade.username || autoridade.password || autoridade.pathname!=='/' ||
+        autoridade.search || autoridade.hash || /[\s,\\/@?#]/.test(host)) return false;
+    if (origem===autoridade.origin && (url.protocol===req.protocol+':' ||
+        (gradual() && url.protocol==='https:'))) return true;
+    if (!gradual() || url.protocol!=='https:') return false;
+    const publica=process.env.IAHUB_PESSOAS_ORIGEM_PUBLICA?.trim();
+    return origem===publica;
+  } catch {
+    return false;
+  }
+}
+
 function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
   const ativo=opcoes.ativo || habilitada;
   const verificar=opcoes.verificar || validarAdmin;
@@ -76,16 +99,7 @@ function registrar(app,{requireAuth,requireAdmin},opcoes={}) {
   app.get(api,...proteger,(req,res)=>res.json({empresa:res.locals.empresa}));
   app.post(api,...proteger,(req,res)=>{
     const empresa=res.locals.empresa;
-    const host=req.get('host');
-    const origem=req.get('origin');
-    const xfh=gradual()?String(req.get('x-forwarded-host')||'').split(',')[0].trim():'';
-    const origens=new Set([req.protocol+'://'+host]);
-    if(gradual()){
-      origens.add('https://'+host);
-      if(xfh && /^[a-z0-9.-]+(:\d+)?$/i.test(xfh)) origens.add('https://'+xfh).add('http://'+xfh);
-    }
-    const mesmaOrigem=origens.has(origem) || (gradual() && req.get('sec-fetch-site')==='same-origin' && typeof origem==='string' && origem.startsWith('https://'));
-    if(!mesmaOrigem || !req.is('application/json') ||
+    if(!origemPermitida(req) || !req.is('application/json') ||
         req.get('X-IAHub-Pessoas')!=='1' || req.body?.empresa!==empresa ||
         Object.keys(req.body).some(k=>!['empresa','acao','corpo'].includes(k))) return res.sendStatus(403);
     const limite=req.body?.acao==='Importar seleção'?256000:12000;
