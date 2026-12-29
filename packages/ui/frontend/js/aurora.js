@@ -29,6 +29,26 @@
   const SISTEMA = CASA.find(([p]) => location.pathname.startsWith(p))?.[1] || '';
   if (SISTEMA) raiz.dataset.auSistema = SISTEMA;
 
+  // IA Gestão e IA Recruit não têm tema escuro na Clássica (auth.js). Na Aurora a camada guarda a escolha,
+  // separada por sistema como nos outros, e repassa às telas internas. Nos demais sistemas o auth.js já troca
+  // a rotina (nível 1); a camada só alcança as telas embutidas dentro dela (nível 2 em diante).
+  const TEMA_PROPRIO = { 'ia-admin': 'aurora_tema_gestao', recrutamento: 'aurora_tema_recruit' }[SISTEMA] || '';
+  if (TEMA_PROPRIO) { try { if (localStorage.getItem(TEMA_PROPRIO) === 'dark') raiz.setAttribute('data-theme', 'dark'); } catch (_) {} }
+  const temaEscuro = () => raiz.dataset.theme === 'dark';
+  function repassarTema(doc, nivel = 0) {
+    if (!doc?.documentElement) return;
+    if (nivel > (TEMA_PROPRIO ? 0 : 1)) doc.documentElement.setAttribute('data-theme', temaEscuro() ? 'dark' : 'light');
+    $$('iframe', doc).forEach((f) => { try { repassarTema(f.contentDocument, nivel + 1); } catch (_) { /* outro endereço */ } });
+  }
+  const temTema = () => !!TEMA_PROPRIO || !!$(TEMA);
+  function trocarTema() {
+    if (!TEMA_PROPRIO) { $(TEMA)?.click(); setTimeout(() => repassarTema(document), 0); return; }
+    const escuro = !temaEscuro();
+    try { localStorage.setItem(TEMA_PROPRIO, escuro ? 'dark' : 'light'); } catch (_) {}
+    raiz.setAttribute('data-theme', escuro ? 'dark' : 'light');
+    repassarTema(document);
+  }
+
   // ── Preferências ──────────────────────────────────────────────────────────────
   // Sem sessão do IAHub (atendente que entrou no IA Talk por telefone): pesquisa e menu seguem só com o
   // que está no menu da própria tela; favoritas e recentes ficam escondidas.
@@ -207,15 +227,15 @@
     $$('svg, .nav-icon, [class*="badge"], [id*="qtd"]', c).forEach((x) => x.remove());
     return c.textContent.replace(/\s+/g, ' ').trim() || el.title || el.getAttribute('aria-label') || '';
   }
-  // Botão de tema sempre à vista. Quem troca é o botão da própria tela; sem ele (IA Recruit, IA Gestão), não aparece.
+  // Botão de tema sempre à vista. Quem troca é o botão da própria tela ou, sem ele, a camada (trocarTema).
   function botaoTema() {
     const b = novo('<button type="button" class="au-b au-tema" hidden></button>');
-    b.addEventListener('click', () => { $(TEMA)?.click(); setTimeout(() => pintarTema(b), 0); });
+    b.addEventListener('click', () => { trocarTema(); setTimeout(() => pintarTema(b), 0); });
     return b;
   }
   function pintarTema(b) {
     const escuro = raiz.dataset.theme === 'dark';
-    b.hidden = !$(TEMA);
+    b.hidden = !temTema();
     trocar(b, ic(escuro ? 'sol' : 'lua'));
     b.title = escuro ? 'Usar tema claro' : 'Usar tema escuro';
     b.setAttribute('aria-label', b.title);
@@ -263,9 +283,9 @@
   function conta(dono) {
     const p = pessoa();
     const no = novo(`<div class="au-painel au-conta" role="dialog" aria-label="Sua conta"><div class="au-quem"><span class="au-av">${esc(p.iniciais)}</span><span><strong>${esc(p.nome)}</strong><small>${esc(empresaGeral())}</small></span></div></div>`);
-    if ($(TEMA)) {
+    if (temTema()) {
       const t = novo(`<button type="button" class="au-b au-astro" aria-label="Trocar entre tema claro e escuro" title="Claro ou escuro"><span>${ic('sol')}</span><span>${ic('lua')}</span></button>`);
-      t.addEventListener('click', () => $(TEMA).click());
+      t.addEventListener('click', trocarTema);
       $('.au-quem', no).append(t);
     }
     if (TELA !== 'hub' && botaoGeral()) {
@@ -350,14 +370,22 @@
   }
   // No IA Command e no IA Recruit a lista de empresas da guia não tem id.
   const listaDaGuia = () => $('#_mdi-seletor-empresa') || $$('body > div[style*="max-content"]').find((d) => $('button[data-id]', d));
+  // Essa lista sem id recebe a mesma aparência das outras (aurora.css); a atual é a que tem o ✓.
+  function vestirListaDaGuia() {
+    const d = listaDaGuia();
+    if (!d || d.id || d.classList.contains('au-lista-emp')) return;
+    d.classList.add('au-lista-emp');
+    $$('button[data-id]', d).forEach((b) => b.classList.toggle('atual', b.children.length > 2));
+  }
   const nomeDaGuia = (b) => ($('._mdi-emp-name, .mdi-emp-nome', b)?.textContent || '').trim();
 
-  const TOM = ':root[data-theme="dark"]{--bg-base:#0e1526;--bg-card:#131c31;--bg-sidebar:#131c31;--bg-hover:#1c2743;--border:#263250;--border-hi:#364568}';
+  const TOM = ':root[data-theme="dark"]{--bg-base:#0e1526;--bg-card:#131c31;--bg-sidebar:#131c31;--bg-hover:#1c2743;--border:#263250;--border-hi:#364568}:root[data-theme="dark"] .con-badge.connected{background:#14532d;color:#bbf7d0}:root[data-theme="dark"] .con-badge.waiting{background:#5b3a0a;color:#fde68a}:root[data-theme="dark"] .btn-ghost[style*="#1e3a8a"]{color:#a9c3f5!important}';
   // Tela embutida dentro da rotina (Jobs, Atendimento do IA Talk): só o mesmo tom no tema escuro.
   function pintarInterno(f) {
     try {
       const d = f.contentDocument;
       if (!d?.head || d.getElementById('_aurora-tom')) return;
+      repassarTema(d, 2);
       const s = d.createElement('style');
       s.id = '_aurora-tom';
       s.textContent = TOM;
@@ -369,6 +397,7 @@
       try {
         const doc = f.contentDocument;
         if (!doc?.head || doc.getElementById('_aurora')) return;
+        repassarTema(doc, 1);
         $$('iframe', doc).forEach(pintarInterno);
         doc.addEventListener('load', (e) => { if (e.target.tagName === 'IFRAME') pintarInterno(e.target); }, true);
         const s = doc.createElement('style');
@@ -381,10 +410,11 @@
     });
   }
 
-  // O IA Licita não tem o botão de fixar o menu que os outros sistemas têm.
+  // IA Licita e IA Gestão não têm o botão de fixar o menu que os outros sistemas têm.
   function fixarMenu(sb, logo) {
-    if (SISTEMA !== 'ia-licita') return;
-    const CHAVE = 'licita_menu_fixo';
+    if (SISTEMA === 'ia-command') { lembrarMenuFixo(sb, logo); return; }
+    const CHAVE = { 'ia-licita': 'licita_menu_fixo', 'ia-admin': 'gestao_menu_fixo' }[SISTEMA];
+    if (!CHAVE) return;
     const b = novo('<button type="button" class="sidebar-pin-btn"></button>');
     const aplicar = (fixo) => {
       sb.classList.toggle('pinned', fixo);
@@ -400,9 +430,38 @@
       aplicar(fixo);
     });
     logo.append(b);
+    // No IA Gestão, clicar no alto do menu também fixa e solta: a seta e a memória acompanham.
+    if (SISTEMA === 'ia-admin') {
+      logo.addEventListener('click', () => setTimeout(() => {
+        const agora = sb.classList.contains('pinned');
+        try { localStorage.setItem(CHAVE, agora ? '1' : '0'); } catch (_) {}
+        aplicar(agora);
+      }, 0));
+    }
     let fixo = false;
     try { fixo = localStorage.getItem(CHAVE) === '1'; } catch (_) {}
     aplicar(fixo);
+  }
+
+  // O IA Command tem o botão, mas solta o menu toda vez que abre: aqui só se guarda e repõe a escolha.
+  function lembrarMenuFixo(sb, logo) {
+    const CHAVE = 'command_menu_fixo';
+    const pronto = () => {
+      let fixo = sb.classList.contains('pinned');
+      try {
+        if (localStorage.getItem(CHAVE) === '1' && !fixo && !window.matchMedia('(max-width: 900px)').matches) { window.toggleSidebar?.(); fixo = sb.classList.contains('pinned'); }
+      } catch (_) {}
+      new MutationObserver(() => {
+        const agora = sb.classList.contains('pinned');
+        if (agora === fixo) return;
+        fixo = agora;
+        try { localStorage.setItem(CHAVE, fixo ? '1' : '0'); } catch (_) {}
+      }).observe(sb, { attributes: true, attributeFilter: ['class'] });
+    };
+    if ($('.sidebar-pin-btn', logo)) { pronto(); return; }
+    // O botão entra no fim da montagem do menu, no mesmo passo em que ele é solto.
+    const espera = new MutationObserver(() => { if ($('.sidebar-pin-btn', logo)) { espera.disconnect(); pronto(); } });
+    espera.observe(logo, { childList: true });
   }
 
   function montarCasca() {
@@ -419,9 +478,20 @@
     const topo = novo(`<div class="au-topo">
       <button type="button" class="au-b au-proc" title="Buscar rotina (Ctrl+K)">${ic('busca')}<span>Buscar</span><kbd>Ctrl K</kbd></button>
       <button type="button" class="au-b au-ini" title="Início">${ic('casa')}<span>Início</span></button>
-      <div class="au-favs" hidden><div class="au-rot">Favoritas</div><div class="au-favs-l"></div></div>
+      <div class="au-favs" hidden><button type="button" class="au-b au-favs-cab" title="Favoritas">${ic('estrela')}<span>Favoritas</span><span class="nav-arrow" aria-hidden="true">▾</span></button><div class="au-favs-l"></div></div>
       <div class="au-rot">Rotinas</div></div>`);
     $('.sidebar-nav', sb).before(topo);
+    // Abre e fecha como os grupos do menu; a escolha vale para todos os sistemas neste navegador.
+    const cab = $('.au-favs-cab', topo);
+    const abrirFavs = (sim) => { $('.au-favs', topo).classList.toggle('open', sim); cab.setAttribute('aria-expanded', String(sim)); };
+    let favsFechadas = false;
+    try { favsFechadas = localStorage.getItem('aurora_favoritas_fechadas') === '1'; } catch (_) {}
+    abrirFavs(!favsFechadas);
+    cab.addEventListener('click', () => {
+      const abrir = !$('.au-favs', topo).classList.contains('open');
+      try { localStorage.setItem('aurora_favoritas_fechadas', abrir ? '0' : '1'); } catch (_) {}
+      abrirFavs(abrir);
+    });
     const pe = novo('<button type="button" class="au-b au-eu" aria-haspopup="dialog"><span class="au-av"></span><span class="au-nome"></span></button>');
     sb.append(pe);
     pe.addEventListener('click', alternar(pe, conta));
@@ -439,8 +509,11 @@
       const mais = novo(`<button type="button" class="au-b au-mais" title="Abrir rotina (Ctrl+K)" aria-label="Abrir rotina">${ic('mais')}</button>`);
       mais.addEventListener('click', () => buscar(mais));
       faixa.prepend(casa);
-      faixa.append(mais, tit, dir);
+      const qtd = novo(`<button type="button" class="au-b au-qtd" aria-haspopup="dialog" hidden><span></span>${ic('baixo')}</button>`);
+      qtd.addEventListener('click', alternar(qtd, listaDeAbas));
+      faixa.append(qtd, mais, tit, dir);
       au.casa = casa;
+      au.qtd = qtd;
       // A roda do mouse percorre as guias quando não cabem todas.
       $('.mdi-tabbar').addEventListener('wheel', (e) => { if (!e.deltaX) $('.mdi-tabbar').scrollLeft += e.deltaY; }, { passive: true });
     } else {
@@ -466,6 +539,7 @@
       if (b?.dataset.b === 'menu') { if (propria) sb.classList.toggle('drawer-open'); else window.toggleSidebar?.(); }
     });
     document.body.append(barra);
+    if (['ia-command', 'recrutamento'].includes(SISTEMA)) new MutationObserver(vestirListaDaGuia).observe(document.body, { childList: true });
     // No celular o menu é uma gaveta. IA Recruit e IA Gestão não têm uma; a do IA Talk não tem estilo.
     const estreita = () => window.matchMedia('(max-width: 900px)').matches;
     if (propria) window.closeSidebarDrawer = () => sb.classList.remove('drawer-open');
@@ -479,6 +553,49 @@
     }
     $('.sidebar-nav', sb).addEventListener('click', (e) => { if (estreita() && e.target.closest('a.nav-item')) window.closeSidebarDrawer?.(); });
     au = { ...au, sb, sis, topo, dir, tit, fav, emp, tema, barra };
+  }
+
+  // Lista das abas abertas, com o nome inteiro de cada uma (computador; no celular é o "Abertas" da barra).
+  const abasAbertas = () => $$('.mdi-tabbar .mdi-tab');
+  function listaDeAbas(dono) {
+    const no = novo('<div class="au-painel au-lista-abas" role="dialog" aria-label="Abas abertas"><div class="au-la-cab"><strong></strong><button type="button" class="au-b">Fechar as outras</button></div><div></div></div>');
+    const outras = $('.au-la-cab button', no);
+    const desenhar = () => {
+      const abas = abasAbertas();
+      if (!abas.length) { fechar(); return; }
+      const nome = (t) => $('.mdi-tab-label', t).textContent.trim();
+      let guardadas = [];
+      try { guardadas = JSON.parse(sessionStorage.getItem(GUIAS[SISTEMA]) || 'null')?.tabs || []; } catch (_) {}
+      $('.au-la-cab strong', no).textContent = abas.length === 1 ? '1 aba aberta' : `${abas.length} abas abertas`;
+      outras.hidden = abas.length < 2 || !abas.some((t) => t.classList.contains('active'));
+      no.lastElementChild.replaceChildren(...abas.map((t) => {
+        // A mesma rotina aberta para empresas diferentes: o nome da empresa separa uma da outra.
+        const empresa = abas.some((o) => o !== t && nome(o) === nome(t)) ? guardadas.find((g) => g.k === t.dataset.url)?.empresaNome || '' : '';
+        const l = novo(`<div class="au-la${t.classList.contains('active') ? ' on' : ''}"><button type="button" class="au-b"><span>${esc(nome(t))}</span>${empresa ? `<small>${esc(empresa)}</small>` : ''}</button><button type="button" class="au-b" aria-label="Fechar ${esc(nome(t))}" title="Fechar">${ic('x')}</button></div>`);
+        l.children[0].addEventListener('click', () => { fechar(); t.click(); });
+        l.children[1].addEventListener('click', () => { $('.mdi-tab-close', t).click(); setTimeout(desenhar, 0); });
+        return l;
+      }));
+    };
+    outras.addEventListener('click', () => { abasAbertas().filter((t) => !t.classList.contains('active')).forEach((t) => $('.mdi-tab-close', t).click()); fechar(); });
+    desenhar();
+    const r = dono.getBoundingClientRect();
+    Object.assign(no.style, { top: `${r.bottom + 6}px`, left: `${Math.max(12, Math.min(r.right - 360, innerWidth - 372))}px`, maxHeight: `calc(100dvh - ${Math.round(r.bottom) + 18}px)` });
+    mostrar(no, dono);
+    $('.on button', no)?.scrollIntoView({ block: 'nearest' });
+  }
+  // A aba em uso nunca fica cortada: a faixa anda até ela quando a aba, a quantidade ou a largura muda.
+  let vista = '';
+  function mostrarAbaAtiva() {
+    const faixa = $('.mdi-tabbar');
+    const t = $('.mdi-tab.active', faixa);
+    const agora = t ? [t.dataset.url || t.textContent, faixa.children.length, faixa.clientWidth].join('|') : '';
+    if (agora === vista) return;
+    vista = agora;
+    if (!t) return;
+    const f = faixa.getBoundingClientRect(), a = t.getBoundingClientRect();
+    if (a.left < f.left) faixa.scrollLeft -= f.left - a.left;
+    else if (a.right > f.right) faixa.scrollLeft += Math.ceil(a.right - f.right);
   }
 
   function abertas(dono) {
@@ -558,7 +675,7 @@
     if (lista._assina !== assina) {
       lista._assina = assina;
       lista.replaceChildren(...favs.map((f) => {
-        const b = novo(`<button type="button" class="au-b">${ic('estrela')}<span>${esc(f.nome)}</span></button>`);
+        const b = novo(`<button type="button" class="au-b" title="${esc(f.nome)}"><span>${esc(f.nome)}</span></button>`);
         b.addEventListener('click', () => linksDaTela().find((l) => l.chave === f.chave)?.el.click());
         return b;
       }));
@@ -573,6 +690,14 @@
     $('.au-ini', au.topo).classList.toggle('on', noInicio);
     $('[data-b="ini"]', au.barra).classList.toggle('on', noInicio);
     if (TELA === 'shell') trocar($('[data-b="abertas"] span', au.barra), `Abertas ${$$('.mdi-tabbar .mdi-tab').length}`);
+    if (au.qtd) {
+      const n = abasAbertas().length;
+      au.qtd.hidden = n < 2;
+      trocar($('span', au.qtd), String(n));
+      au.qtd.title = `Ver as ${n} abas abertas`;
+      au.qtd.setAttribute('aria-label', au.qtd.title);
+      mostrarAbaAtiva();
+    }
     trocar(au.tit, esc(guia ? $('.mdi-tab-label', guia).textContent : atual?.nome || 'Início'));
 
     const podeFav = temHub && !noInicio && !!atual?.chave;
