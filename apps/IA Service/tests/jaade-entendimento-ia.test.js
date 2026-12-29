@@ -140,3 +140,229 @@ test('cliente e usuário ditos juntos, sem separação, são achados nos dois se
   t.mock.method(clientes, 'buscarPorClienteEUsuario', async (_e, _f, c, u) => (/caieira/i.test(c) && /elson/i.test(u) ? [ELSON] : []));
   assert.match(await dizer('chamado pra elson caieira', { acao: 'abrir', cliente: 'elson caieira' }), /Elson Silva/);
 });
+
+// 29/12 (produção): o consultor digitou "J2A" na pergunta do cliente e a Jaade repetiu a pergunta 4 vezes,
+// porque a IA leu "chamado da própria empresa" e não devolveu o nome. Nome digitado é sempre pesquisado.
+const ateOCliente = async () => {
+  await dizer('quero abrir um chamado', { acao: 'abrir' });
+  assert.match(await dizer('outro cliente', { acao: 'responder', opcao: 2 }), /Para qual \*cliente\*/);
+};
+for (const [caso, entendeu] of [
+  ['"chamado da própria empresa"', { acao: 'responder', destino: 'proprio' }],
+  ['"outro cliente" sem o nome', { acao: 'responder', destino: 'outro' }],
+  ['conversa solta', { acao: 'conversa' }],
+  ['não entendeu', { acao: 'nao_entendi' }],
+]) {
+  test(`nome do cliente digitado é pesquisado mesmo quando a IA devolve ${caso}`, async (t) => {
+    const busca = t.mock.method(clientes, 'buscarDepartamentos', async () => [{ cddepartment: '7', cliente: 'J2A EMPRESA' }, { cddepartment: '8', cliente: 'J2A Filial' }]);
+    await ateOCliente();
+    const antes = saidas.at(-1);
+    const r = await dizer('J2A', entendeu);
+    assert.notEqual(r, antes, 'nunca repete a mesma pergunta');
+    assert.equal(busca.mock.calls.at(-1).arguments[2], 'J2A');
+    assert.match(r, /1 - J2A EMPRESA/);
+  });
+}
+
+test('cliente sozinho e o usuário depois, ou os dois juntos: os dois jeitos abrem', async (t) => {
+  t.mock.method(clientes, 'buscarDepartamentos', async () => [{ cddepartment: '7', cliente: 'J2A EMPRESA' }]);
+  const MURILLO = { ...ELSON, cduser: '501', solicitante: 'Murillo Carvalho', cddepartment: '7', cliente: 'J2A EMPRESA' };
+  const JOAO = { ...MURILLO, cduser: '502', solicitante: 'João Souza' };
+  t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, _d, nome) => [MURILLO, JOAO].filter(p => !nome || p.solicitante.toLowerCase().includes(String(nome).toLowerCase())));
+  await ateOCliente();
+  assert.match(await dizer('J2A', { acao: 'responder', destino: 'proprio' }), /Cliente: \*J2A EMPRESA\*[\s\S]*1 - Murillo Carvalho/);
+  assert.match(await dizer('Murillo', { acao: 'nao_entendi' }), /Em qual \*sistema\*/);
+  assert.equal(gravado().solicitante.nome, 'Murillo Carvalho');
+  // Os dois juntos, num chamado novo.
+  t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [JOAO]);
+  await dizer('cancelar');
+  await ateOCliente();
+  assert.match(await dizer('J2A, João', { acao: 'responder', cliente: 'J2A', usuario: 'João' }), /Solicitante: João Souza[\s\S]*sistema/);
+});
+
+test('contou o problema antes do cliente: guarda o relato e pede o cliente avisando', async () => {
+  await ateOCliente();
+  const r = await dizer('a nota não transmite', { acao: 'responder', relato: 'a nota não transmite' });
+  assert.match(r, /^Anotei o que você me contou[\s\S]*\*cliente\*/);
+  assert.equal(gravado().dados.relato, 'a nota não transmite');
+});
+
+// Auditoria 29/12: o que a correção não pode quebrar.
+const MURILLO = { ...ELSON, cduser: '501', solicitante: 'Murillo Carvalho', cddepartment: '7', cliente: 'J2A EMPRESA' };
+const comJ2A = (t) => {
+  t.mock.method(clientes, 'buscarDepartamentos', async (_e, _f, nome) => (/j2a/i.test(nome) ? [{ cddepartment: '7', cliente: 'J2A EMPRESA' }] : []));
+  t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, _d, nome) => [MURILLO, { ...MURILLO, cduser: '502', solicitante: 'João Souza' }]
+    .filter(p => !nome || p.solicitante.toLowerCase().includes(String(nome).toLowerCase())));
+};
+
+test('conversa da imagem de ponta a ponta: J2A → Murillo → SoftExpert → relato → só abre no "sim"', async (t) => {
+  comJ2A(t);
+  await ateOCliente();
+  assert.match(await dizer('J2A', { acao: 'responder', destino: 'proprio' }), /1 - Murillo Carvalho/);
+  assert.match(await dizer('Murillo', { acao: 'responder', usuario: 'Murillo' }), /sistema/);
+  assert.match(await dizer('2', null), /o que está acontecendo/);
+  const RELATO = 'Preciso de orientação quanto à aplicação de uma funcionalidade no processo';
+  assert.match(await dizer(RELATO, { acao: 'responder', relato: RELATO }), /J2A EMPRESA[\s\S]*Murillo Carvalho[\s\S]*SoftExpert[\s\S]*orientação/);
+  assert.equal(gravado().estado, 'rascunho');
+  assert.match(await dizer('pode abrir', { acao: 'confirmar' }), /chamado registrado/i);
+  assert.equal(gravado().estado, 'confirmada');
+});
+
+test('"quero abrir um chamado" repetido na pergunta do cliente não vira busca de cliente', async (t) => {
+  const busca = t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  await ateOCliente();
+  const r = await dizer('quero abrir um chamado', { acao: 'abrir' });
+  assert.match(r, /já está em andamento[\s\S]*\*cliente\*/);
+  assert.equal(busca.mock.callCount(), 0);
+});
+
+test('"o cliente é a J2A" e "jota dois a" no áudio viram a busca por "J2A"', async (t) => {
+  comJ2A(t);
+  await ateOCliente();
+  assert.match(await dizer('o cliente é a J2A', { acao: 'nao_entendi' }), /Cliente: \*J2A EMPRESA\*/);
+  await dizer('cancelar');
+  await ateOCliente();
+  assert.match(await dizer('jota dois a', { acao: 'responder', destino: 'proprio' }), /Cliente: \*J2A EMPRESA\*/);
+});
+
+test('dúvida na pergunta do cliente não é pesquisada: responde e refaz a pergunta', async (t) => {
+  const busca = t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  await ateOCliente();
+  assert.match(await dizer('queria saber se demora muito pra atender', { acao: 'duvida', comentario: 'Depende da fila do suporte.' }), /Depende da fila[\s\S]*\*cliente\*/);
+  assert.equal(busca.mock.callCount(), 0);
+});
+
+test('nome digitado na lista de clientes é nova busca; nome inexistente responde "não encontrei"', async (t) => {
+  await ateOCliente();
+  assert.match(await dizer('Caieira', { acao: 'responder', cliente: 'Caieira' }), /1 - Caieira Ltda[\s\S]*2 - Caieira Sul/);
+  t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  const r = await dizer('Zeta', { acao: 'conversa' });
+  assert.match(r, /Não encontrei cliente ativo com \*"Zeta"\*/);
+});
+
+test('IA fora do ar na pergunta do cliente: as regras pesquisam o que foi dito', async (t) => {
+  comJ2A(t);
+  await ateOCliente();
+  assert.match(await dizer('J2A', new Error('sem crédito')), /Cliente: \*J2A EMPRESA\*/);
+});
+
+// Auditoria 2 (29/12): relato em forma de pergunta (a última mensagem da conversa da imagem) é relato,
+// mesmo que a IA leia como dúvida ou conversa.
+const RELATO_PERGUNTA = 'Preciso de orientação quanto a aplicação de uma funcionalidade no processo. Se aplicar associação seria mais viável que fazer por webservice?';
+for (const entendeu of [{ acao: 'duvida', comentario: 'Boa pergunta.' }, { acao: 'conversa' }, { acao: 'nao_entendi' }, { acao: 'responder' }]) {
+  test(`relato que é uma pergunta vira relato (IA devolveu ${entendeu.acao})`, async (t) => {
+    comJ2A(t);
+    await ateOCliente();
+    t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [MURILLO]);
+    await dizer('J2A, Murillo', { acao: 'responder', cliente: 'J2A', usuario: 'Murillo' });
+    await dizer('2', null);
+    const antes = saidas.at(-1);
+    const r = await dizer(RELATO_PERGUNTA, entendeu);
+    assert.notEqual(r, antes, 'nunca repete a pergunta do relato');
+    assert.match(r, /Confira os dados[\s\S]*webservice/);
+  });
+}
+
+test('pedido de chamado repetido na pergunta do relato (consultor) não vira relato', async (t) => {
+  comJ2A(t);
+  await ateOCliente();
+  await dizer('J2A', { acao: 'responder', cliente: 'J2A' });
+  await dizer('Murillo', { acao: 'responder', usuario: 'Murillo' });
+  await dizer('2', null);
+  assert.match(await dizer('quero abrir um chamado', { acao: 'abrir' }), /já está em andamento[\s\S]*o que está acontecendo/);
+  assert.equal(gravado().dados.relato, '');
+});
+
+test('sistema dito do jeito da pessoa, com a IA sem separar, segue pelas regras', async (t) => {
+  comJ2A(t);
+  await ateOCliente();
+  await dizer('J2A', { acao: 'responder', cliente: 'J2A' });
+  await dizer('Murillo', { acao: 'responder', usuario: 'Murillo' });
+  const antes = saidas.at(-1);
+  const r = await dizer('é no protheus', { acao: 'conversa' });
+  assert.notEqual(r, antes);
+  assert.match(r, /o que está acontecendo/);
+});
+
+// Varredura: em qualquer leitura da IA sem o dado, o nome do cliente é pesquisado e o relato é aceito.
+for (const acao of ['responder', 'confirmar', 'sim', 'nao', 'conversa', 'nao_entendi', 'corrigir']) {
+  test(`varredura consultor (${acao}): nome do cliente sempre pesquisado`, async (t) => {
+    comJ2A(t);
+    await ateOCliente();
+    assert.match(await dizer('J2A', { acao }), /Cliente: \*J2A EMPRESA\*/);
+  });
+}
+for (const acao of ['responder', 'confirmar', 'sim', 'nao', 'conversa', 'nao_entendi', 'duvida', 'corrigir']) {
+  test(`varredura consultor (${acao}): relato sempre aceito e o chamado só abre depois do resumo`, async (t) => {
+    comJ2A(t);
+    t.mock.method(clientes, 'buscarPorClienteEUsuario', async () => [MURILLO]);
+    await ateOCliente();
+    await dizer('J2A, Murillo', { acao: 'responder', cliente: 'J2A', usuario: 'Murillo' });
+    await dizer('2', null);
+    assert.match(await dizer(RELATO_PERGUNTA, { acao }), /Confira os dados[\s\S]*webservice/);
+    assert.equal(gravado().estado, 'rascunho');
+  });
+}
+
+// Auditoria 3 (29/12): consultor que também tem cadastro ("Para quem é o chamado? 1 - seu cadastro / 2 - outro").
+const naPerguntaDestino = async () => assert.match(await dizer('quero abrir um chamado', { acao: 'abrir' }), /Para quem é o chamado/);
+for (const [caso, entendeu] of [['"outro" sem o nome', { acao: 'responder', destino: 'outro' }], ['conversa', { acao: 'conversa' }], ['não entendeu', { acao: 'nao_entendi' }]]) {
+  test(`nome de cliente na pergunta "para quem é" é pesquisado (IA: ${caso})`, async () => {
+    await naPerguntaDestino();
+    assert.match(await dizer('Caieira', entendeu), /1 - Caieira Ltda[\s\S]*2 - Caieira Sul/);
+  });
+}
+
+test('"é pra outro cliente" e "2" na pergunta "para quem é" pedem o nome do cliente', async () => {
+  await naPerguntaDestino();
+  assert.match(await dizer('é pra outro cliente', { acao: 'responder', destino: 'outro' }), /Para qual \*cliente\*/);
+  await dizer('cancelar');
+  await naPerguntaDestino();
+  assert.match(await dizer('2', null), /Para qual \*cliente\*/);
+});
+
+test('o próprio cadastro dito pelo nome, com a IA sem separar, abre para o próprio cadastro', async () => {
+  await naPerguntaDestino();
+  assert.match(await dizer('J2A Consultoria', { acao: 'conversa' }), /sistema/);
+  assert.equal(gravado().cliente, 'J2A Consultoria');
+});
+
+test('lista de usuários de vários clientes: nome digitado é nova busca, sem repetir a lista', async (t) => {
+  t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  const busca = t.mock.method(clientes, 'buscarUsuarioEmTodos', async (_e, _f, nome) => (/elson/i.test(nome) ? [ELSON, { ...ELSON, cduser: '446', cliente: 'Outra Ltda' }] : /marcos/i.test(nome) ? [MARCOS] : []));
+  await ateOCliente();
+  const lista = await dizer('Elson', { acao: 'responder', usuario: 'Elson' });
+  assert.match(lista, /1 - Elson Silva \(Caieira Ltda\)/);
+  const r = await dizer('Marcos', { acao: 'nao_entendi' });
+  assert.notEqual(r, lista);
+  assert.equal(busca.mock.calls.at(-1).arguments[2], 'Marcos');
+});
+
+test('IA fora do ar na pergunta "para quem é": nome pesquisado, "outro" pede o cliente, "sim" pede 1 ou 2', async () => {
+  await naPerguntaDestino();
+  assert.match(await dizer('é pra outro cliente', new Error('sem crédito')), /Para qual \*cliente\*/);
+  await dizer('cancelar');
+  await naPerguntaDestino();
+  assert.match(await dizer('Caieira', new Error('sem crédito')), /1 - Caieira Ltda/);
+  await dizer('cancelar');
+  await naPerguntaDestino();
+  assert.match(await dizer('sim', new Error('sem crédito')), /Responda \*1\*[\s\S]*\*2\*/);
+});
+
+for (const frase of ['é de outra empresa', 'não, é outro']) {
+  test(`IA fora do ar: "${frase}" na pergunta "para quem é" pede o cliente (nunca vira busca)`, async (t) => {
+    const busca = t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+    await naPerguntaDestino();
+    assert.match(await dizer(frase, new Error('sem crédito')), /Para qual \*cliente\*/);
+    assert.equal(busca.mock.callCount(), 0);
+  });
+}
+
+test('"talvez" na pergunta "para quem é": sem cliente com esse nome, volta o 1/2 avisando (nunca trava)', async (t) => {
+  t.mock.method(clientes, 'buscarDepartamentos', async () => []);
+  await naPerguntaDestino();
+  assert.match(await dizer('talvez', { acao: 'nao_entendi' }), /Não encontrei cliente com \*"talvez"\*[\s\S]*Responda \*1\*/);
+  t.mock.method(clientes, 'buscarDepartamentos', async () => { const e = new Error('SE fora'); e.radar = true; throw e; });
+  assert.match(await dizer('Caieira', { acao: 'conversa' }), /Responda \*1\*/);
+  assert.match(await dizer('1', null), /sistema/);
+});

@@ -208,12 +208,33 @@ function aplicarEntendimento(salvo, u, original = '') {
     limparPessoa();
     return { texto: cliente && u.usuario ? `${cliente} | ${u.usuario}` : cliente || u.usuario, mudou, soUsuario: !cliente };
   }
-  if (u.destino && salvo.proprio && !salvo.solicitante && etapa === 'escolher_destino') return { texto: u.destino === 'proprio' ? '1' : '2', mudou };
-  if (u.destino && etapa === 'identificar_pessoa') { salvo.destinoFalado = u.destino; mudou = true; }
+  if (u.destino && salvo.proprio && !salvo.solicitante && etapa === 'escolher_destino') {
+    // "Outro" com um nome no lugar ("Caieira"): o nome segue para a busca, como na pergunta do cliente.
+    const soOutro = !original || /^\s*2\s*$|\boutr[oa]s?\b/i.test(original);
+    return { texto: u.destino === 'proprio' ? '1' : soOutro ? '2' : require('./jaade-voz').nomeFalado(original), mudou };
+  }
+  // "Para quem é" só vale antes de a Jaade perguntar o cliente; depois disso, nome digitado é cliente.
+  if (u.destino && etapa === 'identificar_pessoa' && !salvo.destinoPerguntado) { salvo.destinoFalado = u.destino; mudou = true; }
   const refazer = u.corrigir.filter(c => c !== 'anexo' || salvo.anexos?.length);
   if (refazer.length) return { comando: refazer[0], mudou };
   if (u.acao === 'corrigir' && etapa === 'confirmar') return { comando: 'corrigir', mudou };
   if (mudou && salvo.solicitante) { if (etapa === 'confirmar') salvo.etapa = 'revisar'; return { seguir: true, mudou }; }
+  // 29/12 (produção, J2A): na pergunta do cliente ou do usuário, o que a pessoa digitou é sempre pesquisado
+  // no SoftExpert, mesmo que a IA não tenha separado o nome. Nunca repetir a pergunta sem procurar.
+  // J2A Consultoria.
+  const etapaDeNome = /^(?:identificar_pessoa|escolher_)/.test(etapa || '');
+  const etapaDeTexto = etapa === 'sistema' || etapa === 'relato';
+  // Repetiu "quero abrir um chamado" no meio: nunca vira nome de cliente nem relato.
+  if ((etapaDeNome || etapaDeTexto) && u.acao === 'abrir' && !u.trouxeDado) return { repetir: true, andamento: true };
+  // Pergunta do sistema ou do relato: o que a IA não aproveitou segue pelas regras (o relato é o problema,
+  // mesmo em forma de pergunta; o sistema é lido pelo nome). Nunca repetir a pergunta sem ler o texto.
+  if (etapaDeTexto && original && !mudou && u.acao !== 'consultar') return { texto: original };
+  if (etapaDeNome && original && !mudou && !['duvida', 'consultar'].includes(u.acao) && !/\?\s*$/.test(original)) {
+    // "o cliente é a J2A", "J2A" soletrado no áudio: mesma limpeza do nome falado.
+    return { texto: require('./jaade-voz').nomeFalado(original) };
+  }
+  // Contou o problema antes de dizer o cliente: o relato fica guardado e a pergunta segue com aviso.
+  if (mudou && !salvo.solicitante && /^(?:identificar_pessoa|escolher_)/.test(etapa || '')) return { repetir: true, mudou, anotado: true };
   // Respondeu, mas a IA não separou o dado: a etapa trata o texto como sempre.
   if (u.acao === 'responder' && !u.trouxeDado && ['relato', 'sistema', 'identificar_pessoa', 'escolher_usuario'].includes(etapa)) return { texto: original };
   return { repetir: true, mudou };
@@ -405,6 +426,8 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       conduzido = aplicarEntendimento(salvo, entendido, textoBruto);
       entrada = conduzido.texto || '';
       if (conduzido.repetir) resposta = salvo.etapa === 'confirmar' ? resumoPrevia(salvo, v2) : salvo.pergunta || salvo.resposta || '';
+      if (conduzido.repetir && conduzido.anotado && resposta) resposta = 'Anotei o que você me contou. 😊\n\n' + resposta;
+      if (conduzido.repetir && conduzido.andamento && resposta) resposta = 'Seu chamado já está em andamento. 😊\n\n' + resposta;
     }
     // Só pediu para abrir: a saudação da pergunta já responde.
     if (ehNovoComando && !entendido.trouxeDado) comentario = '';
@@ -604,9 +627,15 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
         salvo.solicitante = { ...salvo.proprio.solicitante };
         salvo.etapa = 'sistema';
         entrada = '';
-      } else if (n === '2' || /^(?:para |pra |e )*(?:um )?outr[oa](?: cliente| empresa)?$/.test(n)) {
+      } else if (n === '2' || /^(?:para |pra |e )*(?:um )?outr[oa](?: cliente| empresa)?$/.test(n) || /\boutr[oa]s?\b/.test(n)) {
         salvo.etapa = 'identificar_pessoa';
         resposta = 'Certo. ' + PERGUNTA_CLIENTE;
+      } else if (n.length >= 2 && /[a-z]/.test(n) && !/^(?:sim|s|nao|n|ok|oi|ola)$/.test(n)) {
+        // 29/12: nome de cliente digitado no lugar de 1/2 é pesquisado (J2A Consultoria). Sem cliente com
+        // esse nome ("talvez") ou SoftExpert fora do ar: volta a explicação do 1/2, nunca trava.
+        const achou = await buscarCliente(entrada, { silencioso: true }).catch(() => null);
+        resposta = achou !== null ? achou
+          : `Não encontrei cliente com *"${entrada}"*. Responda *1* para abrir para *${salvo.proprio.cliente}* (seu cadastro) ou *2* para outro cliente. Para desistir, digite \`cancelar\`.`;
       } else {
         resposta = `Responda *1* para abrir para *${salvo.proprio.cliente}* (seu cadastro) ou *2* para outro cliente. Para desistir, digite \`cancelar\`.`;
       }

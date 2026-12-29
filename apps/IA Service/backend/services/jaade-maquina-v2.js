@@ -244,7 +244,21 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
     const campo=u.corrigir.find(c=>c!=='cliente');
     if (campo) return {cmd:campo};
     if (u.acao==='corrigir') return {cmd:'corrigir'};
+    // 29/12: o cliente é identificado pelo celular; nome de cliente/usuário ou "para quem é" não servem
+    // nesta rota. Sem dado aproveitável, o texto segue pelas regras de sempre (nunca repete a pergunta).
+    // J2A Consultoria.
+    // No resumo nada muda: confirmação só com "confirmar" de certeza alta (nunca pelas regras de texto).
+    const aproveitavel=!!(u.opcao || u.sistema || u.relato || u.anexo);
+    if (etapa!=='CONFIRMACAO' && !aproveitavel) {
+      // Repetiu "quero abrir um chamado" no meio: nunca vira relato.
+      if (u.acao==='abrir') return com('Seu chamado já está em andamento. 😊\n\n'+pergunta(etapa));
+      if (['responder','sim','nao'].includes(u.acao)) return null;
+      // Relato é o problema, mesmo em forma de pergunta; sistema dito do jeito da pessoa: as regras leem.
+      if (etapa==='RELATO' && u.acao!=='consultar' && relatoValido(textoBruto)) return null;
+      if (['SISTEMA','ANEXO','ANEXO_FALHOU'].includes(etapa) && ['conversa','nao_entendi'].includes(u.acao)) return null;
+    }
     if (u.acao==='responder' && !u.trouxeDado) return null;
+    if (u.acao==='nao_entendi') return com('Desculpe, não entendi bem. 🙏\n\n'+pergunta(etapa));
     return com(pergunta(etapa));
   }
 
