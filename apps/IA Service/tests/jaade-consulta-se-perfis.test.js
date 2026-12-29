@@ -1,0 +1,202 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { inicializarDB, getDB } = require('../backend/database');
+
+process.env.SVC_DATA_CRYPTO_KEY = process.env.SVC_DATA_CRYPTO_KEY || Buffer.alloc(32, 5).toString('hex');
+test.before(() => inicializarDB(':memory:'));
+
+const parametros = require('../../IAHUB/backend/parametros/store');
+const agente = require('../backend/services/agente-local-service');
+const consulta = require('../backend/services/jaade-consulta');
+const fontesRepo = require('../backend/repositories/agente-local-repository');
+const contatos = require('../backend/services/jaade-talk-contatos');
+const { criarConsumidor } = require('../backend/services/jaade-talk-consumidor');
+const { OrquestradorJaade } = require('../backend/services/jaade-conversa/orquestrador');
+const consultorWa = require('../backend/services/jaade-consultor-whatsapp');
+
+let seqFonte = 0;
+
+test('ehCoordenador e extrairNumeroChamado (texto curto, código OTP e áudio livre)', () => {
+  assert.equal(consulta.ehCoordenador({ funcao: 'CLIENTEADM' }), true);
+  assert.equal(consulta.ehCoordenador({ funcao: 'clienteadm' }), true);
+  assert.equal(consulta.ehCoordenador({ funcao: 'CLIENTEUSER' }), false);
+  assert.equal(consulta.ehCoordenador(null), false);
+
+  assert.equal(consulta.extrairNumeroChamado('consultar chamado 037219'), '037219');
+  assert.equal(consulta.extrairNumeroChamado('chamado #37219'), '37219');
+  assert.equal(consulta.extrairNumeroChamado('123456'), null);
+  assert.equal(consulta.extrairNumeroChamado('1'), null);
+  assert.equal(
+    consulta.extrairNumeroChamado('Oi Jaade, tudo bem? Quero saber como está o chamado 037219 por favor', { livre: true }),
+    '037219'
+  );
+  assert.equal(consulta.pedeConsulta('consultar chamado 037219'), true);
+});
+
+test('consultarChamadoSE: usuário comum filtra empresa + usuário; coordenador filtra só empresa; consultor sem filtro', async t => {
+  const chamadasSql = [];
+  t.mock.method(agente, 'executarSelectNaFonte', async (_emp, _fonte, { sql, params }) => {
+    chamadasSql.push({ sql, params });
+    if (sql.includes('FROM DYNITSM D')) {
+      return [{
+        IDPROCESS: '037219',
+        DT: '2026-12-18T13:14:00.000Z',
+        CNPJCPF: '07265758000109',
+        CDUSER: 50,
+        IDUSER: '00504251104',
+        PRODUTO: 'TOTVS Protheus',
+        TITULOCHAMADO: 'Erro NF-e',
+        BREVEDESCRICAO: 'Erro ao transmitir NF-e na filial 01.',
+        NCHAMADOREF: '24891032',
+        RESPONSAVEL: 'ANALISTA',
+        FGSTATUS: 1,
+        AGUARDANDO: 'RETORNO - ATENDENTE'
+      }];
+    }
+    return [{
+      DATAATUAL: '2026-12-27T00:00:00.000Z',
+      HORAATUAL: 1766853720,
+      RESULTADO: 'Ajuste realizado na base de homologação.'
+    }];
+  });
+
+  // 1. Usuário comum (CLIENTEUSER)
+  const comum = { id: '50', iduser: '00504251104', documento: '07.265.758/0001-09', funcao: 'CLIENTEUSER' };
+  const respComum = await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: { empresa: 1, aplicacao: 'a', canal: 'c', contato: 'ct' },
+    telefone: '+5565999990000', solicitante: comum, texto: 'consultar chamado 037219'
+  });
+  assert.match(chamadasSql[0].sql, /D\.CDUSER/);
+  assert.match(chamadasSql[0].sql, /D\.CNPJCPF/);
+  assert.equal(chamadasSql[0].params.cnpj, '07265758000109');
+  assert.equal(chamadasSql[0].params.cduser, '50');
+  assert.match(respComum, /\*Chamado SE #037219\*/);
+  assert.match(respComum, /• \*Andamento:\* Em andamento/);
+  assert.match(respComum, /• \*Com quem está:\* Analista \(RETORNO - ATENDENTE\)/);
+  assert.match(respComum, /• \*Sistema:\* TOTVS Protheus/);
+  assert.match(respComum, /• \*Chamado TOTVS:\* 24891032/);
+  assert.match(respComum, /\*Último retorno \(/);
+  assert.match(respComum, /Ajuste realizado na base de homologação\./);
+
+  // 2. Coordenador (CLIENTEADM) — só filtra empresa, sem filtro de usuário
+  chamadasSql.length = 0;
+  const coord = { id: '10', iduser: '001640059199', documento: '07265758000109', funcao: 'CLIENTEADM' };
+  await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: { empresa: 1, aplicacao: 'a', canal: 'c', contato: 'ct' },
+    telefone: '+5565999831313', solicitante: coord, texto: 'chamado 037219'
+  });
+  assert.match(chamadasSql[0].sql, /D\.CNPJCPF/);
+  assert.doesNotMatch(chamadasSql[0].sql, /CAST\(D\.CDUSER/);
+  assert.equal(chamadasSql[0].params.cnpj, '07265758000109');
+
+  // 3. Consultor — sem filtro de empresa nem usuário
+  chamadasSql.length = 0;
+  await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: {}, perfil: 'consultor', texto: 'consultar chamado 037219'
+  });
+  assert.doesNotMatch(chamadasSql[0].sql, /REPLACE\(REPLACE\(REPLACE\(COALESCE\(D\.CNPJCPF/);
+  assert.doesNotMatch(chamadasSql[0].sql, /CAST\(D\.CDUSER/);
+});
+
+test('rotulo Chamado Softexpert quando PRODUTO for SoftExpert e bloqueio neutro quando sem permissão', async t => {
+  t.mock.method(agente, 'executarSelectNaFonte', async (_emp, _fonte, { sql }) => {
+    if (sql.includes('FROM DYNITSM D')) {
+      return [{
+        IDPROCESS: '040001',
+        DT: '2026-12-20T10:00:00.000Z',
+        PRODUTO: 'SoftExpert',
+        BREVEDESCRICAO: 'Ajuste de fluxo BPM.',
+        NCHAMADOREF: '998877',
+        RESPONSAVEL: null,
+        FGSTATUS: 1,
+        AGUARDANDO: 'RETORNO - CLIENTE'
+      }];
+    }
+    return [];
+  });
+
+  const respSE = await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: {}, perfil: 'consultor', texto: 'chamado 040001'
+  });
+  assert.match(respSE, /• \*Sistema:\* SoftExpert/);
+  assert.match(respSE, /• \*Chamado Softexpert:\* 998877/);
+  assert.match(respSE, /• \*Com quem está:\* Usuário \(RETORNO - CLIENTE\)/);
+  assert.match(respSE, /\*Último retorno:\* Ainda não há retornos registrados\./);
+
+  t.mock.method(agente, 'executarSelectNaFonte', async () => []);
+  const negado = await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: {},
+    solicitante: { id: '50', iduser: '005', documento: '07265758000109', funcao: 'CLIENTEUSER' },
+    texto: 'consultar chamado 037219'
+  });
+  assert.equal(negado, 'Não encontrei o chamado *#037219* disponível para o seu usuário. 😊');
+});
+
+test('listagem em aberto por perfil (comum, coordenador e consultor) e consulta por áudio no consumidor', async t => {
+  t.mock.method(parametros, 'valores', () => ({
+    'iatalk.jaade.maquina_v2': true,
+    'iatalk.jaade.dialogo_ia': false,
+    'iatalk.jaade.consulta': true,
+    'iatalk.jaade.abertura_consultor': true
+  }));
+  const f = fontesRepo.criarFonte(1, {
+    connectionKey: 'f-se-' + (++seqFonte), nome: 'SE', sistemaOrigem: 'softexpert', adapter: 'softexpert-sqlserver', ativo: true
+  }).id;
+  const db = getDB();
+  db.prepare(`INSERT OR IGNORE INTO jaade_talk_responsaveis (empresa, aplicacao, canal, conversa, dono, versao)
+    VALUES (1, 'app1', 'can1', 'cv-audio-se', 'jaade', 1)`).run();
+
+  t.mock.method(agente, 'executarSelectNaFonte', async (_emp, _fonte, { sql }) => {
+    if (sql.includes('WHERE D.FGENABLED = 1 AND W.FGSTATUS = 1')) {
+      return [
+        { IDPROCESS: '037180', DT: '2026-12-12T10:00:00.000Z' },
+        { IDPROCESS: '037219', DT: '2026-12-18T10:00:00.000Z' }
+      ];
+    }
+    return [];
+  });
+
+  // Coordenador listando via áudio transcrito no consumidor
+  const enviadas = [];
+  const consumidor = criarConsumidor({
+    OrquestradorJaade,
+    entregar: async x => { enviadas.push(x.texto); return true; },
+    registrarDecisao: async () => true,
+    registroLocal: true,
+    resolver: async () => ({
+      status: 'verificado',
+      fonte: f,
+      cliente: 'APROSOJA',
+      solicitante: { id: '10', iduser: '001640059199', nome: 'Renner Viana', cddepartment: '47', documento: '07265758000109', funcao: 'CLIENTEADM' }
+    })
+  });
+
+  await consumidor.tratar('mensagem.recebida', {
+    empresa: 1, aplicacao: 'app1', canal: 'can1', conversa: 'cv-audio-se',
+    contato: 'ct1', evento: 'ev-audio-1', responsavel: 'jaade', donoCanal: 'talk', responsavel_versao: 1,
+    tipo: 'audio',
+    midia: { id: 'm1', voz: true, mime: 'audio/ogg', disponivel: true },
+    transcricao: { status: 'ok', texto: 'chamados em aberto' },
+    instante: Date.now()
+  }, '+5565999831313');
+
+  assert.equal(enviadas.length, 1);
+  assert.match(enviadas[0], /Estes são os chamados em aberto da sua empresa \(\*APROSOJA\*\):/);
+  assert.match(enviadas[0], /• \*SE #037180\* — Aberto em 12\/12\/2026/);
+  assert.match(enviadas[0], /• \*SE #037219\* — Aberto em 18\/12\/2026/);
+
+  // Consultor listando chamados em aberto via jaade-consultor-whatsapp
+  const respConsultor = [];
+  t.mock.method(contatos, 'resolver', async () => ({ status: 'verificado' }));
+  await consultorWa.tratarEvento({
+    empresa: 1, aplicacao: 'app1', canal: 'can1', evento: 'ev-cons-1',
+    consultor: { id: '99', nome: 'Consultor Teste', telefone: '+5565999999999' },
+    mensagem: { tipo: 'texto', texto: 'chamados em aberto' }
+  }, { envioFn: async (_e, _c, _ev, texto) => { respConsultor.push(texto); return true; } });
+
+  assert.equal(respConsultor.length, 1);
+  assert.match(respConsultor[0], /Estes são os chamados em aberto:/);
+  assert.match(respConsultor[0], /• \*SE #037180\*/);
+});

@@ -36,14 +36,15 @@ const transcricao = require('../transcricao');
 // Número compartilhado: até quanto tempo o Talk espera o IA Command transcrever um áudio antes de decidir.
 const ESPERA_AUDIO_MS = 60 * 1000;
 const PASSO_AUDIO_MS = 1000;
-const { parecePedidoDeChamado, escolhaFalada } = require('../../../../packages/frases-chamado');
+const { parecePedidoDeChamado, escolhaFalada, ehConsultaChamado } = require('../../../../packages/frases-chamado');
 // Áudio de consultor que não foi entendido como pedido (ou não pôde ser transcrito): diz como seguir.
 const TEXTO_CONSULTOR_VOZ = 'Não consegui entender o seu áudio como um pedido de chamado. 🙏\n\nPara abrir um chamado, escreva *chamado* ou grave de novo dizendo *quero abrir um chamado*.';
 const COMANDO_CONSULTOR = {
   test: (t) => /^\s*\/?(chamado|itsm)(?:\s|$)/i.test(String(t || ''))
     || /^\s*(?:1|um|op[cç][aã]o\s+(?:1|um))\s*[.!?]*$/i.test(String(t || ''))
     || /^\s*(?:(?:oi|ol[aá]|bom dia|boa tarde|boa noite)[,!\s]+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso)\s+)?(?:abrir\s+)?(?:(?:um|outro|mais\s+um)\s+)?(?:novo\s+)?(?:chamado|chamdo|chmado|ticket|jaade|jade)\s*[.!?]*$/i.test(String(t || ''))
-    || parecePedidoDeChamado(t),
+    || parecePedidoDeChamado(t)
+    || ehConsultaChamado(t),
 };
 const { configDoSetor, configDaPolitica, configDoMenuDoCanal, efetivoDoSetor, BLOCOS_HERDAVEIS } = require('./config-onda1');
 

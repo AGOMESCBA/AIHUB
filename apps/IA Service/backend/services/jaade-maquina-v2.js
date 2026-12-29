@@ -317,7 +317,7 @@ async function tratar({ctx,telefone,id,tipoMidia,local,entregar,inicio=false,con
         ({resposta,fim}=await cancelar());
       } else if (cmd==='consulta') {
         limparPendencias();
-        resposta=(consulta ? consulta.texto() : CONSULTA)+'\n\n'+pergunta(etapa);
+        resposta=(consulta ? await consulta.texto(textoBruto) : CONSULTA)+'\n\n'+pergunta(etapa);
       } else if (cmd==='voltar') {
         limparPendencias();
         const anterior=(d.pilha||[]).pop();

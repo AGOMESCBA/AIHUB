@@ -215,8 +215,8 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     const consultaSvc=registroLocal===true ? require('./jaade-consulta') : null;
     const consultaOn=!!consultaSvc?.ligada(empresa);
     const pedidoConsulta=consultaOn && ctx.tipo==='texto' && !pedidoChamado && consultaSvc.pedeConsulta(ctx.texto);
-    if (pedidoChamado || !consultaOn) delete s.consultaPendente;
-    if (pedidoConsulta) s.consultaPendente=true;
+    if (pedidoChamado || !consultaOn) { delete s.consultaPendente; delete s.consultaTexto; }
+    if (pedidoConsulta) { s.consultaPendente=true; s.consultaTexto=ctx.texto; }
     const id=await resolver({...ctx,telefone,fonteSelecionada:s.fonte,tentarPorTelefone:pedidoChamado || pedidoConsulta});
     const codigo=/^\s*\d{6}\s*$/.test(ctx.texto);
     if (id.confirmadoAgora) s.exigirCodigo=false;
@@ -264,8 +264,10 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     delete s.tentativasId;
     const identidade=JSON.stringify([id.fonte,id.solicitante.id,id.solicitante.cddepartment]);
     if (consultaOn && s.consultaPendente && !(v2 && emEtapaV2)) {
+      const textoConsulta=s.consultaTexto || ctx.texto || '';
       delete s.consultaPendente;
-      let texto=consultaSvc.responder({empresa,fonte:id.fonte,ctx,telefone,solicitante:id.solicitante});
+      delete s.consultaTexto;
+      let texto=await consultaSvc.responderAssincrono({empresa,fonte:id.fonte,ctx,telefone,solicitante:id.solicitante,cliente:id.cliente,texto:textoConsulta});
       // Fluxo atual com pedido em andamento: nada do rascunho muda; o cliente só continua de onde parou.
       if (!v2 && s.orq && s.identidade===identidade)
         texto+='\n\nO pedido que estávamos registrando continua guardado: é só responder a minha última pergunta. 😊';
@@ -273,6 +275,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
     }
     if (v2) {
       delete s.consultaPendente;
+      delete s.consultaTexto;
       s.fonte=id.fonte;
       s.identidade=identidade;
       delete s.relato;
@@ -285,7 +288,7 @@ function criarConsumidor({OrquestradorJaade, entregar, registrarDecisao, resolve
         entendimento:(()=>{ const e=require('./jaade-entendimento-ia'); return e.ligado(empresa) ? e : null; })(),
         // Fase 5: no meio da abertura, a lista sai e a conversa volta para a mesma pergunta.
         consulta:consultaOn ? {pede:t=>consultaSvc.pedeConsulta(t),
-          texto:()=>consultaSvc.responder({empresa,fonte:id.fonte,ctx,telefone,solicitante:id.solicitante,emAbertura:true})} : null});
+          texto:t=>consultaSvc.responderAssincrono({empresa,fonte:id.fonte,ctx,telefone,solicitante:id.solicitante,cliente:id.cliente,texto:t||ctx.texto||'',emAbertura:true})} : null});
     }
     const local=registroLocal===true?require('./jaade-solicitacoes'):null;
     const anterior=local?.recuperar(ctx,id);

@@ -104,4 +104,15 @@ const CONFIRMA = /^(?:(?:sim|isso|ok|certo|perfeito|ta|esta|e) )*(?:sim|isso|iss
 /** "Sim, pode abrir o chamado", "está certo": só vale quando a pergunta em aberto é a confirmação. */
 const confirmaAbertura = (texto) => CONFIRMA.test(normalizar(texto));
 
-module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar, escolhaFalada, confirmaAbertura };
+const CONSULTA_NUMERO_RE = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?(?:(?:eu )?(?:quero|queria|gostaria de|preciso|pode) )?(?:(?:ver|consultar|saber(?: como esta)?|me (?:passar|mandar|informar|dizer)|como esta|status|situacao|andamento|detalhes?) (?:d[oe] )?)?(?:(?:o )?(?:chamado|protocolo|ticket|se) )(\d{3,10})(?: por favor)?$/;
+const CONSULTA_LISTA_RE = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?(?:(?:eu )?(?:quero|queria|gostaria de|preciso|pode) )?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer)) )?(?:quais sao )?(?:os? )?(?:meus chamados|meus protocolos|meus chamados em aberto|chamados em aberto|cade (?:o )?(?:meu )?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus )?chamados?)(?: por favor)?$/;
+/** Consulta pontual de chamado (ex.: "Consultar o chamado 037644") ou lista curta ("meus chamados"). */
+function ehConsultaChamado(texto) {
+  const norm = normalizar(String(texto || '').replace(/#/g, ' '));
+  if (!norm || norm.length > 80) return false;
+  // Lista geral, sem "meus", continua sendo pergunta ao IA Command (regra de 27/12).
+  if (/\blistar (?:os )?chamados em aberto\b/.test(norm)) return false;
+  return CONSULTA_NUMERO_RE.test(norm) || CONSULTA_LISTA_RE.test(norm);
+}
+
+module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar, escolhaFalada, confirmaAbertura, ehConsultaChamado };

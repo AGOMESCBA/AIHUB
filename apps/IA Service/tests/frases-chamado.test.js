@@ -116,9 +116,11 @@ test('texto muito longo não trava a regra', () => {
 });
 
 test('consultas do ERP e outros assuntos não são pedido de abertura', () => {
+  const CONSULTAS = ['Quero ver meus chamados'];
   for (const f of NAO) {
     assert.equal(pedidoDeChamado(f), null, f);
-    assert.equal(COMANDO_CONSULTOR.test(f), false, 'IA Talk: ' + f);
+    // Consulta dos próprios chamados vai à Jaade (29/12), mas não é pedido de abertura.
+    assert.equal(COMANDO_CONSULTOR.test(f), CONSULTAS.includes(f), 'IA Talk: ' + f);
   }
   for (const f of ['Quantos chamados foram abertos hoje?', 'Qual o status do meu chamado?', 'Quero o faturamento de hoje.', 'Quero abrir o pedido 123.', 'Listar chamados em aberto.', 'Não quero abrir chamado.', 'Total de chamados do mês'])
     assert.equal(pedeAtendimento(f), false, 'IA Command: ' + f);

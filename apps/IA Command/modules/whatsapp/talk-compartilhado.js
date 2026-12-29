@@ -21,7 +21,7 @@
 
 const channelStore = require('./channel-store');
 const frasesChamado = require('../../../../packages/frases-chamado');
-const { parecePedidoDeChamado } = frasesChamado;
+const { parecePedidoDeChamado, ehConsultaChamado } = frasesChamado;
 
 const db = () => require('../database').getDB();
 
@@ -100,7 +100,7 @@ function normalizarTexto(texto) {
 // Pedido de abertura (inclusive com erro de digitação): regra única, a mesma do IA Talk e da Jaade.
 // "cancelar/fechar chamado" não abre nada, mas também é assunto da Jaade (nunca da IA do ERP).
 const CANCELA_CHAMADO = /^(?:(?:eu )?(?:quero|queria|preciso|gostaria de) )?(?:cancelar|fechar|encerrar|finalizar) (?:(?:o|um|meu|esse|este) )?chamado$/;
-const pedeChamadoSilencioso = (texto) => parecePedidoDeChamado(texto) || CANCELA_CHAMADO.test(normalizarTexto(texto));
+const pedeChamadoSilencioso = (texto) => parecePedidoDeChamado(texto) || CANCELA_CHAMADO.test(normalizarTexto(texto)) || ehConsultaChamado(texto);
 function pedeAtendimento(texto) {
   const norm = normalizarTexto(texto);
   if (!norm) return false;

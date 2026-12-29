@@ -137,12 +137,14 @@ async function identificar(ctx,codigo) {
     const hit=_cacheIdentificar.get(cacheKey);
     if (hit && hit.expira>Date.now() && hit.criado===r.criado && hit.departamento===r.departamento) return hit.valor;
   }
-  const pessoas=await clientes.buscar(ctx.empresa,ctx.fonte,r.usuario,true);
+  const pessoas=await clientes.buscar(ctx.empresa,ctx.fonte,r.usuario,true,{aberturaRadar:true});
   const p=pessoas[0], atual=buscar(chave);
   if (!escopo(ctx) || !atual?.verificado || atual.revogado || atual.criado!==r.criado || atual.expira<=Date.now() ||
       pessoas.length!==1 || p.cduser!==r.usuario || p.cddepartment!==r.departamento ||
       marca(ctx.empresa,ctx.fonte,normal(p.email))!==r.email_hash) return pendente();
-  const res={status:'verificado',fonte:ctx.fonte,cliente:p.cliente,solicitante:{id:p.cduser,iduser:p.iduser,nome:p.solicitante,cddepartment:p.cddepartment}};
+  const solicitante={id:p.cduser,iduser:p.iduser,nome:p.solicitante,cddepartment:p.cddepartment,
+    ...(p.documento?{documento:p.documento}:{}),...(p.funcao?{funcao:p.funcao}:{}),...(p.cargo?{cargo:p.cargo}:{})};
+  const res={status:'verificado',fonte:ctx.fonte,cliente:p.cliente,solicitante};
   _cacheIdentificar.set(chave.join(':'),{criado:r.criado,departamento:r.departamento,expira:Date.now()+CACHE_IDENTIFICAR_MS,valor:res});
   return res;
 }
