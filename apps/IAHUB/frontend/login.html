@@ -769,6 +769,8 @@
         await verificarAgora(true);
         if (!_logado) return;
       }
+      // Senha já aceita, mas as empresas (e a última usada) ainda podem estar chegando.
+      if (_verificacao) await _verificacao.promessa;
 
       const sel = document.getElementById('empresa-select');
       const empresaId = sel.value ? Number(sel.value) : null;
