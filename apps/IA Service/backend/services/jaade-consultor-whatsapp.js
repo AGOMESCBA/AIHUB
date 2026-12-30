@@ -307,6 +307,20 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     r = null;
   }
 
+  const consultaSvc = require('./jaade-consulta');
+  const consultaOn = consultaSvc.ligada(empresa);
+  if (consultaOn && !ehComandoExplicito && !mensagem?.midia && consultaSvc.pedeConsulta(textoBruto)) {
+    let respConsulta = await consultaSvc.responderAssincrono({
+      empresa, fonte, ctx: mensagem, solicitante: null, perfil: 'consultor', texto: textoBruto, emAbertura: Boolean(r)
+    });
+    if (r) {
+      const salvo = ler(r);
+      const perguntaAtual = salvo.pergunta || salvo.resposta || '';
+      if (perguntaAtual) respConsulta += '\n\n' + perguntaAtual;
+    }
+    return responderConsultor(empresa, consultor, evento, respConsulta, envioFn);
+  }
+
   // Entendimento livre: a IA lê a mensagem com a pergunta em aberto. Número solto, "sim" e o comando
   // com barra são diretos; com a chave desligada ou a IA fora do ar (null), valem as regras de sempre.
   const ia = require('./jaade-entendimento-ia');
@@ -335,11 +349,9 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
     if (r && entendido?.acao === 'cancelar' && entendido.certeza === 'alta' && !entendido.relato) textoBruto = 'cancelar';
   }
 
-  // Consulta de chamado (por número ou lista em aberto) pelo consultor: qualquer empresa/usuário.
-  const consultaSvc = require('./jaade-consulta');
-  const consultaOn = consultaSvc.ligada(empresa);
+  // Consulta de chamado (por número ou lista em aberto) identificada pela IA livre:
   const pedidoConsultaConsultor = consultaOn && !ehComandoExplicito && !arquivo &&
-    (consultaSvc.pedeConsulta(textoBruto) || (entendido?.acao === 'consultar' && !entendido.relato));
+    (entendido?.acao === 'consultar' && !entendido.relato);
   if (pedidoConsultaConsultor) {
     let respConsulta = await consultaSvc.responderAssincrono({
       empresa, fonte, ctx: mensagem, solicitante: null, perfil: 'consultor', texto: textoBruto, emAbertura: Boolean(r)

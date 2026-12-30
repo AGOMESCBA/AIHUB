@@ -1,13 +1,13 @@
 'use strict';
 
 // Fase 5 — consulta de chamados pelo WhatsApp (§3.7, C6), só com a chave iatalk.jaade.consulta ligada.
-// Somente leitura: nunca grava, nunca chama a IA.
+// Somente leitura: nunca grava, nunca escreve no SoftExpert.
 //
 // Fontes:
 // 1. Consulta local (jaade_solicitacoes confirmadas dos últimos 30 dias) para solicitações ainda em fila.
-// 2. Consulta ao vivo no SoftExpert (via Agente Local, SELECT-only) para listar chamados em aberto ou
-//    detalhar um chamado específico (ex.: "consultar chamado 037219"), respeitando o perfil:
-//    - consultor: qualquer empresa/usuário
+// 2. Consulta ao vivo no SoftExpert (via Agente Local, SELECT-only) para listar chamados (em aberto por
+//    padrão, ou encerrados/período via IA + fallback determinístico) ou detalhar um chamado específico:
+//    - consultor: qualquer empresa/usuário (aceita filtro opcional por cliente)
 //    - coordenador (CLIENTEADM): qualquer chamado da empresa (CNPJCPF = documento)
 //    - comum (CLIENTEUSER / demais): somente chamados do próprio usuário na empresa dele
 
@@ -16,11 +16,13 @@ const { decryptSecret } = require('./crypto-envelope');
 const { protegerTexto } = require('./jaade-protecao');
 const contatos = require('./jaade-talk-contatos');
 const agente = require('./agente-local-service');
+const { ehConsultaChamado } = require('../../../../packages/frases-chamado');
 
 const JANELA_MS = 30 * 24 * 60 * 60 * 1000;
 const MAXIMO = 5;
-const MAXIMO_SE_ABERTOS = 20;
+const MAXIMO_SE_LISTA = 20;
 const LIMITE_LEITURA = 500;
+const PRAZO_IA_CONSULTA_MS = 6000;
 
 function ligada(empresa) {
   try { return require('../../../IAHUB/backend/parametros/store').valores(empresa)['iatalk.jaade.consulta'] === true; }
@@ -30,10 +32,8 @@ function ligada(empresa) {
 const normalizar = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[^\w\s#]/g, ' ').replace(/\s+/g, ' ').trim();
 
-// Pedido de consulta em lista: mensagem curta (um relato que cita "meus chamados" no meio não é consulta).
-const PEDIDO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode|gostaria)\s+)?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer))\s+)?(?:quais sao\s+)?(?:lista\s+d[eo]s?\s+|o\s+|a\s+|os\s+)?(?:meus chamados|meus protocolos|chamados em aberto|meus chamados em aberto|chamados da empresa|cade (?:o\s+)?(?:meu\s+)?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus? )?chamados?|alguma novidade do (?:meu )?chamado)(?:\s+por favor)?$/;
+const PEDIDO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode|gostaria)\s+)?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer))\s+)?(?:quais sao\s+)?(?:(?:a\s+)?(?:lista|relacao)\s+d[eo]s?\s+|o\s+|a\s+|os\s+)?(?:meus chamados|meus protocolos|chamados em aberto|meus chamados em aberto|chamados encerrados|chamados concluidos|chamados fechados|chamados da empresa|cade (?:o\s+)?(?:meu\s+)?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus? )?chamados?|alguma novidade do (?:meu )?chamado)(?:\s+(?:d[aeo]|para|cliente|em|de)\s+[a-z0-9 /\-]{2,50})?(?:\s+por favor)?$/;
 
-// Pedido pontual de um chamado específico: "consultar chamado 037219", "chamado #37219", etc.
 const PEDIDO_NUMERO = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:\s+ja+de)?(?:\s+tudo bem)?\s+)?(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode)\s+)?(?:(?:ver|consultar|saber(?:\s+como esta)?|me (?:passar|mandar|informar|dizer)|como esta|status|situacao|andamento|detalhes?)\s+(?:d[oe]\s+)?)?(?:(?:o\s+)?(?:chamado|protocolo|ticket|se)\s+)?#?(\d{3,10})(?:\s+por favor)?$/;
 
 function extrairNumeroChamado(texto, { livre = false } = {}) {
@@ -43,20 +43,27 @@ function extrairNumeroChamado(texto, { livre = false } = {}) {
     const mLivre = t.match(/(?:chamado|protocolo|ticket|se)\s*#?\s*(\d{3,10})\b/) || t.match(/#(\d{3,10})\b/);
     return mLivre ? mLivre[1] : null;
   }
-  if (t.length > 80) return null;
-  // Evita confundir código de 6 dígitos da identificação com número de chamado quando vem sozinho.
+  if (t.length > 100) return null;
   if (/^\d{6}$/.test(t)) return null;
   const m = t.match(PEDIDO_NUMERO);
   if (!m) return null;
-  // Exige alguma palavra de chamado/consulta se não tiver # na frente, para não capturar número solto de opção.
   const bruto = String(texto || '').trim();
   if (/^\d+$/.test(bruto)) return null;
   return m[1];
 }
 
+function extrairFiltroClienteLista(texto) {
+  const bruto = String(texto || '').replace(/\s+/g, ' ').trim();
+  const m = bruto.match(/(?:chamados?(?:\s+(?:em\s+aberto|abertos?|encerrados?|concluidos?|fechados?))?|protocolos?)\s+(?:d[aeo]|para|do\s+cliente|cliente)\s+([a-zA-ZÀ-ÿ0-9 ._-]{2,40}?)(?:\s+(?:em|no|na|de|do|da|por\s+favor)\b.*)?[.!?]*$/i);
+  if (!m) return null;
+  const cand = m[1].trim();
+  if (/^(?:empresa|minha empresa|suporte|hoje|ontem|semana|ultima semana|última semana|mes|mês|mes passado|mês passado|este mes|este mês|mes atual|mês atual|ano|ano passado|este ano|janeiro|fevereiro|marco|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|\d{4}|\d{1,2}\/\d{2,4})$/i.test(cand)) return null;
+  return cand;
+}
+
 function pedeConsulta(texto) {
   const t = normalizar(texto).replace(/#/g, '').replace(/\s+/g, ' ').trim();
-  return (!!t && t.length <= 80 && PEDIDO.test(t)) || !!extrairNumeroChamado(texto);
+  return (!!t && t.length <= 120 && (PEDIDO.test(t) || ehConsultaChamado(texto))) || !!extrairNumeroChamado(texto);
 }
 
 function situacao(r) {
@@ -75,17 +82,6 @@ function dataHora(ms) {
     }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
     return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
   } catch { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); }
-}
-
-function dataCurta(valor) {
-  const d = valor instanceof Date ? valor : new Date(valor);
-  if (Number.isNaN(d.getTime())) return '—';
-  try {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('pt-BR', {
-      timeZone: 'America/Cuiaba', day: '2-digit', month: '2-digit', year: 'numeric'
-    }).formatToParts(d).map(x => [x.type, x.value]));
-    return `${p.day}/${p.month}/${p.year}`;
-  } catch { return d.toISOString().slice(0, 10); }
 }
 
 function dataHoraSE(dataVal, horaUnixSegundos) {
@@ -107,7 +103,6 @@ function resumirTexto(texto, limite = 220) {
   return (espaco > Math.floor(limite * 0.5) ? corte.slice(0, espaco) : corte).replace(/[\s,.;:-]+$/, '') + '…';
 }
 
-// Assunto curto a partir do relato (protegido): primeira linha, até 60 caracteres sem cortar palavra.
 function assuntoCurto(relato) {
   const linha = protegerTexto(String(relato || '')).split('\n').map(l => l.trim()).find(Boolean) || '';
   const t = linha.replace(/\s+/g, ' ');
@@ -184,6 +179,136 @@ function rotuloChamadoReferencia(produto) {
   return /softexpert/i.test(String(produto || '')) ? 'Chamado Softexpert' : 'Chamado TOTVS';
 }
 
+const MESES = {
+  janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6,
+  julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12
+};
+
+function isoDataLocal(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function periodoMes(ano, mes) {
+  const ini = new Date(ano, mes - 1, 1);
+  const fim = new Date(ano, mes, 1);
+  return { inicio: isoDataLocal(ini), fimExclusivo: isoDataLocal(fim), rotulo: `${String(mes).padStart(2, '0')}/${ano}` };
+}
+
+function extrairPeriodoDeterministico(texto, hoje = new Date()) {
+  const t = normalizar(texto);
+  if (!t) return null;
+  if (/\bhoje\b/.test(t)) {
+    const fim = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
+    return { inicio: isoDataLocal(hoje), fimExclusivo: isoDataLocal(fim), rotulo: 'hoje' };
+  }
+  if (/\bontem\b/.test(t)) {
+    const ini = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+    return { inicio: isoDataLocal(ini), fimExclusivo: isoDataLocal(hoje), rotulo: 'ontem' };
+  }
+  if (/\b(?:este mes|mes atual)\b/.test(t)) {
+    return periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+  }
+  if (/\bmes passado\b/.test(t)) {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+    return periodoMes(d.getFullYear(), d.getMonth() + 1);
+  }
+  const mData = String(texto || '').match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+  if (mData) {
+    const dia = Number(mData[1]), mes = Number(mData[2]), ano = Number(mData[3]);
+    if (mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31) {
+      const ini = new Date(ano, mes - 1, dia);
+      const fim = new Date(ano, mes - 1, dia + 1);
+      return { inicio: isoDataLocal(ini), fimExclusivo: isoDataLocal(fim), rotulo: `${String(dia).padStart(2, '0')}/${String(mes).padStart(2, '0')}/${ano}` };
+    }
+  }
+  const mMesNum = String(texto || '').match(/\b(\d{1,2})\/(\d{4})\b/);
+  if (mMesNum) {
+    const mes = Number(mMesNum[1]), ano = Number(mMesNum[2]);
+    if (mes >= 1 && mes <= 12) return periodoMes(ano, mes);
+  }
+  const mMesNome = t.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?\b/);
+  if (mMesNome) {
+    const mes = MESES[mMesNome[1]];
+    const ano = mMesNome[2] ? Number(mMesNome[2]) : hoje.getFullYear();
+    return periodoMes(ano, mes);
+  }
+  const mAno = t.match(/\b(20\d{2})\b/);
+  if (mAno) {
+    const ano = Number(mAno[1]);
+    return { inicio: `${ano}-01-01`, fimExclusivo: `${ano + 1}-01-01`, rotulo: String(ano) };
+  }
+  return null;
+}
+
+function interpretarDeterministicamente(texto, hoje = new Date()) {
+  const numero = extrairNumeroChamado(texto, { livre: true });
+  const encerrado = /\b(?:encerrad[oa]s?|concluid[oa]s?|fechad[oa]s?|finalizad[oa]s?)\b/i.test(normalizar(texto));
+  const cliente = extrairFiltroClienteLista(texto);
+  const periodo = extrairPeriodoDeterministico(texto, hoje);
+  return {
+    tipo: numero ? 'detalhe' : 'lista',
+    numero: numero || null,
+    status: encerrado ? 'encerrado' : 'em_aberto',
+    cliente: cliente || null,
+    periodo
+  };
+}
+
+const DATA_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SYSTEM_INTERPRETACAO = `Você interpreta pedidos de consulta de chamados de suporte no WhatsApp (texto ou áudio transcrito) e devolve SOMENTE JSON válido.
+Regras:
+- Se o usuário pedir um número específico de chamado, tipo = "detalhe" e numero = dígitos; caso contrário, tipo = "lista".
+- status: use "encerrado" SOMENTE se o usuário pedir chamados encerrados, concluídos, fechados ou finalizados. Em qualquer outro caso (inclusive quando não mencionar status), use "em_aberto".
+- cliente: nome da empresa/cliente citada para filtrar a lista, ou null.
+- data_inicio (inclusiva, YYYY-MM-DD) e data_fim_exclusiva (exclusiva, YYYY-MM-DD) quando houver período (dia, mês, mês/ano, ano, hoje, ontem, mês passado), ou null.
+- periodo_rotulo: texto curto do período (ex.: "dezembro/2026", "28/12/2026", "2026"), ou null.
+
+Formato exato:
+{"tipo":"lista"|"detalhe","numero":string|null,"status":"em_aberto"|"encerrado","cliente":string|null,"data_inicio":string|null,"data_fim_exclusiva":string|null,"periodo_rotulo":string|null}`;
+
+async function interpretarPedidoConsulta(empresa, texto, { hoje = new Date(), chamarIA = null } = {}) {
+  const fallback = interpretarDeterministicamente(texto, hoje);
+  const limpo = protegerTexto(String(texto || '')).trim().slice(0, 600);
+  if (!limpo || !empresa) return fallback;
+
+  const chamar = chamarIA || require('./jaade-entendimento-ia').chamarModelo;
+  let bruto = null;
+  try {
+    const user = JSON.stringify({ hoje: isoDataLocal(hoje), mensagem: limpo });
+    bruto = await Promise.race([
+      chamar(empresa, SYSTEM_INTERPRETACAO, user),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), PRAZO_IA_CONSULTA_MS))
+    ]);
+  } catch {
+    return fallback;
+  }
+  if (!bruto) return fallback;
+
+  let j;
+  try { j = JSON.parse(String(bruto).replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return fallback; }
+  if (!j || typeof j !== 'object') return fallback;
+
+  const num = j.numero ? String(j.numero).replace(/\D/g, '') : null;
+  const numero = num && num.length >= 3 && num.length <= 10 ? num : fallback.numero;
+  const tipo = (j.tipo === 'detalhe' && numero) ? 'detalhe' : (numero && !/\b(?:lista|relacao|abertos|encerrados)\b/i.test(normalizar(texto)) ? 'detalhe' : 'lista');
+  const status = j.status === 'encerrado' ? 'encerrado' : 'em_aberto';
+  const cliente = typeof j.cliente === 'string' && j.cliente.trim().length >= 2 && j.cliente.trim().length <= 60
+    ? j.cliente.trim() : fallback.cliente;
+
+  let periodo = fallback.periodo;
+  if (DATA_ISO_RE.test(String(j.data_inicio || '')) && DATA_ISO_RE.test(String(j.data_fim_exclusiva || '')) && j.data_inicio < j.data_fim_exclusiva) {
+    periodo = {
+      inicio: j.data_inicio,
+      fimExclusivo: j.data_fim_exclusiva,
+      rotulo: typeof j.periodo_rotulo === 'string' && j.periodo_rotulo.trim() ? j.periodo_rotulo.trim().slice(0, 40) : j.data_inicio
+    };
+  }
+  return { tipo, numero, status, cliente, periodo };
+}
+
 async function consultarChamadoSE({ empresa, fonte, numero, perfil = 'comum', solicitante = null }) {
   if (!empresa || !fonte) return { ok: false, motivo: 'indisponivel' };
   const cands = candidatosNumeroSE(numero);
@@ -240,31 +365,49 @@ async function consultarChamadoSE({ empresa, fonte, numero, perfil = 'comum', so
   return { ok: true, chamado: c, ultimoRetorno };
 }
 
-async function listarAbertosSE({ empresa, fonte, perfil = 'comum', solicitante = null }) {
+async function listarChamadosSE({ empresa, fonte, perfil = 'comum', solicitante = null, clienteFiltro = null, status = 'em_aberto', periodo = null }) {
   if (!empresa || !fonte) return { ok: false, itens: [] };
   const escopo = filtroEscopoSE(perfil, solicitante);
   if (!escopo) return { ok: false, itens: [] };
 
-  const sql = `SELECT TOP ${MAXIMO_SE_ABERTOS} D.IDPROCESS, D.DT, D.DP, D.RESPONSAVEL, ITC.AGUARDANDO
+  let sqlExtra = '';
+  const params = { ...escopo.params };
+  if (perfil === 'consultor' && clienteFiltro) {
+    const termo = String(clienteFiltro).trim().toUpperCase().replace(/[\[%_]/g, c => '[' + c + ']');
+    if (termo) {
+      sqlExtra += " AND UPPER(COALESCE(D.DP,'')) LIKE @clienteFiltro";
+      params.clienteFiltro = `%${termo}%`;
+    }
+  }
+  if (periodo?.inicio && periodo?.fimExclusivo) {
+    sqlExtra += ' AND D.DT >= CONVERT(datetime, @dtInicio, 120) AND D.DT < CONVERT(datetime, @dtFim, 120)';
+    params.dtInicio = `${periodo.inicio} 00:00:00`;
+    params.dtFim = `${periodo.fimExclusivo} 00:00:00`;
+  }
+
+  const condStatus = status === 'encerrado' ? 'W.FGSTATUS IN (2, 4, 5)' : 'W.FGSTATUS = 1';
+  const sql = `SELECT TOP ${MAXIMO_SE_LISTA} D.IDPROCESS, D.DT, D.DP, D.RESPONSAVEL, W.FGSTATUS, ITC.AGUARDANDO
     FROM DYNITSM D
     INNER JOIN WFPROCESS W ON D.IDPROCESS = W.IDPROCESS
     LEFT JOIN ITSM_CHAMADOS ITC ON ITC.CHAMADO = D.IDPROCESS
-    WHERE D.FGENABLED = 1 AND W.FGSTATUS = 1${escopo.sql}
+    WHERE D.FGENABLED = 1 AND ${condStatus}${escopo.sql}${sqlExtra}
     ORDER BY D.DT DESC, D.IDPROCESS DESC`;
 
   try {
-    const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: escopo.params, limit: MAXIMO_SE_ABERTOS });
+    const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params, limit: MAXIMO_SE_LISTA });
     const itens = (rows || []).map(r => ({
       idprocess: String(r.IDPROCESS || '').trim(),
       abertura: r.DT,
       cliente: String(r.DP || '').trim(),
-      comQuem: comQuemEstaSE(r.AGUARDANDO, r.RESPONSAVEL)
+      comQuem: status === 'encerrado' ? 'Encerrado' : comQuemEstaSE(r.AGUARDANDO, r.RESPONSAVEL)
     })).filter(r => r.idprocess);
     return { ok: true, itens };
   } catch {
     return { ok: false, itens: [] };
   }
 }
+
+const listarAbertosSE = listarChamadosSE;
 
 function formatarDetalheChamado(c, ultimoRetorno) {
   const num = String(c.IDPROCESS || '').trim();
@@ -300,27 +443,33 @@ function formatarDetalheChamado(c, ultimoRetorno) {
   return linhas.join('\n');
 }
 
-function formatarListaAbertosSE(itensSE, locaisPendentes = [], { perfil = 'comum', cliente = '', emAbertura = false } = {}) {
+function formatarListaAbertosSE(itensSE, locaisPendentes = [], { perfil = 'comum', cliente = '', clienteFiltro = '', status = 'em_aberto', periodo = null, emAbertura = false } = {}) {
+  const rotuloStatus = status === 'encerrado' ? 'encerrados' : 'em aberto';
+  const detalhesCab = [
+    ...(perfil === 'consultor' && clienteFiltro ? [clienteFiltro] : (perfil === 'coordenador' && cliente ? [cliente] : [])),
+    ...(periodo?.rotulo ? [periodo.rotulo] : [])
+  ];
+  const sufixo = detalhesCab.length ? ` (*${detalhesCab.join(' · ')}*)` : '';
+
   if (!itensSE.length && !locaisPendentes.length) {
-    return 'Não encontrei chamados em aberto no momento. 😊' +
+    return `Não encontrei chamados ${rotuloStatus}${sufixo} no momento. 😊` +
       (emAbertura ? '' : '\n\nSe quiser abrir um, é só me dizer *quero abrir um chamado*.');
   }
 
-  let cabecalho = 'Estes são os seus chamados em aberto:';
+  let cabecalho = `Estes são os seus chamados ${rotuloStatus}${sufixo}:`;
   if (perfil === 'coordenador') {
-    cabecalho = cliente ? `Estes são os chamados em aberto da sua empresa (*${cliente}*):` : 'Estes são os chamados em aberto da sua empresa:';
+    cabecalho = `Estes são os chamados ${rotuloStatus} da sua empresa${sufixo}:`;
   } else if (perfil === 'consultor') {
-    cabecalho = 'Estes são os chamados em aberto:';
+    cabecalho = `Estes são os chamados ${rotuloStatus}${sufixo}:`;
   }
 
   const linhasSE = itensSE.map(c => {
-    const partes = [`• *SE #${c.idprocess}*`];
+    const partes = [`*#${c.idprocess}*`];
     if (c.cliente) partes.push(c.cliente);
-    partes.push(`Aberto em ${dataCurta(c.abertura)}`);
     if (c.comQuem) partes.push(c.comQuem);
-    return partes.join(' — ');
+    return '• ' + partes.join(' - ');
   });
-  const linhasLocais = locaisPendentes.map(c => `• *${c.protocolo}* (${c.situacao}) — Aberto em ${dataHora(c.criado)}`);
+  const linhasLocais = locaisPendentes.map(c => `• *${c.protocolo}* - ${c.situacao}`);
   const exemplo = itensSE[0]?.idprocess || '037219';
 
   return [
@@ -328,15 +477,12 @@ function formatarListaAbertosSE(itensSE, locaisPendentes = [], { perfil = 'comum
     '',
     ...linhasSE,
     ...linhasLocais,
+    ...(itensSE.length >= MAXIMO_SE_LISTA ? ['', `_Mostrando os ${MAXIMO_SE_LISTA} mais recentes._`] : []),
     '',
     `Para ver os detalhes de algum deles, envie *consultar chamado* seguido do número (ex.: *consultar chamado ${exemplo}*). 😊`
   ].join('\n');
 }
 
-/**
- * Chamados do contato ou do solicitante, os MAXIMO mais recentes da janela, em ordem crescente.
- * @returns {Array<{id,protocolo,idprocess,criado,assunto,situacao}>}
- */
 function listar({ empresa, fonte, contatoRef = null, solicitante = null, agora = Date.now() }) {
   const solicitanteRef = contatos.referenciaSolicitante(empresa, fonte, solicitante);
   if (!fonte || (!contatoRef && !solicitanteRef)) return [];
@@ -352,7 +498,6 @@ function listar({ empresa, fonte, contatoRef = null, solicitante = null, agora =
     let d;
     try { d = JSON.parse(decryptSecret(r.conteudo)); } catch { continue; }
     const dono = (r.contato_ref && r.contato_ref === contatoRef) || (r.solicitante_ref && r.solicitante_ref === solicitanteRef) ||
-      // Registro anterior às colunas: confere pelo conteúdo (mesmo contato ou mesmo usuário e departamento).
       (!r.contato_ref && !r.solicitante_ref && ((contatoRef && d?.rota?.ref === contatoRef) ||
         (usuario && departamento && String(d?.solicitante?.id ?? '') === usuario && String(d?.solicitante?.cddepartment ?? '') === departamento)));
     if (!dono) continue;
@@ -374,40 +519,48 @@ function formatar(lista, { emAbertura = false } = {}) {
     'Quando o chamado é aberto no SoftExpert, o número chega para você por aqui. 😊'].join('\n');
 }
 
-/** Texto pronto para o cliente (consulta local síncrona preservada para compatibilidade). */
 function responder({ empresa, fonte, ctx, telefone, solicitante, agora, emAbertura = false }) {
   let contatoRef = null;
   try { contatoRef = contatos.referencia({ ...ctx, telefone, fonte }) || null; } catch { contatoRef = null; }
   return formatar(listar({ empresa, fonte, contatoRef, solicitante, agora }), { emAbertura });
 }
 
-/** Consulta assíncrona no SoftExpert (detalhe por número ou listagem em aberto por perfil), com fallback local. */
-async function responderAssincrono({ empresa, fonte, ctx, telefone, solicitante, texto = '', perfil = null, cliente = '', agora, emAbertura = false }) {
+async function responderAssincrono({ empresa, fonte, ctx, telefone, solicitante, texto = '', perfil = null, cliente = '', agora, emAbertura = false, chamarIA = null }) {
   const perfilResolvido = perfilDe(solicitante, perfil);
-  const numero = extrairNumeroChamado(texto, { livre: true });
-  if (numero) {
-    const res = await consultarChamadoSE({ empresa, fonte, numero, perfil: perfilResolvido, solicitante });
+  const interpretado = await interpretarPedidoConsulta(empresa, texto, { chamarIA });
+
+  if (interpretado.tipo === 'detalhe' && interpretado.numero) {
+    const res = await consultarChamadoSE({ empresa, fonte, numero: interpretado.numero, perfil: perfilResolvido, solicitante });
     if (res.ok) return formatarDetalheChamado(res.chamado, res.ultimoRetorno);
     if (res.motivo === 'erro_origem') {
-      return `Não consegui consultar o chamado *#${numero}* no SoftExpert agora. Tente novamente em instantes. 😊`;
+      return `Não consegui consultar o chamado *#${interpretado.numero}* no SoftExpert agora. Tente novamente em instantes. 😊`;
     }
-    return `Não encontrei o chamado *#${numero}* disponível para o seu usuário. 😊`;
+    return `Não encontrei o chamado *#${interpretado.numero}* disponível para o seu usuário. 😊`;
   }
 
   let contatoRef = null;
   try { contatoRef = contatos.referencia({ ...ctx, telefone, fonte }) || null; } catch { contatoRef = null; }
-  const locais = perfilResolvido === 'consultor' ? [] : listar({ empresa, fonte, contatoRef, solicitante, agora });
-  const seRes = await listarAbertosSE({ empresa, fonte, perfil: perfilResolvido, solicitante });
+  const locais = (perfilResolvido === 'consultor' || interpretado.status === 'encerrado')
+    ? [] : listar({ empresa, fonte, contatoRef, solicitante, agora });
+  const clienteFiltro = perfilResolvido === 'consultor' ? interpretado.cliente : null;
+  const seRes = await listarChamadosSE({
+    empresa, fonte, perfil: perfilResolvido, solicitante,
+    clienteFiltro, status: interpretado.status, periodo: interpretado.periodo
+  });
   if (seRes.ok) {
     const pendentes = locais.filter(c => !c.idprocess);
-    return formatarListaAbertosSE(seRes.itens, pendentes, { perfil: perfilResolvido, cliente, emAbertura });
+    return formatarListaAbertosSE(seRes.itens, pendentes, {
+      perfil: perfilResolvido, cliente, clienteFiltro,
+      status: interpretado.status, periodo: interpretado.periodo, emAbertura
+    });
   }
   return formatar(locais, { emAbertura });
 }
 
 module.exports = {
-  ligada, pedeConsulta, extrairNumeroChamado, ehCoordenador,
-  consultarChamadoSE, listarAbertosSE, formatarDetalheChamado, formatarListaAbertosSE,
+  ligada, pedeConsulta, extrairNumeroChamado, extrairFiltroClienteLista, extrairPeriodoDeterministico,
+  interpretarPedidoConsulta, ehCoordenador,
+  consultarChamadoSE, listarChamadosSE, listarAbertosSE, formatarDetalheChamado, formatarListaAbertosSE,
   listar, formatar, responder, responderAssincrono,
   situacao, assuntoCurto, dataHora, JANELA_MS, MAXIMO
 };
