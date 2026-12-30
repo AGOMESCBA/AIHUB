@@ -315,7 +315,7 @@ test('abertura consultor: preserva cliente escolhido (CAIEIRA), filtra areas de 
     modulo: moduloInformado || 'Faturamento',
     servico: 'Suporte Protheus - Incidente',
     servicoOid: 'oid-svc-1',
-    modulos: ['Faturamento', 'Livros Fiscais']
+    modulos: ['Faturamento', 'Livros Fiscais', 'Estoque / Custos']
   }));
 
   const saidas = [];
@@ -343,7 +343,14 @@ test('abertura consultor: preserva cliente escolhido (CAIEIRA), filtra areas de 
   assert.match(resumo1, /• \*Módulo:\* Faturamento/);
   assert.match(resumo1, /• \*Serviço:\* Suporte Protheus - Incidente/);
 
-  const resumo2 = await enviar('mudar módulo para Livros Fiscais', 'ev-c-7');
+  const resumo2 = await enviar('Mude o modulo para estoque', 'ev-c-7');
   assert.match(resumo2, /• \*Cliente:\* CAIEIRA/);
-  assert.match(resumo2, /• \*Módulo:\* Livros Fiscais/);
+  assert.match(resumo2, /• \*Módulo:\* estoque/i);
+
+  // Também valida que o entendimento por IA (sem depender de verbo/gerúndio) aplica o módulo
+  const ent = require('../backend/services/jaade-entendimento-ia').conferir(JSON.stringify({
+    acao: 'responder', certeza: 'alta', modulo: 'Estoque', comentario: ''
+  }), { mensagem: 'na verdade é estoque', opcoes: [] });
+  assert.equal(ent.modulo, 'Estoque');
+  assert.equal(ent.trouxeDado, true);
 });

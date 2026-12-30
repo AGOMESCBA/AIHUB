@@ -68,14 +68,23 @@ const TEXTO_CONFLITO = 'Recebi duas mensagens ao mesmo tempo e não consegui gra
 
 function comandoConsultorV2(texto, etapa) {
   const n = normalizar(texto).replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
-  if (/^(mudar|trocar|alterar|corrigir) (o )?sistema$/.test(n)) return 'sistema';
-  if (/^(mudar|trocar|alterar|corrigir) (o )?modulo$/.test(n)) return 'modulo';
-  if (/^(mudar|trocar|alterar|corrigir) (o )?relato$/.test(n)) return 'relato';
-  if (/^(mudar|trocar|alterar|corrigir) (o )?(cliente|solicitante)$/.test(n)) return 'cliente';
-  if (/^(trocar|remover|tirar|excluir) (o )?anexo$/.test(n)) return 'anexo';
+  if (/^(?:(?:quero|pode)\s+)?(?:mudar|muda|mude|trocar|troca|troque|alterar|altera|altere|corrigir|corrija|corrige)\s+(?:o\s+)?sistema$/.test(n)) return 'sistema';
+  if (/^(?:(?:quero|pode)\s+)?(?:mudar|muda|mude|trocar|troca|troque|alterar|altera|altere|corrigir|corrija|corrige)\s+(?:o\s+)?modulo$/.test(n)) return 'modulo';
+  if (/^(?:(?:quero|pode)\s+)?(?:mudar|muda|mude|trocar|troca|troque|alterar|altera|altere|corrigir|corrija|corrige)\s+(?:o\s+)?relato$/.test(n)) return 'relato';
+  if (/^(?:(?:quero|pode)\s+)?(?:mudar|muda|mude|trocar|troca|troque|alterar|altera|altere|corrigir|corrija|corrige)\s+(?:o\s+)?(?:cliente|solicitante)$/.test(n)) return 'cliente';
+  if (/^(?:trocar|troca|troque|remover|remove|remova|tirar|tira|tire|excluir|exclui|exclua)\s+(?:o\s+)?anexo$/.test(n)) return 'anexo';
   if (n === 'voltar') return 'voltar';
   if (n === 'corrigir' || (etapa === 'confirmar' && n === '3')) return 'corrigir';
   return null;
+}
+
+function extrairTrocaModulo(texto) {
+  const bruto = String(texto || '').replace(/[.!?]+$/, '').trim();
+  if (!bruto || bruto.length > 100) return null;
+  const m = bruto.match(/(?:^(?:(?:eu\s+)?(?:quero|queria|gostaria de|preciso|pode)\s+)?(?:mudar|muda|mude|trocar|troca|troque|alterar|altera|altere|corrigir|corrija|corrige|colocar|coloca|coloque|passar|passa|passe|definir|defina|considerar|considere|usar|use)\s+(?:o\s+)?m[oó]dulo(?:\s+(?:para|pra|como|por))?\s+|^(?:o\s+)?m[oó]dulo(?:\s+(?:[eé]|seria|fica|para|pra|como|:))?\s+)(.{2,60})$/i);
+  if (!m) return null;
+  const alvo = m[1].replace(/^(?:para|pra|como|o|a)\s+/i, '').trim();
+  return alvo.length >= 2 ? alvo : null;
 }
 
 // 24/12: exemplo sem nome real e separadores simples (| ; ou /) para "cliente e usuário numa linha só".
@@ -185,6 +194,11 @@ function aplicarEntendimento(salvo, u, original = '') {
 
   let mudou = false;
   if (u.sistema && u.sistema !== salvo.dados.sistema) { salvo.dados.sistema = u.sistema; mudou = true; }
+  if (u.modulo && u.modulo !== salvo.dados.modulo) {
+    salvo.dados.modulo = u.modulo;
+    salvo.dados.moduloSolicitado = u.modulo;
+    mudou = true;
+  }
   if (u.relato) {
     const novo = protegerTexto(u.relato);
     const atual = salvo.dados.relato;
@@ -205,6 +219,8 @@ function aplicarEntendimento(salvo, u, original = '') {
   else if (naLista && u.opcao && !(etapa === 'escolher_destino' && u.opcao === 2 && (u.cliente || u.usuario))) return { texto: String(u.opcao), mudou };
   if (u.cliente || u.usuario) {
     const clienteAtual = salvo.cliente || salvo.clienteEscolhido?.cliente || null;
+    const deptAtual = salvo.clienteEscolhido?.cddepartment || salvo.solicitante?.cddepartment || null;
+    const docAtual = salvo.clienteEscolhido?.documento || null;
     if (!u.cliente && salvo.clienteEscolhido && !salvo.solicitante) {
       salvo.opcoesPessoa = null;
       salvo.etapa = 'escolher_usuario';
@@ -213,6 +229,9 @@ function aplicarEntendimento(salvo, u, original = '') {
     const cliente = u.cliente || clienteAtual;
     // Só o nome da pessoa, sem cliente: guardado para usar assim que o cliente for conhecido.
     limparPessoa();
+    if (!u.cliente && clienteAtual && deptAtual) {
+      salvo.clienteEscolhido = { cliente: clienteAtual, cddepartment: deptAtual, ...(docAtual ? { documento: docAtual } : {}) };
+    }
     return { texto: cliente && u.usuario ? `${cliente} | ${u.usuario}` : cliente || u.usuario, mudou, soUsuario: !cliente };
   }
   if (u.destino && salvo.proprio && !salvo.solicitante && etapa === 'escolher_destino') {
@@ -810,21 +829,32 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       }
     }
     if (!resposta && salvo.etapa === 'modulo') {
-      const novoModulo = String(entrada || '').replace(/^(?:mudar|trocar|alterar|corrigir)\s+(?:o\s+)?m[oó]dulo\s+(?:para\s+)?/i, '').trim();
+      const novoModulo = extrairTrocaModulo(entrada) || String(entrada || '').replace(/^(?:o\s+)?m[oó]dulo\s*(?::|é|eh)?\s*/i, '').trim();
       if (!novoModulo || novoModulo.length < 2) {
         resposta = 'Qual *módulo* deseja usar neste chamado? Pode digitar ou falar o nome.';
       } else {
-        await classificarResumo(novoModulo);
-        salvo.etapa = 'confirmar';
-        salvo.previa = true;
-        resposta = resumoPrevia(salvo, v2);
+        const prev = await classificarResumo(novoModulo);
+        if (prev?.modulos?.length && !prev.modulos.some(m => normalizar(m).includes(normalizar(novoModulo)))) {
+          resposta = `Não encontrei o módulo *${novoModulo}* no catálogo. Os disponíveis são:\n${prev.modulos.slice(0, 15).map(m => `• ${m}`).join('\n')}\n\nQual deseja usar?`;
+        } else {
+          if (!prev?.modulo) salvo.dados.modulo = novoModulo;
+          salvo.etapa = 'confirmar';
+          salvo.previa = true;
+          resposta = resumoPrevia(salvo, v2);
+        }
       }
     } else if (!resposta && salvo.etapa === 'confirmar') {
-      const trocaModuloMatch = !mensagem?.midia?.id && String(entrada || '').match(/^(?:(?:mudar|trocar|alterar|corrigir)\s+(?:o\s+)?)?m[oó]dulo(?:\s+para)?\s+(.{2,60})$/i);
-      if (trocaModuloMatch) {
-        await classificarResumo(trocaModuloMatch[1].trim());
-        salvo.previa = true;
-        resposta = resumoPrevia(salvo, v2);
+      const novoModulo = !mensagem?.midia?.id ? (extrairTrocaModulo(textoDito) || extrairTrocaModulo(entrada)) : null;
+      if (novoModulo) {
+        const prev = await classificarResumo(novoModulo);
+        if (prev?.modulos?.length && !prev.modulos.some(m => normalizar(m).includes(normalizar(novoModulo)))) {
+          salvo.etapa = 'modulo';
+          resposta = `Não encontrei o módulo *${novoModulo}* no catálogo. Os disponíveis são:\n${prev.modulos.slice(0, 15).map(m => `• ${m}`).join('\n')}\n\nQual deseja usar?`;
+        } else {
+          if (!prev?.modulo) salvo.dados.modulo = novoModulo;
+          salvo.previa = true;
+          resposta = resumoPrevia(salvo, v2);
+        }
       } else if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
         if (v2) {
@@ -856,10 +886,17 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
           : 'Responda *1* para confirmar, envie mais algum anexo ou digite *2* (`cancelar`) para desistir.';
       }
     } else if (!resposta) {
-      await classificarResumo(salvo.dados.modulo || '');
-      salvo.etapa = 'confirmar';
-      salvo.previa = true;
-      resposta = resumoPrevia(salvo, v2);
+      const pedidoMod = salvo.dados.moduloSolicitado || '';
+      delete salvo.dados.moduloSolicitado;
+      const prev = await classificarResumo(pedidoMod || salvo.dados.modulo || '');
+      if (pedidoMod && prev?.modulos?.length && !prev.modulos.some(m => normalizar(m).includes(normalizar(pedidoMod)))) {
+        salvo.etapa = 'modulo';
+        resposta = `Não encontrei o módulo *${pedidoMod}* no catálogo. Os disponíveis são:\n${prev.modulos.slice(0, 15).map(m => `• ${m}`).join('\n')}\n\nQual deseja usar?`;
+      } else {
+        salvo.etapa = 'confirmar';
+        salvo.previa = true;
+        resposta = resumoPrevia(salvo, v2);
+      }
     }
   }
   if (livre) resposta = textoLivre(resposta);

@@ -33,9 +33,10 @@ Responda SOMENTE um JSON com estes campos:
  "cliente": nome da empresa cliente, ou null,
  "usuario": nome da pessoa solicitante, ou null,
  "sistema": "Protheus", "SoftExpert" ou null,
+ "modulo": nome do módulo citado pela pessoa (ex.: Estoque, Faturamento, Compras, Fiscal, Financeiro), ou null,
  "relato": o problema ou pedido, com as palavras da própria pessoa, ou null,
  "modo_relato": "novo", "acrescentar" ou "substituir" (só quando houver relato),
- "corrigir": lista com os dados que ela quer mudar SEM ter dito o novo valor: "cliente", "sistema", "relato", "anexo",
+ "corrigir": lista com os dados que ela quer mudar SEM ter dito o novo valor: "cliente", "sistema", "modulo", "relato", "anexo",
  "anexo": "sem" se não quer ou não tem arquivo, "vai_enviar" se quer mandar um arquivo, "remover" se quer tirar o que já mandou, ou null,
  "comentario": frase curta e humana, ou ""
 }
@@ -116,9 +117,10 @@ function conferir(bruto, { mensagem, opcoes = [] }) {
     cliente: limpo(j.cliente, 120),
     usuario: limpo(j.usuario, 120),
     sistema: /protheus|totvs/i.test(j.sistema || '') ? 'TOTVS Protheus' : /soft\s*expert/i.test(j.sistema || '') ? 'SoftExpert' : null,
+    modulo: limpo(j.modulo, 120),
     relato: typeof j.relato === 'string' && j.relato.trim().length >= 5 ? relatoFiel(j.relato.trim(), mensagem) : null,
     modoRelato: ['acrescentar', 'substituir'].includes(j.modo_relato) ? j.modo_relato : 'novo',
-    corrigir: (Array.isArray(j.corrigir) ? j.corrigir : []).filter(c => ['cliente', 'sistema', 'relato', 'anexo'].includes(c)),
+    corrigir: (Array.isArray(j.corrigir) ? j.corrigir : []).filter(c => ['cliente', 'sistema', 'modulo', 'relato', 'anexo'].includes(c)),
     anexo: ['sem', 'vai_enviar', 'remover'].includes(j.anexo) ? j.anexo : null,
     comentario: '',
   };
@@ -129,7 +131,7 @@ function conferir(bruto, { mensagem, opcoes = [] }) {
     : PERGUNTA_OU_PROMESSA;
   u.comentario = u.comentario.split(/(?<=[.!?])\s+/)
     .filter(f => !/\?\s*$/.test(f) && !ESCREVEU_PERGUNTA.test(f)).join(' ').trim();
-  u.trouxeDado = !!(u.opcao || u.destino || u.cliente || u.usuario || u.sistema || u.relato || u.anexo);
+  u.trouxeDado = !!(u.opcao || u.destino || u.cliente || u.usuario || u.sistema || u.modulo || u.relato || u.anexo);
   return u;
 }
 
