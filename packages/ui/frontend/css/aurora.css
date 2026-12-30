@@ -165,7 +165,10 @@ html[data-au-tela="shell"] { --au-cartao: #fff; }
 html[data-au-tela="shell"][data-theme="dark"] { --au-cartao: #1a2442; }
 html[data-au-tela="shell"] #mdi-empty { padding: 0 0 36px; background: var(--au-papel); font-family: var(--au-fonte); color: var(--au-tinta); }
 .au-abre { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 32px; padding: 38px clamp(18px, 2.6vw, 48px); color: #fff; background: radial-gradient(46% 130% at 74% 112%, color-mix(in srgb, var(--au-c) 50%, #8fd0ff) 0, transparent 70%), radial-gradient(40% 120% at 40% -40%, color-mix(in srgb, var(--au-c) 80%, #7fb0ff) 0, transparent 72%), linear-gradient(98deg, color-mix(in srgb, var(--au-c) 34%, #040a1d), color-mix(in srgb, var(--au-c) 82%, #040a1d)); }
-.au-abre:has(+ .au-corpo > .au-dest:not([hidden])) { padding-bottom: 92px; }
+.au-abre:has(+ .au-corpo > .au-dest:not([hidden])) { padding-bottom: 72px; }
+.au-abre h2 { position: relative; flex: 1 1 100%; margin: 4px 2px 0; text-align: left; font: 700 18px/1.2 var(--au-titulo); letter-spacing: -.01em; color: #fff; }
+.au-abre h2[hidden] { display: none; }
+.au-abre h2 small { margin-left: 6px; font: 500 14.5px/1.2 var(--au-fonte); letter-spacing: 0; color: #ffffffe0; }
 .au-abre > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 1.2; pointer-events: none; -webkit-mask: linear-gradient(90deg, transparent 12%, #000 60%); mask: linear-gradient(90deg, transparent 12%, #000 60%); }
 .au-abre > div { position: relative; min-width: 0; text-align: left; }
 html[data-au-tela="shell"] #mdi-empty .au-abre h1 { margin: 0; font: 800 clamp(28px, 2.5vw, 42px)/1.05 var(--au-titulo); letter-spacing: -.03em; color: #fff; overflow-wrap: anywhere; }
@@ -214,7 +217,7 @@ html[data-au-tela="shell"] .inicio-card:is(:hover, :focus-visible) > span:last-c
   html[data-au-tela="shell"] .inicio-barra { margin-top: 10px; }
 }
 @media (max-width: 700px) {
-  .au-abre { padding: 24px 18px; } .au-abre:has(+ .au-corpo > .au-dest:not([hidden])) { padding-bottom: 78px; }
+  .au-abre { padding: 24px 18px; } .au-abre:has(+ .au-corpo > .au-dest:not([hidden])) { padding-bottom: 72px; }
   .au-abre .au-campo { flex: 1 1 100%; height: 54px; margin: 0; } .au-abre .au-campo kbd { display: none; }
 }
 
@@ -365,7 +368,6 @@ html[data-au-tela="login"] .form-control:-webkit-autofill { -webkit-text-fill-co
 html[data-au-tela="login"] .password-toggle { color: #cddaf5; background: none; }
 html[data-au-tela="login"] .btn-login { width: 100%; min-height: 52px; border-radius: 12px; background: #d3141d; color: #fff; font: 600 17px var(--au-fonte); box-shadow: 0 10px 24px #0005; } html[data-au-tela="login"] .btn-login:hover { background: #b50f17; }
 html[data-au-tela="login"] .login-error { background: #57161d; border: 1px solid #ff9a9f; color: #ffd9db; border-radius: 12px; }
-.au-ultima { margin: 0 0 18px; color: #cddaf5; font-size: 15px; } .au-ultima b { color: #fff; } .au-ultima .au-b { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; color: #fff; }
 .au-login-pe { margin-top: 26px; font-size: 14px; color: #cddaf5; }
 @media (max-width: 760px) { html[data-au-tela="login"] .login-shell { grid-template-columns: 1fr; grid-template-rows: 190px 1fr; } html[data-au-tela="login"] .login-visual { display: grid !important; min-height: 0; } html[data-au-tela="login"] .login-visual > img { width: 130px; } html[data-au-tela="login"] .login-visual-text { display: none; } html[data-au-tela="login"] .login-panel { align-content: start; } }
 @media (min-width: 901px) { html[data-au-tela] .sidebar:not(:hover):not(.pinned):not(:has(:focus-visible)) .nav-chevron { opacity: 0; } }

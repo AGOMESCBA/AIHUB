@@ -641,9 +641,9 @@
     const barra = inicio && $(':scope > .inicio-barra', inicio);
     if (!barra) return;
     const topo = novo(`<div class="au-abre"><svg viewBox="0 0 1900 260" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${ONDAS}</svg><div><h1></h1><p></p></div>
-      <button type="button" class="au-b au-campo">${ic('busca')}<span>O que você quer abrir?</span><kbd>Ctrl K</kbd></button></div>`);
+      <button type="button" class="au-b au-campo">${ic('busca')}<span>O que você quer abrir?</span><kbd>Ctrl K</kbd></button><h2 hidden>Seus atalhos <small>favoritas e últimas usadas</small></h2></div>`);
     $('.au-campo', topo).addEventListener('click', (e) => buscar(e.currentTarget));
-    const corpo = novo('<div class="au-corpo"><div class="au-dest" role="group" aria-label="Suas rotinas" hidden></div></div>');
+    const corpo = novo('<div class="au-corpo"><div class="au-dest" role="group" aria-label="Seus atalhos" hidden></div></div>');
     const soltos = $$(':scope > .inicio-grupo', inicio);
     const grupos = novo('<div class="au-grupos"></div>');
     grupos.append(...soltos);
@@ -666,7 +666,7 @@
     const assina = JSON.stringify(itens.map((l) => [l.chave, l.nome, favs.includes(l)]));
     if (dest._assina === assina) return;
     dest._assina = assina;
-    dest.hidden = !itens.length;
+    dest.hidden = $('h2', topo).hidden = !itens.length;
     dest.replaceChildren(...itens.map((l) => {
       const b = novo(`<button type="button" class="au-b" title="${esc(l.nome)}"><i>${ic(iconeDaRotina(l.nome))}</i>${favs.includes(l) ? ic('estrela') : ''}<span><strong>${esc(l.nome)}</strong><small>${esc(l.secao)}</small></span></button>`);
       b.addEventListener('click', () => linksDaTela().find((x) => x.chave === l.chave)?.el.click());
@@ -724,7 +724,8 @@
     const noInicio = TELA === 'gestao' ? atual?.el.dataset.adminTab === 'inicio' : !guia;
     au.casa?.classList.toggle('on', noInicio);
     if (au.casa) au.casa.hidden = !temInicio();
-    $('.au-ini', au.topo).hidden = !temInicio();
+    // Um só atalho para o Início: a primeira aba. No menu, só na IA Gestão, que não tem abas.
+    $('.au-ini', au.topo).hidden = TELA === 'shell' || !temInicio();
     $('.au-ini', au.topo).classList.toggle('on', noInicio);
     $('[data-b="ini"]', au.barra).classList.toggle('on', noInicio);
     if (TELA === 'shell') trocar($('[data-b="abertas"] span', au.barra), `Abertas ${$$('.mdi-tabbar .mdi-tab').length}`);
@@ -945,8 +946,8 @@
   }
 
   // ── Login ─────────────────────────────────────────────────────────────────────
-  // O caminho é o mesmo da Clássica (validação, bloqueio, administrador sem empresa e ?next=). Só muda a
-  // escolha da empresa: entra na última usada; "Trocar" mostra a lista de sempre.
+  // O caminho é o mesmo da Clássica (validação, bloqueio, administrador sem empresa e ?next=). O campo Empresa
+  // fica sempre à vista e já vem com a última usada.
   function iniciarLogin() {
     const visual = $('#login-visual');
     visual.prepend(novo('<img src="/images/j2a-branca.png" alt="J2A Consultoria">'));
@@ -960,27 +961,14 @@
     window.aplicarIdentidadeLogin = () => {};
 
     const sel = $('#empresa-select');
-    const campo = sel.closest('.form-group');
-    const aviso = novo('<p class="au-ultima" hidden></p>');
-    campo.after(aviso);
-    campo.hidden = true;
-    const esconder = () => { aviso.hidden = true; campo.hidden = true; };
-    $('#user').addEventListener('input', esconder);
-    $('#pass').addEventListener('input', () => { if (sel.disabled) esconder(); });
-
     const original = window.carregarEmpresas;
     window.carregarEmpresas = async function (...args) {
       await original.apply(this, args);
       const opcoes = [...sel.options].filter((o) => o.value && o.value !== '__admin__');
-      if (opcoes.length < 2) { campo.hidden = opcoes.length === 1; return; }
+      if (opcoes.length < 2) return;
       const minha = await fetch('/api/aparencia/minha').then((r) => (r.ok ? r.json() : null)).catch(() => null);
       const ultima = opcoes.find((o) => Number(o.value) === minha?.ultima_empresa_id);
-      campo.hidden = !!ultima;
-      if (!ultima) return;
-      sel.value = ultima.value;
-      aviso.innerHTML = `Abre em <b>${esc(ultima.textContent)}</b>, a última usada. <button type="button" class="au-b">Trocar</button>`;
-      aviso.hidden = false;
-      $('button', aviso).addEventListener('click', () => { aviso.hidden = true; campo.hidden = false; sel.focus(); });
+      if (ultima && !sel.value) sel.value = ultima.value;
     };
   }
 
