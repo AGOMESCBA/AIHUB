@@ -154,5 +154,5 @@ async function entender({ empresa, etapa, pergunta = '', opcoes = [], dados = {}
   }
 }
 
-module.exports = { ligado, entender, conferir, relatoFiel, SYSTEM,
+module.exports = { ligado, entender, conferir, relatoFiel, chamarModelo, SYSTEM,
   _definir: ({ prazo, modelo } = {}) => { prazoMs = Number(prazo) > 0 ? Number(prazo) : PRAZO_MS; chamada = modelo || null; } };

@@ -34,7 +34,68 @@ test('ehCoordenador e extrairNumeroChamado (texto curto, código OTP e áudio li
   );
   assert.equal(consulta.pedeConsulta('consultar chamado 037219'), true);
   assert.equal(consulta.pedeConsulta('Lista de chamados EM ABERTO'), true);
+  assert.equal(consulta.pedeConsulta('lista de chamados em aberto da CAIEIRA'), true);
+  assert.equal(consulta.pedeConsulta('a relação de chamados em aberto da Caieira'), true);
+  assert.equal(consulta.pedeConsulta('quais chamados encerrados da Aprosoja em novembro de 2026?'), true);
+  assert.equal(consulta.extrairFiltroClienteLista('lista de chamados em aberto da CAIEIRA'), 'CAIEIRA');
   assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('Lista de chamados EM ABERTO'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('a relação de chamados em aberto da Caieira'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('me passa os chamados da Caieira'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('chamados de dezembro'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('tem algum chamado da Aprosoja?'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('quais chamados encerrados da Aprosoja em novembro de 2026?'), true);
+  assert.equal(require('../../../packages/frases-chamado').ehConsultaChamado('quantos chamados em aberto da CAIEIRA temos'), false);
+});
+
+test('interpretação por IA e fallback determinístico (padrão em_aberto, encerrados, período e segurança)', async t => {
+  // 1. IA retorna filtro completo de encerrados + período + cliente
+  const resIA = await consulta.interpretarPedidoConsulta(1, 'me passa a relação dos chamados concluídos da Caieira em novembro de 2026', {
+    chamarIA: async () => JSON.stringify({
+      tipo: 'lista',
+      numero: null,
+      status: 'encerrado',
+      cliente: 'Caieira',
+      data_inicio: '2026-11-01',
+      data_fim_exclusiva: '2026-12-01',
+      periodo_rotulo: 'novembro/2026'
+    })
+  });
+  assert.equal(resIA.tipo, 'lista');
+  assert.equal(resIA.status, 'encerrado');
+  assert.equal(resIA.cliente, 'Caieira');
+  assert.deepEqual(resIA.periodo, { inicio: '2026-11-01', fimExclusivo: '2026-12-01', rotulo: 'novembro/2026' });
+
+  // 2. Fallback determinístico quando IA falha: sem mencionar status -> sempre em_aberto; período 2026
+  const resFallback = await consulta.interpretarPedidoConsulta(1, 'chamados da Caieira em 2026', {
+    chamarIA: async () => null
+  });
+  assert.equal(resFallback.status, 'em_aberto');
+  assert.deepEqual(resFallback.periodo, { inicio: '2026-01-01', fimExclusivo: '2027-01-01', rotulo: '2026' });
+
+  // 3. Execução SQL para encerrados + período + segurança de coordenador (ignora cliente de outra empresa)
+  const queries = [];
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, { sql, params }) => {
+    queries.push({ sql, params });
+    return [{ IDPROCESS: '036100', DT: '2026-11-15T10:00:00.000Z', DP: 'APROSOJA', RESPONSAVEL: 'ANA', FGSTATUS: 4, AGUARDANDO: null }];
+  });
+
+  const respCoord = await consulta.responderAssincrono({
+    empresa: 1, fonte: 'f1', ctx: {},
+    solicitante: { id: '10', iduser: '001640059199', documento: '07265758000109', funcao: 'CLIENTEADM' },
+    cliente: 'APROSOJA',
+    texto: 'chamados encerrados da Caieira em novembro de 2026',
+    chamarIA: async () => JSON.stringify({
+      tipo: 'lista', numero: null, status: 'encerrado', cliente: 'Caieira',
+      data_inicio: '2026-11-01', data_fim_exclusiva: '2026-12-01', periodo_rotulo: 'novembro/2026'
+    })
+  });
+
+  assert.match(queries[0].sql, /W\.FGSTATUS IN \(2, 4, 5\)/);
+  assert.match(queries[0].sql, /D\.DT >= CONVERT\(datetime, @dtInicio, 120\)/);
+  assert.doesNotMatch(queries[0].sql, /LIKE @clienteFiltro/);
+  assert.equal(queries[0].params.cnpj, '07265758000109');
+  assert.match(respCoord, /Estes são os chamados encerrados da sua empresa \(\*APROSOJA · novembro\/2026\*\):/);
+  assert.match(respCoord, /• \*#036100\* - APROSOJA - Encerrado/);
 });
 
 test('consultarChamadoSE: usuário comum filtra empresa + usuário; coordenador filtra só empresa; consultor sem filtro', async t => {
@@ -188,19 +249,19 @@ test('listagem em aberto por perfil (comum, coordenador e consultor) e consulta 
 
   assert.equal(enviadas.length, 1);
   assert.match(enviadas[0], /Estes são os chamados em aberto da sua empresa \(\*APROSOJA\*\):/);
-  assert.match(enviadas[0], /• \*SE #037180\* — APROSOJA — Aberto em 12\/12\/2026 — Analista \(RETORNO - ATENDENTE\)/);
-  assert.match(enviadas[0], /• \*SE #037219\* — APROSOJA — Aberto em 18\/12\/2026 — Usuário \(RETORNO - CLIENTE\)/);
+  assert.match(enviadas[0], /• \*#037180\* - APROSOJA - Analista \(RETORNO - ATENDENTE\)/);
+  assert.match(enviadas[0], /• \*#037219\* - APROSOJA - Usuário \(RETORNO - CLIENTE\)/);
 
-  // Consultor listando chamados em aberto via jaade-consultor-whatsapp
+  // Consultor listando chamados em aberto de um cliente específico via jaade-consultor-whatsapp
   const respConsultor = [];
   t.mock.method(contatos, 'resolver', async () => ({ status: 'verificado' }));
   await consultorWa.tratarEvento({
     empresa: 1, aplicacao: 'app1', canal: 'can1', evento: 'ev-cons-1',
     consultor: { id: '99', nome: 'Consultor Teste', telefone: '+5565999999999' },
-    mensagem: { tipo: 'texto', texto: 'chamados em aberto' }
+    mensagem: { tipo: 'texto', texto: 'lista de chamados em aberto da CAIEIRA' }
   }, { envioFn: async (_e, _c, _ev, texto) => { respConsultor.push(texto); return true; } });
 
   assert.equal(respConsultor.length, 1);
-  assert.match(respConsultor[0], /Estes são os chamados em aberto:/);
-  assert.match(respConsultor[0], /• \*SE #037180\*/);
+  assert.match(respConsultor[0], /Estes são os chamados em aberto \(\*CAIEIRA\*\):/);
+  assert.match(respConsultor[0], /• \*#037180\* - APROSOJA - Analista \(RETORNO - ATENDENTE\)/);
 });
