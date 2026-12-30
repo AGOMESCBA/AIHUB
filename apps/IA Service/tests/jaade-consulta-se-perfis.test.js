@@ -265,3 +265,85 @@ test('listagem em aberto por perfil (comum, coordenador e consultor) e consulta 
   assert.match(respConsultor[0], /Estes são os chamados em aberto \(\*CAIEIRA\*\):/);
   assert.match(respConsultor[0], /• \*#037180\* - APROSOJA - Analista \(RETORNO - ATENDENTE\)/);
 });
+
+test('abertura consultor: preserva cliente escolhido (CAIEIRA), filtra areas de clientes, exibe módulo/serviço e permite trocar módulo', async t => {
+  const clientes = require('../backend/services/radar-clientes-service');
+  const waSe = require('../backend/services/jaade-whatsapp-se');
+  const f = fontesRepo.criarFonte(1, {
+    connectionKey: 'f-se-' + (++seqFonte), nome: 'SE', sistemaOrigem: 'softexpert', adapter: 'softexpert-sqlserver', ativo: true
+  }).id;
+  t.mock.method(parametros, 'valores', () => ({
+    'iatalk.jaade.maquina_v2': true,
+    'iatalk.jaade.dialogo_ia': false,
+    'iatalk.jaade.consulta': true,
+    'iatalk.jaade.abertura_consultor': true
+  }));
+
+  // 1. Verifica filtro CDDEPTOWNER IN (52,53) em buscarUsuarioEmTodos e busca fonética Calheira -> CAIEIRA
+  const sqls = [];
+  t.mock.method(agente, 'executarSelectNaFonte', async (_e, _f, { sql, params }) => {
+    sqls.push(sql);
+    if (sql.includes('COUNT(DISTINCT u.CDUSER)')) {
+      return params?.c0 === '%a%e%r%a%' ? [{ CDDEPARTMENT: 65, IDDEPARTMENT: '65', NMDEPARTMENT: 'CAIEIRA', USUARIOS: 2 }] : [];
+    }
+    return [];
+  });
+  const deps = await clientes.buscarDepartamentos(1, f, 'Calheira');
+  assert.equal(deps.length, 1);
+  assert.equal(deps[0].cliente, 'CAIEIRA');
+  assert.match(sqls[0], /d\.CDDEPTOWNER IN \(52,53\)/);
+
+  await clientes.buscarUsuarioEmTodos(1, f, 'Alessandro');
+  assert.ok(sqls.some(s => s.includes('FROM ADUSER') && s.includes('d.CDDEPTOWNER IN (52,53)')));
+
+  // 2. Preserva CAIEIRA ao escolher o próprio consultor (Alessandro em J2A EMPRESA), exibe Módulo/Serviço e permite trocar módulo
+  t.mock.method(require('../backend/services/jaade-talk-contatos'), 'localizarPorTelefone', async () => [{
+    CDUSER: 4, IDUSER: '78195241115', NMUSER: 'Alessandro Gomes', DSUSEREMAIL: 'alessandro@j2a.com.br', IDPHONE: '65999999999'
+  }]);
+  t.mock.method(clientes, 'buscar', async () => [{
+    cduser: '4', iduser: '78195241115', solicitante: 'Alessandro Gomes', cddepartment: '99', documento: '99', cliente: 'J2A EMPRESA', telefone: '65999999999'
+  }]);
+  t.mock.method(clientes, 'buscarDepartamentos', async () => [{ cddepartment: '65', documento: '65', cliente: 'CAIEIRA', usuarios: 2 }]);
+  t.mock.method(clientes, 'buscarUsuariosDoDepartamento', async (_e, _f, _dept, termo) => termo ? [] : [
+    { cduser: '10', iduser: '10', solicitante: 'Elson Silva', cddepartment: '65', cliente: 'CAIEIRA' },
+    { cduser: '11', iduser: '11', solicitante: 'Maria Souza', cddepartment: '65', cliente: 'CAIEIRA' }
+  ]);
+  t.mock.method(clientes, 'buscarUsuarioEmTodos', async () => [
+    { cduser: '4', iduser: '78195241115', solicitante: 'Alessandro Gomes', cddepartment: '99', documento: '99', cliente: 'J2A EMPRESA', telefone: '65999999999' }
+  ]);
+  t.mock.method(waSe, 'classificarPrevia', async ({ moduloInformado }) => ({
+    modulo: moduloInformado || 'Faturamento',
+    servico: 'Suporte Protheus - Incidente',
+    servicoOid: 'oid-svc-1',
+    modulos: ['Faturamento', 'Livros Fiscais']
+  }));
+
+  const saidas = [];
+  const enviar = async (texto, ev) => {
+    saidas.length = 0;
+    await consultorWa.tratarEvento({
+      empresa: 1, aplicacao: 'app1', canal: 'can1', evento: ev,
+      consultor: { id: '4', nome: 'Alessandro Gomes', telefone: '+5565999999999' },
+      mensagem: { tipo: 'texto', texto }
+    }, { envioFn: async (_e, _c, _ev, resp) => { saidas.push(resp); return true; } });
+    return saidas[0] || '';
+  };
+
+  await enviar('/chamado', 'ev-c-1');
+  await enviar('2', 'ev-c-1b');
+  await enviar('CAIEIRA', 'ev-c-2');
+  const rPessoa = await enviar('Alessandro', 'ev-c-3');
+  assert.match(rPessoa, /Não encontrei \*"Alessandro"\* em \*CAIEIRA\*/);
+  const rSis = await enviar('1', 'ev-c-4');
+  assert.match(rSis, /Cliente: \*CAIEIRA\*/);
+  await enviar('1', 'ev-c-5');
+  const resumo1 = await enviar('Erro ao emitir nota fiscal na Sefaz', 'ev-c-6');
+  assert.match(resumo1, /• \*Cliente:\* CAIEIRA/);
+  assert.match(resumo1, /• \*Solicitante:\* Alessandro Gomes/);
+  assert.match(resumo1, /• \*Módulo:\* Faturamento/);
+  assert.match(resumo1, /• \*Serviço:\* Suporte Protheus - Incidente/);
+
+  const resumo2 = await enviar('mudar módulo para Livros Fiscais', 'ev-c-7');
+  assert.match(resumo2, /• \*Cliente:\* CAIEIRA/);
+  assert.match(resumo2, /• \*Módulo:\* Livros Fiscais/);
+});

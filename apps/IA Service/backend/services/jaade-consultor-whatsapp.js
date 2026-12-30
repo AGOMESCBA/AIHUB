@@ -50,6 +50,8 @@ function resumoPrevia(salvo, v2 = false) {
     `• *Solicitante:* ${salvo.solicitante.nome}`,
     `• *Aviso ao cliente:* ${telAviso}`,
     `• *Sistema:* ${salvo.dados.sistema}`,
+    ...(salvo.dados.modulo ? [`• *Módulo:* ${salvo.dados.modulo}`] : []),
+    ...(salvo.dados.servico ? [`• *Serviço:* ${salvo.dados.servico}`] : []),
     `• *Ambiente:* ${ambienteLabel(salvo.dados.ambiente)}`,
     `• *Relato:* ${salvo.dados.relato}`,
     ...(qtdAnexos ? [`• *Anexos:* ${qtdAnexos} arquivo(s) (${salvo.anexos.map(a => a.nome || 'anexo').join(', ')})`] : []),
@@ -61,12 +63,13 @@ function resumoPrevia(salvo, v2 = false) {
 }
 
 // Fase 2 (chave iatalk.jaade.maquina_v2): comandos gerais do consultor, determinísticos.
-const TEXTO_CORRIGIR = 'O que deseja corrigir? Envie uma das opções:\n• *mudar cliente*\n• *mudar sistema*\n• *alterar relato*\n• *trocar anexo*\n\nOu responda *1* para confirmar como está.';
+const TEXTO_CORRIGIR = 'O que deseja corrigir? Envie uma das opções:\n• *mudar cliente*\n• *mudar sistema*\n• *mudar módulo*\n• *alterar relato*\n• *trocar anexo*\n\nOu responda *1* para confirmar como está.';
 const TEXTO_CONFLITO = 'Recebi duas mensagens ao mesmo tempo e não consegui gravar esta. Por favor, envie a última mensagem novamente.';
 
 function comandoConsultorV2(texto, etapa) {
   const n = normalizar(texto).replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
   if (/^(mudar|trocar|alterar|corrigir) (o )?sistema$/.test(n)) return 'sistema';
+  if (/^(mudar|trocar|alterar|corrigir) (o )?modulo$/.test(n)) return 'modulo';
   if (/^(mudar|trocar|alterar|corrigir) (o )?relato$/.test(n)) return 'relato';
   if (/^(mudar|trocar|alterar|corrigir) (o )?(cliente|solicitante)$/.test(n)) return 'cliente';
   if (/^(trocar|remover|tirar|excluir) (o )?anexo$/.test(n)) return 'anexo';
@@ -502,7 +505,15 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
       resposta = 'Certo. ' + PERGUNTA_CLIENTE;
     } else if (alvo === 'sistema') {
       salvo.dados.sistema = '';
+      salvo.dados.modulo = '';
+      salvo.dados.servico = '';
+      salvo.dados.servicoOid = '';
       if (salvo.solicitante) salvo.etapa = 'sistema';
+    } else if (alvo === 'modulo') {
+      if (salvo.solicitante) {
+        salvo.etapa = 'modulo';
+        resposta = 'Qual *módulo* deseja usar neste chamado? Pode digitar ou falar o nome.';
+      }
     } else if (alvo === 'relato') {
       if (salvo.dados.relato) {
         salvo.relatosAnteriores = [...(salvo.relatosAnteriores || []), salvo.dados.relato].slice(-5);
@@ -538,12 +549,30 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
   // 24/12 (teste real): busca guiada no SoftExpert — cliente (lista numerada) → usuário (lista numerada).
   // Sem acento e por palavra; usuário fora do cliente informado é procurado nos outros clientes e oferecido.
   const pessoaDe = p => ({ cduser: p.cduser, iduser: p.iduser, solicitante: p.solicitante, cddepartment: p.cddepartment, cliente: p.cliente, telefone: p.telefone || null });
+  const classificarResumo = async (moduloInformado = '') => {
+    const prev = await require('./jaade-whatsapp-se').classificarPrevia({
+      empresa, fonte, sistema: salvo.dados.sistema, relato: salvo.dados.relato, moduloInformado
+    }).catch(() => null);
+    if (prev) {
+      if (prev.modulo) salvo.dados.modulo = prev.modulo;
+      if (prev.servico) salvo.dados.servico = prev.servico;
+      if (prev.servicoOid) salvo.dados.servicoOid = prev.servicoOid;
+    }
+    return prev;
+  };
   const escolherPessoa = (p) => {
-    salvo.cliente = p.cliente;
+    // Se o consultor já escolheu o cliente (ex.: CAIEIRA) e depois escolheu a si mesmo como solicitante,
+    // preserva o cliente escolhido no chamado. Se escolheu usuário de outro cliente, assume o cliente dele.
+    const propId = salvo.proprio?.solicitante?.id;
+    const ehProprioConsultor = (propId && String(p.cduser) === String(propId)) ||
+      (consultor?.nome && normalizar(p.solicitante) === normalizar(consultor.nome));
+    salvo.cliente = (ehProprioConsultor && salvo.clienteEscolhido?.cliente) ? salvo.clienteEscolhido.cliente : p.cliente;
     salvo.solicitante = { id: p.cduser, iduser: p.iduser, nome: p.solicitante, cddepartment: p.cddepartment, telefone: p.telefone || null, situacaoValidacao: 'validada' };
     salvo.opcoesPessoa = null;
     salvo.opcoesCliente = null;
-    salvo.clienteEscolhido = null;
+    if (!(ehProprioConsultor && salvo.clienteEscolhido && String(salvo.clienteEscolhido.cddepartment) !== String(p.cddepartment))) {
+      salvo.clienteEscolhido = null;
+    }
     salvo.voltarPara = null;
     entrada = '';
     return '';
@@ -780,8 +809,23 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
           : 'Pode me contar com suas palavras o que está acontecendo para abrirmos o seu chamado? 😊\n_(Opcional: você pode enviar 1 arquivo como anexo antes de confirmar)_';
       }
     }
-    if (!resposta && salvo.etapa === 'confirmar') {
-      if (mensagem?.midia?.id) {
+    if (!resposta && salvo.etapa === 'modulo') {
+      const novoModulo = String(entrada || '').replace(/^(?:mudar|trocar|alterar|corrigir)\s+(?:o\s+)?m[oó]dulo\s+(?:para\s+)?/i, '').trim();
+      if (!novoModulo || novoModulo.length < 2) {
+        resposta = 'Qual *módulo* deseja usar neste chamado? Pode digitar ou falar o nome.';
+      } else {
+        await classificarResumo(novoModulo);
+        salvo.etapa = 'confirmar';
+        salvo.previa = true;
+        resposta = resumoPrevia(salvo, v2);
+      }
+    } else if (!resposta && salvo.etapa === 'confirmar') {
+      const trocaModuloMatch = !mensagem?.midia?.id && String(entrada || '').match(/^(?:(?:mudar|trocar|alterar|corrigir)\s+(?:o\s+)?)?m[oó]dulo(?:\s+para)?\s+(.{2,60})$/i);
+      if (trocaModuloMatch) {
+        await classificarResumo(trocaModuloMatch[1].trim());
+        salvo.previa = true;
+        resposta = resumoPrevia(salvo, v2);
+      } else if (mensagem?.midia?.id) {
         if (!Array.isArray(salvo.anexos)) salvo.anexos = [];
         if (v2) {
           const tinha = salvo.anexos.length > 0;
@@ -812,6 +856,7 @@ async function tratarEvento(ctx, { envioFn = null } = {}) {
           : 'Responda *1* para confirmar, envie mais algum anexo ou digite *2* (`cancelar`) para desistir.';
       }
     } else if (!resposta) {
+      await classificarResumo(salvo.dados.modulo || '');
       salvo.etapa = 'confirmar';
       salvo.previa = true;
       resposta = resumoPrevia(salvo, v2);

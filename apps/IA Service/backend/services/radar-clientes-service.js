@@ -304,7 +304,7 @@ function palavrasBusca(termo) {
 // do começo não conta. O SQL só traz candidatos com as letras firmes do nome, na ordem (sem REPLACE, que o
 // Agente Local pode recusar), e a conferência pelo som é feita aqui. J2A Consultoria.
 const som = s => semAcento(s).toLowerCase().replace(/^h/, '').replace(/ph/g, 'f').replace(/th/g, 't')
-  .replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c').replace(/([a-z])\1+/g, '$1');
+  .replace(/lh/g, 'i').replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c').replace(/([a-z])\1+/g, '$1');
 const padraoSom = p => {
   const letras = som(p).split('').filter(ch => /[a-z0-9]/.test(ch) && !'cifvth'.includes(ch));
   return letras.length >= 2 ? '%' + letras.join('%') + '%' : null;
@@ -342,6 +342,7 @@ async function _buscarUsuarios(empresa, fonte, { cliente = null, cddepartment = 
   const filtros = ['u.FGUSERENABLED=1', 'd.FGDEPTENABLED=1'];
   if (cliente) filtros.push(condicaoPalavras('c', cliente, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params, porSom));
   if (cddepartment) { filtros.push('d.CDDEPARTMENT=@dept'); params.dept = cddepartment; }
+  else filtros.push('d.CDDEPTOWNER IN (52,53)');
   // Pelo som, só o nome conta (o e-mail não se fala).
   if (usuario) filtros.push(condicaoPalavras('u', usuario, porSom ? ['u.NMUSER'] : ['u.NMUSER', 'u.DSUSEREMAIL'], params, porSom));
   // Quem tem as palavras no nome vem primeiro; o e-mail só conta quando nenhum nome bate (teste real 24/12:
@@ -397,7 +398,7 @@ async function buscarDepartamentos(empresa, fonte, termo, { limite = 20, porSom 
   const sql = `SELECT TOP ${top} d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT, COUNT(DISTINCT u.CDUSER) AS USUARIOS ` +
     'FROM ADDEPARTMENT d JOIN ADUSERDEPTPOS p ON p.CDDEPARTMENT=d.CDDEPARTMENT ' +
     'JOIN ADUSER u ON u.CDUSER=p.CDUSER ' +
-    'WHERE d.FGDEPTENABLED=1 AND u.FGUSERENABLED=1 AND ' + condicaoPalavras('c', palavras, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params, porSom) + ' ' +
+    'WHERE d.FGDEPTENABLED=1 AND u.FGUSERENABLED=1 AND d.CDDEPTOWNER IN (52,53) AND ' + condicaoPalavras('c', palavras, ['d.NMDEPARTMENT', 'd.IDDEPARTMENT'], params, porSom) + ' ' +
     'GROUP BY d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT ORDER BY d.NMDEPARTMENT, d.CDDEPARTMENT';
   let rows;
   try {
@@ -436,4 +437,21 @@ async function buscarUsuarioEmTodos(empresa, fonte, termo, { aberturaRadar = tru
   return [...achados, ...parecidos.filter(p => !vistos.has(chave(p)))];
 }
 
-module.exports = { buscar, buscarPorClienteEUsuario, buscarDepartamentos, buscarUsuariosDoDepartamento, buscarUsuarioEmTodos, palavrasBusca, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };
+async function departamentoPorCodigo(empresa, fonte, cddepartment) {
+  const dept = texto(cddepartment);
+  if (!/^\d{1,12}$/.test(dept)) return null;
+  const sql = 'SELECT TOP 1 d.CDDEPARTMENT, d.IDDEPARTMENT, d.NMDEPARTMENT, CAST(d.CDDEPTOWNER AS int) AS AREA ' +
+    'FROM ADDEPARTMENT d WHERE d.FGDEPTENABLED=1 AND d.CDDEPARTMENT=@dept';
+  const rows = await agente.executarSelectNaFonte(empresa, fonte, { sql, params: { dept }, limit: 1 }).catch(() => []);
+  const r = rows?.[0];
+  if (!r) return null;
+  const areaBruta = texto(r.AREA);
+  return {
+    cddepartment: texto(r.CDDEPARTMENT),
+    documento: texto(r.IDDEPARTMENT),
+    cliente: texto(r.NMDEPARTMENT),
+    area: (areaBruta === '52' || areaBruta === '53') ? areaBruta : '53'
+  };
+}
+
+module.exports = { buscar, buscarPorClienteEUsuario, buscarDepartamentos, buscarUsuariosDoDepartamento, buscarUsuarioEmTodos, departamentoPorCodigo, palavrasBusca, buscarVinculosPorCliente, listar, acompanhamento, salvar, excluir, associar, catalogoProtheus, modulosSoftexpert, servicoPorOid, destinatariosWhatsappDoCliente };

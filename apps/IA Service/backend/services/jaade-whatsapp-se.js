@@ -253,14 +253,19 @@ async function preparar(e,f,id,{manual=false}={}) {
     if (opcoes.length!==1) erro('Confira o módulo padrão no SoftExpert.');
     modulo=opcoes[0];
   }
-  const oidIA=await _lembrarIA('servico:'+memo+hash(cat.servicos||[]),
+  const servicoPre = d.dados?.servicoOid ? (cat.servicos || []).find(s => s.oid === d.dados.servicoOid && servicoValido(s)) : null;
+  const oidIA=servicoPre ? null : await _lembrarIA('servico:'+memo+hash(cat.servicos||[]),
     falhou=>_classificarServicoPorIA(e,relato,cat.servicos,produto,falhou));
-  const candidatos=oidIA ? cat.servicos.filter(s=>s.oid===oidIA) : [];
+  const candidatos=servicoPre ? [servicoPre] : (oidIA ? cat.servicos.filter(s=>s.oid===oidIA) : []);
   const porIA=candidatos.length===1&&servicoValido(candidatos[0]);
   const servico=porIA?candidatos[0]:await clientes.servicoPorOid(e,f,padraoServico.oid,produto);
   if(!servicoValido(servico)||(!porIA&&servico.oid!==padraoServico.oid))
     erro('Confira o serviço padrão e o SLA de '+produto+' no SoftExpert.');
-  const coordenador=await se.coordenador(e,f,p.area);
+  const clienteAlvo = (ehConsultor(d) && d.clienteEscolhido?.cddepartment && String(d.clienteEscolhido.cddepartment) !== String(p.cddepartment))
+    ? (await clientes.departamentoPorCodigo(e, f, d.clienteEscolhido.cddepartment)) || { ...d.clienteEscolhido, area: p.area }
+    : { cddepartment: p.cddepartment, documento: p.documento, cliente: p.cliente, area: p.area };
+  const areaAlvo = clienteAlvo.area || p.area;
+  const coordenador=await se.coordenador(e,f,areaAlvo);
   const ambienteFmt = { producao: 'Produção', homologacao: 'Homologação' }[String(d.dados.ambiente || '').toLowerCase()] || d.dados.ambiente || '—';
   const notaServico = porIA
     ? `O serviço **${servico.nome}** também foi identificado automaticamente.`
@@ -286,13 +291,13 @@ async function preparar(e,f,id,{manual=false}={}) {
   const anexo = anexoDa(d);
   const arquivo = anexo ? { nome: anexo.nome || 'anexo', midiaId: anexo.id } : null;
   const assuntoCurto = await _lembrarIA('titulo:'+memo, falhou => gerarAssuntoCurto(e, relato, falhou));
-  const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:p.cliente,documento:p.documento},
-    servico,modulo,coordenador,canal,area:p.area,produto,titulo:assuntoCurto,descricao});
+  const campos=se.montarCampos({solicitante:{...p,nome:p.solicitante},cliente:{nome:clienteAlvo.cliente,documento:clienteAlvo.documento},
+    servico,modulo,coordenador,canal,area:areaAlvo,produto,titulo:assuntoCurto,descricao});
   // Abertura manual (botão do administrador) não depende da chave da empresa; o job, sim.
   const habilitada = manual || se.habilitada(e);
   const previa={produto,modulo:modulo.nome,servico:servico.nome,
     coordenador:coordenador?.nome||coordenador?.id||'',
-    cliente:p.cliente,codigoCliente:p.cddepartment,solicitante:p.solicitante,
+    cliente:clienteAlvo.cliente,codigoCliente:clienteAlvo.cddepartment,solicitante:p.solicitante,
     email:p.email,cduser:p.cduser,iduser:p.iduser,ambiente:d.dados.ambiente,
     titulo:assuntoCurto,descricao,arquivo:arquivo ? arquivo.nome : 'Sem anexo',
     pode: habilitada,
@@ -741,5 +746,40 @@ async function ciclo(e,f,continuar,{ imediato=false }={}) {
   resumo.avisosAtualizados = await atualizarStatusAvisos(e, f);
   return resumo;
 }
-module.exports={_limparMemoIA:()=>_memoIA.clear(),intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
+async function classificarPrevia({ empresa, fonte, sistema, relato, moduloInformado = '' }) {
+  try {
+    const produto = /^(TOTVS )?Protheus$/i.test(sistema) ? 'Protheus'
+      : /^SoftExpert$/i.test(sistema) ? 'SoftExpert' : null;
+    if (!produto || !empresa || !fonte || !relato) return null;
+    const cfg = repo.getConfig(empresa, fonte);
+    const pro = produto === 'Protheus';
+    const padrao = pro ? cfg.aberturaModuloPadrao : cfg.aberturaModuloPadraoSe;
+    const padraoServico = pro ? cfg.aberturaServicoPadrao : cfg.aberturaServicoPadraoSe;
+    const cat = pro ? await clientes.catalogoProtheus(empresa, fonte, { triagemWhatsapp: true }) : await clientes.modulosSoftexpert(empresa, fonte);
+    const textoRelato = protegerTexto(relato);
+    const memo = hash([empresa, fonte, textoRelato, produto, moduloInformado || '']);
+    const sugerido = await _lembrarIA('previa-mod:' + memo + hash(cat.modulos),
+      falhou => _classificarModuloPorIA(empresa, textoRelato, cat.modulos, produto, moduloInformado || null, falhou));
+    let modulo = sugerido?.modulo || null;
+    if (!modulo && padrao) {
+      modulo = cat.modulos.find(m => m.nome === padrao.nome && m.familia === padrao.familia) || null;
+    }
+    const oidIA = await _lembrarIA('previa-svc:' + memo + hash(cat.servicos || []),
+      falhou => _classificarServicoPorIA(empresa, textoRelato, cat.servicos, produto, falhou));
+    const candidatos = oidIA ? cat.servicos.filter(s => s.oid === oidIA) : [];
+    const porIA = candidatos.length === 1 && servicoValido(candidatos[0]);
+    const servico = porIA ? candidatos[0]
+      : (padraoServico?.oid ? await clientes.servicoPorOid(empresa, fonte, padraoServico.oid, produto).catch(() => null) : null);
+    return {
+      modulo: modulo?.nome || null,
+      servico: servico?.nome || null,
+      servicoOid: servico?.oid || null,
+      modulos: [...new Set((cat.modulos || []).map(m => m.nome).filter(Boolean))]
+    };
+  } catch {
+    return null;
+  }
+}
+
+module.exports={_limparMemoIA:()=>_memoIA.clear(),intervalo,previa:async(e,f,id)=>(await preparar(e,f,id,{manual:true})).previa,classificarPrevia,executar,ciclo,sincronizarConcluidas,haParaSincronizar,atualizarStatusAvisos,gerarAssuntoCurto,
   reenviarAnexo,processarAnexosPendentes,haAnexosPendentes,MAX_TENTATIVAS_ANEXO};
