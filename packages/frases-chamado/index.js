@@ -105,20 +105,30 @@ const CONFIRMA = /^(?:(?:sim|isso|ok|certo|perfeito|ta|esta|e) )*(?:sim|isso|iss
 const confirmaAbertura = (texto) => CONFIRMA.test(normalizar(texto));
 
 const CONSULTA_NUMERO_RE = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?(?:(?:eu )?(?:quero|queria|gostaria de|preciso|pode) )?(?:(?:ver|consultar|saber(?: como esta)?|me (?:passar|mandar|informar|dizer)|como esta|status|situacao|andamento|detalhes?) (?:d[oe] )?)?(?:(?:o )?(?:chamado|protocolo|ticket|se) )(\d{3,10})(?: por favor)?$/;
-const CONSULTA_LISTA_RE = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?(?:(?:eu )?(?:quero|queria|gostaria de|preciso|pode) )?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer)) )?(?:quais sao )?(?:lista d[eo]s? |os? )?(?:meus chamados|meus protocolos|meus chamados em aberto|chamados em aberto|cade (?:o )?(?:meu )?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus )?chamados?)(?: (?:d[aeo]|para|cliente) [a-z0-9 ]{2,40})?(?: por favor)?$/;
-const CONSULTA_DOMINIO_RE = /\b(?:chamados?|protocolos?|tickets?)\b/;
-const CONSULTA_BI_BLOQUEIO_RE = /\b(?:quantos|quantidade|total|media|ranking|atraso|sla|por analista|por mes|por dia|por cliente|por modulo|por status|faturamento|grafico|valor)\b/;
-const CONSULTA_ERRO_BLOQUEIO_RE = /\b(?:erro|trava|travou|travando|carregando|lento|lenta|tela|portal|nao funciona|rejeicao|abortou|aborta|abrir|abre|novo|cancelar|fechar o chamado)\b/;
-/** Consulta pontual de chamado ou pedido natural de listagem (abertos/encerrados/período). */
+const CONSULTA_LISTA_RE = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?(?:(?:eu )?(?:quero|queria|gostaria de|preciso|pode) )?(?:(?:ver|consultar|listar|saber|me (?:passar|mandar|informar|dizer)) )?(?:quais sao )?(?:lista d[eo]s? |os? )?(?:meus chamados|meus protocolos|meus chamados em aberto|chamados em aberto|cade (?:o )?(?:meu )?(?:chamado|protocolo|numero)(?: do (?:meu )?chamado)?|numero do (?:meu )?chamado|status do (?:meu )?chamado|situacao do (?:meu )?chamado|andamento do (?:meu )?chamado|como esta (?:o )?meu chamado|consultar (?:meus )?chamados?)(?: por favor)?$/;
+// Lista com cliente ou período ("me passa os chamados da Caieira", "chamados encerrados em novembro").
+// Só este formato: "ticket médio", "protocolo da nota" e a lista geral continuam sendo do IA Command.
+const CONSULTA_MES = '(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)';
+const CONSULTA_PERIODO = '(?:(?:(?:d[eo]|em|no|n?este|n?esse|n?esta|n?essa) )?(?:' + CONSULTA_MES + '(?: (?:de )?\\d{4})?|\\d{4}|hoje|ontem|(?:mes|ano|semana)(?: (?:passad[oa]|atual))?|ultim[oa] (?:mes|ano|semana)))';
+const CONSULTA_CLIENTE = '(?:(?:d[aeo]s?|para|(?:do )?cliente) (?!(?:filial|filiais|nota|notas|pedido|pedidos|estoque|produto|produtos|erp|protheus)\\b)[a-z0-9 ]{2,40}?)';
+const CONSULTA_FILTRADA_RE = new RegExp('^(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?: ja+de)?(?: tudo bem)? )?' +
+  '(?:(?:eu )?(?:quero|queria|gostaria de|preciso(?: de)?|pode) )?(?:(?:ver|consultar|listar|saber|(?:me )?(?:passar?|mandar?|informar?|mostrar?|dizer)) )?' +
+  '(?:(?:quais|tem|existe|ha)(?: sao)? )?(?:(?:a|as|os|uma|d[ao]s?) )?(?:(?:lista|relacao|listagem) d[eo]s? )?' +
+  '(?:meus |algum |alguns )?chamados?(?: (?:em aberto|abertos?|encerrados?|concluidos?|fechados?|finalizados?))?' +
+  '(?: ' + CONSULTA_CLIENTE + ')?(?: ' + CONSULTA_PERIODO + ')?(?: por favor)?$');
+const CONSULTA_TEM_FILTRO_RE = new RegExp('\\bchamados?\\b.* (?:' + CONSULTA_CLIENTE + '|' + CONSULTA_PERIODO + ')(?: por favor)?$');
+const CONSULTA_BLOQUEIO_RE = /\b(?:quantos|quantidade|total|media|ranking|atraso|sla|por|faturamento|grafico|valor|erro|trava|travou|travando|carregando|lento|lenta|tela|portal|nao|rejeicao|abortou|aborta|abrir|abre|novo|cancelar|fechar)\b/;
+/** Consulta pontual de chamado ("Consultar o chamado 037644"), lista curta ("meus chamados") ou lista com cliente/período. */
 function ehConsultaChamado(texto) {
   const norm = normalizar(String(texto || '').replace(/#/g, ' '));
   if (!norm || norm.length > 120) return false;
   // Lista geral, sem "meus", continua sendo pergunta ao IA Command (regra de 27/12).
-  if (/\blistar (?:os )?chamados em aberto\b/.test(norm)) return false;
-  if (CONSULTA_BI_BLOQUEIO_RE.test(norm)) return false;
-  if (CONSULTA_NUMERO_RE.test(norm) || CONSULTA_LISTA_RE.test(norm)) return true;
-  if (CONSULTA_ERRO_BLOQUEIO_RE.test(norm)) return false;
-  return CONSULTA_DOMINIO_RE.test(norm);
+  if (/\blistar (?:os )?chamados em aberto$/.test(norm)) return false;
+  if (norm.length <= 80 && (CONSULTA_NUMERO_RE.test(norm) || CONSULTA_LISTA_RE.test(norm))) return true;
+  if (CONSULTA_BLOQUEIO_RE.test(norm.replace(/ por favor$/, ''))) return false;
+  // Singular só com "algum": "chamado da nota fiscal" costuma ser relato, não lista.
+  if (!/\b(?:chamados|algum chamado)\b/.test(norm)) return false;
+  return CONSULTA_FILTRADA_RE.test(norm) && CONSULTA_TEM_FILTRO_RE.test(norm);
 }
 
 module.exports = { pedidoDeChamado, parecePedidoDeChamado, normalizar, escolhaFalada, confirmaAbertura, ehConsultaChamado };

@@ -133,3 +133,19 @@ test('pedido com tudo dito numa frase só chega à Jaade; consulta e relato que 
   for (const f of ['Quantos chamados foram abertos hoje?', 'me mostra o chamado aberto mais antigo', 'Quero ver o chamado da Caieira', 'Vendas da Jade em dezembro', 'Não preciso de chamado',
     'novo chamado do cliente travou', 'quero o relatório de chamado por cliente', 'Quero abrir o chamado 037620', 'Clientes que mais compraram, abre por filial']) assert.ok(!pede(f), f);
 });
+
+test('consulta de chamados: lista com cliente ou período vai à Jaade; assunto do ERP fica no IA Command', () => {
+  const { ehConsultaChamado } = require('../../../packages/frases-chamado');
+  for (const f of ['meus chamados', 'lista de chamados em aberto da CAIEIRA', 'a relação de chamados em aberto da Caieira', 'me passa os chamados da Caieira',
+    'chamados de dezembro', 'chamados encerrados este mês', 'chamados fechados no mês passado', 'tem algum chamado da Aprosoja?', 'listar chamados em aberto da Caieira',
+    'quais chamados encerrados da Aprosoja em novembro de 2026?', 'me passa os chamados da Caieira, por favor']) assert.equal(ehConsultaChamado(f), true, f);
+  for (const f of ['ticket médio de vendas', 'qual o ticket médio por vendedor em dezembro', 'ticket de abastecimento da frota', 'vendas com ticket acima de 500',
+    'protocolo da nota fiscal 1234', 'cadê o protocolo da nota 5566', 'cadê o número da nota 5566', 'notas sem protocolo de autorização', 'fechar chamado', 'encerrar meu chamado',
+    'chamados abertos por empresa', 'listar chamados da filial 02', 'listar chamados em aberto', 'preciso da lista de chamados abertos', 'chamado da nota fiscal',
+    'os chamados da Caieira não abrem', 'quantos chamados em aberto da CAIEIRA temos']) {
+    assert.equal(ehConsultaChamado(f), false, f);
+  }
+  const inicio = Date.now();
+  for (const f of ['chamados ' + 'da a '.repeat(22), 'chamados da ' + 'em 2026 '.repeat(13)]) ehConsultaChamado(f);
+  assert.ok(Date.now() - inicio < 200);
+});
