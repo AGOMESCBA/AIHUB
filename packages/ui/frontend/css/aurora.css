@@ -191,8 +191,9 @@ html[data-au-tela="shell"] .inicio-barra { flex-wrap: nowrap; min-height: 38px; 
 html[data-au-tela="shell"] .inicio-barra[hidden] { display: none; }
 .inicio-barra h2 { margin: 0; font: 800 21px/1.2 var(--au-titulo); letter-spacing: -.02em; color: var(--au-tinta); }
 html[data-au-tela="shell"] .inicio-todos { flex: none; border: 0; border-radius: 10px; background: var(--au-leve); color: var(--au-tinta); font-size: 15px; font-weight: 600; min-height: 38px; }
-.au-grupos { columns: 240px 5; column-gap: 16px; }
-html[data-au-tela="shell"] .inicio-grupo { break-inside: avoid; margin: 0 0 26px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* Lugar fixo para cada grupo, aberto ou fechado: até cinco por linha, com os títulos alinhados. */
+.au-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(228px, 100%), (100% - 64px) / 5), 1fr)); gap: 26px 16px; align-items: start; }
+html[data-au-tela="shell"] .inicio-grupo { min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 html[data-au-tela="shell"] .inicio-grupo-cab { justify-content: flex-start; gap: 11px; min-height: 52px; margin: 0 0 8px; padding: 0 8px 9px 6px; border: 0; border-bottom: 2px solid color-mix(in srgb, var(--au-cor-texto) 34%, transparent); border-radius: 0; font: 700 16px/1.25 var(--au-fonte); color: var(--au-tinta); }
 html[data-au-tela="shell"] .inicio-grupo-cab .au-i { box-sizing: content-box; width: 19px; height: 19px; padding: 7px; border-radius: 10px; color: var(--au-cor-texto); background: color-mix(in srgb, var(--au-cor-texto) 13%, transparent); }
 .inicio-grupo-cab small { margin-left: auto; font: 600 13px var(--au-fonte); color: var(--au-suave); }
